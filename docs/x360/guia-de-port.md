@@ -3295,3 +3295,8 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Mudar uma frase pode trocar o primeiro erro de um mutante de fonte: a primeira proposta sem vírgula só chegava
   à guarda estática dos glifos. Conservar pontuação usada no texto e exigir a acusação efetiva, sem contar apenas
   o código de saída. A prova de desenho voltou a acusar todos os treze mutantes pelo motivo previsto.
+
+- Uma prova integral do leitor com a USA não cobre a marca v5 nem o volume de uma modificada. `teste_iso.sh`
+  aceita `DADOS` como os roteiros: referências privadas cruas, convertidas pelo próprio ensaio e comparadas
+  com a ISO única e o conjunto em partes. Conferir também que byte de conteúdo e marca adulterados em cópias
+  fazem o ensaio falhar. O controle com entradas restauradas nunca prova aceitação da PT-BR intacta.

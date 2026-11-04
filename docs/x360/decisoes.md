@@ -942,9 +942,13 @@ Aplicação da tarefa `conversor-mods`, com a opção conservadora nela autoriza
    file[0] com duas entradas não atendem aos leitores da USA e recebem recusa explícita, sem publicação. Não se
    inventa uma conversão nem se embutem dados originais para repará-los. A prova positiva com essa PT-BR fica
    pendente. Um controle privado com oito entradas restauradas da ISO do usuário não conta como essa prova.
-5. A sonda exFAT é somente leitura e desligada por padrão. O leitor completo só será implementado se o log do
-   console confirmar o acesso cru. Sem o resultado, a tarefa espera pelo marcador da fila, sem ocupar a sessão.
+5. Por decisão do Lucas em 4/11, a sonda e o leitor exFAT saem do escopo. Os commits da sonda são revertidos
+   com `git revert`. Não há transferência da ISO pela rede. Origens acima de 4 GiB são convertidas somente
+   no PC e levadas ao 360 em partes; o BT3 que cabe no armazenamento continua convertendo no console.
+6. Haverá um `default.xex` único para BT3 e BT4, escolhido pelos dados. As assinaturas `BT3X360-ISO` e
+   `BT3X360-PARTES` identificam BT3, inclusive numa modificada. O BT4 futuro terá identidade própria nos dados.
+   A E/S com 64 bits e o inventário separado do cabeçalho AFS permitem ampliar pacotes e formatos nessa outra tarefa.
 
 Detalhes e critérios em [F8/03](plano/F8/03-conversao-console.md). Os novos textos ingleses em `iso_avisos.h` são
-propostas em uso, a revisar pelo Lucas; não bloqueiam o desenvolvimento. XDK, Windows e console continuam provas
-separadas da simulação Linux.
+propostas em uso, a revisar pelo Lucas; não bloqueiam o desenvolvimento. A rodada WSL foi aprovada e a compilação
+cruzada Windows passou; execução Windows, XDK e console continuam provas separadas da simulação Linux.

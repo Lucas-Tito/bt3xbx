@@ -7,11 +7,13 @@
 #   - disc/SLUS_216.78, disc/BIN/DBZP.BIN e disc/DATA/* contra gamedata/disc;
 #   - todas as entradas dos três AFS: as que têm conversor contra a conversão do conv_tool ($T/ref),
 #     as outras contra gamedata/pzs3usN.
+# DADOS=/pasta/dados-crus permite conferir uma modificada com referências privadas.
 # Só imprime nomes e contagens: nenhum byte do jogo sai daqui.
 set -euo pipefail
 ISO=${1:?"uso: teste_iso.sh CAMINHO.iso"}
 RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$RAIZ"
+DADOS=$(cd "${DADOS:-gamedata}" && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cat > "$T/teste.c" <<'EOF'
@@ -69,16 +71,16 @@ int main(void) {
 EOF
 # referência das entradas com conversor: o conv_tool sobre os arquivos extraídos
 gcc -std=c89 -O2 -w -o "$T/conv_tool" $(ls port/x360/conv/*.c | grep -v conv_jogo)
-lista=$(cd gamedata && ls pzs3us1/*.bin)
+lista=$(cd "$DADOS" && ls pzs3us1/*.bin)
 mkdir -p "$T/ref"
-"$T/conv_tool" --icones360 --saida "$T/ref" gamedata $lista > "$T/conv.txt" 2>&1
+"$T/conv_tool" --icones360 --saida "$T/ref" "$DADOS" $lista > "$T/conv.txt" 2>&1
 gcc -std=gnu99 -O2 -w -Iport/x360/src/som/teste/xtl -Iport/x360/src -Iport/x360/conv -o "$T/teste" "$T/teste.c" port/x360/src/iso360.c \
     $(ls port/x360/conv/*.c | grep -v -e conv_tool -e conv_jogo) -lpthread
 {
-    for f in SLUS_216.78 BIN/DBZP.BIN $(cd gamedata/disc && ls DATA/*); do echo "disc/$f gamedata/disc/$f"; done
+    for f in SLUS_216.78 BIN/DBZP.BIN $(cd "$DADOS/disc" && ls DATA/*); do echo "disc/$f $DADOS/disc/$f"; done
     for p in pzs3us0 pzs3us1 pzs3us2; do
-        for f in $(cd gamedata && ls $p); do
-            if [ -f $T/ref/$p/$f ]; then echo "$p/$f $T/ref/$p/$f"; else echo "$p/$f gamedata/$p/$f"; fi
+        for f in $(cd "$DADOS" && ls $p); do
+            if [ -f $T/ref/$p/$f ]; then echo "$p/$f $T/ref/$p/$f"; else echo "$p/$f $DADOS/$p/$f"; fi
         done
     done
 } > "$T/pares.txt"

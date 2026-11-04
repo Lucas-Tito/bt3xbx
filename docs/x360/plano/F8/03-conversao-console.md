@@ -309,7 +309,7 @@ A caixa de ISO recusada da `main360.cpp` continua do sistema. A prova mora em `t
 
 ## ISOs modificadas e conversão em partes (4/11/2026)
 
-Implementação no branch `conversor-mods`, ainda dependente da rodada final e do XDK. A identidade de uma origem
+Implementação no branch `conversor-mods`, conferida no WSL e ainda dependente do XDK e do console. A identidade de uma origem
 modificada passa por `SLUS_216.78` e `BIN/DBZP.BIN`, com tamanho e SHA256 da USA, pelo volume ISO 9660 e pelos três
 AFS inteiros. O nome do volume pode mudar, como `DBZBT3BANDAI`. As duas ordens dos campos ISO, limites, contagens,
 intervalos e sobreposições das entradas AFS são conferidos, inclusive nos arquivos que serão copiados crus.
@@ -402,15 +402,17 @@ port/x360/tools/construir_conversor_pc.sh --windows
 ```
 
 Python e gcc do host só são usados na build para preparar a ferramenta de referência e o selo; distribui-se apenas
-o executável C. O cruzador Windows é `x86_64-w64-mingw32-gcc`, pacote Ubuntu `gcc-mingw-w64-x86-64`, ausente neste WSL.
-Compilação Windows, execução Windows, XDK e console não ficam aprovados por uma build nativa Linux.
+o executável C. O cruzador Windows é `x86_64-w64-mingw32-gcc`, pacote Ubuntu `gcc-mingw-w64-x86-64`, instalado em 4/11. A compilação cruzada
+passou com `-Werror`, produzindo PE32+ x86-64, com dependências somente de KERNEL32.dll e msvcrt.dll. A execução
+Windows não foi feita: não há Wine e o acesso aos executáveis do Windows em `/mnt/c/Windows` é negado neste
+ambiente. A compilação cruzada não aprova a execução Windows, o XDK ou o console.
 
 ### Provas reproduzíveis e limites
 
 ```sh
 python3 port/x360/tools/teste_iso_partes.py
 python3 port/x360/tools/teste_conversor_mods.py --trabalho ~/convmods/rodada-mods
-flock ~/wsl.lock python3 port/x360/tools/teste_conversor_mods.py --trabalho ~/convmods/rodada-mods --ppc
+~/vez.sh python3 port/x360/tools/teste_conversor_mods.py --trabalho ~/convmods/rodada-mods --ppc
 ```
 
 O primeiro usa imagem esparsa sintética de 5.914.853.376 bytes, lê seis posições, inclusive fronteiras e posições
@@ -425,9 +427,43 @@ compartilhada. O padrão permanece `gamedata`. A PPC usa sempre `SEMMAPA=1`. Um 
 substitui a prova exigida com a PT-BR intacta. Tabela da rodada final, comandos, mutantes, hashes e pendências em
 `~/entrega-conversor-mods.md`. Se houver espera longa, o marcador da fila é `~/espera/conversor-mods`.
 
-O leitor exFAT completo continua condicionado ao log da sonda em `~/sonda-exfat-resultado.txt`. A sonda não prova
-leitura de arquivos, FAT fragmentada, GPT ou arquivos grandes no hardware. Não se liga o caminho cru do conversor
-antes de o resultado comprovar abertura e leitura do dispositivo.
+### Escopo revisto pelo Lucas e identificação do jogo (4/11/2026)
+
+A sonda e o leitor exFAT foram retirados por decisão do Lucas. Os commits `3fc17e59` e `7bb9ae42` foram
+revertidos com `git revert`; o pedido externo da sonda foi apagado. Não há espera por log físico nem envio da ISO
+pela rede. Para uma origem acima do limite de arquivo do FATX/FAT32, a conversão é feita no PC e somente as partes
+convertidas são levadas ao 360. O BT3 dentro do limite continua convertendo no console.
+
+O identificador do jogo já é a assinatura `BT3X360-ISO` nas marcas v4 e v5, e `BT3X360-PARTES` no manifesto.
+Essas assinaturas significam BT3; `modificada` identifica a origem, não outro jogo. A USA mantém o selo antigo sem
+byte novo. O futuro `default.xex` único poderá distinguir BT3 e BT4 pelas assinaturas dos dados; a saída futura
+do BT4 terá identidade própria, sem reutilizar uma assinatura BT3. A seleção e os conversores do BT4 ficam para
+a tarefa seguinte. Os três AFS atuais são uma regra do inventário BT3, não um limite do arquivo lógico em partes.
+
+### Julgamento da rodada final no WSL
+
+A rodada `~/convmods/final-r1`, no commit `f0b195f4`, terminou com `falhas=0`. Foram julgados os registros
+dos ensaios, não apenas o código final do serviço. A etapa de emulador adiantada, autorizada na tarefa e executada
+pelo `~/vez.sh`, vale como resultado: conversão PPC integral igual ao PC; Duelo e Opções do controle privado
+chegaram ao fim na x86 e na PPC com `SEMMAPA=1`, rastros, memória e saves conformes. Os 122 quadros de luta
+comparados deram zero diferenças. A rodada também aprovou a USA contra a receita antiga, as partes pequenas,
+os negativos de identidade, o instalador com suas sabotagens, os avisos, a tela, as contas, o áudio e os objetos
+x86 sem depuração. A compilação Windows foi completada depois da instalação do cruzador.
+
+O complemento de leitura usa as referências privadas do controle, por exemplo:
+
+```sh
+DADOS=~/convmods/final-r1/mods/dados-controle \
+  bash port/x360/tools/teste_iso.sh ~/convmods/final-r1/mods/controle-pc.iso
+DADOS=~/convmods/final-r1/mods/dados-controle \
+  bash port/x360/tools/teste_iso.sh ~/convmods/final-r1/mods/controle-c-pc/bt3-x360.idx
+```
+
+O teste converte suas próprias referências e compara todos os arquivos pela implementação real de `iso360.c`.
+Cópias privadas com byte de áudio e procedência da marca alterados devem fazê-lo falhar. A tabela final e os logs
+ficam no relatório externo. As reversões da sonda e a extensão do ensaio não alteram as fontes de conversão,
+do leitor, do programa C nem dos roteiros aprovados na rodada. A PT-BR intacta permanece recusada em 00453;
+o controle privado não cumpre a prova positiva dessa imagem. XDK, execução Windows e hardware seguem sem prova.
 
 O tamanho externo de cada AFS é unsigned de 32 bits no leitor, inclusive acima de 2 GiB; somente suas entradas
 individuais entram na interface `long` do jogo e são limitadas a 2 GiB menos 1. O inventário recusa uma entrada
