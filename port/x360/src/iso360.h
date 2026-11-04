@@ -14,6 +14,7 @@ enum {
 };
 #define ISO_NOME "bt3-x360.iso"
 #define ISO_MARCA_VERSAO 4
+#define ISO_MARCA_MOD_VERSAO 5
 void Iso_Iniciar(void);
 int Iso_Recusada(void);
 const char *Iso_Pedida(void); /* caminho escolhido, inclusive nas recusas da busca automática */

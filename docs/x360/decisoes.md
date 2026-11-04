@@ -922,3 +922,29 @@ jogador (`f5_duelo.txt`, `dh5duelo` contra a `i1` do mesmo dia) ficou igual: com
    no pior caso da janela fria (p99 34,6 contra 48,1 ms).
 3. **A cópia do XDK (D2, `BT3_COPIA_XMEM`) fica de fora**: a gravação piorou de 33,2 para 35,9 ms.
 4. A luta dividida jogada à mão se confere na sessão final da release; a regra da decisão 38 vale para ela.
+
+## 40. F8: modificadas pelo executável USA, partes fora dos AFS e recusa de formatos incompatíveis (4/11/2026)
+
+Aplicação da tarefa `conversor-mods`, com a opção conservadora nela autorizada:
+
+1. A identidade de uma modificada depende de `SLUS_216.78`, `BIN/DBZP.BIN` e da estrutura dos três AFS, com limites
+   conferidos. O hash da ISO inteira classifica a USA exata, sem ser uma lista de mods permitidos. Entradas com
+   conversor têm tamanho e SHA256 da USA numa tabela numérica; diferentes passam pelo conversor do formato, e
+   arquivos sem conversor continuam copiados crus. Cobertura incompleta ou formato desconhecido é recusa fatal.
+2. A USA exata conserva todos os bytes da receita v4 anterior, incluindo o selo histórico. Modificadas usam v5
+   no offset 80 do arquivo, após conferir que o setor de sistema está livre, com tamanho de 64 bits, SHA256 da
+   origem efetiva e procedência `modificada`. Uma leitura integral prévia permite distinguir mods do mesmo tamanho;
+   a passagem precisa reproduzir seu hash antes da publicação.
+3. O arquivo lógico usa partes de até 4 GiB menos 1 MiB e manifesto separado, com nomes curtos para FATX. O índice
+   de conversão fica fora do cabeçalho AFS. O programa C de PC e o console usam o mesmo núcleo; a biblioteca de E/S
+   permite posições maiores que 4 GiB. Isso prepara a E/S do BT4, sem declarar seus formatos ou executável aceitos.
+4. Na PT-BR fornecida, só as três caudas zeradas ganharam tolerância. O pacote de Opções com 27 seções e os sete
+   file[0] com duas entradas não atendem aos leitores da USA e recebem recusa explícita, sem publicação. Não se
+   inventa uma conversão nem se embutem dados originais para repará-los. A prova positiva com essa PT-BR fica
+   pendente. Um controle privado com oito entradas restauradas da ISO do usuário não conta como essa prova.
+5. A sonda exFAT é somente leitura e desligada por padrão. O leitor completo só será implementado se o log do
+   console confirmar o acesso cru. Sem o resultado, a tarefa espera pelo marcador da fila, sem ocupar a sessão.
+
+Detalhes e critérios em [F8/03](plano/F8/03-conversao-console.md). Os novos textos ingleses em `iso_avisos.h` são
+propostas em uso, a revisar pelo Lucas; não bloqueiam o desenvolvimento. XDK, Windows e console continuam provas
+separadas da simulação Linux.

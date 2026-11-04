@@ -61,6 +61,8 @@
 set -uo pipefail
 # Toda simbolização usa o DWARF da build local, sem consultar servidores de depuração do host.
 export DEBUGINFOD_URLS=
+DADOS=${DADOS:-${BT3_DATA:-gamedata}}
+export BT3_DATA="$DADOS"
 B=port/build; O=${O:-$B/roteiros}; REFS=${REFS:-~/referencias}
 FALHAS=()
 falhou() { FALHAS+=("$n: $*"); echo "   >> FALHA: $*"; }
@@ -212,8 +214,8 @@ for n in "${NOMES[@]}"; do
     # (com --saida: os arquivos que têm conversor, convertidos para a PPC do passo 4, como no f1.sh)
     # (os convertidos de agora: o conv_tool --saida acrescenta à lista, e um REUSA a duplicaria)
     mede conversao
-    rm -rf $D/dados/mods; mkdir -p $D/dados/mods; for d in gamedata/*; do [ -e $D/dados/$(basename $d) ] || ln -s "$(realpath "$d")" $D/dados/; done
-    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods gamedata $(cat $D/lidos.txt) > $D/conv.txt
+    rm -rf $D/dados/mods; mkdir -p $D/dados/mods; for d in "$DADOS"/*; do [ -e $D/dados/$(basename $d) ] || ln -s "$(realpath "$d")" $D/dados/; done
+    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt
     r=$?
     touch $D/dados/mods/convertidos.txt
     echo "   conv_tool --mapa saiu com $r ($(wc -l < $D/lidos.txt) arquivos e conteúdos lidos)"
@@ -316,7 +318,7 @@ for n in "${NOMES[@]}"; do
         # trecho e deixa a região e o deslocamento. O semmapa julga (roteiros.py memoria)
         rm -rf $D/marcas $D/memdiff.txt; mkdir -p $D/marcas
         if [ -s $D/hq.txt.dump ] && [ -s $D/hm.txt.dump ]; then
-            $O/conv_tool --marcas $D/marcas gamedata $(cat $D/lidos.txt) > /dev/null
+            $O/conv_tool --marcas $D/marcas "$DADOS" $(cat $D/lidos.txt) > /dev/null
             python3 port/x360/tools/memdiff.py $D/hm.txt.dump $D/hq.txt.dump $B/x86/bt3_x86 $B/ppc/bt3_ppc \
                 --so-em-uso --marcas-vivas $D/marcas --tipos $O/globais --donos $D/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
                 > $D/memdiff.txt

@@ -3279,3 +3279,26 @@ A implementação primária do Xenia declara cinco argumentos em NtOpenFile, nã
 OBJECT_ATTRIBUTES também é menor e usa ANSI. Consultar ABI e ordinais juntos antes de declarar imports.
 Os nomes Mass0..2 usados por homebrew só provam os objetos de USB, não acesso cru a um exFAT sem montagem;
 a sonda de F8/03 registra essa diferença no console antes de se investir no leitor completo.
+
+### Modificadas, selo e partes da ISO (4/11/2026)
+
+- A PT-BR tem 64 KiB além do volume ISO 9660 declarado. Conferir que o volume cabe na imagem, usar o volume como
+  limite dos arquivos e preservar a cauda externa. Exigir igualdade entre tamanho físico e volume recusou a
+  primeira tentativa antes de alcançar os formatos. Isso não autoriza referências de arquivo fora do volume.
+- Oito erros de conversão da PT-BR eram cópias do mesmo pacote, não oito variantes dos formatos esperados:
+  MD5 `176976160773ea1ff81706025f6b4b0f`, 3.023.136 bytes. Conferir igualdade dos conteúdos e os leitores antes de
+  relaxar contagens. O código USA acessa seções que faltam nas Opções e nos modelos; a recusa é a opção segura.
+- O primeiro ensaio de partes achou a assinatura truncada por um `memcpy` com 13 em vez de 14 bytes. O teste deve
+  abrir o manifesto que o próprio produtor gravou, além de testar planejamento e arquivos individuais.
+- Depois da pré-conferência integral, contar interseções de cada leitura contra todas as anteriores superconta
+  índices lidos pela terceira vez. A simulação mantém a união dos intervalos, com posições e contadores de 64 bits.
+  Exigir que bytes lidos menos repetidos fechem exatamente no tamanho da origem, e sabotar também o registro.
+- O cruzador da PPC não pode gerar o executável de referência do selo. `HOST_CC` compila o `conv_tool` que entra
+  na procedência; `CC` compila o adaptador sob ensaio. A simulação PPC precisa de `_FILE_OFFSET_BITS=64` para arquivos
+  acima de 2 GiB, mesmo usando posições de 64 bits na interface C.
+- O setor de sistema usado para conferir o espaço da marca v5 não é um índice imutável. Guardá-lo no cache dos
+  índices fez a primeira releitura integral aprovar o hash e depois recusar o próprio selo, comparando a marca
+  com os zeros da origem. Ler esse setor sem cache e conferir o selo separadamente, como já se faz para v4.
+- Mudar uma frase pode trocar o primeiro erro de um mutante de fonte: a primeira proposta sem vírgula só chegava
+  à guarda estática dos glifos. Conservar pontuação usada no texto e exigir a acusação efetiva, sem contar apenas
+  o código de saída. A prova de desenho voltou a acusar todos os treze mutantes pelo motivo previsto.

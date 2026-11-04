@@ -95,7 +95,7 @@ static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const 
 static char origemConversao[512];
 static DWORD WINAPI limpar(LPVOID p) {
     (void)p;
-    return IsoInstalar_Limpar() ? 0 : IC_IO;
+    return IsoInstalar_Limpar(origemConversao) ? 0 : IC_IO;
 }
 static DWORD WINAPI converter(LPVOID p) {
     (void)p;
@@ -116,6 +116,8 @@ static int trabalhar(D3DDevice *dev, LPTHREAD_START_ROUTINE fn) {
 }
 int IsoTela_Converter(D3DDevice *dev, const char *origem) {
     int r;
+    if (strlen(origem) >= sizeof(origemConversao))return 0;
+    strcpy(origemConversao, origem);
     /* Descarta uma instalação interrompida mesmo se o usuário cancelar a nova. */
     r = trabalhar(dev, limpar);
     if (r != IC_OK) {
@@ -139,11 +141,24 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
         caixa(dev, "sucesso", ISO_CONV_SUCESSO, ISO_CONV_PRONTA, false);
         return 1;
     }
+    static wchar_t falhaArquivo[384];
+    const wchar_t *falha=ISO_CONV_FALHA;
+    const char *recusado=IsoInstalar_Recusado();
+    if(recusado[0]) {
+        size_t k=0;
+        const wchar_t *prefixo=ISO_CONV_ARQUIVO;
+        while(*prefixo && k<380)falhaArquivo[k++]=*prefixo++;
+        while(*recusado && k<380)falhaArquivo[k++]=(unsigned char)*recusado++;
+        falhaArquivo[k++]=L'.';falhaArquivo[k++]=L' ';
+        prefixo=ISO_CONV_FALHA;
+        while(*prefixo && k<383)falhaArquivo[k++]=*prefixo++;
+        falhaArquivo[k]=0;falha=falhaArquivo;
+    }
     caixa(dev, r == IC_ESPACO ? "espaco" : r == IC_DESTINO ? "destino" : "falha",
           r == IC_ESPACO ? ISO_CONV_ESPACO_TITULO : ISO_CONV_FALHA_TITULO,
           r == IC_ESPACO    ? ISO_CONV_ESPACO
           : r == IC_DESTINO ? ISO_CONV_DESTINO
-                            : ISO_CONV_FALHA,
+                            : falha,
           false);
     return 0;
 }

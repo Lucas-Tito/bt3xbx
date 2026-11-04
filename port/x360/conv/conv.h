@@ -20,6 +20,11 @@
 typedef unsigned char conv_u8;
 typedef unsigned short conv_u16;
 typedef unsigned int conv_u32;
+#ifdef _MSC_VER
+typedef unsigned __int64 conv_u64;
+#else
+typedef unsigned long long conv_u64;
+#endif
 typedef unsigned long conv_ofs;
 
 /* marcação por byte (ConvCtx.feito) */

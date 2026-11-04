@@ -7,7 +7,9 @@ extern "C" {
 #endif
 /* Contagem por categoria e batidas, lidas por Interlocked (a tela só lê). */
 void IsoInstalar_Contas(IcContas *c);
-int IsoInstalar_Limpar(void);
+/* Só ler depois de a thread terminar. Vazio se não foi uma entrada com formato recusado. */
+const char *IsoInstalar_Recusado(void);
+int IsoInstalar_Limpar(const char *origem);
 int IsoInstalar_Executar(const char *origem);
 void IsoInstalar_Progresso(int *fase, unsigned *porcento);
 #ifdef __cplusplus

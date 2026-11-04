@@ -22,7 +22,9 @@ extern "C" void Diario_Escrever(const char *formato, ...) {
     std::putchar('\n');
     va_end(a);
 }
-extern "C" int IsoInstalar_Limpar(void) {
+extern "C" const char *IsoInstalar_Recusado(void) {return "pzs3us1/00453.bin";}
+int IsoInstalar_Limpar(const char *origem) {
+    (void)origem;
     gLimpas++;
     return gLimpar;
 }

@@ -73,7 +73,9 @@ def compilar(raiz, pasta, fonte=None):
                     "-I" + str(raiz / "port/x360/src/som/teste/xtl"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
                     str(fonte or raiz / "port/x360/src/iso360.c"),
-                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"), "-lpthread", "-o", str(exe)], check=True)
+                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"),
+                    *(str(raiz / "port/x360/conv" / f) for f in
+                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c")), "-lpthread", "-o", str(exe)], check=True)
     return exe
 
 
@@ -200,15 +202,15 @@ int main(void) {
     };
     int i;
     if (wcscmp(ISO_CONV_TITULO, L"Convert ISO") ||
-        wcscmp(ISO_CONV_PERGUNTA, L"Convert your original USA ISO for Xbox 360? It needs 3 GB of free space. Your original will be kept.") ||
+        wcscmp(ISO_CONV_PERGUNTA, L"Convert this BT3 USA based ISO for Xbox 360? Free space must exceed the ISO size, and your original will be kept.") ||
         wcscmp(ISO_CONV_SIM, L"Convert") || wcscmp(ISO_CONV_NAO, L"Cancel") || wcscmp(ISO_CONV_OK, L"OK") ||
         wcscmp(ISO_CONV_SUCESSO, L"ISO ready") ||
         wcscmp(ISO_CONV_PRONTA, L"Conversion complete. The game will restart.") ||
         wcscmp(ISO_CONV_ESPACO_TITULO, L"Not enough space") ||
-        wcscmp(ISO_CONV_ESPACO, L"Free at least 3 GB in the game drive and try again.") ||
+        wcscmp(ISO_CONV_ESPACO, L"Free more space than the ISO size in the game drive and try again.") ||
         wcscmp(ISO_CONV_FALHA_TITULO, L"Conversion failed") ||
-        wcscmp(ISO_CONV_FALHA, L"The ISO could not be converted. Check your original USA disc image and storage, then try again.") ||
-        wcscmp(ISO_CONV_DESTINO, L"Rename your original ISO to bt3.iso and try again. The name bt3-x360.iso is reserved for the converted ISO.") ||
+        wcscmp(ISO_CONV_FALHA, L"This ISO contains unsupported or damaged data. Check bt3xbx.log for the reason.") ||
+        wcscmp(ISO_CONV_DESTINO, L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.") ||
         strcmp(ISO_CONV_AGUARDE, "Please wait. Do not turn off the console.") ||
         sizeof(ISO_CONV_PROGRESSO) / sizeof(ISO_CONV_PROGRESSO[0]) != 5) return 1;
     for (i = 0; i < 5; i++)
@@ -217,14 +219,14 @@ int main(void) {
         Iso_Aviso(i, &titulo, &texto);
         if (wcsstr(texto, L"ambiente.txt") || wcsstr(texto, L"environment.txt") || wcsstr(texto, L"BT3_ISO")) return 1;
         /* A original e a versão não suportada ensinam a conversão no PC e o nome da convertida. */
-        if ((i == 1 || i == 3) && (!wcsstr(texto, L"bt3-x360.iso") || !wcsstr(texto, L"root of the game folder") ||
-                                   !wcsstr(texto, L"convert_iso.py"))) return 1;
+        if ((i == 1 || i == 3) && (!wcsstr(texto, L"all converted files") || !wcsstr(texto, L"root of the game folder") ||
+                                   !wcsstr(texto, L"conversor-bt3"))) return 1;
         /* A ausente e a ilegível (1/11/2026) nunca citam o nome reservado da convertida. */
         if ((i == 2 || i == 4) && wcsstr(texto, L"bt3-x360")) return 1;
     }
     Iso_Aviso(2, &titulo, &texto);
     if (wcscmp(titulo, L"ISO not found") ||
-        wcscmp(texto, L"No ISO in the game folder. Copy your original USA ISO next to default.xex.")) return 1;
+        wcscmp(texto, L"No ISO in the game folder. Copy your source ISO or all converted files next to default.xex.")) return 1;
     Iso_Aviso(4, &titulo, &texto);
     if (wcscmp(titulo, L"Cannot read ISO") ||
         wcscmp(texto, L"The ISO in the game folder is unreadable, incomplete or damaged.")) return 1;
@@ -247,11 +249,11 @@ int main(void) {
                                   ("next to default.xex.\";", "next to default.xex as bt3-x360.iso.\";"),
                                   ("unreadable, incomplete or damaged.", "damaged. Copy bt3-x360.iso again."),
                                   ("ISO conversion required", "Unsupported converted ISO version"),
-                                  ("convert_iso.py", "iso_convertida.py"),
+                                  ("conversor-bt3", "instalador-antigo"),
                                   ('L"Convert ISO"', 'L"Prepare ISO"'),
-                                  ("? It needs 3 GB", "? This takes up to 40 minutes and needs 3 GB"),
-                                  ("The ISO could not be converted.", "The ISO could not be prepared."),
-                                  ("Rename your original ISO to bt3.iso and try again.", "Keep your original as bt3.iso.")]):
+                                  ("Free space must exceed the ISO size,", "It needs 3 GB,"),
+                                  ("This ISO contains unsupported or damaged data.", "The ISO failed."),
+                                  ("Converted files already exist", "Output exists")]):
         if de not in fonte:
             raise ValueError("mutação dos textos: trecho ausente: "+de)
         d = pasta / f"texto{j}"
@@ -291,8 +293,8 @@ def main():
             ("volume ignorado", 'usa = memcmp(pvd + 40, "SLUS_21678", 10) == 0;', 'usa = 1;'),
             ("BOOT2 ignorado", '!cnf_valor(cnf, "BOOT2", "cdrom0:\\\\SLUS_216.78;1")', '0'),
             ("revisão ignorada", '!cnf_valor(cnf, "VER", "1.00")', '0'),
-            ("tamanho ignorado", 'sIsoTam != sVolumeTam', 'sIsoTam < 0'),
-            ("versão dispensada", 'le32(m + 16) != ISO_MARCA_VERSAO', '0'),
+            ("tamanho ignorado", 'sIsoTam < sVolumeTam', 'sIsoTam < 0'),
+            ("versão dispensada", 'le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)', '0'),
             ("nome público ignorado", 'tentar("game:\\\\" ISO_NOME)', 'ISO_AUSENTE'),
             ("marca dispensada", 'marca > 0 ? ISO_OK', 'marca >= 0 ? ISO_OK'),
             ("busca para na primeira", 'while (FindNextFile(h, &d))', 'while (0 && FindNextFile(h, &d))'),

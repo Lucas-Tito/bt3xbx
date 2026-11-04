@@ -62,12 +62,14 @@ typedef struct TesteObjeto {
     LPVOID arg;
 } TesteObjeto;
 static __thread int teste_hw = 2;
-static unsigned teste_leituras, teste_escritas, teste_relidos, teste_duplicados, teste_gravacoes;
-static HANDLE teste_origem = -1, teste_tmp = -1;
+static unsigned long long teste_leituras, teste_escritas, teste_relidos, teste_duplicados;
+static unsigned teste_gravacoes;
+static HANDLE teste_origem = -1, teste_tmp = -1, teste_manifesto = -1;
 static unsigned teste_nfaixas;
 static volatile unsigned teste_pendente[2], teste_sobrepostas;
 static struct {
-    unsigned pos, n;
+    unsigned long long pos;
+    unsigned long long n;
 } teste_faixas[16000];
 static TesteObjeto *objeto(HANDLE h) { return (TesteObjeto *)(intptr_t)h; }
 static HANDLE CreateEvent(void *a, BOOL manual, BOOL sinal, void *b) {
@@ -185,6 +187,8 @@ static HANDLE CreateFile(const char *p, int a, int share, void *x, int modo, int
         if (h >= 0) {
             if (strncmp(p, "game:\\", 6))
                 teste_origem = h;
+            else if (strstr(p,".itmp"))
+                teste_manifesto=h;
             else if (strstr(p, ".tmp"))
                 teste_tmp = h;
         }
@@ -221,20 +225,27 @@ static BOOL ReadFile(HANDLE h, void *p, unsigned n, DWORD *l, void *a) {
     if (h == teste_origem) {
         off_t pos = lseek(h, 0, SEEK_CUR);
         unsigned i;
-        /* Bytes relidos: a passagem só pode repetir os índices do inventário. */
-        for (i = 0; i < teste_nfaixas; i++) {
-            unsigned long long a = (unsigned long long)pos > teste_faixas[i].pos ? (unsigned long long)pos
-                                                                                 : teste_faixas[i].pos;
-            unsigned long long b = (unsigned long long)pos + n < (unsigned long long)teste_faixas[i].pos +
-                                                                     teste_faixas[i].n
-                                       ? (unsigned long long)pos + n
-                                       : (unsigned long long)teste_faixas[i].pos + teste_faixas[i].n;
-            if (a < b)
-                teste_duplicados += (unsigned)(b - a);
+        unsigned primeiro,ultimo;
+        unsigned long long ini=(unsigned long long)pos,fim=ini+n;
+        /* União dos intervalos já lidos: uma terceira leitura de um índice
+           conta seus bytes uma vez, sem somar todas as interseções aos pares. */
+        for(i=0;i<teste_nfaixas;i++) {
+            unsigned long long a=ini>teste_faixas[i].pos?ini:teste_faixas[i].pos;
+            unsigned long long b=fim<teste_faixas[i].pos+teste_faixas[i].n?fim:teste_faixas[i].pos+teste_faixas[i].n;
+            if(a<b)teste_duplicados+=b-a;
         }
-        assert(teste_nfaixas < 16000);
-        teste_faixas[teste_nfaixas].pos = (unsigned)pos;
-        teste_faixas[teste_nfaixas++].n = n;
+        primeiro=0;
+        while(primeiro<teste_nfaixas && teste_faixas[primeiro].pos+teste_faixas[primeiro].n<ini)primeiro++;
+        ultimo=primeiro;
+        while(ultimo<teste_nfaixas && teste_faixas[ultimo].pos<=fim) {
+            if(teste_faixas[ultimo].pos<ini)ini=teste_faixas[ultimo].pos;
+            if(teste_faixas[ultimo].pos+teste_faixas[ultimo].n>fim)fim=teste_faixas[ultimo].pos+teste_faixas[ultimo].n;
+            ultimo++;
+        }
+        assert(teste_nfaixas<16000);
+        memmove(teste_faixas+primeiro+1,teste_faixas+ultimo,(teste_nfaixas-ultimo)*sizeof(teste_faixas[0]));
+        teste_nfaixas=teste_nfaixas-(ultimo-primeiro)+1;
+        teste_faixas[primeiro].pos=ini;teste_faixas[primeiro].n=fim-ini;
         teste_leituras += n;
     } else {
         teste_relidos += n;
@@ -258,9 +269,8 @@ static BOOL WriteFile(HANDLE h, const void *p, unsigned n, DWORD *l, void *a) {
         *l = 0;
         return 1;
     }
-    assert(teste_hw == 1 && ((uintptr_t)p & 127) == 0);
-    teste_escritas += n;
-    teste_gravacoes++;
+    assert((teste_hw==2 && h==teste_manifesto) || (teste_hw == 1 && ((uintptr_t)p & 127) == 0));
+    if(h!=teste_manifesto) {teste_escritas += n;teste_gravacoes++;}
     r = write(h, p, n);
     *l = r < 0 ? 0 : (DWORD)r;
     total += *l;
@@ -278,7 +288,7 @@ static BOOL CloseHandle(HANDLE h) {
         return 1;
     }
     if (h == teste_origem) {
-        printf("E/S: origem=%u escrita=%u relidos=%u duplicados=%u\n", teste_leituras, teste_escritas, teste_relidos,
+        printf("E/S: origem=%llu escrita=%llu relidos=%llu duplicados=%llu\n", teste_leituras, teste_escritas, teste_relidos,
                teste_duplicados);
         printf("pedidos sobrepostos=%u gravações=%u\n", (unsigned)teste_sobrepostas, teste_gravacoes);
         teste_origem = -1;
@@ -309,7 +319,7 @@ static BOOL GetDiskFreeSpaceEx(const char *p, ULARGE_INTEGER *a, ULARGE_INTEGER 
     char buf[1024];
     if (statvfs(caminho(p, buf), &s))
         return 0;
-    a->QuadPart = falha("espaco") ? 3221225471ULL : (unsigned long long)s.f_bavail * s.f_frsize;
+    a->QuadPart = falha("espaco") ? 0ULL : (unsigned long long)s.f_bavail * s.f_frsize;
     b->QuadPart = (unsigned long long)s.f_blocks * s.f_frsize;
     c->QuadPart = a->QuadPart;
     return 1;

@@ -333,3 +333,138 @@ Fontes primárias consultadas em 4/11/2026:
 `python3 port/x360/tools/teste_exfat_sonda.py` compila o examinador C89 real e exige raiz com arquivo de
 5.914.853.376 bytes; cópias com assinatura, tamanho de setor e cluster raiz estragados devem sair com 1.
 Abertura física e disponibilidade das APIs continuam dependendo do XDK e do log do console.
+
+## ISOs modificadas e conversão em partes (4/11/2026)
+
+Implementação no branch `conversor-mods`, ainda dependente da rodada final e do XDK. A identidade de uma origem
+modificada passa por `SLUS_216.78` e `BIN/DBZP.BIN`, com tamanho e SHA256 da USA, pelo volume ISO 9660 e pelos três
+AFS inteiros. O nome do volume pode mudar, como `DBZBT3BANDAI`. As duas ordens dos campos ISO, limites, contagens,
+intervalos e sobreposições das entradas AFS são conferidos, inclusive nos arquivos que serão copiados crus.
+Não basta renomear outra região. A tabela `conv/iso_originais.h` contém só os tamanhos e SHA256 das 3.366 entradas
+com conversor, gerados da ISO do usuário por `gerar_iso_originais.py`.
+
+A classificação usa uma leitura SHA256 antes da passagem, para distinguir também uma modificada com o tamanho e
+layout originais. A passagem calcula novamente o hash e exige a mesma origem antes da publicação. Isso acrescenta
+uma leitura integral ao custo de instalação, além de cerca de 2,7 MB para autenticar os executáveis. A releitura
+integral da saída e a comparação literal dos índices continuam. O prazo antigo de quinze minutos não é mais uma
+promessa: o texto proposto informa que depende do tamanho e do armazenamento.
+
+### A USA conserva todos os bytes
+
+Para a USA exata, a receita é a v4 anterior à tarefa: o selo numérico `iso_receita_usa.h` conserva a identidade da
+receita em `3fc17e59`, compilada com o gcc deste WSL. Não leva conteúdo do jogo. Os campos de fontes e ferramenta
+nessa v4 passam a identificar essa receita histórica, em vez de variar com o programa que a reproduziu. O teste
+recompila o conversor de `9c69c4ba`, reproduz seu selo e usa seu verificador para comparar **todos** os bytes da
+saída nova, incluindo áreas preservadas e selo. A prova não se limita ao hash dos arquivos convertidos.
+
+Uma modificada recebe v5 no offset 80, somente se o setor de sistema inteiro, de 2048 bytes, estiver zerado.
+Esse lugar fica fora dos AFS, sem depender da posição deles. O selo conserva os campos da v4, com tamanho de
+64 bits, SHA256 da origem efetiva, MD5 zerado (não calculado), e `modificada\0` em 144. Os campos em 80 e 112 **dentro
+do selo** identificam os fontes e o `conv_tool` do host dessa build. `iso360.c` aceita v4 e v5 em seus lugares
+respectivos, confere tamanho e procedência e registra a origem no diário. Uma imagem já marcada não é uma nova origem.
+
+### As onze recusas medidas na PT-BR
+
+Conferidos: os executáveis são iguais aos da USA; AFS1 com 63 entradas diferentes, AFS2 com 16.095, e 61 entradas
+alteradas com conversor. O arquivo tem 3.730.440.192 bytes, com 64 KiB depois do volume ISO declarado. Essa cauda é
+preservada, e os limites dos arquivos continuam sendo os do volume declarado.
+
+| Entrada no AFS1 | Constatação | Comportamento |
+|---|---|---|
+| 00005 | fim declarado 0xAB5A0, tamanho 0xAB800, 608 zeros de cauda | converter e marcar a cauda como bytes |
+| 00452 | fim 0x34E680, tamanho 0x34E690, 16 zeros | idem |
+| 00461 | fim 0x36FFC0, tamanho 0x36FFD0, 16 zeros | idem |
+| 00453 | seção de Opções com 27 entradas, esperadas 38 | recusar a ISO, com nome e motivo |
+| 03358 | tabela de duas entradas no lugar de file[0] | recusar |
+| 03359 | idem | recusar |
+| 03368 | idem | recusar |
+| 03369 | idem | recusar |
+| 03370 | idem | recusar |
+| 03377 | idem | recusar |
+| 03383 | idem | recusar |
+
+A tolerância da `Conv_Tabela` é limitada a zeros depois do fim declarado, que o PS2 não usa para delimitar as seções
+(`MPACK_AT`). Um byte não nulo na cauda é erro. Não se alarga uma seção para englobar conteúdo desconhecido.
+
+As oito entradas recusadas contêm o mesmo pacote de 3.023.136 bytes, MD5 `176976160773ea1ff81706025f6b4b0f`.
+O executável USA é o mesmo, mas `Option_Init` (`src/menu/menu_x_c.c`) acessa as seções 30, 34 e 35 a 38; não há uma
+correspondência segura com as 27 presentes. Para personagem, os leitores de modelo, câmera, texto e lábio usam a
+estrutura de file[0], até 0xFC (`formatos/personagem.md`), não um pacote de duas entradas. Converter como bytes ou
+como outro menu apenas adiaria uma falha. Não há prova de que essas oito entradas sejam usadas legitimamente assim
+no PS2. A opção conservadora autorizada na tarefa é recusar a ISO inteira, com remoção do temporário. A caixa mostra
+o nome da entrada recusada, e o diário registra o erro completo. **A PT-BR fornecida ainda não é aceita.**
+
+O controle positivo de desenvolvimento é uma **cópia privada** da PT-BR com essas oito entradas restauradas a partir
+da USA do usuário, sem mudar o tamanho externo da ISO. Não é um reparador do produto, não se distribui e não prova
+a PT-BR intacta. Serve para conferir as outras 53 modificações com conversor, a cópia das vozes, v5, tamanhos
+variáveis e igualdade C/Python/PPC. A prova positiva de menu e luta da PT-BR intacta fica pendente dessa incompatibilidade.
+
+### Partes e programa C para o PC
+
+`iso_partes.c` define o arquivo lógico com tamanho e posições de 64 bits, até 32 partes de `0xFFF00000` bytes
+(4 GiB menos 1 MiB). Nomes FATX curtos: `bt3-x360.000`, `.001` etc. O manifesto `bt3-x360.idx` tem 512 bytes,
+assinatura `BT3X360-PARTES`, versão 1, tamanho total em 24, limite em 32, quantidade em 36 e SHA256 lógico em 40.
+Campos reservados devem ser zero. Não há caminhos fornecidos pelo manifesto nem índice acrescentado no cabeçalho AFS.
+O inventário de conversão fica em memória separada (`IsoImagem`), com posições de 64 bits. O inventário BT3 ainda
+exige os três pacotes conhecidos; novos pacotes e formatos do BT4 exigirão outra tarefa, sem redesenhar a E/S.
+
+`IsoConjunto` serve a leitura do jogo e a escrita dos dois instaladores. Confere todos os tamanhos na abertura e
+atravessa fronteiras numa só leitura lógica. O jogo prefere o manifesto público, depois a ISO única e a busca
+anterior. A thread de áudio tem seu próprio conjunto de handles e trava, como antes.
+
+O instalador conserva a saída única da USA quando ela cabe. Para teste, `BT3_TESTE_PARTE_MIB=128` força partes de
+128 MiB. A saída em partes é criada exclusivamente em `.t00` etc., sincronizada e reaberta para a releitura inteira;
+as partes são renomeadas sem substituição e o manifesto é publicado por último. Colisões preservam o destino.
+Uma queda durante a publicação pode deixar partes finais órfãs: são recusadas na próxima tentativa, sem apagá-las
+como se fossem arquivos temporários de propriedade conhecida. Isso exige liberar os nomes reservados manualmente.
+
+O programa `pc/conversor.c` usa o mesmo núcleo C e as mesmas fontes do `conv_tool`, sem Python em execução.
+Recebe caminhos como argumentos ou os pergunta no terminal. A pasta de destino precisa existir. O programa de PC
+sempre publica o conjunto de partes e o manifesto, inclusive quando só há uma parte.
+
+```sh
+port/x360/tools/construir_conversor_pc.sh
+build/x360/pc/conversor-bt3 /caminho/bt3.iso /pasta/do/pendrive
+port/x360/tools/construir_conversor_pc.sh --windows
+```
+
+Python e gcc do host só são usados na build para preparar a ferramenta de referência e o selo; distribui-se apenas
+o executável C. O cruzador Windows é `x86_64-w64-mingw32-gcc`, pacote Ubuntu `gcc-mingw-w64-x86-64`, ausente neste WSL.
+Compilação Windows, execução Windows, XDK e console não ficam aprovados por uma build nativa Linux.
+
+### Provas reproduzíveis e limites
+
+```sh
+python3 port/x360/tools/teste_iso_partes.py
+python3 port/x360/tools/teste_conversor_mods.py --trabalho ~/convmods/rodada-mods
+flock ~/wsl.lock python3 port/x360/tools/teste_conversor_mods.py --trabalho ~/convmods/rodada-mods --ppc
+```
+
+O primeiro usa imagem esparsa sintética de 5.914.853.376 bytes, lê seis posições, inclusive fronteiras e posições
+acima de 4 GiB, e recusa cinco manifestos adulterados, parte ausente e parte truncada. O segundo confere o censo,
+as onze entradas individualmente, caudas com byte não nulo, recusa integral da PT-BR em C e Python, um controle
+positivo privado, igualdade byte a byte dos instaladores, corrupção numa parte, USA contra a receita histórica e
+USA com partes pequenas. A etapa `--ppc` compila o adaptador real estaticamente para PowerPC, usa qemu e compara todos
+os bytes do controle com a saída Python. A ferramenta do selo continua sendo compilada no host (`HOST_CC`).
+
+`roteiros.sh` aceita `DADOS=/pasta/dados-crus` para as provas de uma modificada, sem escrever na árvore de dados
+compartilhada. O padrão permanece `gamedata`. A PPC usa sempre `SEMMAPA=1`. Um controle privado bem-sucedido não
+substitui a prova exigida com a PT-BR intacta. Tabela da rodada final, comandos, mutantes, hashes e pendências em
+`~/entrega-conversor-mods.md`. Se houver espera longa, o marcador da fila é `~/espera/conversor-mods`.
+
+O leitor exFAT completo continua condicionado ao log da sonda em `~/sonda-exfat-resultado.txt`. A sonda não prova
+leitura de arquivos, FAT fragmentada, GPT ou arquivos grandes no hardware. Não se liga o caminho cru do conversor
+antes de o resultado comprovar abertura e leitura do dispositivo.
+
+O tamanho externo de cada AFS é unsigned de 32 bits no leitor, inclusive acima de 2 GiB; somente suas entradas
+individuais entram na interface `long` do jogo e são limitadas a 2 GiB menos 1. O inventário recusa uma entrada
+individual maior antes de produzir uma convertida que o jogo não poderia abrir. O limite físico das partes
+continua perto de 4 GiB. O manifesto temporário também é sincronizado, reaberto e comparado literalmente antes de
+ser publicado. O arranque limpa os nomes temporários reservados `.tmp`, `.t00` a `.t31` e `.itmp`, sem remover
+partes finais órfãs. No PC, temporários deixados por encerramento forçado exigem limpeza manual na pasta de destino.
+
+A limpeza recebe o caminho da origem e recusa um nome de temporário reservado, inclusive com caixa diferente,
+antes de removê-lo. Isso protege uma ISO apontada explicitamente por `BT3_ISO`, mesmo se o usuário tiver escolhido
+um nome reservado. A interface copia esse caminho antes da thread de limpeza; os ensaios cobrem `.tmp` e `.T31`.
+Os avisos de origem, versão não suportada e ausência agora propõem o programa C `conversor-bt3` e orientam copiar
+**todos** os arquivos produzidos, em vez de ensinar só o nome da ISO única. São textos propostos, ainda sem revisão.

@@ -33,6 +33,9 @@
 #include "diario.h"
 #include "iso360.h"
 #include "conv.h"
+#include "iso_imagem.h"
+#define ISO_ARQUIVOS_SOMENTE_LEITURA
+#include "iso_arquivos360.h"
 #include "f2/blocos.h"
 
 void Port_Abortar(void);
@@ -55,6 +58,8 @@ typedef struct IsoArq {
 
 typedef struct Afs { volatile int lido; __int64 ini; unsigned n; unsigned *tab; } Afs; /* tab: deslocamento e tamanho */
 
+static IsoArquivos sArquivos;
+static IsoConjunto sConjunto,sConjuntoLeitora;
 static HANDLE sIso = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION sTrava;       /* o handle comum (cada ler()) e a carga das tabelas dos AFS */
 /* (F6) o handle da thread de leitura dos fluxos de som: só ela lê por ele (ler() reconhece a thread), com a trava
@@ -86,16 +91,15 @@ unsigned __int64 gPicosIsoBytes, gPicosIsoTiques;
 
 static int ler(__int64 pos, void *buf, unsigned long n) {
     LARGE_INTEGER p, t0 = {0}, t1;
-    DWORD lidos = 0;
     BOOL ok;
     /* a thread de leitura dos fluxos pelo handle dela; as outras pelo comum */
     int propria = sTemLeitora && GetCurrentThreadId() == sLeitora;
-    HANDLE h = propria ? sIsoLeitora : sIso;
+    IsoConjunto *conjunto=propria?&sConjuntoLeitora:&sConjunto;
     CRITICAL_SECTION *trava = propria ? &sTravaLeitora : &sTrava;
     p.QuadPart = pos;
     if (gX360Log) QueryPerformanceCounter(&t0);
     EnterCriticalSection(trava);
-    ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
+    ok = IsoConjunto_Ler(conjunto,(conv_u64)p.QuadPart,buf,(unsigned)n);
     LeaveCriticalSection(trava);
     if (gX360Log) {
         QueryPerformanceCounter(&t1);
@@ -103,7 +107,7 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
         gPicosIsoBytes += n;
         gPicosIsoTiques += (unsigned __int64)(t1.QuadPart - t0.QuadPart);
     }
-    return ok && lidos == n;
+    return ok;
 }
 
 static unsigned le32(const unsigned char *p) {
@@ -120,41 +124,48 @@ static void hexa(const unsigned char *p, unsigned n, char *s) {
     s[n * 2] = '\0';
 }
 
-/* A marca da ISO convertida no PC (decisão 23, docs/x360/formatos/iso-convertida.md): 512 bytes em 0x3DF400 que
-   começam por "BT3X360-ISO" e cinco zeros. A versão 3 exige também as duas transições de cenário convertidas. */
+/* USA: selo v4 histórico no AFS0. Modificada: selo v5 no setor de sistema, offset 80.
+   Ambos têm tamanho de 64 bits e procedência; versões e posições não se confundem. */
 static int tem_marca(const char *caminho) {
     static unsigned char m[MARCA_TAM];
     static char md5[33], fontes[65], exe[65];
-    unsigned i, zeros = 0;
+    unsigned i, zeros = 0, zeros_antes=0, marca_pos=MARCA_POS;
+    int modificada=0;
     if (!ler(MARCA_POS, m, MARCA_TAM)) {
         Diario_Escrever("iso: %s: a leitura da marca em 0x%X falhou (imagem menor que o esperado?)", caminho, MARCA_POS);
         return -1;
     }
-    if (memcmp(m, "BT3X360-ISO\0\0\0\0\0", 16) != 0) {
-        for (i = 0; i < MARCA_TAM; i++) {
-            zeros += m[i] == 0;
+    if (memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+        for(i=0;i<MARCA_TAM;i++)zeros_antes+=m[i]==0;
+        marca_pos=IM_MARCA_MOD;
+        if(!ler(marca_pos,m,MARCA_TAM))return -1;
+        if(memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+            for(i=0;i<MARCA_TAM;i++)zeros+=m[i]==0;
+            return zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)?0:-1;
         }
-        Diario_Escrever("iso: %s sem a marca da ISO convertida em 0x%X (%s): recusada", caminho, MARCA_POS,
-                        zeros == MARCA_TAM ? "a região está zerada, como na ISO original" : "bytes desconhecidos");
-        return zeros == MARCA_TAM ? 0 : -1;
     }
-    if (le32(m + 16) != ISO_MARCA_VERSAO) {
+    modificada=marca_pos==IM_MARCA_MOD;
+    if (le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)) {
         Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16), ISO_MARCA_VERSAO);
         return -2;
     }
-    if (le32(m + 20) != MARCA_TAM || le32(m + 24) != 3020816384U || le32(m + 28) != 0) return -1;
+    if (le32(m+20)!=MARCA_TAM ||
+        ((conv_u64)le32(m+24)|((conv_u64)le32(m+28)<<32))!=(conv_u64)sIsoTam ||
+        (modificada && memcmp(m+144,"modificada\0",11)) ||
+        (!modificada && sIsoTam!=3020816384U))return -1;
+    Diario_Escrever("iso: origem %s",modificada?"modificada":"USA original");
     hexa(m + 32, 16, md5);
     hexa(m + 80, 32, fontes);
     hexa(m + 112, 32, exe);
     Diario_Escrever("iso: marca da ISO convertida em 0x%X: versão %u, marca de %u bytes, origem de %.0f bytes com MD5 "
-                    "%s; fontes dos conversores %s; conv_tool %s", MARCA_POS, le32(m + 16), le32(m + 20),
+                    "%s; fontes dos conversores %s; conv_tool %s", marca_pos, le32(m + 16), le32(m + 20),
                     (double)le32(m + 24) + (double)le32(m + 28) * 4294967296.0, md5, fontes, exe);
     return 1;
 }
 
 static Afs *afs(int n);
 
-static int achar(const char *caminho, __int64 *ini, long *tam);
+static int achar(const char *caminho, __int64 *ini, unsigned *tam);
 
 static unsigned be32(const unsigned char *p) {
     return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | (unsigned)p[3];
@@ -218,24 +229,26 @@ static int cnf_valor(const char *cnf, const char *chave, const char *valor) {
 
 /* A identificação vem antes da marca, que só faz sentido no layout da USA conhecida. Não calcula hashes no 360:
    a autenticação integral da original continua no instalador do PC (decisão 23). */
+static int imagem_ler(void *ctx,int qual,conv_u64 p,void *b,unsigned n) {
+    (void)ctx;(void)qual;return ler((__int64)p,b,n);
+}
 static int identificar(void) {
     unsigned char pvd[SETOR];
     char cnf[1025];
     __int64 ini;
-    long tam;
+    unsigned tam;
     unsigned setores, i;
     int r, usa;
-    LARGE_INTEGER tamanho;
-    if (!GetFileSizeEx(sIso, &tamanho) || tamanho.QuadPart < 17 * SETOR) {
+    if (sConjunto.partes.total < 17 * SETOR) {
         return ISO_ILEGIVEL;
     }
-    sIsoTam = tamanho.QuadPart;
+    sIsoTam = (__int64)sConjunto.partes.total;
     if (!ler(16 * SETOR, pvd, SETOR) || memcmp(pvd, "\1CD001\1", 7) != 0) {
         return ISO_ILEGIVEL;
     }
     setores = le32(pvd + 80);
     sVolumeTam = (__int64)setores * SETOR;
-    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam != sVolumeTam ||
+    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam < sVolumeTam ||
         pvd[128] != 0 || pvd[129] != 8 || pvd[130] != 8 || pvd[131] != 0 ||
         !registro_valido(pvd + 156, 34) || (pvd[181] & 2) == 0) {
         return ISO_ILEGIVEL;
@@ -258,10 +271,20 @@ static int identificar(void) {
     }
     cnf[tam] = '\0';
     Diario_Escrever("iso: volume %.32s, %u setores; SYSTEM.CNF: %s", pvd + 40, setores, cnf);
-    if (!usa || sVolumeTam != (__int64)3020816384u ||
+    if (
         !cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_216.78;1") ||
         !cnf_valor(cnf, "VER", "1.00") || !cnf_valor(cnf, "VMODE", "NTSC")) {
         return ISO_NAO_SUPORTADA;
+    }
+    if (!usa || sIsoTam!=3020816384U) {
+        IsoImagem im;
+        char erro[240];
+        int ok;
+        memset(&im,0,sizeof(im));im.ler=imagem_ler;im.tamanho=(conv_u64)sIsoTam;im.convertida=1;
+        im.entradas=(ImEntrada *)malloc(IM_MAX_ENTRADAS*sizeof(ImEntrada));
+        if(!im.entradas)return ISO_ILEGIVEL;
+        ok=IsoImagem_Inventariar(&im,erro,sizeof(erro));free(im.entradas);
+        if(!ok){Diario_Escrever("iso: %s",erro);return ISO_NAO_SUPORTADA;}
     }
     return ISO_OK;
 }
@@ -269,12 +292,13 @@ static int identificar(void) {
 static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
-    sIso = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (sIso == INVALID_HANDLE_VALUE) {
+    ia_iniciar(&sArquivos,NULL);
+    if (!IsoConjunto_Abrir(&sConjunto,&sArquivos,caminho)) {
         erro = GetLastError();
         Diario_Escrever("iso: não abriu %s (erro %u)", caminho, (unsigned)erro);
         return erro == ERROR_FILE_NOT_FOUND || erro == ERROR_PATH_NOT_FOUND ? ISO_AUSENTE : ISO_ILEGIVEL;
     }
+    sIso=(HANDLE)sConjunto.h[0];
     motivo = identificar();
     if (motivo == ISO_OK) {
         marca = tem_marca(caminho);
@@ -283,7 +307,7 @@ static int tentar(const char *caminho) {
     }
     Diario_Escrever("iso: %s: identificação e marca, resultado %d", caminho, motivo);
     if (motivo != ISO_OK) {
-        CloseHandle(sIso);
+        IsoConjunto_Fechar(&sConjunto);
         sIso = INVALID_HANDLE_VALUE;
     }
     return motivo;
@@ -311,6 +335,9 @@ void Iso_Iniciar(void) {
         strncpy(caminho, escolhido, sizeof(caminho) - 1);
     } else {
         /* Nome público preferido, mesmo com outras imagens na pasta. */
+        sRecusada=tentar("game:\\" IP_MANIFESTO);
+        strcpy(sNomeIso,"game:\\" IP_MANIFESTO);
+        if(sRecusada==ISO_OK)goto carregar;
         sRecusada = tentar("game:\\" ISO_NOME);
         strcpy(sNomeIso, "game:\\" ISO_NOME);
         if (sRecusada == ISO_OK) goto carregar;
@@ -346,11 +373,9 @@ carregar:
         afs(i);
     }
     Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
-    sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (sIsoLeitora == INVALID_HANDLE_VALUE) {
-        Diario_Escrever("iso: o segundo handle (o da leitura dos fluxos de som) não abriu (erro %u): ela lê pelo comum",
-                        (unsigned)GetLastError());
-    }
+    if(IsoConjunto_Abrir(&sConjuntoLeitora,&sArquivos,sNomeIso))
+        sIsoLeitora=(HANDLE)sConjuntoLeitora.h[0];
+    else Diario_Escrever("iso: o segundo conjunto não abriu; fluxos usam a trava comum");
 }
 
 /* (F6) Chamada pela thread de leitura dos fluxos de som (som/fluxo.c) ao começar: daí em diante o que ela lê da ISO vai
@@ -404,7 +429,7 @@ static int mesmo_nome(const char *a, size_t na, const unsigned char *b, unsigned
 }
 
 /* "DATA/PZS3US1.AFS" -> posição e tamanho na ISO; 0 se não há, -1 se ilegível. Registros não cruzam setores. */
-static int achar(const char *caminho, __int64 *ini, long *tam) {
+static int achar(const char *caminho, __int64 *ini, unsigned *tam) {
     unsigned lba = sRaizLba, dirTam = sRaizTam;
     unsigned char setor[SETOR];
     const char *p = caminho;
@@ -454,11 +479,8 @@ static int achar(const char *caminho, __int64 *ini, long *tam) {
             return 0;
         }
         if (ultimo) {
-            if (dirTam > 0x7FFFFFFFu) {
-                return 0; /* tamanho em long de 32 bits: nenhum arquivo do disco passa disso (os AFS se leem por entrada) */
-            }
             *ini = (__int64)lba * SETOR;
-            *tam = (long)dirTam;
+            *tam = dirTam;
             return 1;
         }
         p = fim + 1;
@@ -477,7 +499,7 @@ static Afs *afs(int n) {
     unsigned *tab = NULL;
     unsigned i, cont = 0;
     __int64 ini = 0;
-    long tam;
+    unsigned tam;
     if (a->lido) { /* já lida: sem trava */
         __lwsync(); /* a tabela gravada antes do `lido` */
         return a->tab != NULL ? a : NULL;
@@ -589,7 +611,7 @@ int Iso_FilmeEspera(double *ms, unsigned *esperas) {
    ISO_SEM se não há ISO (aí o chamador abre o arquivo de verdade). */
 void *Iso_Abrir(const char *rel) {
     __int64 ini;
-    long tam;
+    unsigned tam;
     int part, ent;
     char resto[8];
     IsoArq *r;
@@ -614,11 +636,14 @@ void *Iso_Abrir(const char *rel) {
             return NULL;
         }
         ini = a->ini + a->tab[ent * 2];
-        tam = (long)a->tab[ent * 2 + 1];
+        tam = a->tab[ent * 2 + 1];
     } else {
         return (void *)-1; /* sob a raiz mas não do disco (fases, músicas de fora): o arquivo de verdade */
     }
-    r = novo(ini, tam);
+    if(tam>0x7fffffffU) {
+        Diario_Escrever("iso: entrada individual acima de 2 GiB: %s",rel);return NULL;
+    }
+    r = novo(ini, (long)tam);
     if (r == NULL) {
         return NULL;
     }

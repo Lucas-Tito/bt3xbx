@@ -23,9 +23,10 @@ conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, con
             Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo", (unsigned long)i, (unsigned long)ent[i]);
         }
     }
-    if (!c->erro && ent[n + 1] != tam) {
-        Conv_Erro(c, "Conv_Tabela: fim 0x%lX, arquivo 0x%lX", (unsigned long)ent[n + 1], (unsigned long)tam);
-    }
+    /* O leitor PS2 usa os deslocamentos, não o tamanho externo do AFS. Alguns
+       mods arredondam esse tamanho. Só zeros depois do fim declarado são seguros. */
+    if (!c->erro && ent[n + 1] < tam)
+        Conv_Zeros(c, base + ent[n + 1], base + tam, "cauda depois da tabela");
     ini = ent[1];
     if (!c->erro && ini < (n + 2) * 4) {
         Conv_Erro(c, "Conv_Tabela: entrada 1 em 0x%lX, dentro da tabela", (unsigned long)ini);
