@@ -3272,3 +3272,19 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   devolve sempre 0: esperar uma rodada com `until ... && echo PRONTO | grep -q PRONTO`, e um marcador novo por rodada
   (o `FIM` antigo no mesmo arquivo encerra a espera na hora). A primeira compilação do `headless.py` numa árvore nova
   falhou duas vezes com "unable to rename temporary" nos objetos; repetir a compilação completa passou.
+
+### A origem de uma leitura pendente no rastreio (BT4 base, 04/11/2026)
+
+O anel de leituras da x86r adia a decisão entre cópia e uso. A origem de um uso
+precisa ser guardada no instante da leitura: quando a entrada sai do anel, o mesmo
+endereço da pilha pode conter outro arquivo. A referência anterior ao merge da
+v0.1.37 acusou assim `00460.bin@0x1AF200#bpe`, posição `0xA95E2`, como número de
+quatro bytes em três roteiros de História. O leitor indicado era o `v1` de
+`FlashDraw_PutSprite`, mas a origem só aparecia ao retirar a leitura, após a
+reutilização da pilha. As execuções e as imagens x86/PPC continuavam iguais.
+
+`rastreio.c` guarda agora a origem junto da leitura. `teste_rastreio.py --mutantes`
+confere a memória mantida, substituída e sem origem, e exige a recusa das cópias
+que voltam a consultar a origem atual ou a perdem. O conversor e suas regras de
+largura permanecem os mesmos. Refazer o rastreio antes de julgar o mapa; não
+transformar esse falso vínculo numa exceção por endereço do pacote.
