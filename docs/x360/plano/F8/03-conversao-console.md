@@ -306,3 +306,30 @@ desenha a pergunta e as caixas de sucesso, falha, espaço e destino na tela de t
 `iso_tela_desenho.h`) e lê o XInput das quatro portas a cada quadro: esquerda e direita trocam o botão, A confirma, B
 cancela, e um botão só vale depois de visto solto (um A já apertado ao abrir nunca confirma). Cancel abre selecionado.
 A caixa de ISO recusada da `main360.cpp` continua do sistema. A prova mora em `teste_iso_tela.py` e `prova_tela.py`.
+
+## Sonda USB exFAT somente leitura (4/11/2026)
+
+`BT3_SONDA_EXFAT=1` no `environment.txt`, junto de `BT3_LOG=1`, liga a sonda antes de abrir a ISO.
+Desligada por padrão. Tenta `\Device\Mass0`, `Mass1` e `Mass2`, sem criar links, montar, formatar ou escrever.
+Resolve no kernel `NtOpenFile` (ordinal DF), `NtReadFile` (F0) e `NtClose` (CF). Pede apenas
+FILE_READ_DATA e SYNCHRONIZE, abre existente com E/S síncrona e usa buffer alinhado a 4096.
+O diário mostra o nome de objeto, NTSTATUS da abertura/leitura/fechamento, status da E/S e bytes efetivos.
+
+A sonda lê o setor zero e reconhece exFAT direto ou a primeira partição MBR tipo 07, registra o boot,
+tamanho de setor e cluster, e percorre a raiz pela FAT listando nomes UTF-16 em UTF-8 e tamanhos de 64 bits
+(divididos em alto:baixo hexadecimal). Limite de 4096 clusters de raiz, com recusa explícita ao exceder.
+Não é ainda leitor de arquivos nem suporte a GPT. Falha ou ausência não impede o fluxo normal do jogo.
+
+Fontes primárias consultadas em 4/11/2026:
+
+- [Xenia, ABI de NtOpenFile e NtReadFile](https://github.com/xenia-project/xenia/blob/master/src/xenia/kernel/xboxkrnl/xboxkrnl_io.cc):
+  cinco argumentos em NtOpenFile, oito em NtReadFile; não copiar o protótipo NT desktop de seis argumentos.
+- [Xenia, estruturas do kernel](https://github.com/xenia-project/xenia/blob/master/src/xenia/xbox.h):
+  OBJECT_ATTRIBUTES com raiz, ponteiro ANSI e atributos; IO_STATUS_BLOCK com dois u32.
+- [Xenia, ordinais](https://github.com/xenia-project/xenia/blob/master/src/xenia/kernel/xboxkrnl/xboxkrnl_table.inc).
+- [Aurora, objetos usados no lançamento](https://github.com/jrobiche/xbox360-aurora-developer-documentation/blob/main/docs/nova-0.7b.2r1622/post_title_launch.md):
+  Mass0..2 são os objetos usados para USB. Isso não prova que aceitem setores crus sem partição reconhecida.
+
+`python3 port/x360/tools/teste_exfat_sonda.py` compila o examinador C89 real e exige raiz com arquivo de
+5.914.853.376 bytes; cópias com assinatura, tamanho de setor e cluster raiz estragados devem sair com 1.
+Abertura física e disponibilidade das APIs continuam dependendo do XDK e do log do console.

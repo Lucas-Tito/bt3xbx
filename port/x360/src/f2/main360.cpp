@@ -39,6 +39,7 @@ void *Port_X360Reserve(unsigned addr, unsigned size);
 void Port_Sair(int codigo);
 int MpegMede_Rodar(void);                   /* mpeg_mede.c (F6, etapa 6): 0 sem BT3_MPEG_MEDE */
 void Port_Abortar(void);
+void Exfat_Sonda(void);
 void Ambiente_Carregar(const char *caminho); /* posix360.c */
 void Estado_Resumo(void);                  /* estado360.c */
 void Port_X360FecharSaida(void);           /* posix360.c */
@@ -369,6 +370,7 @@ void __cdecl main() {
                     (unsigned)(size_t)&local);
     QuedaTeste_Configurar(getenv("BT3_QUEDA_TESTE"), getenv("BT3_QUEDA_TESTE_THREAD"));
     Blocos_Iniciar360();
+    Exfat_Sonda();
     Iso_Iniciar(); /* antes de qualquer thread: a ISO e a trava dela */
     motivo = Iso_Recusada();
     recusada = motivo != 0;
