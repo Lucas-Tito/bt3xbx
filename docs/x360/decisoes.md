@@ -960,3 +960,7 @@ não vagas do elenco. O leitor real devolve um ponteiro ao fim de cada um ao ped
 o comportamento do PS2 nem cumpre o pedido de aceitação. A recusa continua no código enquanto essa divergência
 estiver sem solução; não constitui aprovação de novo escopo pelo Lucas. Evidências e limites em
 [F8/03, investigação da PT-BR intacta](plano/F8/03-conversao-console.md#investigação-da-pt-br-intacta-tarefa-conversor-ptbr-4112026).
+
+Julgamento da rodada final: Opções reprovada na x86 crua; instaladores host e PPC recusam 00453 com saída 4.
+O Duelo passa, com nove imagens iguais, sem ler as oito entradas em questão. Isso fecha a investigação registrada,
+mas mantém pendente o aceite pedido; o resultado global do serviço não aprova a PT-BR.

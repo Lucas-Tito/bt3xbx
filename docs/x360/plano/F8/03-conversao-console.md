@@ -562,3 +562,31 @@ Não se publicou uma ISO reparada com dados da USA como se fosse a PT-BR intacta
 explicar a divergência entre a imagem fornecida e a execução funcional esperada: confirmar Opções nessa revisão
 no PS2, obter uma revisão que funcione ou demonstrar um caminho do PS2 ausente no port. O relatório externo
 `~/entrega-conversor-ptbr.md` registra comandos, resultados, negativos e tudo que ainda não foi provado.
+
+#### Julgamento da rodada final da investigação (4/11/2026)
+
+A rodada `~/convmods/ptbr-final` terminou no commit `2dc4f922`, sem diferença fora de commit, nas três builds.
+O serviço terminou com sucesso; o `resultado=0` do invólucro significa investigação encerrada, **não aceite da
+PT-BR**. A tabela por etapa registra duas recusas de instalação e a reprovação de Opções:
+
+| Ensaio | Saída | Resultado julgado |
+|---|---:|---|
+| Builds x86, x86r e PPC | 0 | 398, 399 e 425 objetos; PPC com 1.965 estruturas iguais |
+| Objetos x86 sem depuração | 0 | 399 comparados; só `x360_passos.o` difere; `.text` idêntica à base |
+| Sonda USA / PT-BR | 0 / 0 | sete ponteiros internos / sete ao fim; saída da sonda não aprova os dados |
+| Instalador real no host / qemu | 4 / 4 | ambos recusam 00453 com 27 seções; destinos vazios após limpeza |
+| `SEMMAPA=1 IMG=1 roteiros.sh duelo` | 0 | 39 linhas, 46 leituras, 122 quadros de luta e 9 imagens iguais |
+| `SEMMAPA=1 roteiros.sh opcoes` | 1 | duas x86 saem com 139; gdb confirma SIGSEGV em `Res_RelocateOffsets` |
+| `save_mc.sh` | 0 | regressão USA: 35 casos por arquitetura, gravação e recuperação conferidas |
+
+O Duelo passou com os dados privados intactos e conversão dos recursos para a PPC, mas **não leu nenhuma das
+oito entradas** desta tarefa, conforme `duelo/lidos.txt`. Não prova o uso nem a ausência de uso dos sete modelos
+nas demais técnicas. Em Opções, o rastreio não foi descarregado após o sinal; o roteiro acusou essa ausência e
+parou antes da PPC. Não existe resultado PPC de Opções nessa rodada. `save_mc.sh` usa a USA padrão, sem a
+variável privada `DADOS`; não é prova de save da PT-BR. Os saves do Duelo PT-BR foram comparados pelo próprio roteiro.
+
+SHA1 medido da `.text` x86: `94fe2737c0b9f6663ca659685be77a7cd1d36659`. O comparador recusou uma cópia de objeto
+adulterada. Mantêm-se os negativos anteriores de contagem e deslocamento, sem novo verificador de aceite.
+O fechamento acrescenta somente este julgamento e a atualização da decisão; não altera a conversão nem declara
+cumpridos os critérios positivos da tarefa. Sem novo emulador armado enquanto a divergência da origem permanece
+sem explicação. O relatório externo conserva a tabela completa, tempos, comandos e próximos passos.
