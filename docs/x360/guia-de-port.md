@@ -3332,3 +3332,9 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - O núcleo e o PC aceitam posições de 64 bits, mas o adaptador do console recebe origem em arquivo único FATX.
   Recusar tamanho acima de 0xFFFFFFFF antes da pré-conferência, com orientação para converter no PC e levar partes.
   O teste precisa exercer esse ramo no host, cujo sistema de arquivos permite abrir a Latino inteira.
+
+- `IC_TAMANHO` já é a constante histórica do tamanho da USA. O novo retorno do adaptador chama-se
+  `IC_ORIGEM_GRANDE`, sem reutilizar o nome da macro; a primeira compilação da PPC acusou essa colisão.
+- Ao sabotar a contagem de um pacote, conservar um fim de tabela coerente se a intenção é alcançar a guarda de
+  contagem: trocar 23 por 22 sozinho fez a validação da cauda acusar primeiro os últimos avisos. O negativo final
+  também move o novo sentinela para o fim da cópia e exige a mensagem de contagem 22.

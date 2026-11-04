@@ -645,3 +645,23 @@ a falha genérica em seu lugar reprova em execução.
 A execução crua das duas imagens e o adaptador PPC foram separados da investigação nativa para respeitar
 `~/vez.sh`. Os resultados ainda precisam ser julgados antes da aprovação. A rodada oficial, a igualdade da USA,
 a PPC, as imagens, o som e os saves não podem ser substituídos por este censo.
+
+### Conferência nativa antes da rodada do emulador
+
+Fontes de conversão do commit `d5103aa4`, sem outra alteração de produto após os ensaios. O segundo censo
+confirmou 3.281 aceitos e 85 recusados na Latino; a BR conserva 3.210 aceitos e 156 recusados. Os detalhes
+iniciais do TSV continuam identificando a recusa 00004 como resolvida.
+
+A USA produzida pelo programa C anterior e pelo novo foi comparada por `cmp`: manifesto e todos os bytes da
+parte única iguais. SHA256 da ISO lógica: `99f06e6b773785041438ce3f30fe3ee252ee327f233b70fec126242dad325384`,
+o mesmo da receita histórica. `iso360.c` real leu o manifesto: 68.611 arquivos iguais, zero diferentes ou
+faltando. Linux e Windows cruzado compilaram com `-Werror`; a execução Windows continua sem prova.
+Registros em `~/convmods/dublagens-inicio/usa.log` e `~/convmods/dublagens-usa/`.
+
+O ensaio completo de limites e avisos multilíngues terminou com saída 0 em
+`~/convmods/dublagens-inicio/limites-r2.log`. O teste de tela também terminou com saída 0, incluindo o mutante
+que encaminha a mensagem genérica no lugar da orientação de tamanho. Não são provas de navegação das ISOs.
+
+A comparação inicial conferiu 399 objetos por `objcopy --strip-debug` e `cmp`, permitindo só
+`obj/x360_passos.o`. A seção `.text` manteve SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659`.
+A rodada do serviço recompila os três alvos e repete essa conferência no commit final.
