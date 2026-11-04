@@ -952,3 +952,11 @@ Aplicação da tarefa `conversor-mods`, com a opção conservadora nela autoriza
 Detalhes e critérios em [F8/03](plano/F8/03-conversao-console.md). Os novos textos ingleses em `iso_avisos.h` são
 propostas em uso, a revisar pelo Lucas; não bloqueiam o desenvolvimento. A rodada WSL foi aprovada e a compilação
 cruzada Windows passou; execução Windows, XDK e console continuam provas separadas da simulação Linux.
+
+Atualização pela tarefa `conversor-ptbr` (4/11/2026): Lucas pediu superar as oito recusas mediante prova da PT-BR
+intacta, substituindo o encerramento conservador da tarefa anterior. A investigação encontrou queda na x86 crua
+antes da conversão, durante `Option_Init`, e corrigiu a identificação dos sete arquivos finais: são modelos extras,
+não vagas do elenco. O leitor real devolve um ponteiro ao fim de cada um ao pedir o modelo. Isso ainda não explica
+o comportamento do PS2 nem cumpre o pedido de aceitação. A recusa continua no código enquanto essa divergência
+estiver sem solução; não constitui aprovação de novo escopo pelo Lucas. Evidências e limites em
+[F8/03, investigação da PT-BR intacta](plano/F8/03-conversao-console.md#investigação-da-pt-br-intacta-tarefa-conversor-ptbr-4112026).

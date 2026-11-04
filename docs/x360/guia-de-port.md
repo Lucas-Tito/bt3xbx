@@ -3280,7 +3280,7 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   primeira tentativa antes de alcançar os formatos. Isso não autoriza referências de arquivo fora do volume.
 - Oito erros de conversão da PT-BR eram cópias do mesmo pacote, não oito variantes dos formatos esperados:
   MD5 `176976160773ea1ff81706025f6b4b0f`, 3.023.136 bytes. Conferir igualdade dos conteúdos e os leitores antes de
-  relaxar contagens. O código USA acessa seções que faltam nas Opções e nos modelos; a recusa é a opção segura.
+  relaxar contagens. A investigação posterior com os leitores reais está em "PT-BR intacta: conferir a premissa antes da conversão", abaixo.
 - O primeiro ensaio de partes achou a assinatura truncada por um `memcpy` com 13 em vez de 14 bytes. O teste deve
   abrir o manifesto que o próprio produtor gravou, além de testar planejamento e arquivos individuais.
 - Depois da pré-conferência integral, contar interseções de cada leitura contra todas as anteriores superconta
@@ -3300,3 +3300,20 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   aceita `DADOS` como os roteiros: referências privadas cruas, convertidas pelo próprio ensaio e comparadas
   com a ISO única e o conjunto em partes. Conferir também que byte de conteúdo e marca adulterados em cópias
   fazem o ensaio falhar. O controle com entradas restauradas nunca prova aceitação da PT-BR intacta.
+
+### PT-BR intacta: conferir a premissa antes da conversão (4/11/2026)
+
+- `7z` escolhe o UDF da PT-BR, cujos nomes são minúsculos ou mistos. O comando de extração do port, com filtros
+  `DATA BIN SLUS_216.78`, terminou com sucesso sem extrair arquivo algum. Para investigar essa imagem, extrair
+  as regiões do `convert_iso.inventario` (ISO9660 e AFS), conservando os nomes do port; conferir o número de
+  arquivos e os dois executáveis. O SHA256 do AFS1 extraído pelo UDF e lido pelo ISO9660 foi idêntico, portanto
+  a falha em Opções não veio da escolha do sistema de arquivos. Não alterar os dados compartilhados.
+- Uma linha `tela 62` só confirma a troca do modo. `Option_Init` ainda não terminou. A PT-BR crua chegou a essa
+  linha e caiu em `Res_RelocateOffsets`, chamado pelo `OPT_RES(14)`. Exigir o fim do roteiro e a inicialização
+  concluída antes de dizer que o menu abriu. A x86 instrumentada repetiu a queda. Para guardar seu rastreio,
+  o gdb chamou `exit(139)` depois do sinal, acionando o `atexit`; isso é diagnóstico de falha, nunca aprovação.
+- 03358..03383 ficam depois das 161 vagas do elenco. Nessa faixa, a tabela do conversor se refere a modelos
+  extras de golpes e a atores de Shenlong. Calcular o id por `índice + 1`, depois usar `BTL_FILE_OBJECT` no
+  `BtlLoad_StepObject`, em vez de tentar escolher supostos personagens 193..196 na seleção. A sonda
+  `sondar_tabela_modelo.gdb` chama o `BObjFile_GetEntry` real, sem criar objetos: nos sete arquivos da PT-BR,
+  a entrada 3 aponta exatamente ao fim do arquivo. A sonda não prova a alcançabilidade de cada golpe.

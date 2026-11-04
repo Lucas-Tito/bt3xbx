@@ -477,3 +477,88 @@ antes de removê-lo. Isso protege uma ISO apontada explicitamente por `BT3_ISO`,
 um nome reservado. A interface copia esse caminho antes da thread de limpeza; os ensaios cobrem `.tmp` e `.T31`.
 Os avisos de origem, versão não suportada e ausência agora propõem o programa C `conversor-bt3` e orientam copiar
 **todos** os arquivos produzidos, em vez de ensinar só o nome da ISO única. São textos propostos, ainda sem revisão.
+
+### Investigação da PT-BR intacta, tarefa conversor-ptbr (4/11/2026)
+
+O pedido seguinte revogou a escolha de simplesmente encerrar na recusa: o objetivo passou a ser aceitar a PT-BR
+inteira, depois de demonstrar como o PS2 a lê. A execução da imagem fornecida encontrou um bloqueio anterior à
+conversão: **a x86 com os dados crus cai ao inicializar Opções**. O mesmo acontece na x86 com rastreio. Não há
+comportamento funcional dessa tela já demonstrado para reproduzir no 360. A tarefa continua sem cumprir o aceite;
+não se deve interpretar esta investigação como entrega da conversão solicitada.
+
+`ptbr.iso` tem 3.730.440.192 bytes. Seus dois executáveis foram relidos e comparados com os dados USA: iguais,
+SHA256 `811188ba9b416500d921cd4d9514df0cbf42f3a41a99cf5aac5a3da37171bf99` (SLUS) e
+`30f61f9c78c3859e5dd4fcfd8df6753b0f2d2c64beb924b92da5b2eaaa5e09cc` (DBZP). A extração pelo inventário ISO9660
+produziu 68.630 arquivos em `~/convmods/ptbr-dados`, fora do repositório, sem substituir entradas. O SHA256 de
+todo o AFS1 coincide entre UDF (`7z x -so ... data/pzs3us1.afs`) e ISO9660:
+`bc3abc07a3e9b078bda1ce37f015dbf8078b217004a7666e58e7a155cd5adc69`. Não é uma seleção errada entre duas cópias do AFS.
+
+#### O leitor de Opções
+
+`Progress_Init` (`src/battle/view_a_e.c`) põe 0x1C1 no campo +4 (`baseFile` na visão dos menus).
+`OptMode_Main` (`menu_x_b.c`) lê `baseFile + 5`, id 454. `File_OpenById` subtrai 1, portanto abre 00453.
+`Option_Run(1)` chama `Option_Init(1)`, que descomprime a seção 1 com `Sprite_Unpack`. `MPACK_AT` lê índices fixos
+u32, sem consultar a contagem. O arquivo externo da PT-BR tem duas entradas; a tela descomprimida tem 27.
+
+`Option_Init` pede texturas nas seções 1..6, 9..30 e 34; Flash na 8; mensagens, ícones, texto e diálogo em
+31..33, 35..38. A 37 fornece a contagem e os ids de música, também u32/s32. Não existe ramo baseado em 27 que
+pule essas solicitações. Na execução crua, a função já cai no `OPT_RES(14)` (linha 114), dentro da faixa declarada:
+`Res_RelocateOffsets` recebeu conteúdo que começa como Flash, não um `TexFile`, e caiu ao ler `TexEntry.pixOfs`.
+Logo, o problema também é de formato das seções presentes. Trocar apenas a contagem esperada não o resolve.
+
+O rastro chegou a `tela 62`, vblank 2988, quadro 2982, e registrou a leitura de 00453; não chegou ao fim de
+`Option_Init` nem ao fim do roteiro. A x86r repetiu a queda na mesma chamada e conservou o rastreio, por saída
+forçada pelo depurador depois do sinal. Os 27 índices declarados não demonstram 27 páginas de Opções usáveis.
+Não se provou a mesma queda no PS2: seu resultado pode depender da memória e do caminho executado. A afirmação
+de que o mod é jogado no PS2 não prova essa tela específica. Falta conferir a mesma revisão da ISO nesse caminho.
+
+#### Os sete modelos extras
+
+Correção da descrição anterior: esses sete arquivos **não são vagas de personagens selecionáveis**. As 161 vagas
+acabam antes dessa faixa. `sFaixas` em `conv.c` a associa a modelos extras de golpes e a atores de Shenlong.
+`BtlLoad_StepObject` (`battle_load.c`) lê `job->chara + BTL_FILE_OBJECT`, com `BTL_FILE_OBJECT = 0xC1C`, quando o
+id do objeto é pelo menos 0x100; abaixo disso, usa a fórmula do elenco e do traje. Pedidos do tipo 1 chegam por
+`BtlLoad_PollObjectRequest` / `BtlChange_RequestObject`; `ShenScene_StepLoad` tem sua própria lista de atores.
+
+| AFS1 | Id do arquivo | Id do objeto pela fórmula | Resultado do leitor real na entrada 3 |
+|---|---|---|---|
+| 03358 | 0xD1F | 0x103 | ponteiro ao fim do arquivo |
+| 03359 | 0xD20 | 0x104 | idem |
+| 03368 | 0xD29 | 0x10D | idem |
+| 03369 | 0xD2A | 0x10E | idem |
+| 03370 | 0xD2B | 0x10F | idem |
+| 03377 | 0xD32 | 0x116 | idem |
+| 03383 | 0xD38 | 0x11C | idem |
+
+`BtlRes_Request(0, id, -1, -1)` lê o modelo para o heap. Depois da carga, `BtlObj_Create` chama o vínculo do modelo;
+`BtlObj_BindTables` pede a entrada 3 (modelo), 12 (texturas), 2 (corpo), boca, olhos, câmeras, parâmetros e a faixa
+de lábio. `BObjFile_GetEntry` compara `buf[n+1]` e `buf[n]`, ambos u32, e devolve `base + (buf[n] >> 2 << 2)` quando
+diferem, sem consultar N. O idioma seleciona a faixa 0x35..0x98 ou 0x99..0xFC pelo bit 0 de `gSaveData->flags`;
+os outros vínculos não ficam condicionados a existir uma tabela de 0xFC entradas.
+
+Nos sete arquivos, N=2, `buf[3]=0x2E2120` (o fim), `buf[4]=0`. Portanto o pedido inicial da entrada 3 devolve
+`base + tamanho`, fora do conteúdo válido. A sonda usa a função real do executável x86, com um `BObjFile` de
+0x10 bytes e o arquivo intacto em memória; não é uma reimplementação do cálculo. Não cria o objeto nem prova
+que todas as técnicas podem chegar a pedi-lo. Na USA os mesmos pedidos devolvem ponteiros dentro dos arquivos.
+
+As oito entradas continuam iguais entre si: 3.023.136 bytes, MD5 `176976160773ea1ff81706025f6b4b0f`; há outras duas
+cópias, em 00479 e 00484. A tabela de nomes do AFS chama 00453 de `Duelo(1).unk`. O conversor `menu_duelo` aceitou a seção 1 descomprimida com cobertura integral (3.391.808 bytes),
+confirmando um formato conhecido sob o nome errado. Esses fatos não autorizam tratar automaticamente um arquivo de Opções ou um modelo como menu do Duelo: o leitor continua sendo outro.
+
+Para repetir a sonda, sem escrever nos dados:
+
+```sh
+BT3_SONDA_DADOS=~/convmods/ptbr-dados ~/vez.sh \
+  gdb -batch -nx -x port/x360/tools/sondar_tabela_modelo.gdb --args port/build/x86/bt3_x86
+BT3_SONDA_DADOS="$PWD/gamedata" ~/vez.sh \
+  gdb -batch -nx -x port/x360/tools/sondar_tabela_modelo.gdb --args port/build/x86/bt3_x86
+```
+
+#### Limite para continuar a conversão
+
+A recusa atual é consequência dos formatos encontrados, não uma nova decisão de escopo que substitua o pedido.
+O objetivo de aceitar a PT-BR permanece pendente. Nenhum conversor foi afrouxado e a receita USA permanece igual.
+Não se publicou uma ISO reparada com dados da USA como se fosse a PT-BR intacta. Antes de implementar, é preciso
+explicar a divergência entre a imagem fornecida e a execução funcional esperada: confirmar Opções nessa revisão
+no PS2, obter uma revisão que funcione ou demonstrar um caminho do PS2 ausente no port. O relatório externo
+`~/entrega-conversor-ptbr.md` registra comandos, resultados, negativos e tudo que ainda não foi provado.
