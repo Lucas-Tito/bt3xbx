@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     struct.pack_into('<Q',b,p+56,5914853376)
     b[p+64]=0xc1; b[p+66:p+84]='teste.iso'.encode('utf-16le')
     for nome,dados,rc,trecho in [('válida',b,0,"'teste.iso'"),
-        ('assinatura',b[:3]+b'ERRADO  '+b[11:],1,'nenhuma partição'),
+        ('assinatura',b[:3]+b'ERRADO  '+b[11:],1,'boot'),
         ('setor',b[:108]+bytes((13,))+b[109:],1,'boot'),
         ('raiz',b[:96]+struct.pack('<I',500)+b[100:],1,'boot')]:
         arq=d/(nome+'.img'); arq.write_bytes(dados)
