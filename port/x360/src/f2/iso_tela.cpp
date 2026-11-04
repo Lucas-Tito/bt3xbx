@@ -158,6 +158,7 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
           r == IC_ESPACO ? ISO_CONV_ESPACO_TITULO : ISO_CONV_FALHA_TITULO,
           r == IC_ESPACO    ? ISO_CONV_ESPACO
           : r == IC_DESTINO ? ISO_CONV_DESTINO
+          : r == IC_ORIGEM_GRANDE ? ISO_CONV_TAMANHO
                             : falha,
           false);
     return 0;

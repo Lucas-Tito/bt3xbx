@@ -590,3 +590,58 @@ adulterada. Mantêm-se os negativos anteriores de contagem e deslocamento, sem n
 O fechamento acrescenta somente este julgamento e a atualização da decisão; não altera a conversão nem declara
 cumpridos os critérios positivos da tarefa. Sem novo emulador armado enquanto a divergência da origem permanece
 sem explicação. O relatório externo conserva a tabela completa, tempos, comandos e próximos passos.
+
+## Dublagens Latino e BR BETA2, investigação de 4/11/2026
+
+Ainda sem aceite das duas imagens. O censo individual inicial está em
+[dublagens-recusas.tsv](dublagens-recusas.tsv): todos os 3.366 arquivos com conversor foram examinados em cada ISO,
+sem parar na primeira recusa. Latino: 3.280 aceitos individualmente e 86 recusados. BR BETA2: 3.210 aceitos e
+156 recusados. Esses números não aprovam os conteúdos que o roteiro não alcançou.
+
+A Latino tem 4.382.982.144 bytes. O adaptador `iso_instalar.c`, cuja origem é um arquivo único, agora devolve
+`IC_ORIGEM_GRANDE` antes de criar threads de E/S, calcular hashes ou criar o destino. O núcleo e o programa C de
+PC conservam posições de 64 bits. A interface apresenta a proposta, pendente da revisão do Lucas:
+
+> This source ISO exceeds the console file size limit. Convert it on your PC with conversor-bt3, then copy all converted parts and bt3-x360.idx next to default.xex.
+
+É o único texto inglês novo. A simulação precisa testar a recusa mesmo que o host permita abrir esse tamanho.
+No FATX, a origem inteira nem pode ser transportada como arquivo único. O caminho de entrega previsto é o PC,
+o manifesto e todas as partes no pendrive. Essa orientação não afirma que os formatos da Latino já passaram.
+
+A BR BETA2 tem 3.400 entradas AFS1. `File_OpenById` e `File_StartAdxById` (`src/sys/file.c`) usam exclusivamente
+ids 1..0xD47 para AFS1; o id 0xD48 começa AFS2, conforme `FILE_PT2_FIRST_ID` em `include/sys/file.h`.
+Esses são os únicos chamadores de `ADXF_OpenAfs` e `ADXT_StartAfs` no código do jogo. Assim, AFS1/03399 não tem id
+global no executável USA. O inventário C e o Python aceitam exatamente 3.399 ou 3.400 nessa partição, validam
+limites e sobreposição de todas as entradas e preservam a extra sem conversão. Não se desloca o início do AFS2.
+Isso remove a recusa do inventário; ainda não aceita os 156 recursos incompatíveis.
+
+A primeira recusa da Latino, `00004`, é uma variante legítima do pacote de partida: 23 entradas, com as fontes
+nas posições 1 e 2, os ícones na 8 e os três avisos existentes em 9..11. As entradas 12..23 são avisos de quatro
+outros idiomas, em u16. `Common_LoadBoot`, `Font_InitEx`, `FontIcon_Init` e `PadWatch_DrawMessage` continuam usando
+as posições antigas; nenhum deles usa 12..23. O conversor admite exatamente 11 ou 23 entradas, converte os avisos
+pelo mesmo formato e mantém a validação da folha de ícones. O controle positivo confere cobertura integral, os
+ícones e cada byte dos avisos extras. Contagem 22 e deslocamento dentro da tabela são recusados em cópias.
+Não se alterou o código do jogo para contornar as demais recusas.
+
+Reprodução do censo, com extração privada ou conferência da extração já existente:
+
+```sh
+python3 port/x360/tools/teste_dublagens.py /srv/bt3/dados/iso/latino.iso \
+  --dados ~/convmods/dublagens-inicio/latino/dados \
+  --conv-tool ~/convmods/dublagens-comum4/selo/conv_tool \
+  --saida ~/convmods/latino-censo-novo.json
+python3 port/x360/tools/teste_dublagens_limites.py \
+  --trabalho ~/convmods/dublagens-limites-novo \
+  --dados-latino ~/convmods/dublagens-inicio/latino/dados
+```
+
+`teste_dublagens_limites.py` roda os inventários reais C/Python, recusa a contagem 3.401, uma entrada extra fora
+do AFS e uma sobreposta ao cabeçalho, sempre em cópia esparsa privada. Executa o adaptador real com as duas
+origens; a Latino deve sair com 7 e a BR deve avançar até a recusa de formato em 00450. O mutante sem guarda de
+tamanho tem de falhar no mesmo verificador. O censo precisa recusar uma extração com byte alterado.
+`teste_iso_tela.py` inclui o caso de tamanho e exige o desenho da orientação correta; uma cópia que encaminha
+a falha genérica em seu lugar reprova em execução.
+
+A execução crua das duas imagens e o adaptador PPC foram separados da investigação nativa para respeitar
+`~/vez.sh`. Os resultados ainda precisam ser julgados antes da aprovação. A rodada oficial, a igualdade da USA,
+a PPC, as imagens, o som e os saves não podem ser substituídos por este censo.

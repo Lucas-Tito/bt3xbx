@@ -3317,3 +3317,18 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   `BtlLoad_StepObject`, em vez de tentar escolher supostos personagens 193..196 na seleção. A sonda
   `sondar_tabela_modelo.gdb` chama o `BObjFile_GetEntry` real, sem criar objetos: nos sete arquivos da PT-BR,
   a entrada 3 aponta exatamente ao fim do arquivo. A sonda não prova a alcançabilidade de cada golpe.
+
+### Dublagens: inventário, contagem e mídia (4/11/2026)
+
+- Conferir as 3.366 entradas individualmente, sem parar na primeira recusa. A Latino apresentou 86 e a BR BETA2
+  156 recusas distintas no primeiro censo. Um executável USA intacto não prova os formatos dos recursos; não
+  classificar todas as falhas de tabela, costura, lábio ou recompressão como corrupção antes de ler seus consumidores.
+- A BR acrescenta AFS1/03399. O id global seguinte já é AFS2/00000: `File_OpenById` e `File_StartAdxById` usam
+  `FILE_PT2_FIRST_ID=0xD48`. Validar e preservar a entrada extra; não deslocar a faixa de vozes nem ampliar
+  automaticamente contagens em todas as partições.
+- O pacote 00004 da Latino tem 23 entradas, com doze avisos de outros idiomas depois das posições que os leitores
+  USA usam. A folha dos ícones continua na entrada 8 e tem o mesmo formato. Conferir a folha, os avisos extras e os
+  limites, em vez de retirar a conferência estrutural para aceitar qualquer contagem.
+- O núcleo e o PC aceitam posições de 64 bits, mas o adaptador do console recebe origem em arquivo único FATX.
+  Recusar tamanho acima de 0xFFFFFFFF antes da pré-conferência, com orientação para converter no PC e levar partes.
+  O teste precisa exercer esse ramo no host, cujo sistema de arquivos permite abrir a Latino inteira.

@@ -152,7 +152,9 @@ def inventario(f):
         cab = ler(f, ini, 8)
         exigir(cab[:4] == b"AFS\0", f"{nome}: invalid signature")
         n = struct.unpack_from("<I", cab, 4)[0]
-        exigir(n == (1, 3399, 65201)[p], f"{nome}: unexpected file count")
+        # A entrada extra AFS1/03399 da BR BETA2 não tem id global no executável USA.
+        exigir(n == (1, 3399, 65201)[p] or (p == 1 and n == 3400),
+               f"{nome}: unexpected file count")
         tabela = ler(f, ini + 8, n * 8 + 8)
         meta, meta_tam = struct.unpack_from("<II", tabela, n * 8)
         exigir(meta_tam == n * 48, f"{nome}: unexpected name table")

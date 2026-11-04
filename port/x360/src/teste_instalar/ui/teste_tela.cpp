@@ -5,6 +5,7 @@
 #include "f2/iso_tela.h"
 #include "iso_instalar.h"
 #include "iso_conv.h"
+#include "f2/iso_tela_desenho.h"
 unsigned gApresentados, gCriadas, gConvertidas, gLimpas, gLidos, gPorta;
 int gLimpar = 1, gConverter, gThreadFalha;
 const char *gRoteiro = "";
@@ -66,6 +67,7 @@ static const Caso kCasos[] = {
     {"thread", ".A", 0, 0, 2},
     {"espaco", ".L.A.A", 0, 1, 6},
     {"destino", ".L.A.A", 0, 1, 6},
+    {"tamanho", ".L.A.A", 0, 1, 6},
     {"falha", ".L.A.A", 0, 1, 6},
     {"falha_b", ".L.A.B", 0, 1, 6},
 };
@@ -91,9 +93,16 @@ int main(int argc, char **argv) {
         gConverter = IC_ESPACO;
     else if (!std::strcmp(c->nome, "destino"))
         gConverter = IC_DESTINO;
+    else if (!std::strcmp(c->nome, "tamanho"))
+        gConverter = IC_ORIGEM_GRANDE;
     else if (!std::strncmp(c->nome, "falha", 5))
         gConverter = IC_IO;
     r = IsoTela_Converter(&dev, "game:\\bt3.iso");
+    if (!std::strcmp(c->nome, "tamanho")) {
+        D3DDevice esperado;
+        telaPergunta(&esperado, "DEV", ISO_CONV_FALHA_TITULO, ISO_CONV_TAMANHO, ISO_CONV_OK, NULL, 0);
+        TesteExigir(dev.desenho == esperado.desenho, "aviso de tamanho não orientou usar o PC e copiar partes");
+    }
     TesteExigir(r == c->retorno, "reinício incorreto");
     TesteExigir(gLimpas == (gThreadFalha ? 0U : 1U), "não limpou o parcial na próxima abertura");
     TesteExigir(gConvertidas == (unsigned)c->convertidas, "conversões diferentes do esperado");

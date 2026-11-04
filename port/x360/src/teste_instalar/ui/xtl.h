@@ -36,10 +36,20 @@ extern unsigned gApresentados, gCriadas, gConvertidas, gLimpas;
 extern int gLimpar, gConverter, gThreadFalha;
 void TesteExigir(bool ok, const char *msg);
 struct D3DDevice {
+    unsigned desenho;
+    D3DDevice() : desenho(0) {}
     void Clear(unsigned n, const D3DRECT *r, unsigned, unsigned, float, unsigned) {
         TesteExigir(n == 0 || (n == 1 && r && r->x1 >= 0 && r->x2 <= 1280 && r->y1 >= 0 && r->y2 <= 720 &&
                                r->x1 <= r->x2 && r->y1 <= r->y2),
                     "retângulo inválido");
+        if (!n)
+            desenho = 0;
+        else {
+            desenho = desenho * 33U + (unsigned)r->x1;
+            desenho = desenho * 33U + (unsigned)r->x2;
+            desenho = desenho * 33U + (unsigned)r->y1;
+            desenho = desenho * 33U + (unsigned)r->y2;
+        }
     }
     void Present(void *, void *, void *, void *) {
         gApresentados++;

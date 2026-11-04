@@ -382,6 +382,13 @@ int IsoInstalar_Executar(const char *origem) {
     InterlockedExchange(&sPasseBlocos, 0);
     progresso(&c, IC_IDENTIFICAR, 0, 1);
     if(!tamanho(&c,0,&c.total)) {CloseHandle(c.origem);return IC_ORIGEM;}
+    /* A origem deste adaptador é um arquivo FATX. Partes de origem exigem o PC;
+       o núcleo portátil conserva posições de 64 bits para produzir a saída. */
+    if(c.total>((conv_u64)0xffffffffU)) {
+        Diario_Escrever("conversão: origem acima do limite de arquivo do console; usar conversor-bt3 no PC");
+        CloseHandle(c.origem);
+        return IC_ORIGEM_GRANDE;
+    }
     Diario_Escrever("conversão: início, %.0f bytes", (double)c.total);
     if (!abrir_operacao(&c, &c.leitora, 0) || !abrir_operacao(&c, &c.escritora, 1)) {
         r = IC_IO;

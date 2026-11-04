@@ -11,7 +11,7 @@
    690 pacotes custa muito mais CPU por byte que a cópia. Valor provisório: será calibrado pela medida no
    console de 31/10 (tempo da etapa converter com e sem menus). */
 #define IC_PESO_MENU 12
-enum { IC_OK, IC_ORIGEM, IC_ESPACO, IC_IO, IC_FORMATO, IC_CONFERE, IC_DESTINO };
+enum { IC_OK, IC_ORIGEM, IC_ESPACO, IC_IO, IC_FORMATO, IC_CONFERE, IC_DESTINO, IC_ORIGEM_GRANDE };
 enum { IC_IDENTIFICAR, IC_COPIAR, IC_CONVERTER, IC_VERIFICAR, IC_PUBLICAR };
 /* Posições e tamanho total em u64; cada transferência e entrada AFS em u32.
    ler: 0 = índices da origem, 1 = temporário reaberto, 2 = origem sem cache (pré-conferência).

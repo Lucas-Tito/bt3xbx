@@ -121,7 +121,10 @@ int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg) {
             !im->ler(im->ctx,0,ini,b,8) || memcmp(b,"AFS\0",4)) goto fim;
         pa[p]=ini; pt[p]=tam;
         n=u32(b+4);
-        if (n!=quantos[p] || 16+n*8>tam) goto fim;
+        /* A BR BETA2 acrescenta AFS1/03399. File_OpenById e File_StartAdxById
+           mudam para AFS2 no id 0xD48: essa entrada não tem id global.
+           Preservar seus bytes e validar seus limites, sem deslocar os ids. */
+        if ((n!=quantos[p] && !(p==1 && n==3400)) || 16+n*8>tam) goto fim;
         tab=(conv_u8 *)malloc(n*8+8); v=(Intervalo *)malloc((n+2)*sizeof(*v));
         if (!tab || !v || !im->ler(im->ctx,0,ini+8,tab,n*8+8)) goto fim;
         v[0].pos=0; v[0].tam=16+n*8;

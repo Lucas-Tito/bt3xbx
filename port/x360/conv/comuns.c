@@ -277,10 +277,10 @@ static void fonte(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[16], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 11);
-    if (c->erro || n != 11) {
-        Conv_Erro(c, "00004 com %lu entradas (esperado 11)", (unsigned long)n);
+    conv_u32 ent[25], n, i;
+    n = Conv_Tabela(c, base, tam, ent, 23);
+    if (c->erro || (n != 11 && n != 23)) {
+        Conv_Erro(c, "00004 com %lu entradas (esperado 11 ou 23)", (unsigned long)n);
         return;
     }
     fonte(c, ENT(1));
@@ -290,7 +290,9 @@ static void comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     /* A HUD usa também a folha de ícones como HudCRes: HudRes_UploadTex grava mark (+0x28) como s32. */
     Conv_TexFile(c, ENT(8), 1);
-    for (i = 9; i <= 11 && !c->erro; i++) {
+    /* PadWatch_DrawMessage lê 9..11. A Latino conserva essas posições e
+       acrescenta os avisos dos outros quatro idiomas, também em u16. */
+    for (i = 9; i <= n && !c->erro; i++) {
         Conv_Texto(c, ENT(i));
     }
 }

@@ -23,6 +23,10 @@ def rodar(exe, caso, esperado=0):
     r = subprocess.run([str(exe), caso], capture_output=True, text=True)
     if r.returncode != esperado or (esperado and "FALHA:" not in r.stderr):
         raise ValueError(f"{caso}: código {r.returncode}: {r.stdout}{r.stderr}")
+    if esperado and caso == "tamanho" and "aviso de tamanho" not in r.stderr:
+        raise ValueError(f"mutante do aviso recusado por outro motivo: {r.stderr}")
+    if esperado and caso == "tamanho":
+        print(r.stderr.strip(), flush=True)
     print(f"ok: {caso}", flush=True)
 
 
@@ -32,7 +36,7 @@ def main():
         exe = compilar(pasta, FONTE)
         for caso in ("sucesso", "esquerda_direita", "analogico", "analogico_fraco", "cancelar", "cancelar_b",
                      "direita_cancela", "ja_apertado", "preso", "outra_porta", "apresenta", "sucesso_b", "limpeza",
-                     "thread", "espaco", "destino", "falha", "falha_b"):
+                     "thread", "espaco", "destino", "tamanho", "falha", "falha_b"):
             rodar(exe, caso)
         for i, (de, para, caso) in enumerate([
             ("XSetThreadProcessor(h, 2)", "XSetThreadProcessor(h, 4)", "sucesso"),
@@ -43,6 +47,7 @@ def main():
             ("borda = agora & armado[p]", "borda = agora | (armado[p] & 0)", "preso"),
             ("} else if (borda & PAD_B) {", "} else if (0) {", "cancelar_b"),
             ("escolha = sel;", "escolha = 1;", "sucesso"),
+            ("r == IC_ORIGEM_GRANDE ? ISO_CONV_TAMANHO", "r == IC_ORIGEM_GRANDE ? ISO_CONV_FALHA", "tamanho"),
             ("(borda & PAD_ESQ) && sel != 0", "(borda & PAD_ESQ) && 0", "sucesso"),
             ("sThumbLX < -PAD_LIMIAR", "sThumbLX < -5000", "analogico_fraco"),
             ("        dev->Present(NULL, NULL, NULL, NULL);\n    }\n    Diario_Escrever(\"tela: pergunta '%s' escolheu",
