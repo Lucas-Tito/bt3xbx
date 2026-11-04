@@ -3273,13 +3273,6 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   (o `FIM` antigo no mesmo arquivo encerra a espera na hora). A primeira compilação do `headless.py` numa árvore nova
   falhou duas vezes com "unable to rename temporary" nos objetos; repetir a compilação completa passou.
 
-### Sonda USB: a ABI de NtOpenFile no 360
-
-A implementação primária do Xenia declara cinco argumentos em NtOpenFile, não os seis da API NT desktop.
-OBJECT_ATTRIBUTES também é menor e usa ANSI. Consultar ABI e ordinais juntos antes de declarar imports.
-Os nomes Mass0..2 usados por homebrew só provam os objetos de USB, não acesso cru a um exFAT sem montagem;
-a sonda de F8/03 registra essa diferença no console antes de se investir no leitor completo.
-
 ### Modificadas, selo e partes da ISO (4/11/2026)
 
 - A PT-BR tem 64 KiB além do volume ISO 9660 declarado. Conferir que o volume cabe na imagem, usar o volume como
