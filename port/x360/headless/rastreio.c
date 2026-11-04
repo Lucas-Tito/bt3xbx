@@ -503,7 +503,8 @@ NAO_RASTREAR static void gravar(uint32_t addr, uint32_t size, uint32_t pc) {
     if (!sAtivo && !sVisoes) {
         return;
     }
-    /* no mesmo lugar: o jogo reescrevendo o campo (deslocamento do arquivo virando ponteiro) */
+    /* No mesmo lugar e com a mesma origem: reescrita do campo (deslocamento virando ponteiro).
+       Se a pilha recebeu outro dado, a leitura antiga continua sendo uso, mas não prova reescrita. */
     for (k = 0; k < ANEL; k++) {
         if (sAnel[k].vivo && sAnel[k].addr == addr) {
             anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc, sAnel[k].origem);
@@ -511,8 +512,10 @@ NAO_RASTREAR static void gravar(uint32_t addr, uint32_t size, uint32_t pc) {
                 anotar_visao(&sAnel[k].v);
             }
             sAnel[k].vivo = 0;
-            anotar_escrita(addr, size, pc);
-            return;
+            if (sAnel[k].origem == origem(addr)) {
+                anotar_escrita(addr, size, pc);
+                return;
+            }
         }
     }
     /* candidata a cópia: decide no próximo callback, quando o valor gravado já está na memória (resolver) */

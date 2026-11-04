@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confere a origem de leituras pendentes após reutilizar memória, sem dados do jogo.
+"""Confere leituras e reescritas após reutilizar memória, sem dados do jogo.
 
 --mutantes também exige a falha de cópias que consultam a origem tarde demais ou perdem a origem.
 """
@@ -24,6 +24,22 @@ int main(int argc, char **argv) {
     sTabBits = 16;
     sAtivo = 1;
     marcar(a, antiga);
+    if (strncmp(argv[1], "escrita_", 8) == 0) {
+        int normal = strcmp(argv[1], "escrita_normal") == 0;
+        uint64_t substituta = strcmp(argv[1], "escrita_deslocada") == 0 ? antiga | 9 : nova;
+        ler(a, normal ? 4 : 2, 0x1234);
+        if (!normal) marcar(a, strcmp(argv[1], "escrita_apagada") == 0 ? 0 : substituta);
+        gravar(a, 4, 0x5678);
+        dado = 0x3f800000;
+        resolver();
+        if (uso(antiga)->usos != 1 || uso(antiga)->tamanhos != (normal ? 4 : 2) ||
+            uso(antiga)->escritas != (normal ? 1 : 0) || uso(substituta)->escritas ||
+            uso(substituta)->tamanhos || origem(a) != (normal ? antiga : 0)) {
+            fprintf(stderr, "FALHA: reescrita confundiu a origem ou perdeu o campo (%s)\n", argv[1]);
+            return 1;
+        }
+        return 0;
+    }
     ler(a, 4, 0x1234);
     /* O endereço recebe outro arquivo ou perde a origem antes de a leitura sair do anel. */
     if (strcmp(argv[1], "nova") == 0) marcar(a, nova);
@@ -48,7 +64,8 @@ def ensaia(pasta, fonte):
                     str(pasta / "caso.c"), "-o", str(exe)], check=True)
     ambiente = {k: v for k, v in os.environ.items() if k not in ("BT3_RASTREIO", "BT3_VISOES")}
     return [subprocess.run([str(exe), caso], capture_output=True, text=True, env=ambiente)
-            for caso in ("normal", "nova", "apagada")]
+            for caso in ("normal", "nova", "apagada", "escrita_normal", "escrita_nova", "escrita_apagada",
+                         "escrita_deslocada")]
 
 
 def main():
@@ -63,13 +80,15 @@ def main():
             for r in resultados:
                 print(r.stderr, end="")
             return 1
-        print("origem preservada: normal, substituída e apagada")
+        print("origem preservada: leituras e reescritas, normal, substituída e apagada")
         if args.mutantes:
             mutantes = {
                 "origem consultada depois da leitura": fonte.replace(
                     "static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc, uint64_t o) {",
                     "static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc, uint64_t o) { o = origem(addr);"),
                 "origem perdida": fonte.replace("sAnel[i].origem = origem(addr);", "sAnel[i].origem = 0;"),
+                "reescrita com origem substituída": fonte.replace(
+                    "if (sAnel[k].origem == origem(addr)) {", "if (1) {"),
             }
             for nome, mutante in mutantes.items():
                 if mutante == fonte:

@@ -3288,3 +3288,21 @@ confere a memória mantida, substituída e sem origem, e exige a recusa das cóp
 que voltam a consultar a origem atual ou a perdem. O conversor e suas regras de
 largura permanecem os mesmos. Refazer o rastreio antes de julgar o mapa; não
 transformar esse falso vínculo numa exceção por endereço do pacote.
+
+O mesmo cuidado vale para a escrita no lugar de uma leitura pendente. Em Ultimate,
+`Flash_CxformIdentity` gravava quatro bytes em `ffffd614`, agora associado à posição
+`0xDD7C2` de `00451.bin@0x398440#bpe`. A leitura pendente de dois bytes naquele
+endereço era da posição `0xDD7B9`, em `FlashTl_RunFrame`. A igualdade do endereço
+não prova que o jogo está reescrevendo o campo: é preciso a mesma origem completa,
+inclusive o deslocamento. Com origem diferente, retirar a leitura como uso e
+continuar a decisão normal da escrita, sem atribuí-la ao campo novo.
+`teste_rastreio.py --mutantes` cobre a reescrita legítima, a origem substituída por
+outro arquivo ou deslocamento e a origem apagada; o mutante que volta a aceitar
+qualquer origem precisa falhar.
+
+Ao refazer o julgamento de uma referência após corrigir só o rastreador, não usar
+`SOM=1 REUSA=1` sem os PCM preservados por `GUARDA_SOM=1`: o julgamento original do
+som pode ter passado e a rechecagem falhar só pela ausência das gravações. Os
+conferentes da F5 também recusam o carimbo antigo depois de um commit de teste,
+mesmo com a `.text` do jogo comprovadamente igual. Para a referência oficial do
+merge, refazer as execuções com as cinco builds do commit atual e guardar os PCM.
