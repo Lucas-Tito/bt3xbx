@@ -108,7 +108,18 @@ void Conv_MenuSimInicio(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[10] = {0, 0, 0, 19, 2, 0, 0, 0, 8, 4};
     conv_u32 ent[14], i;
-    if (!Conv_Secoes(c, base, tam, ent, 12, "Disc Fusion")) {
+    conv_ofs fim = tam;
+    /* MPACK_AT só usa o início da entrada 12. A BR ampliou seus textos sem
+       atualizar o sentinela externo: a última seção vai até o fim real do BPE.
+       Seu próprio índice de textos continua limitado por esse fim. */
+    if (tam >= 56 && Conv_Ler32(c, base) == 12 && Conv_Ler32(c, base + 4) == 0x40) {
+        fim = Conv_Ler32(c, base + 52);
+        if (fim > tam) {
+            Conv_Erro(c, "Disc Fusion: fim fora do pacote");
+            return;
+        }
+    }
+    if (!Conv_Secoes(c, base, fim, ent, 12, "Disc Fusion")) {
         return;
     }
     for (i = 1; i <= 12 && !c->erro; i++) {
@@ -119,7 +130,7 @@ void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 7: Conv_JanelaMsg(c, ENT(7)); break;
         case 10: ubA_textos(c, ENT(10), 0x54); break;
         case 11: ubA_legendas(c, ENT(11), 0x54); break;
-        case 12: ubA_textos(c, ENT(12), 0x15E); break;
+        case 12: ubA_textos(c, base + ent[12], base + tam, 0x15E); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu do Disc Fusion", (unsigned long)i);
@@ -204,7 +215,7 @@ static conv_u32 ubB_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ace
    bgm, dá o tamanho do time pelo kind (0, 1, 2, 3 = 1..4 lutadores; 6, 7, 10 = 5; os outros, 0) e anda opp[] até o
    adversário UBB_NENHUM; MisSel_Draw mostra a linha 0x148 + kind e 0x156 + dpRule e lê os cinco opp[] de toda
    missão (a ficha de cada um). nopp = registros da seção 11 */
-static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
+static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp, conv_u32 ntextos) {
     conv_u32 n = ubB_registros(c, a, b, 0x34, UBB_MISSOES, "missões"), i, k, kind, dp, opp;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs r = a + (conv_ofs)i * 0x34;
@@ -217,8 +228,10 @@ static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
             Conv_Erro(c, "missão %lu: kind %lu (o time do jogador sairia com 0 lutadores)", (unsigned long)i,
                       (unsigned long)kind);
         }
-        if (!c->erro && dp > 3) {
-            Conv_Erro(c, "missão %lu: regra de DP %lu (vai a 3)", (unsigned long)i, (unsigned long)dp);
+        /* MisSel_Draw usa a linha 0x156 + dp. UbTeamSel_Init só habilita o limite
+           nos casos 1..3; os demais conservam os campos zerados, sem limite. */
+        if (!c->erro && dp != 0 && (ntextos <= 0x156 || dp >= ntextos - 0x156)) {
+            Conv_Erro(c, "missão %lu: regra de DP %lu sem linha de texto", (unsigned long)i, (unsigned long)dp);
         }
         for (k = 0; k < 5 && !c->erro; k++) {
             opp = Conv_U32(c, r + 0x20 + k * 4);
@@ -281,10 +294,15 @@ static void ubB_sorteio(ConvCtx *c, conv_ofs a, conv_ofs b) {
    (MisSel); 16 sem leitor, com a forma de tabela de textos; 17 as legendas com a boca, 18 os textos (das duas) */
 void Conv_MenuUbSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[10] = {0, 0, 0, 28, 8, 4, 0, 0, 2, 2};
-    conv_u32 ent[20], i, nmis = 0, nsurv = 0;
+    conv_u32 ent[20], i, nmis = 0, nsurv = 0, ntextos;
     if (!Conv_Secoes(c, base, tam, ent, 18, "seleção do Ultimate Battle")) {
         return;
     }
+    if (ent[19] - ent[18] < 4) {
+        Conv_Erro(c, "seleção do Ultimate Battle sem contagem de textos");
+        return;
+    }
+    ntextos = Conv_Ler32(c, base + ent[18]);
     /* os adversários antes das tabelas que apontam para eles (a ordem não muda nada no buffer) */
     nmis = ubB_adversarios(c, ENT(11), UBB_NENHUM, "adversário da missão");
     Conv_Onde(c, "seção 11 da seleção do Ultimate Battle", 0);
@@ -298,7 +316,7 @@ void Conv_MenuUbSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 1: case 2: Conv_Flash(c, ENT(i)); break;
         case 6: Conv_JanelaMsg(c, ENT(6)); break; /* sem leitor: a forma de janela de mensagem */
         case 7: Conv_JanelaIcone(c, ENT(7)); break;
-        case 10: ubB_missoes(c, ENT(10), nmis); break;
+        case 10: ubB_missoes(c, ENT(10), nmis, ntextos); break;
         case 11: case 13: break; /* já convertidas */
         case 12: ubB_cursos(c, ENT(12), nsurv); break;
         case 14: ubB_sorteio(c, ENT(14)); break;

@@ -805,3 +805,72 @@ O TSV conserva os motivos iniciais e acrescenta o motivo atual de cada caso. As 
 não foram demonstradas como corrupção. Ainda não há dublagem integral publicada, igualdade
 positiva PC/PPC nem leitura das partes reais da Latino. A próxima rodada precisa recompilar o
 commit final, repetir as regressões e executar os novos percursos e os menus corrigidos na PPC.
+
+### Quarta rodada julgada e consumidores GSDT/Ultimate Battle (5/11/2026)
+
+`~/convmods/dublagens-r4/` terminou no commit `03ed97c4`, com resultado 1 e quatro
+falhas funcionais. As cinco builds, objetos, formatos, limites, menus USA, mensagens,
+partes sintéticas, instaladores e `save_mc.sh` passaram. A USA continua com manifesto
+e ISO lógica iguais por `cmp`, e 68.611 arquivos iguais pelo `iso360.c` real. A `.text`
+x86 mantém SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659`, com 399 objetos sem
+depuração comparados e o mutante recusado.
+
+| Roteiro | Latino | BR BETA2 |
+|---|---|---|
+| Duelo específico da grade | passou, incluindo 00923/00921 vivos e conformes; 9/9 imagens | passou com as duas marcas; 9/9 imagens |
+| Opções | passou, 11/11 imagens | passou, 11/11 imagens |
+| Torneio | passou | passou |
+| Evolution | reprovou na memória da tela 48, 7.247 palavras na reserva além da expansão marcada | passou |
+| Referência | passou | reprovou nas telas 60/600, buffer 0x20800 fora das telas permitidas |
+| Shenlong | sete posições com largura 8/4 fora da exceção USA | mesmo motivo |
+
+Nas quatro reprovações também houve fim dos roteiros, imagens, som e saves iguais.
+Isso não dispensa as falhas: Evolution Latino tem 17/17 imagens, Referência BR 9/9,
+e Shenlong 7/7 por ISO. As doze execuções x86 cruas sob gdb terminaram normalmente.
+Os 22 arquivos corrigidos na etapa anterior deram saídas nativas/PPC iguais por byte;
+o comparador recusou a cópia alterada. Não constitui conversão integral das ISOs.
+
+Novos casos demonstrados pelos consumidores e testes nesta retomada:
+
+- O GSC ignora o tipo no acesso ao GSDT. Inteiro e float compartilham palavras nas duas
+  ISOs e precisam da mesma troca u32. Permite-se essa combinação, com conflito entre
+  número e cadeia ainda recusado. Palavras sem operando conservam os bytes mesmo se
+  não forem zero. `teste_dublagens_gsc.py` conferiu os 100 arquivos, 67 valores com
+  tipos compartilhados e 134 palavras não nulas sem leitor. O leitor independente
+  compara todos os bytes. A sonda liga `src/sys/gsc.c` real: origens cruas na x86 e
+  saídas convertidas na PPC deram os mesmos endereços relativos e valores para todos
+  os operandos. O comparador foi visto falhando com um valor lido adulterado. Essa
+  prova de leitores não inicia os episódios nem todos os handlers.
+- `MisSel_Draw` usa a linha `0x156 + dp`; o switch de `UbTeamSel_Init` só habilita o
+  limite nos casos 1..3. A BR usa DP 4 em sete missões e tem a linha 346 entre as 350
+  disponíveis. O conversor valida a linha, inclusive evitando soma com estouro.
+  A x86 crua de `missao_br_beta2` terminou: a sonda viu missão 22/DP 4, seleção com
+  flags/dpMax/dpLevel zero, vitória e gravação do byte da missão em save +0x394.
+- `DiscFusion_Init` usa `MPACK_AT(res, 12)`, só o início da última seção. A BR
+  acrescentou 1.888 bytes de textos sem atualizar o fim externo. Converter a seção
+  até o fim efetivamente expandido, preservando o sentinela, permite validar os
+  índices e todos os textos. Esses bytes não são cauda descartável. A variante vale
+  para a tabela de 12 entradas com início 0x40; a tabela estrita dos modelos não mudou.
+
+`teste_dublagens_ub.py` passou: os seis conteúdos de 00451 em cada ISO por
+descompressão independente, todos os campos das 100 missões e os textos ampliados
+conformes. Foi visto recusando DP sem linha, DP 0xFFFFFFFF, fim externo maior que a
+expansão, índice sobreposto e conteúdo truncado. Os próprios comparadores recusaram
+DP e byte da extensão adulterados nas saídas. O teste GSDT também recusa tipo 3,
+índice fora do pool, conflito com cadeia e cadeia sem NUL.
+
+História crua nas duas ISOs e Disc Fusion cru na BR também terminaram normalmente
+sob gdb nesta retomada. Os logs estão em `dublagens-r5/preliminar-*/x86.log`; usam
+a x86 de `03ed97c4`, cujo código de jogo não foi alterado pelas correções do conversor.
+
+O censo novamente conferido contra as ISOs dá **Latino 3.301 aceitas / 65 recusadas;
+BR 3.244 / 122**, de 3.366 entradas com conversor. São 23 recusas adicionais resolvidas
+nativamente. Primeiras recusas atuais: Latino 01474 (cauda do lábio), BR 00681 (índice
+da boca de uma fala). Os motivos iniciais e atuais permanecem no [TSV](dublagens-recusas.tsv).
+As 187 recusas restantes ainda não foram demonstradas como corrupção.
+
+As fontes novas precisam da rodada do commit final: repetir igualdade USA, compilação
+dos instaladores, equivalência PC/PPC das entradas e critérios funcionais, incluindo
+Missão 22 e Disc Fusion BR. As quatro falhas da r4 continuam abertas e não foram
+dispensadas. Ainda faltam dublagens integralmente aceitas, igualdade positiva dos
+instaladores e partes reais da Latino lidas pelo `iso360.c`.

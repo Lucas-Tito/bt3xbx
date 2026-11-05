@@ -3447,3 +3447,23 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   conversor. `teste_dublagens_gsc.py` cobre os 100 arquivos das duas ISOs e vê o comparador
   independente falhar com cabeçalho, valor e palavra sem leitor adulterados. A opção PPC
   também sabota um valor realmente lido; só pode ser executada pela vez do emulador.
+
+### Dublagens: limites dos textos do Ultimate Battle (5/11/2026)
+
+- DP 4 não indexa uma tabela de quatro regras: `MisSel_Draw` usa a linha `0x156 + dp`,
+  e o switch de `UbTeamSel_Init` só habilita DP nos casos 1, 2 e 3. Exigir que a linha
+  exista, sem supor que 3 seja o maior valor possível. Na BR há 350 linhas e sete missões
+  com DP 4. A x86 crua da missão 22 confirmou DP 4, flags/dpMax/dpLevel zero, vitória e save.
+- Não classificar como descarte os bytes após um sentinela MPACK sem seguir os índices
+  internos. No Disc Fusion BR, o sentinela externo continua em 1.570.304, mas a expansão
+  tem 1.572.192 bytes. A seção 12 de textos cresceu exatamente 1.888 bytes. `MPACK_AT`
+  usa seu início, e a tabela interna alcança essa extensão. Converter a última seção
+  até o fim real, conservando o sentinela externo, e validar os textos inteiros.
+- A sonda crua deve criar a pasta privada de trabalho antes de iniciar o jogo. Uma
+  `BT3_SAVES` sob um pai inexistente levou o boot a McFlow 17, sem sequer chegar à missão.
+  Repetir com o diretório criado e cartão novo; isso não é defeito do pacote do modo.
+- A r4 aprovou os dois retratos do Duelo depois dos percursos específicos. Suas falhas
+  restantes são outras: reserva BPE de Evolution Latino fora do conteúdo marcado,
+  buffer 0x20800 de Referência BR fora da lista de telas e sete cópias ShenWish por
+  `ShenList_Fill` em posições diferentes das da USA. Conservar dumps e os executáveis
+  usados antes da próxima build. Não ampliar exceções só para obter saída zero.
