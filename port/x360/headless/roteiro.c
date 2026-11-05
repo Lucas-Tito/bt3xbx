@@ -154,7 +154,9 @@ static void falha(const char *linha) {
 #define MPROG_FIRST_RUN 0x40
 
 static int tela_atual(void) {
-    if (gPortMenuMode && gProgress != NULL) {
+    /* O visualizador agora usa a projeção da luta (c5019a96), mas continua
+       sendo a tela 600 do menu para os passos e as âncoras do teste. */
+    if (gProgress != NULL && (gPortMenuMode || gProgress->mode == TELA_REF)) {
         if (gProgress->flags & MPROG_FIRST_RUN) {
             return TELA_INICIO;
         }

@@ -73,36 +73,36 @@ from passos import mesma_origem  # noqa: E402
 # O conteúdo que cada chamada descomprime (menus-modos.md): "NNN sK" é a seção K do pacote de menu de índice NNN; um
 # nome é uma faixa de arquivos inteiros (FAIXAS).
 CONTEUDO = {
-    "menu_a.c:55": "449 s2", "menu_a_c.c:56": "449 s1",
-    "menu_a_d.c:76": "episodio", "menu_a_d.c:132": "460 s2", "menu_a_d.c:140": "saga",
-    "menu_b_c.c:79": "460 s2", "menu_b_c.c:113": "saga", "menu_b_d.c:147": "460 s1",
-    "menu_c_c.c:180": "460 s3", "menu_c_c.c:188": "saga", "menu_c_c.c:203": "fundo_resultado",
-    "menu_c_d.c:25": "460 s4",
-    "menu_c_e.c:226": "retrato", "menu_c_e.c:300": "estagio", "menu_c_e.c:400": "461 s2", "menu_c_e.c:409": "448 s2",
-    "menu_c_e.c:746": "retrato", "menu_c_e.c:759": "estagio",
-    "menu_e_b.c:290": "retrato", "menu_e_b.c:367": "estagio", "menu_e_b.c:469": "448 s2",
-    "menu_e_b.c:771": "retrato", "menu_e_b.c:784": "estagio",
-    "menu_g_c.c:195": "448 s1",
-    "menu_h_b.c:49": "463 s1", "menu_h_b.c:125": "retrato", "menu_h_b.c:861": "retrato",
-    "menu_h_d.c:650": "461 s1", "menu_h_d.c:1221": "pagina_treino",
-    "menu_i_b.c:24": "473 s2", "menu_i_c.c:173": "473 s3",
-    "menu_i_d.c:98": "retrato", "menu_i_d.c:172": "450 s2", "menu_i_d.c:346": "retrato",
-    "menu_j_b.c:59": "450 s1", "menu_j_b.c:123": "convite", "menu_k_d.c:24": "fundo_torneio",
-    "menu_k_f.c:31": "chave", "menu_k_f.c:811": "retrato", "menu_k_f.c:818": "retrato",
-    "menu_k_f.c:848": "retrato", "menu_k_f.c:855": "retrato",
-    "menu_l_b.c:83": "retrato", "menu_l_b.c:154": "451 s4", "menu_l_b.c:266": "retrato",
-    "menu_m_b.c:184": "retrato", "menu_m_b.c:272": "451 s4", "menu_m_b.c:433": "retrato",
-    "menu_n_b.c:98": "ub_cursos", "menu_n_c.c:140": "ub_ranking", "menu_n_c.c:720": "retrato",
-    "menu_n_c.c:727": "retrato", "menu_n_d.c:53": "451 s3", "menu_o_b.c:63": "451 s6", "menu_o_d.c:146": "451 s2",
-    "menu_p_b.c:67": "451 s3", "menu_p_c.c:70": "451 s1",
-    "menu_q_b.c:899": "sim_dia", "menu_q_b.c:1976": "retrato", "menu_q_b.c:1983": "retrato",
-    "menu_r_c.c:38": "451 s3", "menu_r_d.c:53": "451 s5", "menu_s_b.c:93": "451 s2", "menu_s_c.c:30": "451 s3",
-    "menu_u_g.c:60": "retrato", "menu_u_h.c:542": "452 s3", "menu_u_h.c:550": "estagio", "menu_v_b.c:759": "retrato",
-    "menu_v_d.c:146": "452 s2", "menu_w_c.c:133": "452 s1", "menu_x_c.c:39": "453 s1",
-    "menu_y_b.c:957": "retrato", "menu_y_b.c:1008": "459 s2", "menu_y_b.c:1020": "retrato",
-    "menu_z_c.c:211": "459 s1", "menu_z_d.c:535": "retrato", "menu_z_d.c:958": "459 s3",
-    "menu_za_d.c:254": "459 s4", "late_a.c:555": "472 s2", "late_a_c.c:52": "472 s2",
-    "loading.c:166": "folha", "mcflow_a.c:2636": "mcflow",
+    "menu_a.c:MainMenu_Init:1": "449 s2", "menu_a_c.c:Title_Init:1": "449 s1",
+    "menu_a_d.c:ModeMenu_UpdateImage:1": "episodio", "menu_a_d.c:ModeMenu_Init:1": "460 s2", "menu_a_d.c:ModeMenu_Init:2": "saga",
+    "menu_b_c.c:HistOutro_Init:1": "460 s2", "menu_b_c.c:HistOutro_Init:2": "saga", "menu_b_d.c:HistSel_Init:1": "460 s1",
+    "menu_c_c.c:HistResult_Init:1": "460 s3", "menu_c_c.c:HistResult_Init:2": "saga", "menu_c_c.c:HistResult_Init:3": "fundo_resultado",
+    "menu_c_d.c:HistSave_Init:1": "460 s4",
+    "menu_c_e.c:CharSel_UpdateFaceLoad:1": "retrato", "menu_c_e.c:CharSel_UpdateStageLoad:1": "estagio", "menu_c_e.c:CharSel_Init:1": "461 s2", "menu_c_e.c:CharSel_Init:2": "448 s2",
+    "menu_c_e.c:CharSel_Init:3": "retrato", "menu_c_e.c:CharSel_Init:4": "estagio",
+    "menu_e_b.c:TeamSel_UpdateFaceLoad:1": "retrato", "menu_e_b.c:TeamSel_UpdateStageLoad:1": "estagio", "menu_e_b.c:TeamSel_Init:1": "448 s2",
+    "menu_e_b.c:TeamSel_Init:2": "retrato", "menu_e_b.c:TeamSel_Init:3": "estagio",
+    "menu_g_c.c:DuelMenu_Init:1": "448 s1",
+    "menu_h_b.c:CharRef_Init:1": "463 s1", "menu_h_b.c:CharRef_Init:2": "retrato", "menu_h_b.c:CharRef_UpdateImage:1": "retrato",
+    "menu_h_d.c:Train_Init:1": "461 s1", "menu_h_d.c:Train_UpdateImage:1": "pagina_treino",
+    "menu_i_b.c:BootCard_Init:1": "473 s2", "menu_i_c.c:FirstRun_Main:1": "473 s3",
+    "menu_i_d.c:EntrySel_UpdateImage:1": "retrato", "menu_i_d.c:EntrySel_Init:1": "450 s2", "menu_i_d.c:EntrySel_Init:2": "retrato",
+    "menu_j_b.c:TourMenu_Init:1": "450 s1", "menu_j_b.c:TourMenu_Init:2": "convite", "menu_k_d.c:TourBg_Init:1": "fundo_torneio",
+    "menu_k_f.c:Bracket_Load:1": "chave", "menu_k_f.c:Bracket_UpdateImages:1": "retrato", "menu_k_f.c:Bracket_UpdateImages:2": "retrato",
+    "menu_k_f.c:Bracket_LoadImages:1": "retrato", "menu_k_f.c:Bracket_LoadImages:2": "retrato",
+    "menu_l_b.c:SoloSel_UpdateImage:1": "retrato", "menu_l_b.c:SoloSel_Init:1": "451 s4", "menu_l_b.c:SoloSel_Init:2": "retrato",
+    "menu_m_b.c:UbTeamSel_UpdateFaceLoad:1": "retrato", "menu_m_b.c:UbTeamSel_Init:1": "451 s4", "menu_m_b.c:UbTeamSel_Init:2": "retrato",
+    "menu_n_b.c:UbzSel_Init:1": "ub_cursos", "menu_n_c.c:UbRank_Init:1": "ub_ranking", "menu_n_c.c:UbRank_UpdateFaceLoad:1": "retrato",
+    "menu_n_c.c:UbRank_UpdateFaceLoad:2": "retrato", "menu_n_d.c:UbResult_Init:1": "451 s3", "menu_o_b.c:DiscFusion_Init:1": "451 s6", "menu_o_d.c:MisSel_Init:1": "451 s2",
+    "menu_p_b.c:MisResult_Init:1": "451 s3", "menu_p_c.c:UbMenu_Init:1": "451 s1",
+    "menu_q_b.c:SimDay_Init:1": "sim_dia", "menu_q_b.c:SimDay_UpdateFaceLoad:1": "retrato", "menu_q_b.c:SimDay_UpdateFaceLoad:2": "retrato",
+    "menu_r_c.c:SimResult_Init:1": "451 s3", "menu_r_d.c:SimTop_Init:1": "451 s5", "menu_s_b.c:SurvSel_Init:1": "451 s2", "menu_s_c.c:SurvResult_Init:1": "451 s3",
+    "menu_u_g.c:EvoZ_Init:1": "retrato", "menu_u_h.c:EvoZ_Load:1": "452 s3", "menu_u_h.c:EvoZ_Load:2": "estagio", "menu_v_b.c:EvoZ_UpdateFace:1": "retrato",
+    "menu_v_d.c:Shop_Init:1": "452 s2", "menu_w_c.c:EvoTop_Init:1": "452 s1", "menu_x_c.c:Option_Init:1": "453 s1",
+    "menu_y_b.c:DcList_UpdateFace:1": "retrato", "menu_y_b.c:DcList_Init:1": "459 s2", "menu_y_b.c:DcList_Init:2": "retrato",
+    "menu_z_c.c:DcMenu_Init:1": "459 s1", "menu_z_d.c:DcPass_UpdateFace:1": "retrato", "menu_z_d.c:DcPass_Init:1": "459 s3",
+    "menu_za_d.c:ReplayMenu_Init:1": "459 s4", "late_a.c:Shen_Init:1": "472 s2", "late_a_c.c:ShenSave_Init:1": "472 s2",
+    "loading.c:Load_InitScreen:1": "folha", "mcflow_a.c:McFlow_Init:1": "mcflow",
 }
 
 # arquivos inteiros (um contêiner BPE no deslocamento 0), por índice na partição 1 (menus-modos.md 1)
@@ -164,30 +164,48 @@ for _i in range(7):
 NOTAS_CONV = []  # (conv(): as posições de LARGURA_CONHECIDA achadas, para o confere dizer)
 
 # O caminho essencial da decisão 22 (menus-modos.md 4: 16 pendentes, 5 com gancho)
-ESSENCIAL = {"menu_a.c:55", "menu_c_e.c:226", "menu_c_e.c:300", "menu_c_e.c:400", "menu_c_e.c:409", "menu_c_e.c:746",
-             "menu_c_e.c:759", "menu_e_b.c:290", "menu_e_b.c:367", "menu_e_b.c:469", "menu_e_b.c:771",
-             "menu_e_b.c:784", "menu_g_c.c:195", "menu_h_d.c:650", "menu_h_d.c:1221", "menu_x_c.c:39",
-             "menu_a_c.c:56", "menu_i_b.c:24", "menu_i_c.c:173", "loading.c:166", "mcflow_a.c:2636"}
+ESSENCIAL = {"menu_a.c:MainMenu_Init:1", "menu_c_e.c:CharSel_UpdateFaceLoad:1", "menu_c_e.c:CharSel_UpdateStageLoad:1", "menu_c_e.c:CharSel_Init:1", "menu_c_e.c:CharSel_Init:2", "menu_c_e.c:CharSel_Init:3",
+             "menu_c_e.c:CharSel_Init:4", "menu_e_b.c:TeamSel_UpdateFaceLoad:1", "menu_e_b.c:TeamSel_UpdateStageLoad:1", "menu_e_b.c:TeamSel_Init:1", "menu_e_b.c:TeamSel_Init:2",
+             "menu_e_b.c:TeamSel_Init:3", "menu_g_c.c:DuelMenu_Init:1", "menu_h_d.c:Train_Init:1", "menu_h_d.c:Train_UpdateImage:1", "menu_x_c.c:Option_Init:1",
+             "menu_a_c.c:Title_Init:1", "menu_i_b.c:BootCard_Init:1", "menu_i_c.c:FirstRun_Main:1", "loading.c:Load_InitScreen:1", "mcflow_a.c:McFlow_Init:1"}
 
 
-def chave(onde):
-    """"src/menu/menu_a.c:55 MainMenu_Init" -> "menu_a.c:55" """
-    arq, resto = onde.split(":", 1)
-    return f"{pathlib.Path(arq).name}:{resto.split()[0]}"
+def lista_chamadas():
+    """[(chave estável, situação, arquivo, função, linha)], na ordem do fonte.
+
+    A linha só localiza o retorno no DWARF; o inventário usa função e ordem.
+    Uma chamada acrescentada exige conteúdo explícito, sem aceitar chave ausente.
+    """
+    res, erros, _ = unpacks.levantar()
+    if erros:
+        raise ValueError(f"inventário inválido: {erros}")
+    ordem = collections.Counter()
+    out = []
+    for situacao, onde, _ in res:
+        if situacao == "bpe-direto":
+            continue
+        pos, func = onde.split()
+        arq, linha = pos.rsplit(":", 1)
+        arq = pathlib.Path(arq).name
+        ordem[(arq, func)] += 1
+        k = f"{arq}:{func}:{ordem[(arq, func)]}"
+        out.append((k, situacao, arq, func, int(linha)))
+    if {k for k, *_ in out} != set(CONTEUDO):
+        raise ValueError("chamadas e CONTEUDO diferentes: " +
+                         str(sorted({k for k, *_ in out} ^ set(CONTEUDO))))
+    return out
 
 
 def lista_unpacks():
-    """{chave: (situação, função)} das 82 chamadas (unpacks.py)"""
-    res, _, _ = unpacks.levantar()
-    return {chave(onde): (s, onde.split()[1]) for s, onde, _ in res if s != "bpe-direto"}
+    """{arquivo:função:ordem: (situação, função)} das 82 chamadas."""
+    return {k: (s, f) for k, s, _, f, _ in lista_chamadas()}
 
 
 def linhas_de_chamada():
-    """{(arquivo, função): [linhas das chamadas]}, para casar o addr2line com a chamada mais próxima"""
+    """{(arquivo, função): [(linha, chave)]}, para localizar o retorno."""
     out = collections.defaultdict(list)
-    for k, (s, f) in lista_unpacks().items():
-        arq, n = k.split(":")
-        out[(arq, f)].append(int(n))
+    for k, _, arq, func, linha in lista_chamadas():
+        out[(arq, func)].append((linha, k))
     return out
 
 
@@ -221,16 +239,17 @@ def chamadas(log, prog):
         n = int(n) if n.isdigit() else 0
         # a linha da chamada no fonte: a mais próxima que não passa da que o addr2line deu (o comando pode ter várias
         # linhas; e há chamadas em linhas seguidas, como as de Bracket_UpdateImages, :805 e :806)
-        antes = [c for c in cand if c <= n]
-        onde[r] = (arq, func, max(antes) if antes else (min(cand) if cand else n))
+        antes = [c for c in cand if c[0] <= n]
+        if not cand:
+            raise ValueError(f"retorno sem chamada no inventário: {arq}:{func}:{n}")
+        onde[r] = max(antes)[1] if antes else min(cand)[1]
     out = []
     for vb, modo, r in ev:
-        arq, func, n = onde[r]
-        k = f"{arq}:{n}"
+        k = onde[r]
         # CharSel_Init: o compilador juntou as duas chamadas do pacote (:400 no treino, modo 45; :409 no duelo) numa
         # só (menu_c_e.c, CharSel_Init): o modo diz qual
-        if k in ("menu_c_e.c:400", "menu_c_e.c:409"):
-            k = "menu_c_e.c:400" if modo == 45 else "menu_c_e.c:409"
+        if k in ("menu_c_e.c:CharSel_Init:1", "menu_c_e.c:CharSel_Init:2"):
+            k = "menu_c_e.c:CharSel_Init:1" if modo == 45 else "menu_c_e.c:CharSel_Init:2"
         out.append((vb, modo, k))
     return out
 
@@ -778,6 +797,11 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
     # pelo tamanho, iguais ou ambíguo), que BUFFER_IMAGEM_VAZIO nunca cobre
     com_marcas = {b for l in linhas if l.startswith("marcas") for b in re.findall(r"\bheap#\d+\b", l)}
     vazios = []  # (região, chave, {classe: palavras}) aceitas por BUFFER_IMAGEM_VAZIO
+    for l in linhas:
+        if l.startswith("captura RGB24 "):
+            print(f"{pre}  {l}")
+            if not l.endswith("fora-do-formato 0"):
+                ok = False
     # região a região: as classes suspeitas contra CLASSES_CONHECIDAS, e os trechos um a um contra a lista
     regiao, chave_r, esperados, vistos = None, None, 0, 0
     estado = ""

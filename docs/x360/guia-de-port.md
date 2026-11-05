@@ -3342,3 +3342,40 @@ declara o contador no gs_draw.c e gpu_falso.c fornece o armazenamento quando
 a otimização está ausente. Nas variantes com ela, a definição anterior continua
 sendo a única. Isso só afeta as builds GPU de teste, sem mudar o produto ou a
 referência plana x86.
+
+### Rejulgar a rodada depois de um merge sem repetir o emulador (F9, etapa 1)
+
+O inventário do roteiros.py usava arquivo e linha. A v0.1.37 deslocou várias
+chamadas de Sprite_Unpack, e os 19 `confere` caíram em KeyError, embora os
+conversores, rastros e imagens x86/PPC continuassem conformes. As chaves passam
+a ser arquivo, função e ordem da chamada na função; a linha só localiza o
+retorno no DWARF. As chamadas e CONTEUDO precisam ter exatamente as mesmas
+chaves. Uma chamada nova ou removida exige revisão do inventário. O caso de
+CharSel_Init que o compilador junta continua separado pelo modo 45.
+`teste_inventario_roteiros.py` desloca linhas e recusa chamada extra e conteúdo
+ausente. Conteúdo trocado também foi recusado pelo confere sobre uma saída real.
+Os gdb.txt, binários com DWARF e conv.txt preservados bastam para refazer essa
+conferência. Comparar telas e imagens preservadas tampouco exige emulador.
+
+O commit upstream c5019a96 usa gPortMenuMode=0 para dar projeção de luta ao
+visualizador da Referência. O teste não pode usar só essa variável para decidir
+que saiu do menu: o modo 60 continua sendo menu, com a tela sintética 600 enquanto
+o modelo está aberto. O teste anterior inventava uma carga e perdia as âncoras
+das imagens. Corrigir a classificação no roteiro.c de teste e refazer esse
+roteiro, sem alterar o estado do jogo nem as referências para esconder o erro.
+
+O commit 021fc2fc preenche os buffers de ScrXfade com a captura RGB24. A antiga
+classificação por palavras acusava os pixels iguais como igual-sem-inverter.
+memoria_xfade.py só reconhece os dois buffers pela raiz ScrXfade tipada, viva,
+os ponteiros nas duas memórias, os blocos vivos de tamanho exato e o pacote de
+512 x 224. Compara os 344.064 bytes de cada metade sem inverter; cabeçalho,
+comandos e cauda continuam na conferência normal. Não basta aceitar um bloco
+por tamanho. Os u64 do pacote são duas palavras nativas, como PS2_PKT64, e não
+um u64 nativo da PPC. Pixel, ordem dos canais, dono e pacote adulterados foram
+recusados; um pixel alterado numa cópia do dump real também reprovou a memória.
+
+Diferença antes/depois não é automaticamente defeito de endian: 6a3d188f muda
+só a posição das animações de carga em tela larga, e 094a365b reconhece os dois
+discos da Disc Fusion desde a entrada, mudando seus textos e a fala do Ultimate.
+Registrar o commit e a primeira divergência de cada caso antes de aceitar a
+mudança. Conservar as duas coletas enquanto o julgamento estiver incompleto.

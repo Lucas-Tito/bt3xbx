@@ -692,6 +692,8 @@ def main():
     PONTEIROS_PILHA.clear()
     PONTEIROS_PILHA.update(contexto_shen(pares, donos))
     ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos)
+    import memoria_xfade
+    capturas = memoria_xfade.capturas(x, p, lx, lp, pares, donos, ler_endereco)
     for nome in sorted(ref_aliases):
         print(f"aliases CharRef: {nome}, handler exato conferido nas duas builds")
     import memoria_luta
@@ -734,6 +736,14 @@ def main():
                 pula.append((a_, b_))
                 print(f"não inicializado: {nx}, ChrView.slot[{slot}].file[0], {b_ - a_} bytes após a primeira palavra")
         trechos, ini, fim = [], None, None
+        if nx in capturas:
+            a_, b_, slot = capturas[nx]
+            cc, tt = memoria_xfade.compara(dx, dp, a_, b_)
+            classes.update(cc)
+            trechos += tt
+            pula.append((a_, b_))
+            print(f"captura RGB24 {nx} slot {slot}: conforme {cc['conforme']}, "
+                  f"fora-do-formato {cc['fora-do-formato']}")
         fmt_ini = fmt_fim = 0
         inicio_restos = None
         dados_restos = 0

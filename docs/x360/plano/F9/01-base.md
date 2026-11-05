@@ -31,3 +31,14 @@ validar primeiro boot e save existente, depois opções e save nos dois sentidos
 os menus e os 19 roteiros, áudio e filme, combate simples e tela dividida de
 dois jogadores, saída pela Guide e sessão longa. Não houve acesso ao console
 nem uso do XDK nesta tarefa do WSL.
+
+A rodada de 14f9c20e terminou em 05/11 com as oito builds, saves e comparações
+de luta aprovados. O julgamento preservado revelou chaves de inventário por
+linha obsoletas nos 19 casos, a classificação do visualizador como carga e a
+comparação por palavras dos pixels RGB24 novos de ScrXfade. As três correções
+ficam nos testes do 360. Os 19 inventários, repetições de telas e imagens entre
+x86/PPC foram rejulgados sem emulador; a Referência precisa de nova execução
+para recuperar suas âncoras, com builds do commit corrigido. As divergências
+antes/depois de carga e Disc Fusion têm origem nominal nos commits 6a3d188f e
+094a365b. A etapa continua em validação até julgar a execução da Referência e a
+igualdade dos objetos fora dos testes entre as builds novas e as de 14f9c20e.
