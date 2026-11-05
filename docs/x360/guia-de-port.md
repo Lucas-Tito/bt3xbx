@@ -3407,3 +3407,7 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Não promover os marcadores fixos 00923/00921 do roteiro Duelo a cobertura de qualquer grade modificada.
   A BR terminou a luta e deu as mesmas imagens, mas esses marcadores não provaram os retratos exigidos.
   Investigar a seleção e o bloco vivo, sem dispensar a comparação por ela ter dado ambiguidade.
+- `memdiff.pelo_formato` recebe `de` antes de `original` e `convertido`. Passar as referências por nome:
+  a chamada posicional do teste de menus pôs os bytes originais em `de` e abortou com TypeError, depois
+  de conferir os 690 arquivos USA. Essa interrupção não é divergência do conversor nem teste aprovado.
+  Exigir também a memória íntegra conforme e as cópias crua e adulterada reprovadas antes de retomar a rodada.

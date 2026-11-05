@@ -723,3 +723,24 @@ O novo censo nativo da Latino tem **3.290 aceitas e 76 recusadas** de 3.366. Sã
 resolvidas; as demais continuam no TSV, sem classificá-las como corrupção. As provas dinâmicas PPC das novas
 variantes e a nova igualdade integral USA precisam da segunda rodada. As duas ISOs continuam sem aceite
 integral, e ainda não existe uma Latino publicada para conferir em partes pelo leitor real.
+
+### Segunda rodada interrompida no verificador de memória dos menus
+
+A rodada de `ac78f209`, em `~/convmods/dublagens-r2/`, parou antes da igualdade integral USA, dos
+instaladores e dos roteiros. As cinco builds, os 399 objetos sem depuração, os formatos da Latino e
+os limites passaram. A `.text` manteve SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659`.
+
+O ensaio de menus conferiu 690 arquivos USA e 709 conteúdos antecipados iguais por leitor independente,
+mas abortou na etapa seguinte: a chamada posicional de `memdiff.pelo_formato` passou os bytes de
+`original` no argumento `de`, causando TypeError. A correção passa `original` e `convertido` por nome,
+como o próprio comparador já faz. Não se alterou o comparador, o conversor ou o jogo para esse ajuste.
+O aprendizado está no guia. O restante da rodada precisa ser executado e julgado; as 76 recusas da Latino
+e 156 da BR, as provas integrais e a memória dos retratos continuam pendentes.
+
+A repetição completa em `menus-usa-corrigido.log` saiu com 0: os mesmos 690 arquivos e 709 conteúdos,
+memória íntegra conforme, cópias crua e com byte alterado reprovadas tanto na equivalência quanto na memória,
+e contêineres truncado e com fluxo inválido recusados pelo C. A continuação em `~/convmods/dublagens-r3/`
+recompila as cinco builds para carimbar o commit e confere que as fontes de produto continuam iguais a
+`ac78f209` antes de reutilizar formatos e limites da r2. Retoma em tela, avisos e partes, depois executa
+USA integral, instaladores, caminhos crus adicionais, roteiros das dublagens e saves. O resultado do serviço
+continua sem substituir o julgamento de cada linha da tabela.

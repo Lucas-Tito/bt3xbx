@@ -144,7 +144,8 @@ def main():
     cab = bytearray(32); struct.pack_into('<I', cab, 0x14, ax + 32)
     dx = bytes(cab) + original
     def julgar(b):
-        return memdiff.pelo_formato(ax, dx, bytes(cab) + b, marcas, original, convertido)[2]['fora-do-formato']
+        return memdiff.pelo_formato(ax, dx, bytes(cab) + b, marcas,
+                                   original=original, convertido=convertido)[2]['fora-do-formato']
     exigir(julgar(convertido) == 0, 'memória íntegra reprovada')
     exigir(julgar(antigo.raw) > 0, 'memória crua passou')
     ruim = bytearray(convertido); ruim[-1] ^= 1
