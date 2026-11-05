@@ -91,6 +91,14 @@ a conversão BE ausente, depois da validação do formato little-endian.
 Retirada do conversor, tamanho incorreto e código intermediário arbitrário
 foram recusados. A execução do visualizador BT4 ainda exige rodada própria.
 
+Por pedido da tarefa, o bloco PORT_X360 de DiscFusion_Input foi retirado
+em commit próprio. DiscFusion_UpdateHave conserva a correção 094a365b sob
+PORT e já reconhece os dois discos no Init. Os objetos menu_menu_o_b.o
+x86 e PPC foram recompilados antes/depois e comparados por objcopy
+--strip-debug e cmp, sem diferença. O C89 preparou 359 fontes sem falhas.
+Nenhum roteiro adicional foi aberto apenas para essa limpeza. O XDK e o
+console devem conferir as duas placas disponíveis desde a entrada.
+
 Rodada oficial do commit limpo, 19 roteiros BT3 e saves, comparação nominal
 com a bt4-base, BT4 no menu e combate nas duas arquiteturas, quatro controles
 e vistas reais, julgamento do HUD local e conversores BT4. O XDK e o console

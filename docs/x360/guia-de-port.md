@@ -315,11 +315,15 @@ dentro dele), e o `roteiro.c` chama a original pelo nome (`#ifdef PORT_X360`), c
 `Progress_Main`. O upstream não muda, e a `.text` da x86 também não (o `roteiro.c` da x86 sai igual depois do
 pré-processador). Sem o passo, o embrulho só compara o pedido (`sDerruba`) e volta.
 
-**Comportamento só do console no código do jogo: `PORT_X360`, não `PORT_BIG_ENDIAN`** (F4, 9c, Disc Fusion). O
+**Comportamento só do console no código do jogo: `PORT_X360`, não `PORT_BIG_ENDIAN`**. O
 `PORT_BIG_ENDIAN` vale também na PPC sem janela dos roteiros, que se compara com a x86: um comportamento novo nele faz
-as duas divergirem. O que é do aparelho (a bandeja que o 360 não tem, no `DiscFusion_Input`) vai em `PORT_X360`, que só
-o `c89.py` define: a x86 e a PPC seguem o caminho original, a `.text` da x86 não muda, e a prova do caminho novo fica
-para o console.
+as duas divergirem. Um comportamento próprio do aparelho usa `PORT_X360`, que só o `c89.py` define.
+O antigo exemplo de DiscFusion_Input foi retirado na F9, etapa 2: desde
+094a365b, DiscFusion_UpdateHave reconhece os dois discos sob PORT já no Init.
+Não é mais necessário esperar o X para liberar as placas. A remoção do bloco
+redundante manteve os objetos x86 e PPC idênticos sem depuração; o C89 completo
+preparou 359 fontes sem falhas. A conferência do fluxo no 360 continua com o
+XDK e o console.
 
 **As ações do roteiro de evento da luta no rastro** (F4, etapa 9b): nas builds sem janela, cada ação do GSCF que
 começa vai ao rastro, "`roteiro: gsc acao 10001 vblank V quadro Q`" (`gsc principal -1` na ação principal, `gsc roda

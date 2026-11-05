@@ -36,7 +36,8 @@ Torneio, Duelo, Evolution Z, Treino, Data Center, Referência, Opções e Shenlo
 Missão 100, Sobrevivência e Disc Fusion. Título, abertura, final, resultados, recompensas, aulas, loja, senhas,
 customizações e replays também têm fluxos próprios. Dragon Net Battle está oculto no 360 pela decisão 22. Modos,
 personagens ou cenários de `mods/`, rede e Tag Team não entram: decisão 24 e F9/decisão 16. O Disc Fusion já recebeu
-a adaptação local que libera os dois discos pelo X na placa, provada na F4; não se propõe pedir discos adicionais.
+a liberação dos dois discos desde DiscFusion_Init sob PORT (094a365b); o gancho local do X, provado na F4, foi
+retirado na F9, etapa 2, por ser redundante. Não se propõe pedir discos adicionais.
 
 ### 1.1 O que os roteiros existentes alcançam
 
@@ -292,7 +293,7 @@ campos originais salvos (ranking, conclusão, páginas, prêmios). Retomada nova
 | Missão 100 | As 100 missões iniciadas e ganhas em lote, resultado e byte persistido; derrota/cancelamento e trava/destrava da Sobrevivência conferidos. Vitória dada pode abreviar o resultado, mas cada regra especial de missão exige caso que a execute. |
 | Sobrevivência | Três cursos de 50 adversários até o fim em lote, substituição de membros e recorde conferidos; derrota parcial e posterior recorde menor sem apagar o maior. Sem concluir que os três primeiros adversários provam os 50. |
 | Sim Dragon | Os 37 handlers classificados, cada evento alcançável executado em lote com semente/estado conhecido, treino, descanso, item, luta, derrota, continuar e término nas sete rodadas; conservar estatísticas entre dias/lutas da sessão e reler os campos originais persistentes após salvar/sair (ranking, conclusão, páginas e prêmios). `SimTop_Init` reinicia a campanha; não exigir serialização nova sem decisão específica ([01](01.md)). |
-| Disc Fusion | Dois ramos acessíveis pelo X real no console, cinco cursos concluídos e ranking até o topo por sequência do jogo, com persistência conferida e derrota incluída. Cartões próximos dos marcos podem abreviar regressões, sem substituir a primeira prova da progressão. |
+| Disc Fusion | Dois discos reconhecidos desde a entrada e dois ramos acessíveis pelo X real no console, cinco cursos concluídos e ranking até o topo por sequência do jogo, com persistência conferida e derrota incluída. Cartões próximos dos marcos podem abreviar regressões, sem substituir a primeira prova da progressão. |
 | Torneio | Cada tipo e restrição da tabela até campeão e premiação; derrota, eliminação, regeneração/vida carregada quando houver, ring-out e chave avançada conferidos. Confronto de dois humanos efetivamente dividido e torneio com participantes humanos alternados sem trocar seus controles. |
 | Duelo e Treino | Duelo simples/time, 1P/COM, COM/COM e 1P/2P, trocas de membros, resultado, revanche e saída; aulas/páginas selecionáveis percorridas (398 arquivos classificados), treino livre e respectivas opções. Regressão `f5_*` integral. |
 | Evolution Z e loja | Compra com dinheiro/estoque válidos, recusa sem saldo, equipamento dos tipos distintos entre 350 itens, limite de slots e três conjuntos, experiência/nível, senha e efeito na luta; reler customização/dinheiro/itens do cartão. Censo de todos os itens; um caso por regra distinta, sem alegar todas as combinações. |

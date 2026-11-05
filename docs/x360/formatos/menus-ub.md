@@ -181,6 +181,12 @@ guia pendente e sem saída em curso. X durante uma fala da guia a corta (`gamePr
 
 #### 6.3 O Disc Fusion (modo 24, `DiscFusion_Input`, menu_o_b.c:498)
 
+O fluxo abaixo descreve o original PS2. Desde 094a365b, o port reconhece
+os dois discos em DiscFusion_UpdateHave sob PORT, já na chamada de Init;
+o diálogo de troca não é alcançado. Na F9, etapa 2, saiu o gancho redundante
+PORT_X360 de DiscFusion_Input. Os passos `funde discos` dos testes antigos
+continuam válidos, mas não são necessários para liberar as placas no port.
+
 - A entrada só é lida sem troca de disco em curso (`dlgStep` == 0) e sem fala pedida (`talkStep` == 0). Na primeira
   leitura, a guia cumprimenta (fala 0x41 se os dois discos já foram reconhecidos, senão 0x40).
 - **CIMA / BAIXO**: alternam as duas placas (disco 0 e disco 1), com a fala da placa (0x42 / 0x52, 0x43 / 0x53, pelo
