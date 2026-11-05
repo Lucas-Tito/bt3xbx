@@ -506,6 +506,7 @@ static void Port_LoadGameData(void) {
     size_t listSize = 0, elfSize = 0, srcSize[2] = {0, 0};
     uint64_t hash = 0xCBF29CE484222325ull, want;
     uint32_t count, i, k;
+    int normalized;
 #if defined(PORT_X360)
     long n = (long)strlen(strcpy(exe, "game:\\default")); /* the .xex's folder; its list and map are next to it */
 #elif defined(_WIN32)
@@ -560,7 +561,7 @@ static void Port_LoadGameData(void) {
         }
         return; /* no list: the data is linked in */
     }
-    if (listSize < 16 || memcmp(list, "BT3D", 4) != 0) {
+    if (listSize < 16 || (memcmp(list, "BT3D", 4) != 0 && memcmp(list, "TTMD", 4) != 0)) {
         data_fail("damaged file", path);
     }
     memcpy(&count, list + 4, 4);
@@ -572,6 +573,16 @@ static void Port_LoadGameData(void) {
     if (listSize < 16 + (size_t)count * 16) {
         data_fail("damaged file", path);
     }
+    normalized = memcmp(list, "TTMD", 4) == 0;
+    if (normalized) {
+        for (i = 0; i < 2; i++) {
+            snprintf(path, sizeof(path), "%s/native-tables%u.bin", root, i);
+            src[i] = read_file(path, &srcSize[i]);
+            if (src[i] == NULL) {
+                data_fail("startup tables are missing; run Setup again", path);
+            }
+        }
+    } else {
     snprintf(path, sizeof(path), "%s/disc/SLUS_216.78", root);
     elf = read_file(path, &elfSize);
     if (elf == NULL || elfSize < 0x34 || memcmp(elf, "\177ELF", 4) != 0) {
@@ -609,6 +620,7 @@ static void Port_LoadGameData(void) {
     if (src[1] == NULL) {
         data_fail("the game's menu program was not found", path);
     }
+    }
     for (i = 0; i < count; i++) {
         uint32_t r[4]; /* address in this program, source, offset in it, length */
         const uint8_t *from;
@@ -633,7 +645,7 @@ static void Port_LoadGameData(void) {
     free(list);
 #endif
     if (hash != want) {
-        data_fail("the game's programs in your game data are not the unmodified USA release (SLUS-21678)", NULL);
+        data_fail("startup tables do not match this build; run Setup again", NULL);
     }
 #ifdef PORT_BIG_ENDIAN
     Port_SwapGameData(exe, list, count);
@@ -846,7 +858,9 @@ void *Port_LowAlloc(size_t size) {
        The addresses end up in the game's memory (file handles, sound buffers); with the system choosing them they
        differed from run to run, and so did the game's state. This way they depend only on the order of the
        requests. */
-    size_t total = (size + 16 + 255) & ~(size_t)255;
+    /* Native fighter resources request 64-byte alignment. Keep the allocation
+       header in a full cache line so every returned buffer honors that. */
+    size_t total = (size + 64 + 255) & ~(size_t)255;
     uint64_t *p = NULL;
     int i;
 
@@ -893,7 +907,7 @@ void *Port_LowAlloc(size_t size) {
     }
     p[0] = total;
     __sync_lock_release(&sLowLock);
-    return p + 2;
+    return p + 8;
 #else
     return calloc(1, size);
 #endif
@@ -902,7 +916,7 @@ void *Port_LowAlloc(size_t size) {
 void Port_LowFree(void *addr) {
 #if PORT_LOW_REGION
     if (addr != NULL) {
-        uint64_t *p = (uint64_t *)addr - 2, total = p[0];
+        uint64_t *p = (uint64_t *)addr - 8, total = p[0];
         int i;
         while (__sync_lock_test_and_set(&sLowLock, 1)) {
         }

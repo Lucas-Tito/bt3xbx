@@ -232,6 +232,11 @@ u16 *BtlMenu_GetText(s32 n) {
 /* Text of a menu item. */
 u16 *BtlMenu_GetItemText(s32 n) {
 #ifdef PORT
+    {
+        extern s32 TagNet_Enabled(void);
+        static u16 room[]={0xFEFF,'R','e','t','u','r','n',' ','t','o',' ','r','o','o','m',0};
+        if(TagNet_Enabled() && n==5)return room;
+    }
     /* Tenkaichi Budokai Online's sparring fight goes back to its search, and its pause menu says so */
     static const char from[] = "Return to Character Select";
     static const char to[] = "Back to Budokai Online";
@@ -340,18 +345,18 @@ s32 BtlMenu_GetWidth(BtlMenu *menu) {
             /* Índices negativos são sprites. O cálculo original mede a palavra count do TexFile como
                dois caracteres de 16 bits: reproduzir as metades numéricas, sem trocar o cabeçalho como texto. */
             s32 n;
-            if (menu->items[i].text[pad] < 0) {
-                u32 count = *(u32 *)BtlMenu_GetItemText(menu->items[i].text[pad]);
+            if (menu->items[i].text[pad & 1] < 0) {
+                u32 count = *(u32 *)BtlMenu_GetItemText(menu->items[i].text[pad & 1]);
                 u16 texto[3];
                 texto[0] = (u16)count;
                 texto[1] = (u16)(count >> 16);
                 texto[2] = 0;
                 n = Font_GetWidth(texto);
             } else {
-                n = Font_GetWidth(BtlMenu_GetItemText(menu->items[i].text[pad]));
+                n = Font_GetWidth(BtlMenu_GetItemText(menu->items[i].text[pad & 1]));
             }
 #else
-            s32 n = Font_GetWidth(BtlMenu_GetItemText(menu->items[i].text[pad]));
+            s32 n = Font_GetWidth(BtlMenu_GetItemText(menu->items[i].text[pad & 1]));
 #endif
 
             if (w < n) {
@@ -514,7 +519,7 @@ void BtlMenu_Draw(u64 **pkt, BtlMenu *menu) {
                     } else {
                         Font_SetColorRGBA(0x89, 0xC3, 0xE5, 0x80);
                     }
-                    text = menu->items[i].text[pad];
+                    text = menu->items[i].text[pad & 1];
                     if (text >= 0) {
                         Font_Print(BtlMenu_GetItemText(text));
                         Font_NewLine();
@@ -607,8 +612,8 @@ void BtlMenu_ClearActive(void) {
 void BtlMenu_Init(void) {
     u32 *file;
 
-    gBtlMenu = Heap_Alloc(0x120, 0x20, 0, 2);
-    memset(gBtlMenu, 0, 0x120);
+    gBtlMenu = Heap_Alloc(sizeof(BtlMenuWork), 0x20, 0, 2);
+    memset(gBtlMenu, 0, sizeof(BtlMenuWork));
     BtlMenu_SetActive();
     file = *(u32 **)((u8 *)gCommonRes + 0x28);
     gBtlMenu->tex = (BtlMenuTexFile *)(file + file[7] / 4);
