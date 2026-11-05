@@ -3379,3 +3379,12 @@ só a posição das animações de carga em tela larga, e 094a365b reconhece os 
 discos da Disc Fusion desde a entrada, mudando seus textos e a fala do Ultimate.
 Registrar o commit e a primeira divergência de cada caso antes de aceitar a
 mudança. Conservar as duas coletas enquanto o julgamento estiver incompleto.
+
+Na execução corrigida da Referência, telas, som e PCM voltaram a ser iguais
+à base. Das nove imagens, só as quatro dentro da tela 600 mudaram: a projeção
+larga de c5019a96 estreita horizontalmente modelo e cenário. As nove imagens
+continuaram idênticas entre x86 e PPC. Comparar as imagens de entrada, saída,
+modelo aberto e modelo girado antes de aceitar essa diferença; a igualdade
+entre arquiteturas sozinha não explica uma mudança em relação à base. Após
+registrar o julgamento e os objetos sem depuração, conservar a última coleta
+útil e os logs das antigas, liberando os dumps e PCM duplicados.
