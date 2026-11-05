@@ -744,3 +744,64 @@ recompila as cinco builds para carimbar o commit e confere que as fontes de prod
 `ac78f209` antes de reutilizar formatos e limites da r2. Retoma em tela, avisos e partes, depois executa
 USA integral, instaladores, caminhos crus adicionais, roteiros das dublagens e saves. O resultado do serviço
 continua sem substituir o julgamento de cada linha da tabela.
+
+
+### Terceira rodada julgada e lacunas dos modelos (retomada de 4/11)
+
+A continuação `~/convmods/dublagens-r3/` terminou no commit `0c5e6ab4`. O serviço saiu com 0,
+mas **os dois roteiros saíram com 1**. As cinco builds, os 399 objetos sem depuração, as mensagens,
+as partes sintéticas, a USA integral, as recusas dos instaladores e o cartão USA passaram.
+USA: manifesto e ISO lógica iguais por `cmp`, SHA256
+`99f06e6b773785041438ce3f30fe3ee252ee327f233b70fec126242dad325384`;
+`iso360.c` real leu 68.611 arquivos iguais. A `.text` x86 conserva SHA1
+`94fe2737c0b9f6663ca659685be77a7cd1d36659`. Não é aprovação das dublagens.
+
+Nas duas, Duelo terminou com 39 linhas de rastro, leituras e 122 quadros de luta iguais, som,
+mixer, saves e 9/9 imagens iguais. Opções passou, incluindo memória por tela e 11/11 imagens.
+As únicas reprovações de cada `roteiros.sh` foram os marcadores 00923/00921 do Duelo. As seis
+x86 cruas adicionais, Torneio, Evolution e Referência nas duas ISOs, terminaram normalmente.
+O `No stack` posterior à saída normal do gdb não indica queda do jogo.
+
+A grade USA tem CUSTOM na célula 98 e RANDOM na 97. A Latino tem 112 células, CUSTOM na 109,
+RANDOM na 97. A BR tem 102, CUSTOM na 101 e RANDOM na 100. `ChrGrid_MoveUp` dá a volta e
+procura uma célula selecionável, portanto os mesmos botões não alcançam os mesmos marcadores.
+Os novos roteiros `duelo_latino` e `duelo_br_beta2` percorrem essas grades e conservam as duas
+marcas obrigatórias. Não se alterou o julgamento de memória nem se dispensou a ambiguidade.
+A execução crua dos percursos termina; a prova PPC dos blocos vivos continua pendente.
+
+Correções adicionais fundamentadas nos consumidores:
+
+- `ObjSeam_Transform` e `ObjSeam_Draw` (`src/sys/gfxm_d_c.c`) usam `modelo + seamOfs`.
+  O fim do último registro de malha não precisa coincidir com a costura. Preserva-se a lacuna
+  em bytes, exigindo início alinhado, depois das malhas e dentro da entrada; os vetores são
+  limitados por divisão, evitando estouro no cálculo de tamanho de uma entrada malformada.
+  Os campos da costura continuam convertidos em suas larguras originais. Isso resolve integralmente
+  oito arquivos Latino e dez BR. Outros sete casos que antes paravam na costura continuam recusados
+  por conteúdo posterior; não se estendeu a classificação de bytes a esse conteúdo.
+- `ChrGrid_Build` (`src/battle/view_a_e.c`) e `DcPass_IsListed` param na contagem. A seleção do
+  Torneio BR tem 98 células declaradas e uma célula CUSTOM fora da contagem. A cauda é conservada
+  em bytes; a contagem, o tamanho máximo, os ids e as formas das células usadas continuam validados.
+- `Shen_Main` só pede `Shen_Run(2)` e `ShenSave_Run(2)`. A seção 1 de 00472 continua sem leitor;
+  admite-se também sua extensão medida de 555.776 bytes, sem interpretar números. As outras
+  extensões seguem recusadas. O conteúdo efetivo da seção 2 passa pelo conversor de Shenlong.
+- `CharRefMode_Main` (`src/menu/menu_h_c.c`) só chama `CharRef_Run(1)`, e `CharRef_Init`
+  (`menu_h_b.c`) usa esse índice por MPACK. O 00463 Latino declara 28, mas tem só uma seção,
+  início 0x80, fim no índice 2 e índices 3..31 zerados. Essa variante exata é reconhecida nos
+  dois passos, cabeçalhos e conteúdo antecipado. Preservam-se a contagem e todos os índices;
+  não se altera a tabela estrita usada pelos modelos. O fim deve caber e a cauda externa ser zero.
+
+`teste_dublagens_lacunas.py` compara os 18 modelos completos e seus campos de costura por leitura
+independente, preserva a lacuna, confere os quatro pacotes de menu completos por descompressão
+independente e verifica a cauda não nula das células. Foi visto recusando início de costura
+sobreposto ou fora da entrada, contagem de vértices 0xFFFFFFFF, índices extras ou fim inválido
+na Referência, contagem errada, extensão inativa desconhecida e número excessivo de células/formas.
+O próprio verificador recusou saídas com um byte da lacuna e um campo da costura alterados.
+Registro: `~/convmods/dublagens-r4/lacunas.log`, terminou com tudo certo.
+
+O censo completo desta retomada, conferindo de novo as extrações contra as ISOs e os 3.366
+conversores individualmente, dá **Latino 3.300 aceitas / 66 recusadas; BR 3.222 / 144**.
+Primeiras recusas: Latino 00523, conflito de tipos do GSDT; BR 00451, DP 4 da Missão 100.
+O TSV conserva os motivos iniciais e acrescenta o motivo atual de cada caso. As **210 recusas**
+não foram demonstradas como corrupção. Ainda não há dublagem integral publicada, igualdade
+positiva PC/PPC nem leitura das partes reais da Latino. A próxima rodada precisa recompilar o
+commit final, repetir as regressões e executar os novos percursos e os menus corrigidos na PPC.

@@ -76,6 +76,10 @@ void Conv_Bytes(ConvCtx *c, conv_ofs ofs, conv_ofs n);
    1: convertido; 0: nenhum conversor conhece esse arquivo; -1: erro (msg). */
 int Conv_Arquivo(const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg, int nmsg);
 
+/* Quantidade efetiva de contêineres: CharRef_Init só lê a seção 1 do 00463.
+   A variante Latino declara 28, mas conserva um único início/fim e o resto zero. */
+conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, int big);
+
 /* Converte com um formato pedido pelo nome do formato ("personagem"...); mesmos retornos. */
 int Conv_Formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg,
                  int nmsg);

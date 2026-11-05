@@ -75,7 +75,13 @@ def conferir(lib, nome, original, convertido, reserva=False):
         exigir(struct.unpack_from('>' + 'I' * palavras, convertido, 4) == offsets, 'tabela externa mudou')
         if compacta:
             offsets += (len(original),)
-        secoes = [(a, b, i + 1) for i, (a, b) in enumerate(zip(offsets, offsets[1:])) if a != b]
+        if nome == 'pzs3us1/00463.bin' and n == 28:
+            exigir(offsets[0] == 128 and 128 < offsets[1] <= len(original) and not any(offsets[2:]),
+                   'variante CharRef inválida')
+            exigir(not any(original[offsets[1]:]) and not any(convertido[offsets[1]:]), 'cauda CharRef inválida')
+            secoes = [(offsets[0], offsets[1], 1)]
+        else:
+            secoes = [(a, b, i + 1) for i, (a, b) in enumerate(zip(offsets, offsets[1:])) if a != b]
     for a, b, i in secoes:
         f = lib.Conv_FormatoSecao(nome.encode(), i)
         exigir(f is not None, f'{nome}: seção {i} sem formato')

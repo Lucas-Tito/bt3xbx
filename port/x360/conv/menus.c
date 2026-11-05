@@ -4,6 +4,7 @@
  * logos, recursos do cartão, título), com as peças de dentro: arquivo de diálogo, filme Flash ("FOD") e tabela de
  * textos. Especificação: docs/x360/formatos/menus.md (as seções citadas abaixo).
  */
+#include <string.h>
 #include "conv.h"
 #include "conv_pecas.h"
 #include "conv_menus.h"
@@ -66,9 +67,31 @@ static void contem_bpe(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §2: arquivo de menu (00449, 00473): tabela de seções, cada uma um contêiner BPE (MPACK_AT) */
+static conv_u32 pacote_ler32(const conv_u8 *p, int big) {
+    if (big) return (conv_u32)p[0] << 24 | (conv_u32)p[1] << 16 | (conv_u32)p[2] << 8 | p[3];
+    return (conv_u32)p[3] << 24 | (conv_u32)p[2] << 16 | (conv_u32)p[1] << 8 | p[0];
+}
+
+conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, int big) {
+    conv_u32 i, n;
+    if (tam < 4) return 0;
+    n = pacote_ler32(buf, big);
+    if (strcmp(nome, "pzs3us1/00463.bin") || tam < 128 || n != 28 ||
+        pacote_ler32(buf + 4, big) != 128 || pacote_ler32(buf + 8, big) <= 128 ||
+        pacote_ler32(buf + 8, big) > tam) return n;
+    for (i = 3; i < 32; i++)
+        if (pacote_ler32(buf + i * 4, big)) return n;
+    return 1;
+}
+
 void Conv_MenuPacote(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[0x40 + 2], n, i;
-    n = Conv_TabelaMpack(c, base, tam, ent, 0x40);
+    n = Conv_MenuPacoteN(c->nome, c->buf + base, tam, 0);
+    if (n == 1 && Conv_Ler32(c, base) == 28) {
+        ent[1] = 128; ent[2] = Conv_Ler32(c, base + 8);
+        Conv_U32s(c, base, 32);
+        Conv_Zeros(c, base + ent[2], base + tam, "cauda depois da tabela");
+    } else n = Conv_TabelaMpack(c, base, tam, ent, 0x40);
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
             contem_bpe(c, ENT(i));

@@ -241,7 +241,8 @@ void Conv_ListaIds(ConvCtx *c, conv_ofs a, conv_ofs b) {
 
 /* lista mestra da grade de personagens (ChrGrid_Build, src/battle/view_a_e.c:776; DcPass_IsListed, menu_z_d.c:435):
    contagem s32 em +0, +4..+0xF sem leitor (s32 unk4[3] nas structs), células de 0x24 a partir de +0x10 (s32 id, s32
-   formCount, s32 form[7]: a célula inteira é copiada como struct, então as 9 palavras são u32); depois, zeros */
+   formCount, s32 form[7]: a célula inteira é copiada como struct, então as 9 palavras são u32).
+   ChrGrid_Build e DcPass_IsListed param na contagem; a cauda não tem leitor. */
 void Conv_Celulas(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 n, i, k, id, nf, f;
     conv_ofs e;
@@ -281,7 +282,7 @@ void Conv_Celulas(ConvCtx *c, conv_ofs a, conv_ofs b) {
             }
         }
     }
-    Conv_Zeros(c, a, b, "depois das células"); /* hipótese: nada depois da última célula */
+    Conv_RestoBytes(c, a + 0x10 + (conv_ofs)n * CEL_TAM, b);
 }
 
 /* ------------------------------------------------------------------ SubpacoteTex (menus-pecas.md 5.5) */

@@ -185,8 +185,17 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
     if (costura != 0 && !c->erro) {
         /* §4.2.2: ObjSeamSec, ObjSeamVtx[vtxCount] (0x70), ObjSeamTri[triCount] (0x20); deslocamentos a partir de a */
         conv_ofs s = a + costura;
-        conv_u32 nv = Conv_U32(c, s), nt = Conv_U32(c, s + 4), ov = Conv_U32(c, s + 8), ot = Conv_U32(c, s + 12), i;
-        if (!c->erro && (a + ov + nv * 0x70 > b || a + ot + nt * 0x20 > b)) {
+        conv_u32 nv, nt, ov, ot, i;
+        /* ObjSeam_Transform/Draw somam seamOfs ao modelo, sem percorrer a lacuna.
+           Ela pode existir, mas nunca sobrepor os registros nem sair da entrada. */
+        if (costura > b - a || s < fimregs || costura % 16 || b - s < 16) {
+            Conv_Erro(c, "costura com início inválido ou sobreposto às malhas");
+            return;
+        }
+        nv = Conv_U32(c, s); nt = Conv_U32(c, s + 4);
+        ov = Conv_U32(c, s + 8); ot = Conv_U32(c, s + 12);
+        if (!c->erro && (ov > b - a || ot > b - a ||
+            nv > (b - a - ov) / 0x70 || nt > (b - a - ot) / 0x20)) {
             Conv_Erro(c, "costura em 0x%lX fora do modelo", (unsigned long)s);
         }
         for (i = 0; i < nv && !c->erro; i++) {
@@ -198,11 +207,7 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_U64(c, t + 0x10); /* TEX0 lido como u64 inteiro aqui (gfxm_d_c.c) */
             Conv_U64(c, t + 0x18);
         }
-        /* §4.2.2: a costura começa onde o último registro de malha termina (conferido nos 73 modelos do disco) */
-        if (!c->erro && a + costura != fimregs) {
-            Conv_Erro(c, "costura em +0x%lX, mas os registros terminam em +0x%lX", (unsigned long)costura,
-                      (unsigned long)(fimregs - a));
-        }
+        if (!c->erro) Conv_Bytes(c, fimregs, s - fimregs);
     } else {
         /* sem costura: os 0x40 bytes depois do último registro têm palavras não nulas que ninguém lê */
         Conv_RestoBytes(c, fimregs, b);

@@ -292,7 +292,7 @@ int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int n
     }
     if (strcmp(arquivo, "menu_pacote")) return 0;
     if (tam < 8) return -1;
-    n = be32(buf);
+    n = Conv_MenuPacoteN(nome, buf, tam, 1);
     if (n > 64 || (n + 2) * 4 > tam) return -1;
     for (i = 1; i <= n; i++) {
         conv_ofs a = be32(buf + i * 4);

@@ -3411,3 +3411,25 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   a chamada posicional do teste de menus pôs os bytes originais em `de` e abortou com TypeError, depois
   de conferir os 690 arquivos USA. Essa interrupção não é divergência do conversor nem teste aprovado.
   Exigir também a memória íntegra conforme e as cópias crua e adulterada reprovadas antes de retomar a rodada.
+
+
+### Dublagens: julgar a rodada e seguir os deslocamentos (retomada de 4/11)
+
+- O serviço r3 saiu com 0 embora os dois `roteiros.sh` saíssem com 1. O serviço apenas coletava
+  evidências. Julgar cada código da tabela; os 9/9 PPM do Duelo não aprovam as marcas de memória.
+  Opções passou nas duas ISOs depois de passar DADOS ao verificador.
+- A grade da modificada pode mudar tanto a posição dos marcadores como a quantidade de linhas.
+  `ChrGrid_MoveUp` salta células vazias à direita. Conferir as células reais e escrever o percurso
+  correspondente, conservando o requisito de cada retrato vivo; não retirar a marca que reprovou.
+- `ObjSeam_Transform/Draw` somam seamOfs ao modelo, independentemente do fim das malhas. A igualdade
+  desses pontos era uma observação da USA, não uma regra do leitor. Preservar a lacuna, recusar
+  sobreposição e conferir limites por divisão antes de multiplicar contagens. Isso não explica
+  conteúdo desconhecido depois da costura: sete casos continuam recusados em outra posição.
+- A tabela externa de 00463 Latino declara 28, mas CharRef só pede a seção 1, com o fim em 2 e o
+  restante zerado. Reconhecer essa variante também na conversão antecipada dos BPE, conservando
+  os índices. Converter só o cabeçalho faria o passo seguinte percorrer as 28 seções inexistentes.
+- Sondas do roteiro precisam de cartão vazio: reutilizar a pasta de saves transforma o New Game
+  em Continue e dá uma espera falsa por McFlow 10. Os percursos desta retomada só foram considerados
+  concluídos depois de repetir com a pasta privada de cartão removida. Uma tentativa de breakpoint
+  sobre `diz` foi ineficaz por inlining e não prova o personagem no marcador; a prova é a memória
+  comparada na rodada oficial, que segue pendente.
