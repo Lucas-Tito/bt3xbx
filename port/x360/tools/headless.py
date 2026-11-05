@@ -241,7 +241,7 @@ def construir(alvo):
         # (--gpu: o gs_draw.c de verdade, com o pedaço de SDL do 360 que o compila sem janela, como o c89.py faz)
         if f.stem in GS_SEM_SDL or (alvo.gpu and f.stem == "gs_draw"):
             o = alvo.obj / ("gs_" + f.stem + ".o")
-            sdl360 = ["-Iport/x360/src/gs/sdl"] if f.stem == "gs_draw" else []
+            sdl360 = ["-Iport/x360/src/gs/sdl", "-include", "port/x360/headless/gpu_pivos.h"] if f.stem == "gs_draw" else []
             # (--gpu: -DBT3_GPU_FALSO no gs_core.c, a medida dos bytes da cadeia por quadro, e no gs_draw.c, as chaves de teste
             # da divisão do degrau 2; as builds sem --gpu não a têm)
             if alvo.gravador and f.stem in GRAVA:  # (F6, rede 4: o mesmo arquivo, dentro do que o expõe ao gravador)

@@ -3333,3 +3333,12 @@ de Port_LagMark é número de 64 bits, classificado pelo arquivo, função e nom
 sem liberar todo ponteiro chamado first. No leitor de pacote que mantém o
 original no #else, pacotes64.py só aceita a contraparte sob PORT_BIG_ENDIAN
 quando ela é o mesmo texto com a leitura envolta por PS2_PKT64.
+
+
+A variante `headless.py --alvo x86 --gpu`, sem `--vu1`, também foi vista
+falhar: gGsPivos só tinha definição dentro de BT3_GS_ESPERAS, mas o desenho
+2D de teste o usa em qualquer BT3_GPU_FALSO. O cabeçalho de teste gpu_pivos.h
+declara o contador no gs_draw.c e gpu_falso.c fornece o armazenamento quando
+a otimização está ausente. Nas variantes com ela, a definição anterior continua
+sendo a única. Isso só afeta as builds GPU de teste, sem mudar o produto ou a
+referência plana x86.
