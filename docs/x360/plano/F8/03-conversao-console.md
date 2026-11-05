@@ -1126,3 +1126,56 @@ resolvidas, sem novas recusas. As primeiras agora são Latino 01514 e BR
 prova queda da ISO crua, especialmente com os buffers fixos de slot.
 As 107 recusas restantes continuam em investigação. O censo final r9 e a
 igualdade dos instaladores precisam repetir estes resultados no commit final.
+
+## Dublagens: r9 julgada e cauda da última chave de câmera (5/11/2026)
+
+A r9 terminou em 5/11 às 19:09:59 -03:00, commit `203d7307`, árvore limpa,
+resultado 0. As **32 etapas** de `~/convmods/dublagens-r9/tabela.tsv`
+passaram, incluindo os 42 slots e a chave compartilhada adulterada, 195
+saídas nativas/PPC iguais por byte, cinco roteiros, quatro cruas e save.
+O julgamento também recusou uma tabela com a etapa slots adulterada para
+saída 1. Executáveis, mapas e dados de memória da r9 foram preservados.
+
+| Prova r9 | Resultado |
+|---|---|
+| USA integral | ISO lógica e manifesto iguais por `cmp` à receita histórica; `iso360.c`: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 por `objcopy --strip-debug` e `cmp`; só diagnóstico permitido difere; `.text` igual, SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659` |
+| Duelo nas duas | 39 linhas de rastro, 122 quadros de luta, memória/retratos, som/mixer/save e 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save e 11/11 imagens |
+| Disc Fusion BR | 71 linhas, memória nas oito telas, som/mixer/save e 26/26 imagens |
+| Censo oficial | Latino 3.338/28; BR 3.287/79, aceitas/recusadas de 3.366 |
+| Instaladores | PC recusa Latino 01514 e BR 01490; adaptador PPC recusa Latino por FATX e BR no mesmo arquivo; destinos vazios |
+
+Nenhuma dublagem passou integralmente. História/Missão 22 r6 e
+Evolution/Referência/Shenlong r4 continuam abertos. Os cinco roteiros
+usam conversão dos arquivos lidos, não uma ISO integral instalada.
+
+Nesta retomada, a x86 crua demonstrou o leitor de duas câmeras BR, em
+02172/02242: só falta a cauda opaca da última chave. O conversor agora
+exige os três campos lidos, mantendo o passo 0x20 e todos os offsets e
+contagens. A receita das chaves completas continua igual. Ver o
+[formato](../../formatos/personagem.md#512-entradas-0x292b-e-0x250x28-animação-de-câmera-democamanim).
+
+O ensaio nativo novo comparou **seis arquivos e oito câmeras**, com
+interpretação independente da câmera inteira, mapas de bytes/bits,
+leitores reais e guarda após cada recurso. Os demais recursos foram
+comparados à ferramenta r9 numa cópia com câmeras vazias. Contagem,
+valor de chave e byte opaco adulterados foram recusados; limites de
+canais/pose/chaves, cabeçalho curto e último valor incompleto também.
+A versão anterior recusou os dois arquivos originais. A primeira execução
+do ensaio escolheu um controle Latino ainda recusado por outro formato;
+a prova nativa completa foi refeita com um controle aceito.
+
+Censo preliminar r10: **Latino 3.338/28, BR 3.289/77**, duas recusas
+resolvidas e nenhuma nova. As **105 restantes** não foram demonstradas
+como corrupção. Nos primeiros slots, já faltam cabeçalhos de lábios,
+e o efeito da reserva maior precisa ser investigado. A câmera resolvida
+não aprova a Missão 22, ainda bloqueada por outros recursos.
+
+A r10 repete as regressões no commit final, acrescentando a prova PPC
+das câmeras e duas saídas completas ao comparador nativo/PPC (197 no
+total). Censo final e instaladores repetem as primeiras recusas. Não se
+repetem caminhos reprovados sem uma hipótese que remova seus bloqueios.
+O relatório externo e o marcador da fila registram a armação. Ainda
+faltam conversão integral positiva, igualdade positiva PC/console e
+Latino única/partes reais lidas pelo `iso360.c`. Sem XDK ou console.

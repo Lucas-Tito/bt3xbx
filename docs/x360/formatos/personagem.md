@@ -712,6 +712,25 @@ Delimitação conferida no WSL (sem trazer bytes): nas 6 ocorrências o arranjo 
 fica coberta. As palavras 0x0C..0x1B das chaves têm cara de f32 e 0x1C é zero: sem leitor, a largura é "não
 determinada pelo código", mas tudo ali é palavra de 4 bytes, então inverter como u32 é seguro.
 
+BR BETA2, 02172/02242 (r10, 5/11/2026): na segunda câmera do pacote de
+técnicas, o último canal tem 34 chaves, mas a entrada acaba 16 bytes antes
+do fim físico da última. Seus 12 bytes de flags/time/value estão presentes;
+faltam somente bytes de `unkC`. `DemoCam_EvalAnim` avança 0x20 por chave e
+lê apenas esses três campos. `DemoCam_FixupAnim` reloca a lista sem ler sua
+cauda. A x86 crua relocou e avaliou cada tempo de chave e os intervalos
+com uma página inacessível imediatamente após o recurso.
+
+O conversor exige os 12 bytes lidos da última chave e conserva a receita
+histórica das chaves completas. Na última incompleta converte só esses
+três campos e preserva os bytes opacos presentes. Não acrescenta bytes,
+não muda offsets/count e continua recusando a falta de qualquer campo
+lido. `teste_dublagens_cameras.py` confere a câmera inteira por um leitor
+independente, mapas de bytes/bits e o arquivo completo contra a referência
+r9 com câmeras vazias numa cópia. Os demais recursos só são comparados à
+referência anterior, sem alegar interpretação independente deles.
+A prova PPC é uma etapa explícita da rodada final r10; a sonda não prova
+Missão 22, todas as técnicas ou a ISO inteira.
+
 ### 5.13 Entradas 0x2D..0x34 (e 0x2C): roteiro da lista de golpes (texto u16)
 
 `u16 *`: o leitor pula a primeira palavra e percorre palavras u16 até uma palavra 0 ou a marca `'@'`

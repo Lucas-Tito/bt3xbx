@@ -168,7 +168,7 @@ br-beta2	pzs3us1/02119.bin	cauda depois da tabela: byte 0xB5500 não reconhecido
 br-beta2	pzs3us1/02132.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02142.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02152.bin	Conv_Tabela: entrada 9 em 0x35C00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x35C00 fora de ordem ou do arquivo [entrada 6]
-br-beta2	pzs3us1/02172.bin	câmera em 0x88CC0: canal 5 com 34 chaves [sub 8] [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	câmera em 0x88CC0: canal 5 com 34 chaves [sub 8] [entrada 6]
+br-beta2	pzs3us1/02172.bin	câmera em 0x88CC0: canal 5 com 34 chaves [sub 8] [entrada 6]	convertido no censo nativo r10; câmera crua no leitor real x86 com guarda; PPC pendente	convertido
 br-beta2	pzs3us1/02173.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
 br-beta2	pzs3us1/02174.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
 br-beta2	pzs3us1/02177.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
@@ -187,7 +187,7 @@ br-beta2	pzs3us1/02215.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou d
 br-beta2	pzs3us1/02217.bin	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]
 br-beta2	pzs3us1/02219.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
 br-beta2	pzs3us1/02241.bin	cauda depois da tabela: byte 0x101184 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
-br-beta2	pzs3us1/02242.bin	cauda depois da tabela: byte 0x9D086 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	câmera em 0x9B100: canal 5 com 34 chaves [sub 8] [entrada 6]
+br-beta2	pzs3us1/02242.bin	cauda depois da tabela: byte 0x9D086 não reconhecido (não é enchimento)	convertido no censo nativo r10; câmera crua no leitor real x86 com guarda; PPC pendente	convertido
 br-beta2	pzs3us1/02309.bin	cauda depois da tabela: byte 0xB1670 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	file[0] com 251 entradas (esperado 0xFC)
 br-beta2	pzs3us1/02412.bin	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02413.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido

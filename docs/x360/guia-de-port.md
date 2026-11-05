@@ -3588,3 +3588,26 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   Acessar a propriedade dentro de cada iteração copia o vetor inteiro a
   cada byte conferido. A primeira execução ampliada foi encerrada por essa
   lentidão; a prova nativa foi refeita inteira após corrigir o verificador.
+
+### Dublagens: tamanho da chave e bytes efetivamente lidos (5/11/2026, r10)
+
+- BR 02172/02242 têm 34 chaves no último canal de câmera, com os três
+  campos lidos da última presentes e 16 bytes opacos faltando depois.
+  `DemoCam_EvalAnim` só lê flags/time/value nos primeiros 12 bytes, com
+  passo 0x20. O tamanho da struct inteira não é o mínimo da última
+  leitura. A sonda x86 chama o fixup e a avaliação reais, com guarda de
+  memória imediatamente após o recurso; não preencher o final com zeros
+  para fazer essa prova. Converter somente os três campos da última
+  incompleta, preservar a receita USA das completas e testar a falta de
+  um byte lido. Esta regra não se aplica aos lábios ou a outras structs.
+- A Latino 02242 possui uma câmera válida, mas o arquivo inteiro ainda
+  é recusado pela tabela de efeitos. O primeiro ensaio nativo parou ao
+  tentar usá-lo como controle aceito. Usar um controle inteiro realmente
+  aceito pela versão anterior; não transformar uma mudança de diagnóstico
+  em arquivo resolvido. A prova foi refeita inteira com a Latino 01482.
+- Os primeiros slots curtos são diferentes da câmera: Latino 01514 já
+  não tem o cabeçalho do lábio 252; BR 01490 não tem os de 251/252.
+  O jogo dispõe de reservas maiores que o arquivo. A sonda de limites
+  não prova uma queda da x86 crua nem autoriza completar o arquivo ou
+  preservar números crus que possam ser lidos. Manter a recusa e seguir
+  os consumidores e a inicialização da reserva.

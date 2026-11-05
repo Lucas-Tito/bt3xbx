@@ -362,6 +362,10 @@ void Conv_Cortes(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* §5.12, §6.5: animação de câmera (deslocamentos a partir de a) */
 void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 canais, n, pose, i;
+    if (b < a || b - a < 0x24) {
+        Conv_Erro(c, "câmera em 0x%lX: cabeçalho curto", (unsigned long)a);
+        return;
+    }
     Conv_Bytes(c, a, 4); /* assinatura */
     Conv_U32(c, a + 4);
     canais = Conv_U32(c, a + 8);
@@ -369,7 +373,8 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_U32s(c, a + 0x10, 2);
     pose = Conv_U32(c, a + 0x18);
     Conv_U32s(c, a + 0x1C, 2);
-    if (c->erro || n > 64 || a + canais + n * 0x10 > b || a + pose + 0x20 > b) {
+    if (c->erro || n > 64 || canais > b - a || n > (b - a - canais) / 0x10 ||
+        pose > b - a || b - a - pose < 0x20) {
         Conv_Erro(c, "câmera em 0x%lX: %lu canais em +0x%lX", (unsigned long)a, (unsigned long)n, (unsigned long)canais);
         return;
     }
@@ -381,12 +386,22 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
         chaves = Conv_U32(c, ch + 4);
         k = Conv_U32(c, ch + 8);
         Conv_U32(c, ch + 12);
-        if (k > 4096 || a + chaves + k * 0x20 > b) {
+        /* DemoCam_EvalAnim lê flags/time/value, com passo 0x20. Os últimos
+           0x14 bytes da última chave não têm leitor e podem faltar. */
+        if (k > 4096 || chaves > b - a || (k != 0 &&
+            (b - a - chaves < 12 || k - 1 > (b - a - chaves - 12) / 0x20))) {
             Conv_Erro(c, "câmera em 0x%lX: canal %lu com %lu chaves", (unsigned long)a, (unsigned long)i, (unsigned long)k);
             break;
         }
         if (k != 0 && Conv_Marca(c, a + chaves) == CONV_LIVRE) {
-            Conv_U32s(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
+            if (k <= (b - a - chaves) / 0x20) {
+                /* Preservar a receita histórica das chaves completas. */
+                Conv_U32s(c, a + chaves, k * 8);
+            } else {
+                conv_ofs fim = a + chaves + (k - 1) * 0x20 + 12;
+                Conv_U32s(c, a + chaves, (k - 1) * 8 + 3);
+                Conv_Bytes(c, fim, b - fim);
+            }
         }
     }
     Conv_RestoBytes(c, a, b); /* o bloco unk1C (nunca lido; version 0) e o alinhamento ficam como estão */
