@@ -22,6 +22,7 @@ import concurrent.futures, json, os, pathlib, re, struct, subprocess, sys, tempf
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "port/tools"))
 import eeconst, portsrc  # noqa: E402
+from fontes import JOGO_PC, PORT_PC
 
 CLANG = os.environ.get("CLANG", "clang")
 DEFS = ["-DPORT_BIG_ENDIAN", "-DPORT_X360", "-D_XBOX"]
@@ -63,6 +64,8 @@ def grupos():
     """[(nome do grupo, fonte, flags do clang, aplica eeconst)] da build sem janela do 360."""
     out = []
     for f in portsrc.sources():
+        if f.name in JOGO_PC:
+            continue
         out.append(("", f, ["-std=gnu89", "-include", "port_libm.h", I("include"), I("port/include"),
                             "-include", "port_compat.h", "-I" + str(f.parent)] + renomes(f), True))
     for f in sorted((ROOT / "port/third_party/newlib_libm").glob("*.c")):
@@ -76,7 +79,7 @@ def grupos():
                         False))
     vu0 = ["-include", "vu0_names.h", "-DREF_VU0_EXTERN_ARITH"]
     for f in [ROOT / "src/port/vu0_a.c", ROOT / "src/port/vu0_b.c"] + sorted((ROOT / "port/src").glob("*.c")):
-        if f.stem in SUBSTITUIDOS:
+        if f.stem in SUBSTITUIDOS | PORT_PC:
             continue
         nomes = f.parent.name == "port" and f.parent.parent.name == "src"
         # port/x360/src/hw antes de port/src: o softfloat_ps2_inl.h do 360 faz a aritmética pela FPU
@@ -87,6 +90,8 @@ def grupos():
         out.append(("pc_", f, base + extra, not nomes))
     out.append(("hl_", ROOT / "port/x360/headless/sem_janela.c", ["-std=gnu99", "-DX360_GS_D3D", I("port/x360/headless")],
                 False))
+    out.append(("hl_", ROOT / "port/x360/headless/sem_pc.c",
+                ["-std=gnu99", I("port/src/gs"), I("port/x360/headless")], False))
     # o roteiro de controle (F4, etapa 4): o mesmo leitor das builds sem janela
     # (com os tipos do jogo, port_compat.h, como os fontes dele: o roteiro lê o save pela estrutura, sys/save.h)
     out.append(("hl_", ROOT / "port/x360/headless/roteiro.c",
@@ -488,7 +493,12 @@ def rebaixar(texto):
     for m in re.finditer(r'\b__asm__\s*\(\s*"[A-Za-z_]\w*"\s*\)', texto):
         r.apaga(m.start(), m.end())
     defs = "".join("#define %s ((unsigned char *)0x%X)\n" % (n, ABSOLUTOS[n]) for n in sorted(absolutos))
-    return PRELUDIO + defs + "\n".join(sorted(set(pragmas))) + "\n" + r.aplica().encode("latin-1").decode("utf-8")
+    # Alguns fontes já declaram memset com tamanho assinado. O prelúdio só
+    # precisa declará-lo para as inicializações que o rebaixamento introduz.
+    preludio = PRELUDIO
+    if re.search(r"\bvoid\s*\*\s*memset\s*\(", texto):
+        preludio = preludio.replace("void *memset(void *, int, unsigned int);\n", "")
+    return preludio + defs + "\n".join(sorted(set(pragmas))) + "\n" + r.aplica().encode("latin-1").decode("utf-8")
 
 
 FMAX_LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|(?<![\w.])(\d+\.\d*|\.\d+)[eE]\+?38[fF]\b')

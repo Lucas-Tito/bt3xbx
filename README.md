@@ -31,12 +31,21 @@ The rest of this file is the README of the PC port this project is built on.
 
 ## Tenkaichi3Decomp
 
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RsPFr4pkaN)
+
 A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678), built on
 the matching decompilation in **BT3-Decompiled**. It is the game's own code compiled for PC, with a new
 renderer, sound and input layer underneath; it is not an emulator.
 
 This repository contains **no game data**. You need your own disc image of that release: the setup reads the
 game's data from it, and it stays on your computer.
+
+> **Official source.** This project lives only at
+> [github.com/z3xox/Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), and it never ships the game:
+> you need your own disc. We do not make, run or endorse any website that lets you play Budokai Tenkaichi 3 in a
+> browser, with or without ads; such sites are not affiliated with this project. A site that runs the game
+> without your own disc is handing out the game's copyrighted code and data. Our releases are free and have no
+> ads, accounts or payments.
 
 ## What works
 
@@ -58,11 +67,13 @@ game's data from it, and it stays on your computer.
   count for 1, 1.5, 1.75 or 2 (1.75 unless set: the d-pad has four buttons to tap in turn, Square is one).
 - Texture packs made for PCSX2 (`.dds` or `.png`): copied into the `textures` folder next to the game, they are used as they are.
 - Stages and music from outside the disc: a stage model (`.unk`) dropped into the `stages` folder next to the
-  game, or a song (`.adx`) into `songs`, is added to the stage select, its name written in the game's own
+  game, or a song (`.mp3`, converted in the background when the game starts, or `.adx`) into `songs`, is added to the stage select, its name written in the game's own
   lettering (cut from the disc's name pictures while the game runs). They are not written to the save and are
   not offered in an online match. See [docs/port/adding_stages.md](docs/port/adding_stages.md) and
   [adding_songs.md](docs/port/adding_songs.md).
-- In the game, **F1** opens the settings. Its Cheats tab has "Unlock everything" (a debug function the game's
+- In the game, **F1** opens the settings, or **START + SELECT** on a controller (which also works the window: d-pad and
+  Cross, Circle to leave, L1 / R1 for the tabs). Controls has a row to choose another key or button. **Esc** asks
+  before it closes the game, and the window has an "Exit game" button. Its Cheats tab has "Unlock everything" (a debug function the game's
   developers left in: all characters, stages, music, items and Zenni).
 
 - **Online play, experimental** (from release 0.1.8): the main menu's hidden "Dragon Net Battle"
@@ -75,6 +86,10 @@ game's data from it, and it stays on your computer.
   The host also chooses the battle (single, team, or DP battle with a limit of 10, 15 or 20) and the time limit.
   Each player sees their own gauges on the left with the players' names under them, and hears the voice language
   chosen in their own save.
+  The two players can write to each other: Tab opens a line, Enter sends it, Esc or Tab puts it away (the keyboard
+  does not play while a line is typed; a controller does; the key can be changed under Controls). Lines show in the
+  lower left corner for a few seconds. F1, Misc turns the chat off; the line also has "Mute rival". It is not
+  part of the game's state and a copy without it simply sees nothing.
 
 Online play is new. It has been played over the internet between a Linux and a Windows machine. The input delay
 is chosen from the connection when a match starts (or set by the host), both players need the same release (the
@@ -97,6 +112,7 @@ See [docs/port/README.md](docs/port/README.md) for the running log of what is do
 - A 64-bit x86 processor and a graphics card with Vulkan support. Most of the work is on the processor (the
   game's arithmetic is reproduced exactly as on the PS2); a recent mid-range CPU is recommended.
 - Linux (glibc 2.35 or newer) or Windows 10 / 11.
+- macOS on Apple Silicon: **experimental**, built from source only (see below).
 - About 4 GB of disc space, and your disc image as an `.iso` file.
 
 ## Installing a release
@@ -118,6 +134,22 @@ python3 install.py --iso <your disc image>
 does everything on Linux: checks the tools, reads the disc, builds the 64-bit program and runs the game's demo
 fight as a test. `python3 install.py --check` lists what is missing. `port/setup/build.sh && ./Tenkaichi3Decomp-setup` is
 the same with a window.
+
+### macOS (experimental)
+
+Apple Silicon Macs, native arm64, built from source on the Mac itself; there is no macOS release archive. The
+attract-demo fight gives the same state as the Linux program on every frame, the rewind test (rollback) passes,
+and the game draws through Metal with sound; online play against Linux / Windows has not been tried on two machines
+yet. With [Homebrew](https://brew.sh):
+
+```
+xcode-select --install                       # (once: Apple's command line tools)
+brew install llvm sdl3 shaderc spirv-cross
+python3 install.py --iso <your disc image>   # then ./play.sh
+```
+
+`python3 install.py --check` lists what is missing. How the build works and what is left:
+[docs/port/macos_plan.md](docs/port/macos_plan.md).
 
 The release archives for Linux and Windows are built from the repository alone, with no disc involved:
 `port/release/build.sh` (needs only docker) or the GitHub workflow in `.github/workflows/release.yml`. The

@@ -922,3 +922,33 @@ jogador (`f5_duelo.txt`, `dh5duelo` contra a `i1` do mesmo dia) ficou igual: com
    no pior caso da janela fria (p99 34,6 contra 48,1 ms).
 3. **A cópia do XDK (D2, `BT3_COPIA_XMEM`) fica de fora**: a gravação piorou de 33,2 para 35,9 ms.
 4. A luta dividida jogada à mão se confere na sessão final da release; a regra da decisão 38 vale para ela.
+
+
+## 40. F9: BT4 e tela dividida pela base do Tag Team, com licença AGPL-3.0 (04/11/2026)
+
+O Lucas aprovou incorporar deliberadamente a v0.1.37 do Tenkaichi3Decomp e aceitar
+sua licença AGPL-3.0. O LICENSE passa a ser o do upstream, conservando LICENSE-MIT.
+As menções públicas de licença do fork e do pacote ficam para a auditoria do Lucas;
+a lista de propostas acompanha a entrega da etapa 1.
+
+A frente passa a abranger o Budokai Tenkaichi 4 B14 Rev2 e a tela dividida local
+para dois a quatro jogadores. A fonte principal será o Tag Team nativo,
+`troca/ref/tagteam-nativo`, base v0.1.37, AGPL-3.0, que já tem BT3 e BT4 no mesmo
+executável por perfil (`PortGame_IsBT4()`). As lacunas do BT4 e a leitura dos
+quatro pacotes virão do BT4decomp, `troca/ref/bt4decomp`, base v0.1.39.5,
+AGPL-3.0. Isso substitui a orientação da decisão 16 de reescrever a tela dividida.
+Online e voz de rede ficam fora do 360. A etapa 1 incorpora só a v0.1.37,
+sem código dessas duas referências.
+
+Haverá um único `default.xex`, que escolhe BT3 ou BT4 pelos dados da pasta,
+com saves e tabelas do executável separados por jogo. O conversor de PC entrega
+os dados BT4 em partes de até 4 GiB. A implementação fica nas etapas seguintes.
+
+O desempenho será medido no console com uma, duas, três e quatro vistas. Para
+três e quatro, a prioridade dos cortes é: reusar ossos e matrizes calculados uma
+vez por quadro; limitar efeitos por número de vistas; simplificar cenário;
+simplificar lutadores distantes; por último alternar a atualização das vistas.
+Nenhum corte pode mudar a luta. Efeitos que usam `rand()` têm de consumir os
+mesmos sorteios sem desenhar ou usar gerador próprio, com a luta comparada pelos
+roteiros. As cinco etapas e os limites desta integração estão em
+[plano/F9/01-base.md](plano/F9/01-base.md).

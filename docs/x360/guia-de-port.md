@@ -3306,3 +3306,30 @@ som pode ter passado e a rechecagem falhar só pela ausência das gravações. O
 conferentes da F5 também recusam o carimbo antigo depois de um commit de teste,
 mesmo com a `.text` do jogo comprovadamente igual. Para a referência oficial do
 merge, refazer as execuções com as cinco builds do commit atual e guardar os PCM.
+
+
+### Merge da v0.1.37: preparar C89 não prova que o cl compila (F9, etapa 1)
+
+O c89.py pode terminar sem falhas mesmo com tipos ou funções externos sem
+declaração. O primeiro ensaio do merge preparou 318 fontes, mas o GCC acusou
+SDL_Surface e chamadas novas de imagens de PC no gs_draw.c. O caminho do 360
+não carrega essas imagens: a contraparte original fica no #else e os shims
+sem janela cobrem a API que ainda é citada. Conferir também sintaxe dos fontes
+preparados. No GCC, __declspec precisa de adaptação só no comando de teste;
+isso não prova alinhamento, bitfields ou ABI do XDK. O prelúdio só declara
+memset se o fonte ainda não tiver a declaração, pois a de tamanho assinado
+de dois fontes conflita com uma declaração adicional de tamanho sem sinal.
+
+O make_state.py da v0.1.37 importa MAC e escreve dois carimbos antes das regiões
+na lista .mem. O adaptador mem.py define MAC=False. A coleta memoria.c tem de
+validar e pular os carimbos, sem tentar copiar memória dos endereços 0 e 1.
+O teste sintético cobre o formato novo e recusa carimbo de outra build.
+
+Uma chamada nova de Sprite_Unpack em port_tbo.c pertence à tela online de PC,
+que não entra na build do 360. A seleção de fontes é comum ao C89, às duas
+referências e ao unpacks.py; não adicionar chamador nem conversor para código
+excluído. O inventário continua com 82 chamadas convertidas. O relógio first
+de Port_LagMark é número de 64 bits, classificado pelo arquivo, função e nome,
+sem liberar todo ponteiro chamado first. No leitor de pacote que mantém o
+original no #else, pacotes64.py só aceita a contraparte sob PORT_BIG_ENDIAN
+quando ela é o mesmo texto com a leitura envolta por PS2_PKT64.

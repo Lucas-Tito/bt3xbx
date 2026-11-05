@@ -42,6 +42,7 @@ import argparse, bisect, collections, concurrent.futures, os, pathlib, re, subpr
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "port/tools"))
+from fontes import JOGO_PC, PORT_PC
 import eeconst, portsrc  # noqa: E402
 sys.path.insert(0, str(ROOT / "port/x360/tools"))
 import bitfields  # noqa: E402
@@ -155,6 +156,8 @@ def jogo(args):
     cmd = alvo.cc + ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-eliminate-unused-debug-types", "-fno-strict-aliasing", "-ffp-contract=off", "-fcommon", "-w",
                      "-fno-pic", "-fno-builtin"] + alvo.soft + alvo.instr + (["-finstrument-functions"] if alvo.chamadas else []) + \
         ["-include", "port_libm.h", "-Iinclude", "-Iport/include", "-include", "port_compat.h", f"-I{f.parent}"]
+    if f.name == "menu_a.c":
+        cmd.append("-DPORT_X360")  # o menu sem as telas de PC, também na referência x86
     return o, f, compile_ee(cmd, src, o, be=alvo.be)
 
 
@@ -200,7 +203,7 @@ def construir(alvo):
         return construir_teste_som(alvo)
     alvo.obj.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ProcessPoolExecutor(os.cpu_count()) as ex:
-        res = list(ex.map(jogo, [(alvo, f) for f in portsrc.sources()]))
+        res = list(ex.map(jogo, [(alvo, f) for f in portsrc.sources() if f.name not in JOGO_PC]))
     falhas = [(f, r) for o, f, r in res if r.returncode]
     objs = [o for o, f, r in res if not r.returncode]
 
@@ -250,6 +253,8 @@ def construir(alvo):
 
     # a camada do port: aritmética do PS2 em software, menos as duas pontes com a FPU (interface só de inteiros)
     for f in [ROOT / "src/port/vu0_a.c", ROOT / "src/port/vu0_b.c"] + sorted((ROOT / "port/src").glob("*.c")):
+        if f.stem in PORT_PC:
+            continue
         o = alvo.obj / ("pc_" + f.stem + ".o")
         nomes = ["-include", "vu0_names.h", "-DREF_VU0_EXTERN_ARITH"] if f.parent.name == "port" and f.parent.parent.name == "src" else []
         ponte = f.name in ("plat_libm.c", "plat_fastvec.c")
@@ -261,7 +266,7 @@ def construir(alvo):
             (["-finstrument-functions"] if alvo.chamadas and f.stem == "plat_sys" else [])  # rand/srand do jogo
         junta(f, o, compile_ee(cmd, f, o, ee=not ponte and not nomes, be=alvo.be))
 
-    extras = ["sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
+    extras = ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
         (["chamadas"] if alvo.chamadas else []) + (["gpu_falso"] if alvo.gpu else []) + (["gravador"] if alvo.gravador else [])
     for nome in extras:
         o = alvo.obj / f"x360_{nome}.o"

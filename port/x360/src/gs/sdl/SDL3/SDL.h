@@ -18,6 +18,13 @@
 #define SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN "fullscreen"
 
 typedef struct SDL_Window SDL_Window;
+typedef struct SDL_Surface { int w, h, pitch; void *pixels; } SDL_Surface;
+#define SDL_PIXELFORMAT_RGBA32 0
+static inline SDL_Surface *SDL_LoadPNG(const char *p) { (void)p; return NULL; }
+static inline SDL_Surface *SDL_ConvertSurface(SDL_Surface *s, unsigned f) { (void)s; (void)f; return NULL; }
+static inline void SDL_DestroySurface(SDL_Surface *s) { (void)s; }
+static inline const char *SDL_GetBasePath(void) { return ""; }
+static inline bool SDL_SetWindowTitle(SDL_Window *w, const char *t) { (void)w; (void)t; return false; }
 typedef struct SDL_GPUDevice SDL_GPUDevice;
 typedef struct SDL_GPUCommandBuffer SDL_GPUCommandBuffer;
 typedef struct SDL_GPUTexture SDL_GPUTexture;

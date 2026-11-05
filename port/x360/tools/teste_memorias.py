@@ -10,6 +10,7 @@ CODIGO = r'''
 #include <sys/mman.h>
 #include "port/x360/headless/memoria.c"
 unsigned gPortVBlanks;
+int gPortResim;
 void *gBtlPool;
 static unsigned dados[4], chamadas;
 void Port_HeapRegion(uint8_t **p, uint32_t *n) { *p = (uint8_t *)dados; *n = sizeof(dados); }
@@ -26,6 +27,8 @@ int main(int argc, char **argv) {
                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
     if (p == MAP_FAILED) return 3;
     fp = fopen(argv[1], "w");
+    fprintf(fp, "0 %llx\n1 %llx\n", (unsigned long long)(uintptr_t)&gPortResim,
+            (unsigned long long)(uintptr_t)&gPortVBlanks + (getenv("BT3_TESTE_CARIMBO") != NULL));
     fprintf(fp, "%llx %llx\n", (unsigned long long)(uintptr_t)dados, (unsigned long long)sizeof(dados));
     fclose(fp);
     __wrap_BtlPool_Init(0);
@@ -54,11 +57,15 @@ def main():
         assert (d / 'dois.dump').read_bytes() != (d / 'quatro.dump').read_bytes()
         assert (d / 'dois.pool').read_text().startswith('POOL 1 2 ')
         assert (d / 'quatro.pool').read_text().startswith('POOL 1 4 ')
+        env['BT3_TESTE_CARIMBO'] = '1'
+        r = subprocess.run([str(exe), str(exe) + '.mem'], env=env, capture_output=True, text=True)
+        assert r.returncode == 2 and 'carimbo de outra build' in r.stderr, r
+        del env['BT3_TESTE_CARIMBO']
         for texto in ('', 'inválido\n', '0 destino\n', '2 destino lixo\n', '2 destino\n' * 129):
             lista.write_text(texto)
             r = subprocess.run([str(exe), str(exe) + '.mem'], env=env, capture_output=True, text=True)
             assert r.returncode == 2 and 'FALHA:' in r.stderr, r
-        print('memórias: três destinos, dois momentos, continuidade e cinco listas inválidas: tudo certo')
+        print('memórias: três destinos, dois momentos, continuidade, carimbo errado e cinco listas inválidas: tudo certo')
 
 
 if __name__ == '__main__':

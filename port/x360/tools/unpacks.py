@@ -20,6 +20,7 @@ A conferência é pelo texto do fonte, como o pacotes64.py faz na linha que o AS
 errado, ou se a tabela de chamadores divergir.
 """
 import collections, pathlib, re, sys
+from fontes import JOGO_PC
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GANCHOS = ("Port_ConvertMenuPack", "Port_ConvertLoadSheet", "Port_UnpackSemNumeros")
@@ -113,6 +114,8 @@ def levantar():
     formatos = formatos_do_conversor()
     res, erros, funcs = [], [], set()
     for arq in sorted((ROOT / "src").glob("**/*.c")):
+        if arq.parent == ROOT / "src/menu" and arq.name in JOGO_PC:
+            continue  # as telas de PC não entram nas builds do 360 nem nas referências
         rel = str(arq.relative_to(ROOT))
         for n, func, nome, cmd, depois in chamadas(arq):
             if rel == "src/sys/sprite.c":

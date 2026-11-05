@@ -10,6 +10,16 @@
 /* gs_gpu.c: só é chamado com o GS em modo gpu. Na build do 360 com o backend D3D9 (F3, etapa 7: c89.py define
    X360_GS_D3D), estas entradas e o letreiro vêm do gs_draw.c de verdade. */
 #ifndef X360_GS_D3D
+int gsSkipFrame;
+int GsGpu_ReadFrame(uint32_t fbp, uint8_t *rgba) { (void)fbp; (void)rgba; return 0; }
+int GsGpu_Snapshot(uint32_t fbp) { (void)fbp; return 0; }
+int Port_FxOff(int bit) { (void)bit; return 0; }
+int Port_HudLayout(void) { return 0; }
+void Port_WallMesh(const void *key, int second, int culled, const float *screen, const float *cam, const float *vtx, int quadCount,
+                   const void *quads, unsigned long long tex0) {
+    (void)key; (void)second; (void)culled; (void)screen; (void)cam; (void)vtx;
+    (void)quadCount; (void)quads; (void)tex0;
+}
 int GsGpu_Init(void) { return 0; }
 void GsGpu_Draw(int type, int ctx, const void *v) { (void)type; (void)ctx; (void)v; }
 void GsGpu_DrawVu0(int layer, int ctx, const float *v, uint32_t n, const float *c) { (void)layer; (void)ctx; (void)v; (void)n; (void)c; }

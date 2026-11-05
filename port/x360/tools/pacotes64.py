@@ -30,6 +30,9 @@ MAC = "PS2_PKT64("
 NATIVO_VAR = {"alpha", "bits", "blastPos", "buf", "col", "ctx", "gPortRandNext", "gSaveData", "rgba", "tex0", "tex",
               "t", "pairTex", "IntegerLiteral", "CallExpr", "g", "sPaceNext", "sPacePrev", "sPaceMax", "sPaceMin",
               "gPortSleptNs"}
+# Relógio de diagnóstico do upstream: o nome é comum, por isso a classe inclui
+# arquivo e função, sem liberar outro ponteiro chamado first.
+NATIVO_ESCOPO = {("port/src/plat_stub.c", "Port_LagMark", "first:unsigned long long")}
 # structs que são pacote da GPU (ou parte de um), pelo nome do tipo
 PACOTE_TIPO = re.compile(r"(Pkt|PktHead|RegPkt)$|^(GsQword|u128|Reg|EftTriGs|CbFontOut|TexBltPacket|TexChainEnt|"
                          r"TexChunkHdr|ScrXfade|sceGsDrawEnv1|sceGsClear)$")
@@ -197,6 +200,31 @@ def conferir(acs):
                 return True
         return False
 
+    def leitura_no_ramo_be(arq, lin, lhs):
+        # O AST x86 visita o #else original. Aceitar só a contraparte idêntica
+        # sob PORT_BIG_ENDIAN, com esta leitura envolta por PS2_PKT64.
+        ls = (ROOT / arq).read_text(errors="replace").splitlines()
+        i = lin - 1
+        for a in range(i - 1, -1, -1):
+            if ls[a] == "#ifdef PORT_BIG_ENDIAN":
+                break
+            if ls[a].startswith(("#if", "#endif")):
+                return False
+        else:
+            return False
+        try:
+            meio = ls.index("#else", a + 1)
+            fim = ls.index("#endif", meio + 1)
+        except ValueError:
+            return False
+        be, original = "".join(ls[a+1:meio]), "".join(ls[meio+1:fim])
+        if not meio < i < fim or "#" in be + original:
+            return False
+        compacta = lambda t: re.sub(r"\s+", "", t)
+        be, original, lhs = map(compacta, (be, original, lhs))
+        envolto = "PS2_PKT64(" + lhs + ")"
+        return envolto in be and be.replace(envolto, lhs) == original
+
     copias_rhs = {(a[1].rsplit(":", 1)[0], a[7].strip("() ")) for a in acs if a[0] == "grav" and a[4]}
     out = []
     for a in acs:
@@ -204,7 +232,7 @@ def conferir(acs):
         arq, lin, _ = onde.split(":")
         if arq.startswith("port/src/gs/") and not arq.endswith("gs_sony.c") or "third_party" in arq:
             continue
-        pac = eh_pacote(r)
+        pac = eh_pacote(r) and (arq, func, r) not in NATIVO_ESCOPO
         if tipo == "bits":
             out.append(("bits", a))  # a ordem dos campos (PS2_PKT64_FIELDS) quem confere é o layout.py
             continue
@@ -212,7 +240,7 @@ def conferir(acs):
             if pac and (onde.rsplit(":", 1)[0], lhs.strip("() ")) not in copias_rhs:
                 l = linha(arq, int(lin))
                 k = l.find(lhs.strip("() "))
-                out.append(("ok" if 0 <= l.find(MAC) < k else "falta", a))
+                out.append(("ok" if 0 <= l.find(MAC) < k or leitura_no_ramo_be(arq, int(lin), lhs) else "falta", a))
             continue
         precisa = pac != eh_pacote(orig) if orig else pac
         if not precisa:

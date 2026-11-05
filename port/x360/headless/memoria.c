@@ -48,7 +48,9 @@ static void dump_ponto(const char *destino) {
     unsigned long long a, tam;
     uint8_t *heap;
     uint32_t tamanho;
-    unsigned regioes = 0;
+    unsigned regioes = 0, carimbos = 0;
+    extern int gPortResim;
+    extern unsigned gPortVBlanks;
     extern void Port_HeapRegion(uint8_t **base, uint32_t *size);
     if (n <= 0 || n >= (long)sizeof(exe) - 1) exit(2);
     exe[n] = 0;
@@ -60,6 +62,15 @@ static void dump_ponto(const char *destino) {
     pages = fopen(caminho, "w");
     if (!mapa || !dump || !pages) { fprintf(stderr, "memorias: FALHA: abertura das regiões/saídas\n"); exit(2); }
     while (fscanf(mapa, "%llx %llx", &a, &tam) == 2) {
+        if (a < 2) {
+            uintptr_t esperado = a == 0 ? (uintptr_t)&gPortResim : (uintptr_t)&gPortVBlanks;
+            if ((carimbos & (1u << a)) || tam != esperado) {
+                fprintf(stderr, "memorias: FALHA: carimbo de outra build\n"); exit(2);
+            }
+            carimbos |= 1u << a;
+            continue;
+        }
+        if (carimbos != 3) { fprintf(stderr, "memorias: FALHA: faltam carimbos\n"); exit(2); }
         if (++regioes > 62) exit(2);
         regiao(dump, pages, "globals", (const uint8_t *)(uintptr_t)a, (size_t)tam);
     }
