@@ -30,6 +30,14 @@ segue as regras dele (`docs/agent_rules.md`, `docs/port/`).
 - O gancho em `.claude/settings.json` recusa qualquer chamada de agente sem `model` (menos o `fork`, que herda o
   modelo de quem lança).
 
+## Passagem de chat
+
+Quando o contexto estiver grande, quando o Lucas pedir ou antes de parar por muito tempo, passar o que só está no
+contexto (detalhes no guia, seção 4, "Passagem de chat"): decisões no `decisoes.md`, aprendizados no guia (mesmo
+commit), e o estado (frentes do Codex, console, pendências com o Lucas) na memória `passagem`, um arquivo só,
+sobrescrito, escrito a partir do `port/x360/tools/status_wsl.sh` e não de lembrança. Chat novo: ler a memória `passagem`
+e rodar o `status_wsl.sh` antes de agir.
+
 ## Console
 
 Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddriver e usbsecpatch,
@@ -82,7 +90,8 @@ Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddr
 - **Roteiros na PPC: `SEMMAPA=1`, nunca `PPC=1`.** A PPC com o mapa passa do menu principal e trava no Flash da tela
   seguinte, que o mapa por posição não inverte: uma hora por roteiro sem resultado (a etapa 5a da F4 perdeu quatro).
   A PPC sem mapa para na guarda em minutos. Detalhes no guia, "Roteiros na etapa 5a da F4".
-- **Um ciclo de emulador por vez no WSL** (dois `roteiros.sh` ou dois qemu juntos travam o WSL), e nada de
+- **Emulador no WSL só pela vez: `~/vez.sh COMANDO`, até 3 juntos** (adotado em 04/11 depois do teste com 3 vagas).
+  Nada de `qemu` ou `roteiros.sh` solto fora da vez: dois juntos sem controle já travaram o WSL. Nada de
   `wsl.sh enviar` com um `roteiros.sh` rodando.
 - **Todo verificador tem de ser visto falhando de propósito** (entrada estragada numa cópia) antes de valer: na F4
   o `roteiros.sh` dava "ok" com erro de conversor e nunca saía com 1.
