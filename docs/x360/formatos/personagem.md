@@ -70,6 +70,24 @@ Conversão: a tabela inteira, de `buf[0]` até o início da entrada 1, é u32 (a
 zero). O rastreio confirma: em 01473 e 01793, 147 palavras lidas como u32 (`BObjFile_GetEntry`), e em
 01481/01801, 415.
 
+### 2.1 Tabela externa dos slots modificados (5/11/2026, r9)
+
+`BObjFile_GetEntry` compara os dois índices para decidir se devolve NULL,
+mas só usa o primeiro no ponteiro. `BtlScene_GetPackEntrySize` delimita o
+pacote pela diferença entre os índices. Nenhum inclui os bytes AFS após o
+sentinela. Os file[0] e file[2] agora validam a tabela até esse fim e
+preservam a cauda externa. Não se relaxaram as tabelas internas dos efeitos.
+O file[1] já conservava essa cauda desde a r8. Contagem, ordem, fim dentro
+do arquivo e recursos internos continuam obrigatórios.
+
+O ensaio `teste_dublagens_slots.py` usa `BObjFile_GetEntry`,
+`BtlScene_GetPackEntry` e `BtlScene_GetPackEntrySize` reais. Confere seus
+resultados contra os índices crus, inclusive vazios, sem criar efeitos.
+Compara os recursos anteriores aos lábios à saída da ferramenta r8 sobre
+uma cópia privada com a área de lábios zerada e a cauda removida; compara
+independentemente todos os bytes da área de lábios e da cauda real.
+Isso não é um segundo conversor independente dos demais formatos.
+
 ## 3. Tabela de entradas
 
 "Objeto" é o campo do objeto onde `BtlObj_BindTables` guarda o ponteiro (`obj + 0x18 + campo de
@@ -954,6 +972,38 @@ invertido.
 Na demo: 37..40 vazias em 01473 e 01793. Não usadas na demo.
 
 ### 6.6 Entradas 0x35..0xFC do file[0] (53..252): faixas de lábio
+
+**Índices que atravessam outra faixa (r9):** `BtlObj_SetSubState` guarda
+`count` e lê `keys[count-1].frame`; `BObjFace_StepLipData` percorre as
+chaves por essa contagem. Nenhum usa o tamanho até o índice seguinte.
+Na Latino, 01474 tem 18 faixas que atravessam outro início; na BR, os sete
+modelos 01483..01489 têm 61 chaves na entrada 53, ultrapassando o início da
+54. Todas permanecem na área de lábios do arquivo. Não se deslocam LIPS,
+não se normalizam chaves nem se alteram contagens ou índices.
+
+O conversor coleta todas as contagens antes da troca. Depois converte a
+união dos campos u16 uma vez e preserva os demais bytes. Isso é necessário
+porque uma chave pode ocupar o count de outra entrada. Arredonda os inícios para
+baixo a quatro bytes, como o leitor, sem mudar os índices. Exige ausência
+de sobreposição com outros recursos e todos os campos
+antes do sentinela final. Não se liberaram leituras fora do arquivo, nem
+se trataram as caudas externas como novas chaves. Os quatro modelos
+Latino 02433/02434/02437/02438 continuam recusados: 21.328 chaves extrapolam
+a área disponível. Essa recusa ainda não demonstra queda da ISO crua.
+
+Treze modelos já aceitos (12 Latino e BR 02153) têm os inícios com os dois
+bits baixos ligados. O leitor enxerga count zero, enquanto na posição sem
+arredondar há uma assinatura LIPS e count não nulo. Converter os campos
+na posição lida, preservando os números sem leitor, sem introduzir uma
+recusa nova por alinhamento. Isso ainda não aprova os demais recursos
+desalinhados desses modelos.
+
+O ensaio compara 200 índices e todas as chaves nos leitores x86/PPC,
+mais a transformação independente da área inteira. Os controles adulteram
+índice, count, uma chave compartilhada e a cauda; também provocam contagem,
+fim e índices inválidos, tabela curta e chaves fora da área. Prova nativa
+preliminar em `dublagens-r9/slots-nativo3.log`; PPC e regressões finais na r9,
+ainda pendentes ao armar a rodada.
 
 Variantes medidas nas dublagens (5/11/2026): a assinatura e os bytes depois
 das chaves não são consultados pelos leitores. `BtlObj_SetSubState` lê

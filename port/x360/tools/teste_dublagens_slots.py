@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Caudas externas e lábios sobrepostos, com leitores reais x86/PPC.
+
+Exige o conv_tool anterior à mudança como referência dos recursos que não
+mudaram. Com --ppc, executar pela vez do emulador. Não inicia personagens,
+técnicas ou lutas, nem aprova uma ISO integralmente.
+"""
+import argparse
+import ctypes as C
+from pathlib import Path
+import struct
+import subprocess
+
+from teste_menus_iso import RAIZ, exigir
+
+
+def tabela(b):
+    n, = struct.unpack_from('<I', b)
+    exigir(n in (6, 252) and len(b) >= (n+2)*4, 'tabela curta ou contagem')
+    t = struct.unpack_from('<'+'I'*(n+2), b)
+    exigir((n+2)*4 <= t[1] and list(t[1:]) == sorted(t[1:]) and t[-1] <= len(b), 'índices inválidos')
+    return t
+
+
+def labios(b, t):
+    campos = set()
+    for a, z in zip(t[53:253], t[54:254]):
+        if a == z:
+            continue
+        a &= ~3
+        exigir(a+16 <= t[-1], 'cabeçalho de lábio inválido')
+        n, = struct.unpack_from('<H', b, a+8)
+        exigir(a+16+4*n <= t[-1], 'chaves fora da área')
+        campos.add(a+8)
+        if not n:
+            campos.add(a+12)
+        campos.update(range(a+16, a+16+4*n, 2))
+    saida = bytearray(b)
+    for a in campos:
+        saida[a:a+2] = b[a:a+2][::-1]
+    return bytes(saida), campos
+
+
+def comparar(b, saida, referencia):
+    t = tabela(b)
+    inicio = t[53] if t[0] == 252 else t[-1]
+    exigir(len(saida) == len(b), 'tamanho mudou')
+    exigir(saida[:inicio] == referencia[:inicio], 'recursos anteriores aos lábios mudaram')
+    if t[0] == 252:
+        esperado, _ = labios(b, t)
+        exigir(saida[inicio:t[-1]] == esperado[inicio:t[-1]], 'área inteira de lábios diferente')
+    exigir(saida[t[-1]:] == b[t[-1]:], 'cauda externa alterada')
+
+
+def conferir_leitores(b, texto):
+    t = tabela(b)
+    esperado = []
+    for i in range(1, t[0]+1):
+        a, z = t[i:i+2]
+        esperado.append(f'{i} {a & ~3 if a != z else -1} {a & ~3} {z-a}\n')
+    exigir(texto == ''.join(esperado).encode(), 'leitores reais dos índices diferentes')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
+    ap.add_argument('--conv-anterior', type=Path, required=True)
+    ap.add_argument('--trabalho', type=Path, required=True)
+    ap.add_argument('--ppc', action='store_true')
+    args = ap.parse_args()
+    p = args.trabalho.resolve()
+    exigir(not p.is_relative_to(RAIZ), 'trabalho precisa ficar fora do repositório')
+    p.mkdir(parents=True)
+    fontes = [str(f) for f in sorted((RAIZ/'port/x360/conv').glob('*.c'))
+              if f.name not in ('conv_tool.c', 'conv_jogo.c')]
+    subprocess.run(['gcc', '-std=c89', '-O2', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC',
+                    '-o', str(p/'slots.so'), *fontes], check=True)
+    lib = C.CDLL(str(p/'slots.so'))
+    lib.Conv_Arquivo.argtypes = [C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p, C.c_int]
+    lib.Conv_FormatoBits.argtypes = [C.c_char_p, *lib.Conv_Arquivo.argtypes]
+
+    def converter(b, nome, bits=False, motivo=None):
+        buf = C.create_string_buffer(bytes(b), len(b))
+        marcas = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
+        msg = C.create_string_buffer(256)
+        parametros = [nome.encode(), buf, len(b), marcas, msg, 256]
+        formato = b'personagem' if struct.unpack_from('<I', b)[0] == 252 else b'personagem_efeitos'
+        rc = lib.Conv_FormatoBits(formato, *parametros) if bits else lib.Conv_Arquivo(*parametros)
+        texto = msg.value.decode()
+        if motivo:
+            exigir(rc == -1 and motivo in texto, f'negativo: {rc}, {texto}')
+            print(f'cópia recusada por {motivo}', flush=True)
+        else:
+            exigir(rc == 1, f'{nome}: {rc}, {texto}')
+            cobertura = marcas.raw
+            exigir(all((cobertura[i//8] >> (i % 8)) & 1 for i in range(len(b))) if bits
+                    else all(cobertura), 'cobertura incompleta')
+        return buf.raw
+
+    comandos = [('x86', ['gcc', '-m32'])]
+    if args.ppc:
+        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
+    for alvo, cc in comandos:
+        comum = [*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffunction-sections', '-fdata-sections',
+                 '-I', str(RAIZ/'include'), '-Wl,--gc-sections']
+        subprocess.run([*comum, '-o', str(p/('indices-'+alvo)),
+                        str(RAIZ/'port/x360/headless/teste_tabelas_slot.c'),
+                        str(RAIZ/'src/battle/bobj_a.c'), str(RAIZ/'src/battle/btl_scene.c')], check=True)
+        subprocess.run([*comum, '-o', str(p/('labios-'+alvo)),
+                        str(RAIZ/'port/x360/headless/teste_labios_modelo.c'),
+                        str(RAIZ/'src/battle/bobj_a.c')], check=True)
+
+    raw, out = p/'cru.bin', p/'convertido.bin'
+    dados, ref = p/'origem', p/'referencia'
+    (dados/'pzs3us1').mkdir(parents=True)
+    ref.mkdir()
+    amostras = [('usa', args.dados_usa, [1473, 1482]),
+                ('latino', args.dados_latino, [1474, 1494, 1504, 1508, 1573, 1576, 1636, 1640,
+                                             1794, 1798, 1815, 1819, 1825, 1829, 1885, 1889,
+                                             1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749]),
+                ('br-beta2', args.dados_br, [1483, 1484, 1485, 1486, 1487, 1488, 1489, 2115, 2119, 2964, 2968, 2153])]
+    arredondados = {'latino': {1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749},
+                   'br-beta2': {2153}, 'usa': set()}
+    total = 0
+    for iso, origem, ids in amostras:
+        for i in ids:
+            nome = f'pzs3us1/{i:05d}.bin'
+            b = (origem/nome).read_bytes()
+            if iso == 'usa':
+                b += b'cauda externa do ensaio'
+            t = tabela(b)
+            (dados/nome).write_bytes(b)
+            antigo = subprocess.run([str(args.conv_anterior), str(dados), nome], capture_output=True)
+            exigir(antigo.returncode == (0 if i in arredondados[iso] else 1) and b'; cobertura ' in antigo.stdout,
+                    'resultado da versão anterior mudou')
+            normal = bytearray(b[:t[-1]])
+            if t[0] == 252:
+                normal[t[53]:] = bytes(t[-1]-t[53])
+            (dados/nome).write_bytes(normal)
+            subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(dados), nome],
+                           check=True, stdout=subprocess.DEVNULL)
+            referencia = (ref/nome).read_bytes()
+            saida = converter(b, nome)
+            exigir(converter(b, nome, bits=True) == saida, 'mapa de bits divergiu')
+            comparar(b, saida, referencia)
+            raw.write_bytes(b); out.write_bytes(saida)
+            for leitor, extra in [('indices', [str(t[0])])]+([('labios', [])] if t[0] == 252 else []):
+                x = subprocess.run([str(p/(leitor+'-x86')), str(raw), *extra], check=True, capture_output=True).stdout
+                if leitor == 'indices':
+                    conferir_leitores(b, x)
+                    try:
+                        conferir_leitores(b, x.replace(b' ', b' 1', 1))
+                    except ValueError:
+                        print('comparador dos índices recusou registro adulterado', flush=True)
+                    else:
+                        raise ValueError('comparador dos índices aceitou registro adulterado')
+                else:
+                    exigir(len(x.splitlines()) == 200, 'faltam lábios no leitor real')
+                if args.ppc:
+                    y = subprocess.run(['qemu-ppc', str(p/(leitor+'-ppc')), str(out), *extra],
+                                       check=True, capture_output=True).stdout
+                    exigir(x == y, f'{iso}/{i}: leitor real {leitor} divergiu')
+                (p/f'{iso}-{i}-{leitor}.txt').write_bytes(x)
+            for pos in [4, t[-1]]+([t[53], t[53]+8] if t[0] == 252 and t[53] < t[-1] else []):
+                if pos == len(saida):
+                    continue
+                ruim = bytearray(saida); ruim[pos] ^= 1
+                try:
+                    comparar(b, ruim, referencia)
+                except ValueError:
+                    print(f'comparador recusou cópia adulterada em {pos}', flush=True)
+                else:
+                    raise ValueError('comparador aceitou alteração')
+            if iso == 'latino' and i == 1474 and args.ppc:
+                # Uma chave compartilhada, lida por mais de um lábio.
+                ruim = bytearray(saida); ruim[t[60]+16] ^= 1; out.write_bytes(ruim)
+                x = subprocess.run([str(p/'labios-x86'), str(raw)], check=True, capture_output=True).stdout
+                y = subprocess.run(['qemu-ppc', str(p/'labios-ppc'), str(out)], check=True, capture_output=True).stdout
+                exigir(x != y, 'comparador dos leitores aceitou chave adulterada')
+                print('comparador dos leitores recusou chave compartilhada adulterada', flush=True)
+            print(f'{iso}/{i}: índices, recursos anteriores, área de lábios e cauda conformes', flush=True)
+            total += 1
+
+    b = (args.dados_latino/'pzs3us1/01474.bin').read_bytes()
+    t = tabela(b)
+    for pos, valor, motivo in [(0, 253, 'contagem inválida'), (253*4, len(b)+1, 'fim fora'),
+                               (53*4, t[52]-4, 'fora de ordem'), (4, 4, 'dentro da tabela')]:
+        ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
+        converter(ruim, 'pzs3us1/01474.bin', motivo=motivo)
+    ruim = bytearray(b); struct.pack_into('<H', ruim, t[252]+8, 0xffff)
+    converter(ruim, 'pzs3us1/01474.bin', motivo='chaves fora da área')
+    converter(b[:1015], 'pzs3us1/01474.bin', motivo='tabela curta')
+    for i in [2433, 2434, 2437, 2438]:
+        converter((args.dados_latino/f'pzs3us1/{i:05d}.bin').read_bytes(),
+                  f'pzs3us1/{i:05d}.bin', motivo='chaves fora da área')
+    print(f'Slots: {total} arquivos, 27 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
+
+
+if __name__ == '__main__':
+    main()

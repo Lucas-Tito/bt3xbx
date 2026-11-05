@@ -1061,3 +1061,68 @@ Mantém-se a recusa integral. A r8 repetirá as regressões e os cinco
 roteiros aprovados, sem repetir caminhos reprovados sem correção nova.
 Ainda faltam conversão integral positiva PC/PPC, jogo com a ISO inteira
 instalada e Latino única/partes reais pelo leitor do console.
+
+
+## Dublagens: r8 julgada e índices de lábios na r9 (5/11/2026)
+
+A r8 terminou em 5/11 às 16:21:38 -03:00, commit `89ca2bd2`, árvore limpa,
+resultado 0. As **31 etapas** de `~/convmods/dublagens-r8/tabela.tsv`
+passaram: cinco builds, objetos, GSDT/bocas/movimentos, recompressão/bancos,
+UB/formatos/lacunas/menus USA, limites/tela/avisos/partes, USA integral,
+155 saídas nativas/PPC, censo, instaladores, quatro cruas, cinco roteiros,
+save e árvore. Os leitores reais confirmaram as 78 animações internas,
+414 cargas BPE e lábios vazios, inclusive os negativos de leitura.
+A revisão dos diagnósticos passou, com o mutante que sobrescreve a recusa
+do manifesto acusado. Os executáveis e objetos r8 foram conservados em
+`dublagens-r8/builds` antes de outra build.
+
+| Roteiro r8 | Latino | BR BETA2 |
+|---|---|---|
+| Duelo específico | 39 linhas, 122 quadros de luta, memória/retratos, som/mixer/save, 9/9 imagens | mesmos critérios aprovados |
+| Opções | 63 linhas, memória/som/mixer/save, 11/11 imagens | mesmos critérios aprovados |
+| Disc Fusion | não repetido | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+
+A USA lógica e o manifesto repetiram o `cmp` à receita histórica;
+`iso360.c` conferiu 68.611 arquivos iguais. Foram comparados 399 objetos
+sem depuração contra a base; só o diagnóstico permitido difere. SHA1 da
+`.text`: `94fe2737c0b9f6663ca659685be77a7cd1d36659`. Censo r8: Latino
+3.322/44 e BR 3.276/90, aceitas/recusadas; os instaladores recusaram as
+origens e deixaram os destinos vazios. R8 não aprova as ISOs inteiras,
+História/Missão 22 r6 nem Evolution/Referência/Shenlong r4.
+
+Nesta retomada, os consumidores demonstraram mais dois casos:
+
+- A tabela externa dos slots não inclui os bytes após seu sentinela.
+  Validar até esse fim e preservar a cauda, como já se fazia no file[1].
+  As tabelas internas dos efeitos continuam estritas. A BR 02242 alcança
+  outra recusa de câmera e continua recusada, sem aprovar a Missão 22.
+- `BObjFile_GetEntry` só usa o próximo índice para reconhecer NULL. As
+  chaves de um lábio seguem count e podem atravessar outro início dentro
+  da área de lábios. Guardar as contagens antes de trocar a união de
+  campos u16 uma vez. Arredondar os inícios para baixo a quatro bytes,
+  como o leitor. Isso também evita 13 recusas novas por alinhamento,
+  encontradas e corrigidas no primeiro censo da retomada.
+
+`teste_dublagens_slots.py` compara a área inteira de lábios por leitor
+independente, caudas intactas e os recursos anteriores à saída r8 de uma
+cópia sem lábios/cauda. Compara também índices pelos três leitores reais e
+200 índices de lábio por modelo, mapas de bytes/bits e controles alterados.
+São 27 recusas antigas resolvidas mais 13 controles com índices arredondados
+e dois controles USA com cauda artificial. Isso não é comparação independente
+dos demais formatos nem prova de todas as falas em jogo.
+
+As provas nativas ficam em `dublagens-r9/slots-nativo3.log`. A rodada r9
+repete no commit final os leitores PPC, censo, igualdade USA/objetos,
+195 saídas nativas/PPC, recusas dos instaladores e os cinco roteiros já
+aprovados. Os caminhos reprovados não foram repetidos sem correção nova.
+O relatório externo registra os resultados do censo preliminar, o commit e
+a armação da espera longa. Nenhuma dublagem tem conversão integral positiva,
+igualdade positiva PC/console ou partes Latino reais aprovadas no leitor.
+
+Censo preliminar r9, após corrigir o arredondamento: **Latino 3.338 aceitas /
+28 recusadas; BR 3.287 / 79**, de 3.366 conversores. São 16 e 11 recusas
+resolvidas, sem novas recusas. As primeiras agora são Latino 01514 e BR
+01490, cujo fim externo ultrapassa os bytes presentes. Isso ainda não
+prova queda da ISO crua, especialmente com os buffers fixos de slot.
+As 107 recusas restantes continuam em investigação. O censo final r9 e a
+igualdade dos instaladores precisam repetir estes resultados no commit final.

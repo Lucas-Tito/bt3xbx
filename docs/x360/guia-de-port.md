@@ -3548,3 +3548,43 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - O leitor independente de menus exige rawSize positivo. Animações têm
   BPE vazios de rawSize 0, packSize 6 e gramática identidade. Conferir
   esse caso exato e o decodificador real, sem enfraquecer o teste de menus.
+
+
+### Dublagens: o próximo índice não limita as chaves (5/11/2026, r9)
+
+- `BObjFile_GetEntry` só compara o par de índices para distinguir NULL.
+  `BtlObj_SetSubState` e `BObjFace_StepLipData` leem pelo count. Uma faixa
+  pode atravessar o início de outra sem sair do arquivo. As 164 chaves
+  da Latino 01474 não eram prova de corrupção: cabem na área de lábios.
+  Não mover assinaturas ou reparar contagens para fazer o recurso caber.
+- Chaves compartilhadas podem cobrir o count de outra entrada. Primeiro
+  guardar todas as contagens cruas, depois trocar a união dos campos u16
+  uma vez. Conferir o mapa de bits também, pois nele não há largura para
+  distinguir uma segunda troca. Não aplicar a regra a outros formatos.
+- A cauda externa de file[0]/file[2] não pertence a entrada alguma. Validar
+  o sentinela e preservar esses bytes, mantendo estritas as tabelas dos
+  recursos internos. Na BR 02242 isso apenas alcançou a recusa seguinte,
+  da câmera; não resolveu a Missão 22. O mesmo vale para novos sintomas
+  em modelos antes recusados pela cauda. Não contabilizar uma troca de
+  diagnóstico como arquivo aceito.
+- O teste de slots usa a ferramenta r8 para comparar os recursos que não
+  mudaram, sobre uma cópia privada com lábios zerados e sem cauda. Só a
+  área de lábios, os índices e a cauda têm comparação independente nova.
+  Não atribuir independência a todos os formatos de modelo. Os leitores
+  reais conferem os 200 índices de lábios e as chaves, mas não demonstram
+  todas as falas em jogo ou a alcançabilidade de cada técnica.
+
+- O primeiro censo r9 encontrou 13 recusas novas por uma guarda de
+  alinhamento indevida. `BObjFile_GetEntry` faz `offset >> 2 << 2`,
+  inclusive quando o índice termina em 2. Nesses modelos, o lábio lido
+  tem count zero, e o LIPS dois bytes depois não autoriza mover o ponteiro.
+  Arredondar como o consumidor antes de coletar os campos; repetir o
+  censo completo e incluir os 13 controles nos leitores. A tentativa
+  intermediária não conta como regressão aprovada. Os formatos anteriores
+  aos lábios continuam comparados à referência, sem alegar que esta
+  correção resolva todos os recursos desalinhados dos modelos.
+
+- Em ctypes, guardar `marcas.raw` uma vez antes de percorrer seus bits.
+  Acessar a propriedade dentro de cada iteração copia o vetor inteiro a
+  cada byte conferido. A primeira execução ampliada foi encerrada por essa
+  lentidão; a prova nativa foi refeita inteira após corrigir o verificador.

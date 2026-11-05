@@ -50,6 +50,25 @@ conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent
     return tabela(c, base, tam, ent, max, 1);
 }
 
+/* Tabela externa dos arquivos de slot. BObjFile_GetEntry compara o par de
+   índices, sem incluir os bytes AFS após o sentinela em nenhuma entrada.
+   As tabelas internas continuam estritas: seus consumidores são diferentes. */
+static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    conv_u32 n = Conv_Ler32(c, base), fim;
+    if (c->erro || n == 0 || n > max || tam < (n + 2) * 4) {
+        Conv_Erro(c, "slot: tabela curta ou contagem inválida");
+        return 0;
+    }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "slot: fim fora do arquivo");
+        return 0;
+    }
+    n = Conv_Tabela(c, base, fim, ent, max);
+    if (!c->erro) Conv_Bytes(c, base + fim, tam - fim);
+    return n;
+}
+
 /* §4.2.1: pacote DMA/VIF (etiqueta ret, fluxo, etiqueta end de 16 Conv_BytesEntrada): toda palavra u32. Devolve o fim. */
 conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
     conv_u32 tag = Conv_Ler32(c, ofs), qwc;
@@ -405,6 +424,49 @@ void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_RestoBytes(c, a, b); /* só count e as chaves têm leitor; o resto pode não ser zero */
 }
 
+/* BObjFile_GetEntry usa o índice seguinte só para reconhecer NULL. As chaves
+   podem atravessar outro início de lábio no mesmo arquivo. Guardar todas as
+   contagens cruas antes de trocar campos compartilhados, todos u16 alinhados.
+   O leitor arredonda cada início para baixo a quatro bytes, sem mudar o índice.
+   Nenhum campo pode sair da área de lábios delimitada pelo arquivo. */
+static void labios_modelo(ConvCtx *c, conv_ofs base, const conv_u32 *ent) {
+    conv_u16 contagens[200];
+    conv_u32 i, j;
+    conv_ofs inicio = base + ent[53], fim = base + ent[253], p;
+    for (p = inicio; p < fim && !c->erro; p++) {
+        if (Conv_Marca(c, p) != CONV_LIVRE) {
+            Conv_Erro(c, "lábios sobrepostos a outro recurso em 0x%lX", (unsigned long)p);
+        }
+    }
+    for (i = 53; i <= 252 && !c->erro; i++) {
+        conv_ofs a = base + (ent[i] & ~3u);
+        if (ent[i] == ent[i + 1]) continue;
+        if (fim - a < 16) {
+            Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
+            break;
+        }
+        contagens[i - 53] = Conv_Ler16(c, a + 8);
+        if (!c->erro && contagens[i - 53] > (fim - a - 16) / 4) {
+            Conv_Erro(c, "lábio em 0x%lX: %lu chaves fora da área de lábios", (unsigned long)a,
+                      (unsigned long)contagens[i - 53]);
+        }
+        Conv_Onde(c, "entrada %lu", (unsigned long)i);
+    }
+    for (i = 53; i <= 252 && !c->erro; i++) {
+        conv_ofs a = base + (ent[i] & ~3u);
+        conv_u32 n;
+        if (ent[i] == ent[i + 1]) continue;
+        n = contagens[i - 53];
+        if (Conv_Marca(c, a + 8) == CONV_LIVRE) Conv_U16(c, a + 8);
+        if (!n && Conv_Marca(c, a + 12) == CONV_LIVRE) Conv_U16(c, a + 12);
+        for (j = 0; j < n * 2 && !c->erro; j++) {
+            p = a + 16 + j * 2;
+            if (Conv_Marca(c, p) == CONV_LIVRE) Conv_U16(c, p);
+        }
+    }
+    if (!c->erro) Conv_RestoBytes(c, inicio, fim);
+}
+
 /* §6.3: animação (no arquivo, entradas 29..36, ou descomprimida); deslocamentos em palavras a partir de a */
 static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 eventos, i;
@@ -560,14 +622,14 @@ static ConvFn formato_f0(conv_u32 n) {
 
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[0x100 + 2], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0xFC);
+    n = tabela_slot(c, base, tam, ent, 0xFC);
     if (!c->erro && n == 1 && tam <= 0x40) {
         return; /* traje que não existe: o disco tem uma tabela de uma entrada vazia no lugar */
     }
     if (!c->erro && n != 0xFC) {
         Conv_Erro(c, "file[0] com %lu entradas (esperado 0xFC)", (unsigned long)n);
     }
-    for (i = 1; i <= n && !c->erro; i++) {
+    for (i = 1; i <= n && i < 53 && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
             continue;
@@ -581,6 +643,7 @@ void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         f(c, base + ent[i], base + ent[i + 1]);
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+    if (!c->erro && n == 0xFC) labios_modelo(c, base, ent);
 }
 
 /* ------------------------------------------------------------------ file[2]: pacote de efeitos (§7) */
@@ -974,7 +1037,7 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[8], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 6);
+    n = tabela_slot(c, base, tam, ent, 6);
     if (!c->erro && n != 6) {
         Conv_Erro(c, "file[2] com %lu entradas (esperado 6)", (unsigned long)n);
     }
