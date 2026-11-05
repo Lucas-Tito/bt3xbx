@@ -3388,3 +3388,37 @@ modelo aberto e modelo girado antes de aceitar essa diferença; a igualdade
 entre arquiteturas sozinha não explica uma mudança em relação à base. Após
 registrar o julgamento e os objetos sem depuração, conservar a última coleta
 útil e os logs das antigas, liberando os dumps e PCM duplicados.
+
+### Tag Team em 32 bits: alocação, tabelas e telas locais (F9, etapa 2)
+
+O fork nativo é testado sobretudo em 64 bits. Port_GameBigAlloc retorna zero
+na sua build de 32 bits, mas BtlPool_Alloc passou a exigir essa função até no
+duelo comum. A primeira sonda caiu com "native effect memory exhausted".
+O caminho local usa o heap controlado também para esses blocos, com a
+liberação correspondente, e a reserva de modelos acompanha os atores ativos.
+O heap local foi ampliado para a região que termina em 0x06000000; medir no
+console o consumo junto com os dois jogos de listas GS, texturas e som.
+A sonda não prova o pico de dez lutadores ou a ausência de fragmentação.
+
+SND_BANK_COUNT cresce com o elenco, mas gSndBankVolume é uma tabela de oito
+palavras do executável. A declaração ampliada invadia gBattleTimeLimitTbl e o
+elftipos recusou um conflito s32/s16 em cod_1C3400.data+0x80. O código nativo
+já redireciona os bancos adicionais ao índice 4: conservar a extensão real
+da tabela sob a guarda do port, sem liberar o conflito no verificador.
+
+O C89 rebaixa literais compostos para memset. Cabeçalhos inline podem passar
+a usá-lo antes da declaração do próprio fonte: o prelúdio precisa antecipar
+a assinatura compatível, inclusive quando o terceiro parâmetro é assinado.
+A sintaxe GCC detectou isso mesmo com a preparação concluída. Eventos novos
+de teclado e tela cheia do PC também precisam ficar fora do backend D3D9.
+
+O inventário Sprite_Unpack não pode contar a seleção de retratos do lobby
+que ficou num ramo explicitamente excluído. fontes.sem_online mascara só
+esse ramo, conservando o número de linhas e todos os outros ramos visíveis.
+O teste mantém o controle negativo: retirar a guarda torna a chamada visível,
+e chamada extra ou conteúdo ausente continuam reprovando o inventário.
+
+O leitor nativo de cenários usa C++17. tag_cxx03.py prepara a mesma lógica
+para C++03, sem mudar o arquivo do autor. Laços de intervalo precisam
+preservar o alvo de break; um for interno de uma volta seria incorreto.
+A prova compara também os bytes modificados, não só o retorno da função.

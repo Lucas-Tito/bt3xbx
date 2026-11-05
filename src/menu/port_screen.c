@@ -39,35 +39,115 @@ u32 Ps_Rgba(s32 r, s32 g, s32 b, s32 a) {
 void Ps_ScreenQuad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, u32 c0, u32 c1, u32 c2, u32 c3) {
     u64 *p = Dma_BeginDirect();
 
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(4 | (1ULL << 15) | (1ULL << 60));
+#else
     p[0] = 4 | (1ULL << 15) | (1ULL << 60);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0xE);
+#else
     p[1] = 0xE;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x01BF000001FF0000ULL);
+#else
     p[0] = 0x01BF000001FF0000ULL;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x40);
+#else
     p[1] = 0x40;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x44);
+#else
     p[0] = 0x44;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x42);
+#else
     p[1] = 0x42;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x30000);
+#else
     p[0] = 0x30000;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x47);
+#else
     p[1] = 0x47;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x4C);
+#else
     p[0] = 0x4C;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x00);
+#else
     p[1] = 0x00;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(4 | (1ULL << 15) | (1ULL << 58) | (2ULL << 60));
+#else
     p[0] = 4 | (1ULL << 15) | (1ULL << 58) | (2ULL << 60);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x51);
+#else
     p[1] = 0x51;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)c0 | (0x3F800000ULL << 32));
+#else
     p[0] = (u64)c0 | (0x3F800000ULL << 32);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x0 * 16.0f) + 0x7000) | ((u64)((s32)(y0 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x0 * 16.0f) + 0x7000) | ((u64)((s32)(y0 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)c1 | (0x3F800000ULL << 32));
+#else
     p[0] = (u64)c1 | (0x3F800000ULL << 32);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x1 * 16.0f) + 0x7000) | ((u64)((s32)(y1 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x1 * 16.0f) + 0x7000) | ((u64)((s32)(y1 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)c2 | (0x3F800000ULL << 32));
+#else
     p[0] = (u64)c2 | (0x3F800000ULL << 32);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x2 * 16.0f) + 0x7000) | ((u64)((s32)(y2 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x2 * 16.0f) + 0x7000) | ((u64)((s32)(y2 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)c3 | (0x3F800000ULL << 32));
+#else
     p[0] = (u64)c3 | (0x3F800000ULL << 32);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x3 * 16.0f) + 0x7000) | ((u64)((s32)(y3 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x3 * 16.0f) + 0x7000) | ((u64)((s32)(y3 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
     Dma_EndDirect(p);
 }
@@ -196,37 +276,117 @@ void Ps_SpriteScreen(s32 id, f32 x0, f32 y0, f32 x1, f32 y1, f32 u0, f32 v0, f32
         alpha = 0x80;
     }
     p = Dma_BeginDirect();
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(4 | (1ULL << 15) | (1ULL << 60)); /* A+D x 4 */
+#else
     p[0] = 4 | (1ULL << 15) | (1ULL << 60); /* A+D x 4 */
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0xE);
+#else
     p[1] = 0xE;
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x44);
+#else
     p[0] = 0x44;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x42); /* ALPHA_1: blended by the source's alpha */
+#else
     p[1] = 0x42; /* ALPHA_1: blended by the source's alpha */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x60);
+#else
     p[0] = 0x60;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x14); /* TEX1_1: bilinear */
+#else
     p[1] = 0x14; /* TEX1_1: bilinear */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(0x30000);
+#else
     p[0] = 0x30000;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x47); /* TEST_1: no alpha test, depth always passes */
+#else
     p[1] = 0x47; /* TEST_1: no alpha test, depth always passes */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(5);
+#else
     p[0] = 5;
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x08); /* CLAMP_1: clamped both ways */
+#else
     p[1] = 0x08; /* CLAMP_1: clamped both ways */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(1 | (1ULL << 15) | (1ULL << 58) | (8ULL << 60));
+#else
     p[0] = 1 | (1ULL << 15) | (1ULL << 58) | (8ULL << 60);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x535306E1); /* RGBAQ, (A+D: nothing), TEX0_1, PRIM, UV, XYZ2, UV, XYZ2 */
+#else
     p[1] = 0x535306E1; /* RGBAQ, (A+D: nothing), TEX0_1, PRIM, UV, XYZ2, UV, XYZ2 */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)(tint & 0xFFFFFF) | ((u64)alpha << 24));
+#else
     p[0] = (u64)(tint & 0xFFFFFF) | ((u64)alpha << 24);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0);
+#else
     p[1] = 0;
+#endif
     p += 2;
     /* TEX0: base 1, width 1, format TBO_PSM, 1024 x 1024, the texture's alpha, modulated, the picture's number where
        the palette address goes */
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64(1ULL | (1ULL << 14) | ((u64)TBO_PSM << 20) | (10ULL << 26) | (10ULL << 30) | (1ULL << 34) | ((u64)(id & 0x3FFF) << 37));
+#else
     p[0] = 1ULL | (1ULL << 14) | ((u64)TBO_PSM << 20) | (10ULL << 26) | (10ULL << 30) | (1ULL << 34) | ((u64)(id & 0x3FFF) << 37);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64(0x156); /* PRIM: sprite, textured, blended, UV */
+#else
     p[1] = 0x156; /* PRIM: sprite, textured, blended, UV */
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)Ps_Uv(u0) | ((u64)Ps_Uv(v0) << 16));
+#else
     p[0] = (u64)Ps_Uv(u0) | ((u64)Ps_Uv(v0) << 16);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x0 * 16.0f) + 0x7000) | ((u64)((s32)(y0 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x0 * 16.0f) + 0x7000) | ((u64)((s32)(y0 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
+#if defined(PORT_BIG_ENDIAN)
+    p[0] = PS2_PKT64((u64)Ps_Uv(u1) | ((u64)Ps_Uv(v1) << 16));
+#else
     p[0] = (u64)Ps_Uv(u1) | ((u64)Ps_Uv(v1) << 16);
+#endif
+#if defined(PORT_BIG_ENDIAN)
+    p[1] = PS2_PKT64((u64)((s32)(x1 * 16.0f) + 0x7000) | ((u64)((s32)(y1 * 16.0f) + 0x7200) << 16));
+#else
     p[1] = (u64)((s32)(x1 * 16.0f) + 0x7000) | ((u64)((s32)(y1 * 16.0f) + 0x7200) << 16);
+#endif
     p += 2;
     Dma_EndDirect(p);
 }
@@ -341,7 +501,11 @@ void Ps_Align(s32 align) {
 
 f32 Ps_TextWidth(char *str, f32 scale) {
     str=(char *)Port_TagText(str);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern s32 Font_GetWidthAscii(char *);return Font_GetWidthAscii(str)*scale;}
+#else
     return (f32)PortTbo_TextMeasure(str, 0) / 1000.0f * PS_CELL_UNITS * scale * PS_CAP_OF_CELL * PS_UNIT_X;
+#endif
 }
 
 /* Where a line of `scale` starts (its y) for its capitals to be centred on `middle`. */
@@ -395,8 +559,19 @@ void Ps_Line(s32 id, f32 x, f32 base, f32 cap, f32 fit, u32 top, u32 bottom, u32
 }
 
 /* A line of letters with independent horizontal and vertical size, and an optional outer border. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+static void Ps_LocalText(f32 x,f32 y,char *text,f32 sx,f32 sy,f32 width,u32 color) {
+    extern void Port_LocalText(f32,f32,char *,f32,f32,f32,u32,s32);
+    Port_LocalText(Ps_X(x),Ps_Y(y),text,sx*sPsPw/512.0f,sy*sPsPh/448.0f,width,color,sPsAlign);
+}
+#endif
+
 void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width,
                       u32 top, u32 bottom, u32 line, u32 outer, f32 outerWidth) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    Ps_LocalText(x,y,str,scaleX,scaleY,width,top);
+#else
+
     f32 cell = PS_CELL_UNITS * scaleY;
     f32 cap = cell * PS_CAP_OF_CELL;
     f32 fit = 1.0f;
@@ -437,6 +612,7 @@ void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width
     }
     Ps_Line(id, x, y + cell * PS_BASE_OF_CELL, cap, lineFit, top, bottom, line, 0, alpha); /* the outline under the fill */
     Ps_Line(id, x, y + cell * PS_BASE_OF_CELL, cap, lineFit, top, bottom, line, 3, alpha);
+#endif
 }
 
 /* A line of letters with an optional second border outside its dark outline. */
@@ -454,6 +630,10 @@ void Ps_TextEx(f32 x, f32 y, char *str, f32 scale, f32 width, u32 top, u32 botto
 /* A heading in the main menu's heading style (gold to red, a brown bevelled outline, a light rim: one picture in
    its own colours), its capitals as Ps_TextEx's of that scale; squeezed to `width` if it is wider (0: no limit). */
 void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    Ps_LocalText(x,y,str,scale,scale,width,0x8000ffffu);
+#else
+
     f32 cell = PS_CELL_UNITS * scale;
     f32 cap = cell * PS_CAP_OF_CELL;
     f32 ky = cap / 1000.0f;
@@ -486,6 +666,7 @@ void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha) {
     y0 = y + cell * PS_BASE_OF_CELL - (f32)PortTbo_TextInfo(id, 3) * ky;
     Ps_Sprite(id, x0, y0, x0 + (f32)PortTbo_TextInfo(id, 1) * kx, y0 + (f32)PortTbo_TextInfo(id, 2) * ky, 0.0f, 0.0f, 1.0f, 1.0f,
               Ps_Tint(0xFFFFFF), alpha);
+#endif
 }
 
 /* ---- the talk box's letters: capitals 11.5 units high, the baseline 18.25 down (about the size of the main
@@ -612,6 +793,9 @@ void Ps_Disc(f32 cx, f32 cy, f32 r, u32 mid, u32 edge) {
 
 
 
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+s32 PortScreen_Main(void) { gPortScreen=0; gProgress->mode=4; return 0; }
+#else
 s32 PortScreen_Main(void) {
     s32 screen = gPortScreen;
     s32 result = 0;
@@ -629,8 +813,16 @@ s32 PortScreen_Main(void) {
     case PORT_SCREEN_TAG_LOBBY:
         { extern void TagNet_Enable(s32),TagNet_Party(s32),Port_TagOnlineSetup(void);
           extern s32 TagNet_Room(void);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+          ((void)0);((void)0);result=0;
+#else
           TagNet_Party(screen==PORT_SCREEN_TAG_LOBBY);TagNet_Enable(1);result=TagNet_Room();
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+          if(result==1)((void)0);else {result=0;TagMenu_Request(1);gProgress->mode=4;}
+#else
           if(result==1)Port_TagOnlineSetup();else {result=0;TagMenu_Request(1);gProgress->mode=4;}
+#endif
         }
         break;
     case PORT_SCREEN_TBO:
@@ -645,4 +837,5 @@ s32 PortScreen_Main(void) {
     }
     return result;
 }
+#endif
 #endif

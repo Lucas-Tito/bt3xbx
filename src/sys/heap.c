@@ -70,7 +70,11 @@ HeapBlock *Heap_NextBlock(HeapBlock *block) {
 }
 
 void Heap_Create(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 size = 0x5EFB000 - (u32)D_3BE71C;
+#else
     s32 size = 0x1EFB000 - (u32)D_3BE71C;
+#endif
     HeapBlock *start;
 
     size += Mem_Align4Pad(size);

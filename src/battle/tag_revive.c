@@ -66,7 +66,11 @@ void TagRevive_CatchFallen(s32 actor) {
 
 s32 TagRevive_Progress(s32 i) { return progress[i]; }
 s32 TagRevive_Helper(s32 i) { return helper[i]; }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+s32 TagRevive_Enabled(void) { return !0 && Port_TagOption(TAG_OPT_REVIVE) && TagSession_Mode()!=TAG_MODE_FREE_FOR_ALL; }
+#else
 s32 TagRevive_Enabled(void) { return !TagLobby_Practice() && Port_TagOption(TAG_OPT_REVIVE) && TagSession_Mode()!=TAG_MODE_FREE_FOR_ALL; }
+#endif
 s32 TagRevive_Duration(void) { return duration; }
 s32 TagRevive_Cost(void) { return cost; }
 f32 TagRevive_Radius(void) { return radius; }
@@ -108,7 +112,11 @@ static void stand_up(BtlMgrChr *body) {
 }
 void TagTraining_Update(void) {
     s32 i;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0 || TagSession_Mode()!=TAG_MODE_TRAINING || !BtlSeq_IsFighting() ||
+#else
     if(TagLobby_Practice() || TagSession_Mode()!=TAG_MODE_TRAINING || !BtlSeq_IsFighting() ||
+#endif
        (Battle_GetWork()->flags&(BATTLE_FLAG_PAUSE|BATTLE_FLAG_LOADING))) return;
     for(i=0;i<TagTeam_Count();i++) {
         BtlMgrChr *c=BtlChar_Get(i);

@@ -316,6 +316,7 @@ void TeamSel_UpdateFaceLoad(void) {
     MTexRes *res;
 
 #ifdef PORT
+#if !defined(PORT_X360) && !defined(PORT_TEST_X360)
     if(practicePick) {
         s32 i;
         /* The battle owns the asynchronous request queue. Portraits have
@@ -334,6 +335,7 @@ void TeamSel_UpdateFaceLoad(void) {
         }
         gTeamSel->faceState=TEAMSEL_LOAD_IDLE;return;
     }
+#endif
 #endif
 
     switch (gTeamSel->faceState) {
@@ -2660,6 +2662,7 @@ s32 TeamSel_Run(s32 section) {
 /* Reuse the real grid, form reel, equipment and costume plates. This is a
  * single roster edit, so it never enters the stage picker or sets up a match.
  * Room traffic continues during selection, including disconnects and edits. */
+#if !defined(PORT_X360) && !defined(PORT_TEST_X360)
 void TeamSel_PracticeStart(TlLoadout *loadout) {
     TsMember data,*member=&data;int k;memset(&data,0,sizeof(data));data.chara=loadout->chara;data.color=loadout->costume;
     for(k=0;k<8;k++)data.items.id[k]=loadout->items[k];
@@ -2730,7 +2733,11 @@ s32 TeamSel_PickOnline(TsMember *member,s32 cpu,s32 *level,s32 revision) {
     }
     Pad_SetRepeat(20,5);ColorFade_StartIn(0,0,0,12);
     while(1) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        ((void)0);((void)0);
+#else
         TagNet_MenuPoll();TagNet_Status(&status);
+#endif
         if(!done && (status.phase!=2 || status.config.revision!=revision)) {
             done=1;result=0;ColorFade_StartOut(0,0,0,12);
         }
@@ -2752,4 +2759,5 @@ s32 TeamSel_PickOnline(TsMember *member,s32 cpu,s32 *level,s32 revision) {
     Dma_ResetBuffers();*gTsProgress=saved;onlinePick=0;cpuPrompt=cpuApproved=-1;
     return accepted && result;
 }
+#endif
 #endif

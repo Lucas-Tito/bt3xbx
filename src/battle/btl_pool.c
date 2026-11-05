@@ -73,7 +73,11 @@ void *BtlPool_Alloc(s32 slot, s32 size) {
     if (nativePools) {
         NativePoolBlock *block;
         if ((u32)slot >= BTL_POOL_SLOT_COUNT || size < 0) Port_TagTeamFatal("invalid effect pool allocation");
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        block = Heap_Alloc(size + 64, 0x40, 0, HEAP_ANY);
+#else
         block = (NativePoolBlock *)Port_GameBigAlloc(size + 64);
+#endif
         if (!block) Port_TagTeamFatal("native effect memory exhausted");
         block->next = nativeBlocks[slot];
         nativeBlocks[slot] = block;
@@ -104,7 +108,11 @@ void BtlPool_Free(s32 slot, void *ptr) {
         at = &nativeBlocks[slot];
         while (*at) {
             NativePoolBlock *block = *at;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if ((u8 *)block + 64 == ptr) { *at = block->next; Heap_Free(block); return; }
+#else
             if ((u8 *)block + 64 == ptr) { *at = block->next; Port_GameBigFree((u32)block); return; }
+#endif
             at = &block->next;
         }
         return;
@@ -125,7 +133,11 @@ void BtlPool_Reset(s32 slot) {
         while (nativeBlocks[slot]) {
             NativePoolBlock *block = nativeBlocks[slot];
             nativeBlocks[slot] = block->next;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            Heap_Free(block);
+#else
             Port_GameBigFree((u32)block);
+#endif
         }
         return;
     }

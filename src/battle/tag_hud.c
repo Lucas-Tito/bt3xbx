@@ -49,17 +49,29 @@ static void project(TagHudPoint *out, View *view, Vec4 *point) {
 void TagTeam_UpdateMechanics(void) {
     if(!TagTeam_Active())return;
     { extern void TagTeam_TestTick(void); TagTeam_TestTick(); }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern void TagOnline_TestTick(void); ((void)0); }
+#else
     { extern void TagOnline_TestTick(void); TagOnline_TestTick(); }
+#endif
     TagRevive_Update();
     { extern void TagTraining_Update(void); TagTraining_Update(); }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    ((void)0);((void)0);
+#else
     TagLobby_AfterUpdate();TagLobby_TestTick();
+#endif
 }
 
 void TagTeam_AfterUpdate(void) {
     static TagHudState s;
     s32 i, v, k;
     memset(&s, 0, sizeof(s));
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if (!TagTeam_Active() || 0) { Port_TagHudSubmit((u32)&s); return; }
+#else
     if (!TagTeam_Active() || TagLobby_LocalMenu()) { Port_TagHudSubmit((u32)&s); return; }
+#endif
     s.active = 1; s.count = TagTeam_Count(); s.views = TagTeam_ViewCount();
     s.shared = BtlScene_IsSingleView();
     s.paused = (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) != 0;
@@ -81,9 +93,17 @@ void TagTeam_AfterUpdate(void) {
             (chr->action>=0xFD&&chr->action<=0x12F);
         a->down = g->health <= 0; a->eliminated = BtlChar_TestFlag(chr, 7);
         a->fusedInto=TagFusion_Hidden(i)?TagFusion_Owner(i):-1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        a->absent=TagChallenge_Hidden(i) || 0;
+#else
         a->absent=TagChallenge_Hidden(i) || TagLobby_Hidden(i);
+#endif
         {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            const char *label="";s32 j;
+#else
             const char *label=TagLobby_Label(i);s32 j;
+#endif
             for(j=0;j<31 && label[j];j++)a->practiceLabel[j]=label[j];
         }
         a->fusionSeconds=TagFusion_Seconds(i);a->fusionRequest=TagFusion_Requester(i);
@@ -108,19 +128,43 @@ void TagTeam_AfterUpdate(void) {
         TagHudView *h = &s.view[v];
         h->visible=s.shared?v==0:TagTeam_ViewVisible(v);
         if(!h->visible) continue;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        h->actor = TagTeam_ViewActor(v);
+#else
         h->actor = TagOnline_PresentationActor(TagTeam_ViewActor(v));
+#endif
         h->controlActor = TagTeam_ControlActor(v);
         h->takeover = TagTeam_TakeoverCandidate(v);
         h->spectating = TagTeam_Spectating(v);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0) {
+#else
         if(TagNet_Active()) {
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            s32 role=0;
+#else
             s32 role=TagNet_Role();
+#endif
             h->controlActor=role>=0 && role<10?TagTeam_ControlActor(role):-1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            {extern int TagNet_Observer(void);h->spectating=0 || TagTeam_Spectating(role);
+#else
             {extern int TagNet_Observer(void);h->spectating=TagNet_Observer() || TagTeam_Spectating(role);
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            h->takeover=0?-1:TagTeam_TakeoverCandidate(role);}
+#else
             h->takeover=TagNet_Observer()?-1:TagTeam_TakeoverCandidate(role);}
+#endif
         }
         h->reviveBody = h->spectating ? -1 : TagRevive_Nearby(h->actor);
         TagTeam_ViewRect(v, h->rect);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0){h->rect[0]=h->rect[1]=0;h->rect[2]=512;h->rect[3]=448;}
+#else
         if(TagNet_Active()){h->rect[0]=h->rect[1]=0;h->rect[2]=512;h->rect[3]=448;}
+#endif
         for (i = 0; i < s.count; i++) {
             Vec4 p;
             BtlMgrChr *chr = BtlChar_Get(i);

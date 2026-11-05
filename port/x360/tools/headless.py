@@ -95,6 +95,8 @@ class Alvo:
             if vu1:  # (F5, etapa 8) a otimização da gravação da VU1, que na PPC já vem com o PORT_BIG_ENDIAN
                 self.soft += ["-DBT3_TESTE_VU1"]
                 self.hard += ["-DBT3_TESTE_VU1"]
+        self.soft += ["-DPORT_TEST_X360"]
+        self.hard += ["-DPORT_TEST_X360"]
         # (F7, a matemática igual nas três plataformas: docs/x360/pesquisa/06-libm.md) BT3_SEM_DOBRA=1: o compilador do
         # host não dobra conta de float inexata na compilação (-frounding-math), nas fontes de float em software (o
         # jogo, a newlib do PS2 e a camada do port). Sem ela o clang da x86 dobra, ao mais próximo, contas que só
@@ -217,7 +219,7 @@ def construir(alvo):
     # (esqueleto(), depois da ligação).
     dados = alvo.b / "obj_data"
     dados.mkdir(exist_ok=True)
-    origem = ROOT / ("port/data" if alvo.be else "port/build/gen/data")
+    origem = ROOT / "port/data"
     if alvo.be:  # restos de quando a PowerPC retipava gen/data pelo rastreio (elfdados.py)
         import shutil
         shutil.rmtree(alvo.b / "gen_data", ignore_errors=True)
@@ -283,6 +285,22 @@ def construir(alvo):
             gpu_def = ["-DBT3_GRAVADOR", "-Iport/x360/headless"]
         junta(nome, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-w"] + alvo.hard + gpu_def + tipos_jogo +
                            [f"port/x360/headless/{nome}.c", "-o", o]))
+    junta("sessao_local", alvo.obj / "local_sessao.o", compile_ee(alvo.cc +
+        ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-pic", "-w"] + alvo.soft +
+        ["-Iinclude", "-Iport/include", "-include", "port_compat.h"],
+        ROOT / "port/x360/src/tag/sessao_local.c", alvo.obj / "local_sessao.o", be=alvo.be))
+    junta("local", alvo.obj / "local_local.o", compile_ee(alvo.cc +
+        ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-pic", "-w"] + alvo.soft +
+        ["-Iinclude", "-Iport/include", "-include", "port_compat.h"],
+        ROOT / "port/x360/src/tag/local.c", alvo.obj / "local_local.o", be=alvo.be))
+    # O leitor de cenários nativo só recebe ponteiros e inteiros na fronteira.
+    from tag_cxx03 import preparar as preparar_cenario
+    cpp = alvo.b / "stage_scale.cpp"
+    cpp.write_text(preparar_cenario())
+    cxx = ["powerpc-linux-gnu-g++"] if alvo.be else ["g++", "-m32", "-I/usr/include/x86_64-linux-gnu/c++/13"]
+    junta("stage_scale", alvo.obj / "local_stage_scale.o", run(cxx +
+        ["-std=c++03", "-O2", "-g", "-fno-pic", "-fno-strict-aliasing", "-ffp-contract=off", "-c", cpp,
+         "-o", alvo.obj / "local_stage_scale.o"]))
     # big-endian: a conversão por formato (port/x360/conv), que o jogo chama em tempo de jogo (Port_ConvertAnim)
     if alvo.be:
         for f in sorted((ROOT / "port/x360/conv").glob("*.c")):
@@ -331,6 +349,13 @@ def ligar(alvo, objs):
              # as ações do roteiro de evento da luta que começam, no rastro dos roteiros (roteiro.c, F4 etapa 9b): os
              # gatilhos do btl_script.c, a ação principal do battle_work.c e a da carga do battle_load.c
              "-Wl,--wrap=Gsc_StartAction", "-Wl,--wrap=Gsc_StartMain", "-Wl,--wrap=Gsc_RunAction"]
+    cxxlib = pathlib.Path(os.environ.get("BT3_LIBSTDCXX32", "/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a"))
+    if alvo.be:
+        resto += ["-lstdc++"]
+    else:
+        if not cxxlib.exists():
+            sys.exit("falta libstdc++ estática de 32 bits; indique BT3_LIBSTDCXX32")
+        resto += [cxxlib]
     # o rastro de som (port/x360/headless/som.c, F6 etapa 2, rede 2): as chamadas do jogo à CRI e ao SOUNDS.IRX que o
     # snd_adx.c e o snd_se.c atendem, e o fim de cada vblank
     resto += [f"-Wl,--wrap={s}" for s in ("ADXT_Create", "ADXT_StartAfs", "ADXT_StartFname", "ADXT_Stop", "ADXT_Pause",
@@ -368,8 +393,7 @@ def ligar(alvo, objs):
         if int(m.group(3), 16):
             faixas.append(f"{m.group(4)}{m.group(1)} {m.group(2)} {m.group(3)}")
     pathlib.Path(str(alvo.exe) + ".elfdata").write_text("\n".join(faixas) + "\n")
-    if alvo.be:
-        esqueleto(alvo)
+    esqueleto(alvo)
     # as variáveis globais do jogo no programa, para o checksum e o dump de estado (state.c)
     r = run([sys.executable, ROOT / "port/x360/tools/mem.py", alvo.exe])
     if r.returncode:
@@ -443,19 +467,22 @@ def esqueleto(alvo):
     dat = pathlib.Path(str(alvo.exe) + ".dat")
     dat.write_bytes(struct.pack("<4sIQ", b"BT3D", len(regs), checksum) + b"".join(struct.pack("<IIII", *r) for r in regs))
     # a marca, na ordem do host (big-endian)
-    secs, linhas = [], run(["powerpc-linux-gnu-objdump", "-h", alvo.exe]).stdout.splitlines()
+    prefixo = "powerpc-linux-gnu-" if alvo.be else ""
+    secs, linhas = [], run([prefixo + "objdump", "-h", alvo.exe]).stdout.splitlines()
     for k, l in enumerate(linhas):
         m = re.match(r"\s*\d+\s+(\S+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)", l)
         if m and k + 1 < len(linhas) and "CONTENTS" in linhas[k + 1]:
             secs.append((int(m.group(3), 16), int(m.group(5), 16), int(m.group(2), 16)))
-    marca = next((int(l.split()[0], 16) for l in run(["powerpc-linux-gnu-nm", alvo.exe]).stdout.splitlines()
+    marca = next((int(l.split()[0], 16) for l in run([prefixo + "nm", alvo.exe]).stdout.splitlines()
                   if l.endswith(" gPortDataStripped")), None)
     pos = next((o + marca - va for va, o, t in secs if marca is not None and va <= marca < va + t), None)
     if pos is None:
         sys.exit("gPortDataStripped não está nos dados do programa")
     img = bytearray(alvo.exe.read_bytes())
-    img[pos:pos + 4] = struct.pack(">I", 1)
+    img[pos:pos + 4] = struct.pack(">I" if alvo.be else "<I", 1)
     alvo.exe.write_bytes(img)
+    if not alvo.be:
+        return
     # o mapa das trocas: do código (a build x86 dá os .i e os símbolos que o port usa), sem disco
     x86 = ROOT / "port/build/x86"
     if not any((x86 / "obj").glob("*.i")):

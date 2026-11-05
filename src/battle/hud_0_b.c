@@ -235,7 +235,11 @@ u16 *BtlMenu_GetItemText(s32 n) {
     {
         extern s32 TagNet_Enabled(void);
         static u16 room[]={0xFEFF,'R','e','t','u','r','n',' ','t','o',' ','r','o','o','m',0};
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0 && n==5)return room;
+#else
         if(TagNet_Enabled() && n==5)return room;
+#endif
     }
     /* Tenkaichi Budokai Online's sparring fight goes back to its search, and its pause menu says so */
     static const char from[] = "Return to Character Select";

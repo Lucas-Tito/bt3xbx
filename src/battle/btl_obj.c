@@ -1212,18 +1212,29 @@ void BtlRes_Init(s32 prealloc) {
     BtlResSlot *slot;
     BtlResFile *spare;
     s32 i;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 fixedCount=TagTeam_Active()?TagTeam_Count():2;
+#endif
 
     memset(res, 0, sizeof(BtlResWork));
     res->prealloc = prealloc;
     if (prealloc != 0) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        for (i = 0; i < fixedCount + 1; i++) {
+#else
         for (i = 0; i < BTL_RES_FIXED_MAX + 1; i++) {
+#endif
             res->spare[i].buf = Heap_Alloc((PortGame_IsBT4()?0xE6800:BTL_RES_MODEL_SIZE), 0x40, 0, HEAP_ANY);
             res->spare[i].size = 0;
             res->spare[i].id = -1;
             res->spare[i].orig = res->spare[i].buf;
             memset(res->spare[i].buf, 0, (PortGame_IsBT4()?0xE6800:BTL_RES_MODEL_SIZE));
         }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        for (i = 0; i < fixedCount; i++) {
+#else
         for (i = 0; i < BTL_RES_FIXED_MAX; i++) {
+#endif
             slot = &res->fixed[i];
             spare = &res->spare[i];
             slot->file[1].buf = Heap_Alloc(BTL_RES_ANIM0_SIZE, 0x40, 0, HEAP_ANY);
@@ -1237,7 +1248,11 @@ void BtlRes_Init(s32 prealloc) {
             BtlRes_CopyFile(&slot->file[0], spare);
             slot->number = number++;
         }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        res->next = &res->spare[fixedCount];
+#else
         res->next = &res->spare[BTL_RES_FIXED_MAX];
+#endif
     }
     for (i = 0; i < BTL_RES_SLOT_MAX; i++) {
         slot = &res->slots[i];

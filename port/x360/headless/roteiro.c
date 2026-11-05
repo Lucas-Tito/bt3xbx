@@ -30,6 +30,7 @@
  * Entra pelo Port_PadRead: sem_janela.c (x86 e PPC) e pad360.c (360). O BT3_PAD_PLAY, se também estiver ligado,
  * tem a precedência (plat_stub.c nem chama o Port_PadRead).
  */
+#include "battle/tag_team.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -196,7 +197,7 @@ static const unsigned char *lutador(int lado) {
     if (tela_atual() != TELA_LUTA || gBtlChars == NULL || gBtlChars->chars == NULL) {
         return NULL;
     }
-    for (i = 0; i < gBtlChars->count && i < 2; i++) {
+    for (i = 0; i < gBtlChars->count && i < (TagTeam_Active()?10:2); i++) {
         const unsigned char *c = gBtlChars->chars + i * LUT_TAM;
         if (*(const int *)(c + LUT_LADO) == lado) {
             return c;
@@ -580,7 +581,7 @@ enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C
 
 typedef struct Passo {
     int tipo;
-    int jogador;       /* 0 ou 1, selecionado na leitura por "jogador 1|2" */
+    int jogador;       /* 0 ou 1, selecionado na leitura por "jogador 1|2|3|4" */
     unsigned segundo;  /* P_JUNTOS: botões do jogador 2 no mesmo quadro */
     unsigned botoes;    /* P_APERTA, P_SEGURA: os bits de pad360.c (1 = apertado) */
     int n;              /* P_QUADROS, P_SEGURA: quadros; P_APERTA: vezes (sem "ate") */
@@ -619,8 +620,8 @@ static struct { int passo, t, inicio; } sLaco[8]; /* os "repete" em andamento: o
 static int sNLaco;
 static int sCartaoVazio = 1;    /* sem o arquivo de dados do save no começo da rodada (P_DESBLOQUEIA) */
 static int sJogadorLido, sJogadorQuadro;
-static unsigned sBotoes[2];
-static unsigned char sLx[2] = {0x80, 0x80}, sLy[2] = {0x80, 0x80}; /* (F5, etapa 9) o analógico esquerdo deste quadro (0x80 no centro) */
+static unsigned sBotoes[4];
+static unsigned char sLx[4] = {0x80, 0x80, 0x80, 0x80}, sLy[4] = {0x80, 0x80, 0x80, 0x80}; /* (F5, etapa 9) o analógico esquerdo deste quadro (0x80 no centro) */
 
 static const struct { const char *nome; unsigned bit; } kBotoes[] = {
     {"SELECT", 0x0001}, {"L3", 0x0002}, {"R3", 0x0004}, {"START", 0x0008}, {"CIMA", 0x0010}, {"DIREITA", 0x0020},
@@ -716,8 +717,8 @@ static int condicao(Passo *p, char **pal, int n, int i) {
         if (traco == NULL) {
             p->ate = p->valor;
         }
-        if (p->lado < 0 || p->lado > 1 || p->valor < 0 || p->ate < p->valor || p->ate >= 0x13C) {
-            erro_linha(p->onde, "acao L A[-B]: lado 0 ou 1, ações de 0 a 0x13B", NULL);
+        if (p->lado < 0 || p->lado > 9 || p->valor < 0 || p->ate < p->valor || p->ate >= 0x13C) {
+            erro_linha(p->onde, "acao L A[-B]: ator de 0 a 9, ações de 0 a 0x13B", NULL);
         }
         i += 3;
     } else if (i < n && igual(pal[i], "seq")) { /* seq N: o estado da sequência da luta (btl_seq.h) */
@@ -821,9 +822,9 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         return;
     }
     if (igual(pal[0], "jogador")) {
-        if (n != 2) erro_linha(onde, "jogador 1|2", NULL);
+        if (n != 2) erro_linha(onde, "jogador 1|2|3|4", NULL);
         sJogadorLido = numero(onde, pal[1]) - 1;
-        if (sJogadorLido < 0 || sJogadorLido > 1) erro_linha(onde, "jogador 1|2", NULL);
+        if (sJogadorLido < 0 || sJogadorLido > 3) erro_linha(onde, "jogador 1|2|3|4", NULL);
         return;
     }
     if (igual(pal[0], "inclui")) {
@@ -912,6 +913,12 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         p->n = numero(onde, pal[2]);
         if (p->n != 29) erro_linha(onde, "prepara missoes 29: receita fechada da F7", NULL);
         i = 3;
+    } else if (igual(pal[0], "confere") && n > 1 && igual(pal[1], "equipe")) {
+        if(n!=5)erro_linha(onde,"confere equipe VISTAS LUTADORES HUMANOS",NULL);
+        p=novo(onde,P_CONFERE);p->cond=7;
+        p->luta[0]=numero(onde,pal[2]);p->luta[1]=numero(onde,pal[3]);p->luta[2]=numero(onde,pal[4]);
+        if(p->luta[0]<1 || p->luta[0]>4 || p->luta[1]<2 || p->luta[1]>10 || p->luta[2]<1 || p->luta[2]>4)
+            erro_linha(onde,"equipe: vistas/humanos de 1 a 4, lutadores de 2 a 10",NULL);
     } else if (igual(pal[0], "confere") && n > 1 && igual(pal[1], "dividido")) {
         if (n != 3) erro_linha(onde, "confere dividido 0|1", NULL);
         p = novo(onde, P_CONFERE);
@@ -1276,8 +1283,8 @@ static void so_teste(const Passo *p, const char *nome) {
 /* os botões do jogador 1 neste quadro, andando o roteiro */
 static unsigned quadro(void) {
     char s[300];
-    sBotoes[0] = sBotoes[1] = 0;
-    sLx[0] = sLx[1] = sLy[0] = sLy[1] = 0x80; /* (o analógico volta ao centro a cada quadro; só o "gira" o move) */
+    memset(sBotoes, 0, sizeof(sBotoes));
+    memset(sLx, 0x80, sizeof(sLx)); memset(sLy, 0x80, sizeof(sLy)); /* (o analógico volta ao centro a cada quadro; só o "gira" o move) */
     for (;;) {
         Passo *p;
         int k, saiu = 0;
@@ -1427,6 +1434,21 @@ static unsigned quadro(void) {
             proximo();
             continue;
         case P_CONFERE:
+            if(p->cond==7) {
+                int i,humanos=0,mask=0;
+                if(tela_atual()!=TELA_LUTA || !TagTeam_Active() || TagTeam_ViewCount()!=p->luta[0] || TagTeam_Count()!=p->luta[1])
+                    falha("confere equipe: vistas ou lutadores diferentes do esperado");
+                for(i=0;i<TagTeam_Count();i++) {
+                    int pad=TagTeam_InputPlayer(i);
+                    if(pad>=0) {
+                        if(pad>=4 || (mask&(1<<pad)))falha("confere equipe: controle repetido ou fora das quatro portas");
+                        mask|=1<<pad;humanos++;
+                    }
+                }
+                if(humanos!=p->luta[2] || mask!=(1<<humanos)-1)falha("confere equipe: jogadores diferentes do esperado");
+                sprintf(s,"roteiro: equipe vistas %d lutadores %d humanos %d portas %x",p->luta[0],p->luta[1],humanos,mask);
+                diz(s);proximo();continue;
+            }
             if (p->cond == 6) {
                 const BattleSetup *b = &Battle_GetWork()->setup;
                 if (tela_atual() != TELA_LUTA || b->rule.screenMode != p->valor ||
@@ -1816,7 +1838,7 @@ int Roteiro_Pad(int socket, unsigned char *data) {
     unsigned b;
     int t, m;
     char s[220], n[16];
-    if (!Roteiro_Ativo() || socket < 0 || socket > 1) {
+    if (!Roteiro_Ativo() || socket < 0 || socket > 3) {
         return 0;
     }
     if (socket == 0) {

@@ -347,7 +347,17 @@ static int host_path(int port, const char *name, char *out, size_t size) {
         return 0;
     }
     mkdir(root, 0755);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if (PortGame_IsBT4()) {
+        snprintf(dir, sizeof(dir), "%s/bt4", root);
+        mkdir(dir, 0755);
+        snprintf(dir, sizeof(dir), "%s/bt4/card1", root);
+    } else {
+        snprintf(dir, sizeof(dir), "%s/card1", root);
+    }
+#else
     snprintf(dir, sizeof(dir), "%s/card1", root);
+#endif
     mkdir(dir, 0755);
     while (*name == '/') {
         name++;

@@ -3398,6 +3398,10 @@ void GsDraw_FullscreenToggle(void) {
 }
 
 int GsDraw_FullscreenEvent(const SDL_Event *ev) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    (void)ev;return 0;
+#else
+
     static unsigned held;
     if (sWindow == NULL) return 0;
     if (ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP) {
@@ -3422,6 +3426,7 @@ int GsDraw_FullscreenEvent(const SDL_Event *ev) {
         return 1;
     }
     return 0;
+#endif
 }
 
 /* ------------------------------------------------------------------------------------------- the settings window

@@ -252,7 +252,11 @@ s32 BtlAiMgr_GetFrame(void) {
 void BtlAiMgr_Update(void) {
     s32 i;
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern s32 TagOnline_TestPark(void);if(0)return;}
+#else
     {extern s32 TagOnline_TestPark(void);if(TagOnline_TestPark())return;}
+#endif
     {extern s32 Port_TagModeRushTest(void);if(Port_TagModeRushTest())return;}
 #endif
 
@@ -278,7 +282,11 @@ void BtlAiMgr_Update(void) {
 
         if (BtlCharApi_IsInputInjected(i) && s->param != NULL) {
             extern s32 TagChallenge_BetweenWaves(void);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(!1 || TagChallenge_BetweenWaves() || (TagTeam_Active() && !TagTeam_IsAlive(i))) {
+#else
             if(!TagLobby_CpuActive(i) || TagChallenge_BetweenWaves() || (TagTeam_Active() && !TagTeam_IsAlive(i))) {
+#endif
                 BtlAiPad_Clear(&s->out,0);BtlAi_SendInput(s);continue;
             }
             sightFighter = i;

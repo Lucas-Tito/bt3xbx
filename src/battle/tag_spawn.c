@@ -88,7 +88,11 @@ static s32 build_plan(void) {
        and could eliminate fighters as soon as the round begins. */
     if(BtlChar_IsStage4Or27() && limit>185)limit=185;
     if(limit<=0)return 0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {
+#else
     if(TagLobby_Practice()) {
+#endif
         if(!practice_row(limit))return 0;
         for(a=TL_MEMBERS-1;a<TL_ACTORS;a++)occupied|=1u<<a;
     }
@@ -104,7 +108,11 @@ static s32 build_plan(void) {
         /* A golden-angle sample covers the whole disk rather than making
            another ring or two rows. Maximise clearance from earlier spawns.
            No random draws: every actor, intro and rematch gets the same set. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        for(k=0;k<(0?257:193);k++) {
+#else
         for(k=0;k<(TagLobby_Practice()?257:193);k++) {
+#endif
             volatile s32 signedIndex=k,signedBand=(k*73+a*11)%193;
             f32 index=signedIndex,band=signedBand;
             f32 angle=index*2.39996323f+Battle_GetStage()*.31f;
@@ -116,7 +124,11 @@ static s32 build_plan(void) {
             s32 clear=1;
             if(radius<=0)continue;
             p.x=cosf(angle)*radius;p.z=sinf(angle)*radius;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(0 && k>=193) {
+#else
             if(TagLobby_Practice() && k>=193) {
+#endif
                 f32 dx=(placed[14].x-placed[9].x)/500.0f,dz=(placed[14].z-placed[9].z)/500.0f;
                 f32 cx=(placed[9].x+placed[14].x)*.5f,cz=(placed[9].z+placed[14].z)*.5f;
                 f32 side=(f32)((k-193)%9-4)*65.0f,front=150+(k-193)/9*55.0f;
@@ -157,7 +169,11 @@ static s32 build_plan(void) {
                 /* Once there is comfortable turning room, spread out rather
                    than packing everybody into the widest flat clearing. */
                 score=(score/(limit*limit))+(room>=.64f?2:room*.75f);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                if(0 && k>=193) {
+#else
                 if(TagLobby_Practice() && k>=193) {
+#endif
                     f32 cx=(placed[9].x+placed[14].x)*.5f,cz=(placed[9].z+placed[14].z)*.5f;
                     f32 x=p.x-cx,z=p.z-cz;
                     score+=5-(x*x+z*z)/1000000.0f;
@@ -180,7 +196,11 @@ static s32 build_plan(void) {
 
 s32 TagPosition_FreeForAllStart(s32 actor,Vec4 *pos,Vec4 *rot) {
     s32 a,n=TagTeam_Count();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(!TagTeam_Active() || (TagSession_Mode()!=TAG_MODE_FREE_FOR_ALL && !0) ||
+#else
     if(!TagTeam_Active() || (TagSession_Mode()!=TAG_MODE_FREE_FOR_ALL && !TagLobby_Practice()) ||
+#endif
        (u32)actor>=(u32)n) return 0;
     /* Native camera collision deliberately skips traces during loading.
        Do not cache such unchecked points for the playable round. */
@@ -190,8 +210,16 @@ s32 TagPosition_FreeForAllStart(s32 actor,Vec4 *pos,Vec4 *rot) {
     if(!ready) ready=build_plan()?1:-1;
     if(ready<0)return 0;
     *pos=placed[actor];
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0 && actor>=TL_MEMBERS-1) {rot->y=practiceFacing;return 1;}
+#else
     if(TagLobby_Practice() && actor>=TL_MEMBERS-1) {rot->y=practiceFacing;return 1;}
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {rot->y=Stg_CalcYaw(pos->x,pos->z,(placed[9].x+placed[14].x)*.5f,(placed[9].z+placed[14].z)*.5f);return 1;}
+#else
     if(TagLobby_Practice()) {rot->y=Stg_CalcYaw(pos->x,pos->z,(placed[9].x+placed[14].x)*.5f,(placed[9].z+placed[14].z)*.5f);return 1;}
+#endif
     {
         s32 nearest=-1;
         f32 best=1.0e20f;

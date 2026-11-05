@@ -25,7 +25,11 @@ void Port_LoadTrace(int point) {
 }
 int Port_TagAvailable(void) {
     extern int Port_NetSession(void);
+#ifdef PORT_X360
+    return 1;
+#else
     return getenv("BT3_TAG_TEAM")!=NULL && !Port_NetSession();
+#endif
 }
 void Port_TagViewTrace(int role,int actor,int control,int views,int shared,int owner,int practice) {
     static unsigned tick;
@@ -225,7 +229,11 @@ void Port_TagTestCheck(int pass,int check) {
     if(!pass) exit(3);
     if(check==99) {
         if(!getenv("BT3_TAG_ONLINE")) exit(0);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        else {extern void TagOnline_TestDone(void);((void)0);}
+#else
         else {extern void TagOnline_TestDone(void);TagOnline_TestDone();}
+#endif
     }
 }
 

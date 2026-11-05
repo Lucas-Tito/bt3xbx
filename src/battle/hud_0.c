@@ -354,7 +354,11 @@ void PauseMenu_Init(void) {
             PauseMenu_PortRemove(&gPauseMenuResultVersus, 0x17);
             /* Native rooms own character selection. Offer one clear return
                path; leaving the connection itself is in the local F1 menu. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(0)PauseMenu_PortRemove(&gPauseMenuVersus,0xF);
+#else
             if(TagNet_Enabled())PauseMenu_PortRemove(&gPauseMenuVersus,0xF);
+#endif
         }
     }
     {

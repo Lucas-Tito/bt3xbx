@@ -655,7 +655,15 @@ s32 BtlSeq_Reset(void) {
         break;
     }
     gBtlSeq->state = BtlSeq_FirstState(gBtlSeq->table);
-    for (s32 i = 0; i < TagTeam_Count(); i++) Voice_Stop(i);
+
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+{ s32 i;
+for (i = 0; i < TagTeam_Count(); i++) Voice_Stop(i);
+}
+#else
+for (s32 i = 0; i < TagTeam_Count(); i++) Voice_Stop(i);
+#endif
+
     return BtlSeq_Call(gBtlSeq->table[gBtlSeq->state].enter, gBtlSeq->state);
 }
 
@@ -817,10 +825,21 @@ s32 BtlSeq_GetTimeLeft(void) {
 
 /* Stops both fighters' talk animation and both voice players. */
 void BtlSeq_StopTalk(void) {
-    for (s32 i = 0; i < TagTeam_Count(); i++) {
+
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+{ s32 i;
+for (i = 0; i < TagTeam_Count(); i++) {
         BtlObj_SetSubState(BtlObj_Get(BattleSide_GetObjId(i)), 0, -1);
         Voice_Stop(i);
     }
+}
+#else
+for (s32 i = 0; i < TagTeam_Count(); i++) {
+        BtlObj_SetSubState(BtlObj_Get(BattleSide_GetObjId(i)), 0, -1);
+        Voice_Stop(i);
+    }
+#endif
+
 }
 
 /* Chooses the two entrance lines: the pair's special dialogue when both have a table entry, else random. */
@@ -911,7 +930,11 @@ s32 BtlSeq_WaveIntroPaused(s32 actor) {
 s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
 #ifdef PORT
     ctx->waveIntro=0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern int TagLobby_Practice(void); if(0) {ctx->count=ctx->step=0;return 1;} }
+#else
     { extern int TagLobby_Practice(void); if(TagLobby_Practice()) {ctx->count=ctx->step=0;return 1;} }
+#endif
     ctx->count=Port_TagOption(TAG_OPT_EXTRA_INTROS)?TagTeam_Count():2;
 #endif
     if (Battle_GetMode() == 1) {
@@ -922,7 +945,15 @@ s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
     } else {
         BtlSeqIntroTalk_Setup(ctx);
 #ifdef PORT
-        for (s32 i = 2; i < TagTeam_Count(); i++) setup_extra_intro(ctx,i,i);
+
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+{ s32 i;
+for (i = 2; i < TagTeam_Count(); i++) setup_extra_intro(ctx,i,i);
+}
+#else
+for (s32 i = 2; i < TagTeam_Count(); i++) setup_extra_intro(ctx,i,i);
+#endif
+
 #endif
     }
     Battle_GetWork()->flags |= BATTLE_FLAG_DEMO;
@@ -1055,7 +1086,15 @@ s32 BtlSeqIntroTalk_Exit(BtlSeqTalkCtx *ctx) {
     if (Battle_GetMode() != 1) {
         DemoCam_Stop();
 #ifdef PORT
-        for (s32 i = 0; i < ctx->count; i++) BtlCtrl_EndEntrance(ctx->side[i]);
+
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+{ s32 i;
+for (i = 0; i < ctx->count; i++) BtlCtrl_EndEntrance(ctx->side[i]);
+}
+#else
+for (s32 i = 0; i < ctx->count; i++) BtlCtrl_EndEntrance(ctx->side[i]);
+#endif
+
 #else
         BtlCtrl_EndEntrance(ctx->side[0]);
         BtlCtrl_EndEntrance(ctx->side[1]);
@@ -1239,7 +1278,11 @@ s32 BtlSeqWinTalk_Skip(BtlSeqTalkCtx *ctx) {
 s32 BtlSeqStageIntro_Enter(BtlSeqWaitCtx *ctx) {
     ctx->step = 0;
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern int TagLobby_Practice(void);if(0)ctx->step=6;}
+#else
     {extern int TagLobby_Practice(void);if(TagLobby_Practice())ctx->step=6;}
+#endif
 #endif
     Battle_GetWork()->flags |= BATTLE_FLAG_DEMO;
     return 1;
@@ -1312,7 +1355,11 @@ s32 BtlSeqStageIntro_Exit(BtlSeqWaitCtx *ctx) {
         DemoCam_Stop();
     }
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern int TagLobby_Practice(void);if(0)return 1;}
+#else
     {extern int TagLobby_Practice(void);if(TagLobby_Practice())return 1;}
+#endif
 #endif
     ScrXfade_RequestCapture();
     ScrXfade_Start(1, 1.0f);
@@ -1539,7 +1586,11 @@ s32 BtlSeqReady_PreUpdate(BtlSeqWaitCtx *ctx) {
 s32 BtlSeqReady_Update(BtlSeqWaitCtx *ctx) {
 #ifdef PORT
     /* Practice is an ongoing room, not a newly announced competitive round. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern int TagLobby_Practice(void); if(0)return 3; }
+#else
     { extern int TagLobby_Practice(void); if(TagLobby_Practice())return 3; }
+#endif
 #endif
     switch (ctx->step) {
     case 0:
@@ -1563,7 +1614,11 @@ s32 BtlSeqReady_Update(BtlSeqWaitCtx *ctx) {
 /* State 2 exit: announcement 1. */
 s32 BtlSeqReady_Exit(BtlSeqWaitCtx *ctx) {
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern int TagLobby_Practice(void); if(0)return 1; }
+#else
     { extern int TagLobby_Practice(void); if(TagLobby_Practice())return 1; }
+#endif
 #endif
     HudNotice_Show(1);
     return 1;
@@ -1598,7 +1653,11 @@ s32 BtlSeqEnd_Enter(BtlSeqWaitCtx *ctx) {
         ctx->step = 1;
     } else if (BtlSeq_IsModeZero()
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+               && !0
+#else
                && !TagNet_Enabled()
+#endif
 #endif
               ) {
         ctx->step = 0;

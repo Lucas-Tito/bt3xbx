@@ -92,6 +92,10 @@ def grupos():
                 False))
     out.append(("hl_", ROOT / "port/x360/headless/sem_pc.c",
                 ["-std=gnu99", I("port/src/gs"), I("port/x360/headless")], False))
+    out.append(("local_", ROOT / "port/x360/src/tag/sessao_local.c",
+                ["-std=gnu89", I("include"), I("port/include"), "-include", "port_compat.h"], True))
+    out.append(("local_", ROOT / "port/x360/src/tag/local.c",
+                ["-std=gnu89", I("include"), I("port/include"), "-include", "port_compat.h"], True))
     # o roteiro de controle (F4, etapa 4): o mesmo leitor das builds sem janela
     # (com os tipos do jogo, port_compat.h, como os fontes dele: o roteiro lê o save pela estrutura, sys/save.h)
     out.append(("hl_", ROOT / "port/x360/headless/roteiro.c",
@@ -496,8 +500,12 @@ def rebaixar(texto):
     # Alguns fontes já declaram memset com tamanho assinado. O prelúdio só
     # precisa declará-lo para as inicializações que o rebaixamento introduz.
     preludio = PRELUDIO
-    if re.search(r"\bvoid\s*\*\s*memset\s*\(", texto):
-        preludio = preludio.replace("void *memset(void *, int, unsigned int);\n", "")
+    declaracao = re.search(r"\bvoid\s*\*\s*memset\s*\(([^;{}]+)\)\s*;", texto)
+    if declaracao:
+        parametros = declaracao[1]
+        for tipo,nativo in {"s32":"int", "u32":"unsigned int", "size_t":"unsigned int"}.items():
+            parametros = re.sub(r"\b"+tipo+r"\b",nativo,parametros)
+        preludio = preludio.replace("void *memset(void *, int, unsigned int);\n", "void *memset("+parametros+");\n")
     return preludio + defs + "\n".join(sorted(set(pragmas))) + "\n" + r.aplica().encode("latin-1").decode("utf-8")
 
 

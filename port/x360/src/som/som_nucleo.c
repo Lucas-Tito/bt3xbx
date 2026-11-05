@@ -239,6 +239,15 @@ int SDL_PutAudioStreamData(SDL_AudioStream *s, const void *dados, int bytes) {
     return 1;
 }
 
+int SDL_GetAudioStreamAvailable(SDL_AudioStream *s) {
+    int bytes;
+    if (s == NULL) return 0;
+    som_travar();
+    bytes = s->n * s->canais * 2 + s->nresto;
+    som_destravar();
+    return bytes;
+}
+
 int SDL_ClearAudioStream(SDL_AudioStream *s) {
     if (s == NULL) {
         return 0;

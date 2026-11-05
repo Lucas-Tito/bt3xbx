@@ -78,8 +78,16 @@ void TagSetup_Draw(void) {
     Ps_PageSet(); Ps_SetShift(0); Ps_Align(1);
     if(Port_TagControllersActive()) {
         Ps_Heading(256,25,"CONTROLLER SETUP",1.55f,460,128);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        Ps_Text(256,80,"Conecte um controle para cada jogador.",0.8f,470,2);
+#else
         Ps_Text(256,80,"Press START in player order, using your own controller.",0.8f,470,2);
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        Ps_Text(256,102,"A ordem dos jogadores segue a ordem de conexao dos controles.",0.7f,470,2);
+#else
         Ps_Text(256,102,"SELECT leaves a seat. A controller can join only once.",0.7f,470,2);
+#endif
         for(p=0;p<TagSession_Players();p++) {
             char device[72];
             Port_TagControllersName(p,(u32)device,sizeof(device));
@@ -92,7 +100,11 @@ void TagSetup_Draw(void) {
         Ps_Text(256,333,Port_TagControllersReady(TagSession_Players())?
             "Everyone is ready. Player 1: press Cross to confirm.":
             "Waiting for each player to join...",0.8f,470,2);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        Ps_Text(256,362,"Cada jogador conserva seu controle ao voltar a conecta-lo.",0.65f,475,2);
+#else
         Ps_Text(256,362,"Keyboard players use their START binding. Edit bindings with F1.",0.65f,475,2);
+#endif
         Ps_Text(256,388,"Triangle - cancel and keep the previous assignments",0.7f,470,2);
         Ps_PromptsClear(); return;
     }

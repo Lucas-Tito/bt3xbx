@@ -83,7 +83,15 @@ static s32 TagMenu_Count(s32 page) {
     if(page==TAG_MENU_PRESET) return preset_rows()+3;
     if(page==3) return 1; /* spatial setup page draws its own roster */
     if(page==2) return 6;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(page==1) return 7;
+#else
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(page==1) return 0?7:8;
+#else
     if(page==1) return TagNet_HostMenu()?7:8;
+#endif
+#endif
     if(page<4) return 6;
     return TagMenu_Rows(page)+(TagMenu_Total(page)>=MAINMENU_ITEM_MAX?3:1);
 }
@@ -93,7 +101,15 @@ static s32 TagMenu_Label(s32 page,s32 row) {
         return row<n?(tagMode==TAG_MODE_GAUNTLET?TAG_LABEL_PRESETS:TAG_LABEL_TOURS)+presetPage*8+row:
             row==n?TAG_LABEL_PREV:row==n+1?TAG_LABEL_NEXT:4;
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(page==1) {static const s32 labels[]={0,1,2,TAG_LABEL_GAUNTLET,TAG_LABEL_TOURNAMENT,3,4};return labels[row];}
+#else
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(page==1) {static const s32 labels[]={0,1,2,TAG_LABEL_GAUNTLET,TAG_LABEL_TOURNAMENT,TAG_LABEL_LOBBY,3,4};return 0 && row==6?TAG_LABEL_CLOSE_LOBBY:labels[0 && row>=5?row+1:row];}
+#else
     if(page==1) {static const s32 labels[]={0,1,2,TAG_LABEL_GAUNTLET,TAG_LABEL_TOURNAMENT,TAG_LABEL_LOBBY,3,4};return TagNet_HostMenu() && row==6?TAG_LABEL_CLOSE_LOBBY:labels[TagNet_HostMenu() && row>=5?row+1:row];}
+#endif
+#endif
     if(page==3) return TAG_LABEL_CHOOSE;
     if(page==2 && row>=4) return row==4?TAG_LABEL_CPU:4;
     if(page>=4) {
@@ -159,6 +175,23 @@ static s32 PortMainMenu_WriteDisc(u8 *tex, s32 row, s32 lit) {
     return 1;
 }
 static void TagMenu_SetPage(s32 page) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 row,count=TagMenu_Count(page);
+    if(page!=tagPage) settingsPage=0;
+    if(!tagPage && page) {stockTop=gMainMenu->top;stockCursor=gMainMenu->cursor;}
+    tagPage=page;
+    if(page==3)TagSetup_Reset();
+    if(page) {
+        gMainMenu->itemCount=count;
+        for(row=0;row<count;row++)gMainMenu->items[row]=row;
+        gMainMenu->top=count-1;gMainMenu->cursor=0;gMainMenu->extra=5%count;
+    } else {
+        memcpy(gMainMenu->items,stockItems,sizeof(stockItems));
+        gMainMenu->itemCount=stockCount;gMainMenu->top=stockTop;gMainMenu->cursor=stockCursor;
+        gMainMenu->extra=(stockTop+6)%stockCount;
+    }
+#else
+
     extern s32 Port_MainTagLabel(s32,s32,s32,s32);
     s32 lit,row,x,y,count;
     if(page!=tagPage) settingsPage=0;
@@ -190,8 +223,17 @@ static void TagMenu_SetPage(s32 page) {
     }
     Voice_Stop(0); gMainMenu->voiceLine=-1;
     gMainMenu->flags=(gMainMenu->flags&~MAINMENU_STARTED)|MAINMENU_GREETED;
+#endif
 }
 static void TagMenu_Prepare(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(!Port_TagAvailable()) {tagPage=0;return;}
+    memcpy(stockItems,gMainMenu->items,sizeof(stockItems));
+    stockCount=gMainMenu->itemCount;stockTop=gMainMenu->top;stockCursor=gMainMenu->cursor;
+    tagLabelsReady=1;
+    if(tagPage)TagMenu_SetPage(tagPage);
+#else
+
     extern s32 Port_MainTagLabel(s32,s32,s32,s32);
     s32 lit,row,x,y,ok=1;
     if(!Port_TagAvailable()) { tagPage=0; return; }
@@ -206,6 +248,7 @@ static void TagMenu_Prepare(void) {
     }
     tagLabelsReady=ok;
     if(tagPage && ok) TagMenu_SetPage(tagPage);
+#endif
 }
 static void TagMenu_Guide(void) {
     static char descriptions[][96]={"Fight with your own teams and player assignments.",
@@ -234,7 +277,11 @@ static void TagMenu_Guide(void) {
         char message[128];
         Ps_Copy(message,descriptions[7],sizeof(message));
         if(tagPage==TAG_MENU_PRESET) {sprintf(message,Port_TagText("Choose a challenge. Page %d of %d."),presetPage+1,(preset_count()+7)/8);}
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        else if(tagPage==1 && (u32)row<7) Ps_Copy(message,0 && row==6?"Close the online lobby and disconnect its guests.":descriptions[0 && row==5?6:row],sizeof(message));
+#else
         else if(tagPage==1 && (u32)row<7) Ps_Copy(message,TagNet_HostMenu() && row==6?"Close the online lobby and disconnect its guests.":descriptions[TagNet_HostMenu() && row==5?6:row],sizeof(message));
+#endif
         else if(tagPage==2 && row!=5) Ps_Copy(message,row==4?
             "Choose both rosters and watch the battle. L3 changes the fighter you follow.":
             "Choose how many people are playing on this PC.",sizeof(message));
@@ -305,12 +352,17 @@ void MainMenu_Init(s32 section) {
     MM_RES(6);
     gMainMenu->tex[12] = MTEX(res, 0);
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* As páginas locais usam a fonte do jogo, sem reescrever esta folha. */
+#else
     if(PortGame_IsBT4()) {
         extern u32 Port_MainMenuSheets(u32,u32,s32);
         u32 off=(u32)gMainMenu->tex[8],on=(u32)gMainMenu->tex[12];
         gMainMenu->tex[8]=(u8 *)Port_MainMenuSheets(off,on,0);
         gMainMenu->tex[12]=(u8 *)Port_MainMenuSheets(on,on,1);
     }
+#endif
+
 #endif
     MM_RES(7);
     gMainMenu->tex[7] = MTEX(res, 0);
@@ -645,17 +697,41 @@ void MainMenu_Draw(void) {
 #ifdef PORT
     if(Port_TagAvailable()) {
         Ps_PageSet(); Ps_SetShift(0); Ps_Align(1);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(tagPage && tagPage!=3) {
+            s32 row,n=TagMenu_Count(tagPage),cur=MAINMENU_CUR(gMainMenu);
+            const char *label;
+            char text[120];
+            extern const char *Port_LocalTagLabel(s32);
+            Ps_Rect(12,65,500,342,Ps_Rgba(25,18,53,128),Ps_Rgba(32,17,55,128));
+            for(row=0;row<n;row++) {
+                if(tagPage>=5 && row<TagMenu_Rows(tagPage))label=tagOptionInfo[TagMenu_Option(tagPage,row)].label;
+                else if(tagPage==4 && row<TagMenu_Rows(tagPage))label=tagOptionGroups[row];
+                else label=Port_LocalTagLabel(TagMenu_Label(tagPage,row));
+                sprintf(text,"%s%s",row==cur?"> ":"",label);
+                Ps_Text(256,69+row*(266.0f/n),text,0.8f,470,row==cur?1:2);
+            }
+        }
+#endif
         if(tagPage==3) TagSetup_Draw();
         else {
             if(tagPage) TagMenu_Guide();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(0)Ps_Text(256,427,0?"BRINGING GUESTS TO BATTLE SETUP":"CHOOSE A MODE FOR THE LOBBY",0.65f,470,3);
+#else
             if(TagNet_HostMenu())Ps_Text(256,427,TagNet_HostChoosing()?"BRINGING GUESTS TO BATTLE SETUP":"CHOOSE A MODE FOR THE LOBBY",0.65f,470,3);
+#endif
             else if(tagPage || Port_TagOption(TAG_OPT_MENU_HINT)) {
                 char hint[128];
                 sprintf(hint,Port_TagText(tagPage?"%s - NORMAL MODES":"%s - MODDED MODES"),
                     TagControl_Name(TagControl_MenuButton(Port_TagOption(TAG_OPT_MENU_BUTTON))));
                 Ps_Text(256,427,hint,0.65f,470,3);
             }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(0)0;
+#else
             if(TagNet_HostMenu())TagLobbyRoster_Draw(1);
+#endif
         }
     }
 #endif
@@ -714,14 +790,34 @@ void MainMenu_Input(s32 *result) {
 #ifdef PORT
     { extern void Port_TagMenuTrace(s32,s32,s32,s32,s32,s32);
       if(tagPage!=3) Port_TagMenuTrace(4,tagPage,MAINMENU_CUR(gMainMenu),tagLabelsReady,gMainMenu->flash[0].flags,gPad[0].gamePressed); }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {
+#else
     if(TagNet_HostMenu()) {
+#endif
         extern s32 TagLobbyRoster_Input(void);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0) {gPortScreen=PORT_SCREEN_TAG_LOBBY;MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);return;}
+#else
         if(TagNet_HostPoll()) {gPortScreen=PORT_SCREEN_TAG_LOBBY;MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);return;}
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0)return;
+#else
         if(TagNet_HostChoosing())return;
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0)return;
+#else
         if(TagLobbyRoster_Input())return;
+#endif
     }
     /* Select is available immediately, including while the native menu enters. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(!0 && tagLabelsReady && !Port_TagControllersActive() && (gPad[0].pressed&TagControl_Button(TagControl_MenuButton(Port_TagOption(TAG_OPT_MENU_BUTTON))))) {
+#else
     if(!TagNet_HostMenu() && tagLabelsReady && !Port_TagControllersActive() && (gPad[0].pressed&TagControl_Button(TagControl_MenuButton(Port_TagOption(TAG_OPT_MENU_BUTTON))))) {
+#endif
         TagSession_Leave(); TagMenu_SetPage(tagPage?0:1); Snd_PlaySe(1,0); return;
     }
     if(tagPage==3) {
@@ -792,9 +888,17 @@ void MainMenu_Input(s32 *result) {
                 if(item<n) {
                     if(tagMode==TAG_MODE_GAUNTLET)TagChallenge_Choose(presetPage*8+item);
                     else TagTournament_Choose(item);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                    if(0)((void)0);
+#else
                     if(TagNet_HostMenu())TagNet_ChoosePreset(tagMode,presetPage*8+item);
+#endif
                     else TagMenu_SetPage(3);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                } else if(item==n+2) TagMenu_SetPage(0?1:2);
+#else
                 } else if(item==n+2) TagMenu_SetPage(TagNet_HostMenu()?1:2);
+#endif
                 else {presetPage=(presetPage+(item==n?-1:1)+pages)%pages;TagMenu_SetPage(TAG_MENU_PRESET);}
             } else if(tagPage>=4 && TagMenu_Total(tagPage)>=MAINMENU_ITEM_MAX &&
                       item>=TagMenu_Rows(tagPage) && item<TagMenu_Count(tagPage)-1) {
@@ -805,11 +909,23 @@ void MainMenu_Input(s32 *result) {
                 if(item==TagMenu_Count(tagPage)-1) TagMenu_SetPage(4);
                 else TagMenu_SettingChange(item,1);
             } else if(tagPage==4) TagMenu_SetPage(item==TagMenu_Count(tagPage)-1?1:5+item+settingsPage*TAG_SETTINGS_ROWS);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            else if(tagPage==1 && 0) {
+#else
             else if(tagPage==1 && TagNet_HostMenu()) {
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                if(item<3)((void)0);
+#else
                 if(item<3)TagNet_ChoosePreset(item,0);
+#endif
                 else if(item<5){tagMode=item;presetPage=0;TagMenu_SetPage(TAG_MENU_PRESET);}
                 else if(item==5)TagMenu_SetPage(4);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                else ((void)0);
+#else
                 else TagNet_Leave();
+#endif
             }
             else if(item==TagMenu_Count(tagPage)-1) TagMenu_SetPage(tagPage==2?1:0);
             else if(tagPage==2) {
@@ -817,12 +933,17 @@ void MainMenu_Input(s32 *result) {
                 presetPage=0;TagMenu_SetPage(tagMode==TAG_MODE_GAUNTLET || tagMode==TAG_MODE_TOURNAMENT?TAG_MENU_PRESET:3);
             } else if(item==3 || item==4) {
                 tagMode=item==3?TAG_MODE_GAUNTLET:TAG_MODE_TOURNAMENT;TagMenu_SetPage(2);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            } else if(item==5) {
+                TagMenu_SetPage(4);
+#else
             } else if(item==5) {
                 TagSession_Leave();gPortScreen=PORT_SCREEN_TAG_LOBBY;
                 MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);
                 MainMenu_PlateGoto(0,"fl_ok");
             } else if(item==6) {
                 TagMenu_SetPage(4);
+#endif
             } else { tagMode=item; TagMenu_SetPage(2); }
             Snd_PlaySe(1,1); return;
         }
@@ -889,8 +1010,16 @@ void MainMenu_Input(s32 *result) {
         Snd_PlaySe(1, 1);
     } else if (gPad[0].gamePressed & 0x400) {
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(tagPage==1 && 0){Snd_PlaySe(1,2);return;}
+#else
         if(tagPage==1 && TagNet_HostMenu()){Snd_PlaySe(1,2);return;}
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(tagPage) { TagMenu_SetPage(tagPage==TAG_MENU_PRESET?(0?1:2):tagPage>=5?4:tagPage==4?1:tagPage==3?2:tagPage==2?1:0); Snd_PlaySe(1,2); return; }
+#else
         if(tagPage) { TagMenu_SetPage(tagPage==TAG_MENU_PRESET?(TagNet_HostMenu()?1:2):tagPage>=5?4:tagPage==4?1:tagPage==3?2:tagPage==2?1:0); Snd_PlaySe(1,2); return; }
+#endif
 #endif
         Flash_GotoLabel(&gMainMenu->flash[0], "fl_cancel", 1);
         IconWin_Close();

@@ -305,7 +305,11 @@ void Port_TagSampleProbeReset(void) {
 }
 int Port_TagSampleProbe(int mask) {
     if (!sStream) return 0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* A prova do som usa o relógio do gravador. */
+#else
     SDL_Delay(200);
+#endif
     SDL_LockAudioStream(sStream);
     int pass = 1;
     for (int i = 0; i < BANK_COUNT; i++) if (mask & (1 << i)) {

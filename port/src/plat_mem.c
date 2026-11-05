@@ -20,7 +20,11 @@
 
 #define HEAP_BASE 0x003BE000u  /* page that holds the first address */
 #define HEAP_FIRST 0x003BE730u /* what the PS2's malloc returns for the game heap (gHeapStart in a PCSX2 save state) */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+#define HEAP_END 0x06000000u
+#else
 #define HEAP_END 0x02000000u
+#endif
 
 static uint32_t sHeapNext = HEAP_FIRST, sHeapEnd = HEAP_END;
 
@@ -573,7 +577,12 @@ static void Port_LoadGameData(void) {
     if (listSize < 16 + (size_t)count * 16) {
         data_fail("damaged file", path);
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern int PortGame_IsBT4(void);
+      normalized = memcmp(list, "TTMD", 4) == 0 || PortGame_IsBT4(); }
+#else
     normalized = memcmp(list, "TTMD", 4) == 0;
+#endif
     if (normalized) {
         for (i = 0; i < 2; i++) {
             snprintf(path, sizeof(path), "%s/native-tables%u.bin", root, i);

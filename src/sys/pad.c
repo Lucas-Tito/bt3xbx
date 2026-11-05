@@ -67,7 +67,11 @@ void Pad_Update(void) {
 
 #ifdef PORT
     /* Keep the four-device offline polling/recording format unchanged. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern s32 TagNet_Active(void); if(!0)ports=4; }
+#else
     { extern s32 TagNet_Active(void); if(!TagNet_Active())ports=4; }
+#endif
 #endif
     pad = gPad;
     for (i = 0; i < ports; i++, pad++) {

@@ -679,10 +679,21 @@ void BtlScript_StopVoices(void) {
     work->voice[1] = NULL;
     work->voice[2] = NULL;
     work->voice[3] = NULL;
-    for (s32 i = 0; i < TagTeam_Count(); i++) {
+
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+{ s32 i;
+for (i = 0; i < TagTeam_Count(); i++) {
         Voice_Stop(i);
         StreamSe_Stop(i);
     }
+}
+#else
+for (s32 i = 0; i < TagTeam_Count(); i++) {
+        Voice_Stop(i);
+        StreamSe_Stop(i);
+    }
+#endif
+
 }
 
 /* Returns 1 while a text is shown. */

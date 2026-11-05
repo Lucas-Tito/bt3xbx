@@ -604,7 +604,11 @@ s32 BtlCam_UpdateOverride(void) {
     if (TagTeam_Active()) {
         idx = BtlCam_GetPriorityView();
         nativeSharedActor = -1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if (idx >= 0 || (!0 && TagTeam_VisibleViews() == 1)) {
+#else
         if (idx >= 0 || (!TagNet_Active() && TagTeam_VisibleViews() == 1)) {
+#endif
             BtlCam_SelectView(0);
             nativeSharedActor = idx >= 0 ? idx : TagTeam_ViewActor(0);
             if (idx >= 0) BtlCharApi_GetCamPose(BattleSide_GetObjId(idx), &gBtlCam->cur->pos, &gBtlCam->cur->rot);
@@ -626,7 +630,11 @@ s32 BtlCam_UpdateOverride(void) {
             ret = 1;
         }
         { extern s32 TagBeam_ShowcaseCamera(void); if(TagBeam_ShowcaseCamera())ret=1; }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern s32 TagLobby_TestCamera(void); if(0)ret=1; }
+#else
         { extern s32 TagLobby_TestCamera(void); if(TagLobby_TestCamera())ret=1; }
+#endif
         { extern void TagModeRush_CheckCameras(s32);TagModeRush_CheckCameras(ret); }
         return ret;
     }
@@ -827,6 +835,7 @@ BtlCamView *BtlCam_GetNativeView(s32 i) { return battle_view(i); }
 /* The network presents one camera without changing the canonical player cameras
    used by input targeting or the simulated battle. Restore them before the
    next vertical blank, so rewind snapshots never contain a spectator choice. */
+#if !(defined(PORT_X360) || defined(PORT_TEST_X360))
 static BtlCamView onlineSavedView;
 static BtlCamView *onlineSavedCurrent;
 static View *onlineSavedMatrix;
@@ -885,4 +894,5 @@ void TagOnline_EndDraw(void) {
     nativeSharedActor=onlineSavedActor;BtlScene_SetSingleView(onlineSavedSingle);View_Apply(gBtlCamView,0);onlineDrawing=0;
     gPortRandNext=onlineSavedRandom;
 }
+#endif
 #endif

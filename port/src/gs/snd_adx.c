@@ -114,7 +114,11 @@ static int by_ticks(void) {
     if (on < 0) {
         on = getenv("BT3_SYNCTEST") != NULL || getenv("BT3_SOUND_TICKS") != NULL;
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    return on;
+#else
     return on || Port_NetSession() || TagNet_Enabled();
+#endif
 }
 
 /* The length of an ADX file in vertical blanks (59.94 a second), -1 if it loops, 0 if it cannot be read. */
@@ -224,11 +228,15 @@ static int device(void) {
                 fprintf(stderr, "bt3: no sound device: %s\n", SDL_GetError());
             }
             else {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                /* A captura de som usa o gravador do port. */
+#else
                 const char *capture=getenv("BT3_CAPTURE_AUDIO");
                 if(capture && getenv("BT3_TAG_SHOWCASE")) {
                     FILE *file=fopen(capture,"wb");
                     if(file)SDL_SetAudioPostmixCallback(sDevice,capture_mix,file);
                 }
+#endif
                 SDL_ResumeAudioDevice(sDevice);
                 fprintf(stderr, "bt3: sound: %s\n", SDL_GetCurrentAudioDriver());
             }
@@ -358,6 +366,11 @@ static void put_pcm(Player *p, SDL_AudioStream *stream, const int16_t *data, int
 /* Reads the actual SDL decode path, not the game's reported playback state.
  * The fixture is opt-in and uses SDL's dummy device on automated runs. */
 int Port_TagAudioProbe(int mask, int paused) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* A prova do mixer do port substitui o dispositivo SDL do PC. */
+    (void)mask; (void)paused; return 0;
+#else
+
     uint64_t before[MAX_PLAYERS] = {0};
     uint32_t positions[MAX_PLAYERS] = {0};
     int pass = 1;
@@ -381,6 +394,7 @@ int Port_TagAudioProbe(int mask, int paused) {
         SDL_UnlockAudioStream(p->stream);
     }
     return pass;
+#endif
 }
 
 /* The game at another speed than its own (an online match at 120%, the Cheats tab's speed): a stream has to end

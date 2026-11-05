@@ -634,7 +634,11 @@ void Hud_Draw(void) {
         if (((gHud->flags & HUD_SHOW_GAUGES) || BtlSeq_IsFighting()) && !DemoCam_IsActive() && BtlCam_GetPriorityView()<0) {
             for(v=0;v<(shared?1:TagTeam_ViewCount());v++) {
                 if(!shared && !TagTeam_ViewVisible(v)) continue;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                { extern s32 TagOnline_PresentationActor(s32); actor=TagTeam_ViewActor(v); }
+#else
                 { extern s32 TagOnline_PresentationActor(s32); actor=TagOnline_PresentationActor(TagTeam_ViewActor(v)); }
+#endif
                 {
                     extern s32 TagTeam_HudTarget(s32);
                     HudGauge_DrawNative(v,actor,TagTeam_HudTarget(actor),shared);
@@ -650,7 +654,11 @@ void Hud_Draw(void) {
                 if(!shared && !TagTeam_ViewVisible(v)) continue;
                 actor=shared?BtlCam_GetPriorityView():TagTeam_ViewActor(v);
                 if(actor<0) actor=TagTeam_ViewActor(v);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                { extern s32 TagOnline_PresentationActor(s32); actor=actor; }
+#else
                 { extern s32 TagOnline_PresentationActor(s32); actor=TagOnline_PresentationActor(actor); }
+#endif
                 Hud_NativeWidgetsDraw(v,actor,shared);
             }
         if(gHud->flags & HUD_SHOW_NOTICE) { HudNode_Update(gHud->notice); HudNode_Draw(gHud->notice,0); }

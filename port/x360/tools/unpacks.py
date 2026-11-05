@@ -20,7 +20,7 @@ A conferência é pelo texto do fonte, como o pacotes64.py faz na linha que o AS
 errado, ou se a tabela de chamadores divergir.
 """
 import collections, pathlib, re, sys
-from fontes import JOGO_PC
+from fontes import JOGO_PC, sem_online
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GANCHOS = ("Port_ConvertMenuPack", "Port_ConvertLoadSheet", "Port_UnpackSemNumeros")
@@ -72,7 +72,7 @@ def argumentos(s, ini):
 
 def chamadas(arq):
     """[(linha, função, comando, linhas depois do comando)] de cada Sprite_Unpack/Bpe_Decode do arquivo."""
-    linhas = arq.read_text(errors="replace").split("\n")
+    linhas = sem_online(arq.read_text(errors="replace")).split("\n")
     func, out = None, []
     for n, l in enumerate(linhas, 1):
         m = FUNCAO.match(l)

@@ -2,7 +2,7 @@
    nas referências sem janela. Nenhuma delas abre rede, janela ou thread. */
 #include <stdint.h>
 #include <stddef.h>
-int gPortOverlayOpen, gPortTboSpar, gPortScreen;
+int gPortOverlayOpen, gPortTboSpar;
 void PortA11y_GameTick(void) {}
 void PortA11y_StreamStart(const char *path) { (void)path; }
 float PortA11y_StreamGain(const void *player) { (void)player; return 1.0f; }
@@ -12,7 +12,6 @@ int Port_NetSpeedMilli(void) { return 1000; }
 void PortInput_Fresh(void) {}
 void Port_PadVibrate(int socket, int small, int large) { (void)socket; (void)small; (void)large; }
 void PortLanguage_Run(void) {}
-int PortScreen_Main(void) { return 0; }
 int Ui_QuitAsk(void) { return 0; }
 void Port_VerifyStart(void) {}
 const char *Port_DataSummary(void) { return ""; }
@@ -86,3 +85,119 @@ int MenuLabels_ArtSwap(unsigned char *rgba, int w, int h) { (void)rgba; (void)w;
 
 void GsGpu_Vsync(int on) { (void)on; }
 void GsGl_Vsync(int on) { (void)on; }
+
+#include <time.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+uint64_t SDL_GetTicksNS(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (uint64_t)t.tv_sec*1000000000ull+(uint64_t)t.tv_nsec;
+}
+#ifndef PORT_X360
+int Port_PadConnected(int socket) {return socket>=0 && socket<4;}
+#endif
+void Port_TagPreview(int option) {(void)option;}
+/* Só o kit de telas de PC consulta estas imagens. A contraparte local imprime
+   diretamente com a fonte do disco, antes de sair do escopo do texto. */
+int PortTbo_TextId(const char *text,int kind) {(void)text;(void)kind;return -1;}
+int PortTbo_TextInfo(int id,int what) {(void)id;(void)what;return 0;}
+int PortTbo_TextMeasure(const char *text,int kind) {(void)text;(void)kind;return 0;}
+static uint32_t local_le32(const unsigned char *p) {
+    return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
+/* Expansor limitado de menu_labels.c, Tag Team nativo, AGPL-3.0. */
+static long ml_unpack_bytes(const uint8_t *data, size_t len, uint8_t *out, size_t size) {
+    size_t p = 8, n = 0, end;
+    if (len < 8) { return -1; }
+    end = 8 + (size_t)((uint32_t)data[4] | (uint32_t)data[5] << 8 | (uint32_t)data[6] << 16 | (uint32_t)data[7] << 24);
+    if (end > len || end < 8) { return -1; }
+    while (p < end) {
+        uint8_t left[256], right[256], stack[512];
+        int ch = 0, i, sp;
+        size_t block, k;
+        for (i = 0; i < 256; i++) { left[i] = (uint8_t)i; right[i] = 0; }
+        while (ch < 256) {
+            int count;
+            if (p >= end) { return -1; }
+            count = data[p++];
+            if (count > 127) { ch += count - 127; count = 0; }
+            if (ch == 256) { break; }
+            for (i = 0; i <= count; i++) {
+                if (ch >= 256 || p >= end) { return -1; }
+                left[ch] = data[p++];
+                if (ch != left[ch]) {
+                    if (p >= end) { return -1; }
+                    right[ch] = data[p++];
+                }
+                ch++;
+            }
+        }
+        if (end - p < 2) { return -1; }
+        block = (size_t)data[p] * 256 + data[p + 1];
+        p += 2;
+        if (end - p < block) { return -1; }
+        for (k = 0; k < block; k++) {
+            sp = 0;
+            stack[sp++] = data[p + k];
+            while (sp > 0) {
+                uint8_t v = stack[--sp];
+                if (left[v] == v) {
+                    if (n >= size) { return -1; }
+                    out[n++] = v;
+                } else {
+                    if (sp + 2 > 256) { return -1; }
+                    stack[sp++] = right[v];
+                    stack[sp++] = left[v];
+                }
+            }
+        }
+        p += block;
+    }
+    return p == end ? (long)n : -1;
+}
+
+/* Catálogo lido do próprio seletor de estágio. Nunca usa os IDs BT3 no BT4. */
+int MenuLabels_MusicIds(const char *root,int *ids,int capacity) {
+    char path[1600];FILE *f;
+    unsigned char *file=NULL,*screen=NULL,*packed,*list;
+    long length;uint32_t n,at,size,listAt,count,i,id;
+    unsigned char seen[256]={0};int result=0;
+    snprintf(path,sizeof(path),"%s/pzs4us1/00448.bin",root);
+    f=fopen(path,"rb");if(!f)return 0;
+    if(fseek(f,0,SEEK_END)!=0){fclose(f);return 0;}
+    length=ftell(f);rewind(f);
+    if(length<16 || length>16*1024*1024){fclose(f);return 0;}
+    file=malloc((size_t)length);
+    if(!file || fread(file,1,(size_t)length,f)!=(size_t)length){fclose(f);free(file);return 0;}
+    fclose(f);n=local_le32(file);at=local_le32(file+8)&~3u;
+#ifdef PORT_BIG_ENDIAN
+    /* O contêiner no diretório de ensaio já passou pelo conversor. */
+    if(n>1024){memcpy(&n,file,4);memcpy(&at,file+8,4);at&=~3u;}
+#endif
+    if(n<2 || n>1024 || at>(uint32_t)length-8)goto fim;
+    packed=file+at;size=local_le32(packed);
+#ifdef PORT_BIG_ENDIAN
+    if(size>16*1024*1024){
+        unsigned char t;
+        for(i=0;i<8;i+=4){t=packed[i];packed[i]=packed[i+3];packed[i+3]=t;t=packed[i+1];packed[i+1]=packed[i+2];packed[i+2]=t;}
+        size=local_le32(packed);
+    }
+#endif
+    if(size<240 || size>16*1024*1024)goto fim;
+    screen=malloc(size);if(!screen || ml_unpack_bytes(packed,(size_t)length-at,screen,size)!=(long)size)goto fim;
+    n=local_le32(screen);listAt=local_le32(screen+56*4)&~3u;
+    if(n<56 || n>1024 || listAt>size-16)goto fim;
+    list=screen+listAt;count=local_le32(list);
+    if(count>=1024 || count>(size-listAt-16)/4)goto fim;
+    for(i=0;i<count;i++) {
+        id=local_le32(list+16+i*4);
+        if(id<256 && id!=24 && !seen[id]) {
+            if(result>=capacity){result=0;goto fim;}
+            seen[id]=1;ids[result++]=(int)id;
+        }
+    }
+fim:
+    free(screen);free(file);return result;
+}

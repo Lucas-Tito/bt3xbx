@@ -45,6 +45,7 @@ ALFA=""; [ "$BT3_ALFA_ORIGEM" = 1 ] && ALFA="-D BT3_ALFA_ORIGEM" && echo "   bui
 [ "${BT3_GS_LOTES:-0}" = 1 ] && ALFA="$ALFA -D BT3_GS_LOTES" && echo "   build com os lotes: BT3_GS_LOTES"
 docker run --rm --user "$(id -u):$(id -g)" -e BT3_CARIMBO="$CARIMBO" -e BT3_VERSAO="$BT3_VERSAO" -e BT3_GS_LOTES="${BT3_GS_LOTES:-0}" -e BT3_ALFA_ORIGEM="$BT3_ALFA_ORIGEM" -e BT3_PERFIL_CADEIA="${BT3_PERFIL_CADEIA:-0}" -v "$RAIZ":/app -w /app bt3xbx-ferramentas python3 port/x360/tools/c89.py $OUT/c89 | tail -2
 
+python3 port/x360/tools/tag_cxx03.py $OUT/cxx/tag_stage.cpp
 echo "== 2. compilação (cl.exe)"
 CLFLAGS="-c -Ox -Oi -fp:precise -fp:except- -GS- -Gy -GF -MT -W3 -Zi"
 # (F5, seção 35) BT3_PERFIL_CADEIA=1: a build de perfil, com as marcas do diagnóstico da CPU (gs/cadeia_cpu.h) e, desde a
@@ -65,7 +66,7 @@ docker run --rm -v "$RAIZ":/app -v "$XDK_DIR/lib/xbox":/xdk/lib/xbox:ro -w /app 
     wine /xdk/bin/win32/fxc.exe /nologo /T $t /E $n /Fh '"$OUT"'/shaders/$a.h /Vn $v $H > '"$OUT"'/shaders/$a.txt 2>&1 || { cat '"$OUT"'/shaders/$a.txt; ok=1; }
   done
   # o backend do GS: com os headers do GS do port (C) e o stdint.h que o cl não tem
-  for f in port/x360/src/gs/*.cpp; do
+  for f in port/x360/src/gs/*.cpp '"$OUT"'/cxx/*.cpp; do
     n=$(basename ${f%.*})
     INCLUDE="Z:/xdk/include/xbox;Z:/xdk/include/crt" wine /xdk/bin/win32/cl.exe -nologo -D _XBOX -D PORT_X360 -D PORT_BIG_ENDIAN \
       '"$CLFLAGS $PERFIL $ALFA"' -TP -EHsc -GR- -Iport/x360/src -Iport/src/gs -Iport/x360/src/gs/cl -I'"$OUT"'/shaders \

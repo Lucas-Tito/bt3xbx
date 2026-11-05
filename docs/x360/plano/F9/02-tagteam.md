@@ -1,0 +1,88 @@
+# F9, etapa 2: integração local do Tag Team
+
+Em andamento. O merge de troca/ref/tagteam-nativo foi registrado em f13fd93f,
+sobre 02a9f898 de troca/bt4-base. O histórico dos autores, LICENSE AGPL-3.0 e
+LICENSE-MIT estão preservados. Créditos da referência: z3xox e colaboradores,
+RexxColder pelo renderizador OpenGL e suporte a cenários e músicas externos,
+e Tag Team Mod contributors pelas mudanças do fork. O README público do 360
+foi preservado; a auditoria pública de licença continua a da etapa 1.
+
+## Integração preparada
+
+PORT_X360 e PORT_TEST_X360 selecionam as mesmas capacidades locais, sem
+ativar a ABI do XDK na referência x86. Dez atores, quatro controles, sem
+corpos extras do mapa online. A seleção comum de fontes exclui os módulos de
+lobby, rede e voz de rede. Os pontos estão em [02-corte-online](02-corte-online.md).
+A sessão local deriva do módulo AGPL original, preservado no repositório.
+Os menus locais usam a fonte do disco e pacotes GS, sem ImGui ou TrueType.
+O HUD nativo continua ativo; a ponte local adicional ainda exige conferência
+de todos os indicadores e opções contra o HUD completo da referência.
+
+A entrada XInput e o leitor de roteiros aceitam quatro portas. O pareamento
+mantém quadrantes distintos e inclui os quatro motores na parada pela Guide.
+Os roteiros f9_equipe1, f9_equipe2 e f9_equipe4 conferem vistas, atores e
+controles únicos, depois exigem a ação de carga de cada jogador. São provas
+de carregamento direto; não substituem a seleção pelo menu. f9_bt4_menu
+percorre o boot normal do mod. Esses roteiros ainda aguardam a rodada oficial.
+
+As builds de teste usam o esqueleto nas duas arquiteturas, com manifesto
+.dat que copia os valores na partida. BT3 usa seus executáveis originais;
+BT4 usa native-tables0.bin e native-tables1.bin, reconstruídos das receitas
+AGPL a partir de SLUS_219.78, DBZ4.BIN e DBZP.BIN do próprio disco. O hash do
+manifesto confere e um byte alterado foi recusado. A verificação geral de
+cobertura de todas as regiões das receitas ainda reprova o manifesto atual;
+precisa ser julgada, sem confundir o hash aprovado do BT4 inglês com suporte
+a todos os perfis regionais.
+
+O mesmo default.xex consulta native-disc.json sob BT3_DATA, com game=bt4 e
+revision=b14-rev2. A etapa 4 deverá gravar esse marcador, as tabelas
+normalizadas e os quatro pacotes no formato do leitor do 360. O leitor de
+ISO atual continua específico do BT3. O cartão do BT3 conserva saves/card1;
+o BT4 usa saves/bt4/card1 e seu arquivo complementar native-bt4-custom.bin.
+Não foi criada uma segunda imagem executável.
+
+## Provas preparatórias
+
+A extração reconheceu B14 Rev2 inglês pelos três hashes. Temporariamente em
+~/bt4-tagteam-dados: /srv/bt3/dados não permite criar a subpasta bt4 pelo usuário
+codex. Nenhum dado foi colocado no git. As sondas x86 de BT3 e BT4 chegaram a
+30 quadros de combate, com as tabelas do próprio jogo, sem menu nem imagem.
+São sondas de árvore em integração, sem valor de aceite oficial.
+
+C89 preparou 359 fontes; a sintaxe GCC passou e recusou declaração estragada.
+O leitor de cenários C++03 produziu os mesmos hashes de buffers que o C++17
+original em uma arena BT3, uma BT4 e uma cópia inválida. Isso não prova o cl.
+O inventário tem 82 chamadas convertidas; a tabela nm não contém símbolos de
+rede Tag Team. A cópia adulterada com TagNet_Active foi recusada.
+
+## Levantamento para a etapa 5, sem cortes novos
+
+Battle_DrawSplit repete StgModel_Cull, StgModel_Draw, BtlCam_ApplyView,
+BtlScene_Draw e Ot_Draw por vista. A gravação VIF/GIF e os lotes da VU1 passam
+pelo mesmo GS e backend D3D9. Recorte, viewport e alvo de cada vista precisam
+de captura no console, inclusive a terceira vista larga e câmeras partilhadas.
+
+BtlObj_UpdateAll calcula a pose e BtlObjPose_CalcMatrices antes das vistas,
+duas vezes por atualização por causa das cadeias. Este fork já faz essa parte
+fora do laço de vistas; não se deve prometer o ganho da estimativa da F8 sem
+medir a nova árvore. BtlObj_UpdateVisibility e BtlObj_BuildDrawList repetem
+visibilidade, projeções, listas e caixas por câmera. Matriz mundial e ossos
+podem ser reaproveitados; projeção, recorte e ordenação dependem da câmera.
+
+EftSteam_Emit usa Rand_FloatRange; eft_e.c também usa rand() nas partículas e
+rajadas. StgHaze sorteia Rand_IntRange ao gerar a textura. FlashAnim_Blink e
+FlashAnim_Talk sorteiam no avanço de animação. Antes de limitar qualquer
+emissão ou atualização, inventariar todos os chamadores do gerador da luta e
+comparar os rastros de estado. Nenhum teto de partículas, distância, modelo,
+sombra ou atualização alternada foi introduzido nesta etapa.
+
+## Pendências de aceite
+
+Rodada oficial do commit limpo, 19 roteiros BT3 e saves, comparação nominal
+com a bt4-base, BT4 no menu e combate nas duas arquiteturas, quatro controles
+e vistas reais, julgamento do HUD local e conversores BT4. O XDK e o console
+ficam para o Lucas. Não marcar esta etapa concluída antes dessas provas.
+
+As 178 funções do anexo estão em [03-lacunas-inventario](03-lacunas-inventario.md).
+BtlSkill_Apply e BtlAct_SetFormRandom continuam iguais à v0.1.37 nos dois
+forks: são lacunas prioritárias para comparar com o executável BT4.

@@ -1521,7 +1521,11 @@ s32 BtlColl_Hit(s32 objId, BtlCollHit *hit) {
         }
     }
     if (ret) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        ((void)0);
+#else
         TagLobby_Contact(hit->ownerId,chr->side);
+#endif
         BtlChar_RaiseFirstClash(BtlChar_Get(hit->ownerId));
     }
     return ret;

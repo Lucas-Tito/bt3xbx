@@ -175,7 +175,11 @@ s32 Battle_Init(void) {
     TagChallenge_Begin();
     if (!TagTeam_Active()) Battle_CreateSubsystems();
     Battle_Restart();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern void TagNet_Loaded(void); ((void)0); }
+#else
     { extern void TagNet_Loaded(void); TagNet_Loaded(); }
+#endif
 #ifdef PORT
     { extern void Port_LoadTrace(s32); Port_LoadTrace(3); }
 #endif
@@ -222,7 +226,11 @@ s32 Battle_Update(void) {
     BtlStage_Update();
     for (i = 0; i < TagTeam_CameraCount(); i++) {
         extern s32 TagNet_Active(void);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if (!0 && !TagTeam_ViewVisible(i)) continue;
+#else
         if (!TagNet_Active() && !TagTeam_ViewVisible(i)) continue;
+#endif
         BtlCam_SelectView(i); BtlCam_UpdateView(i);
     }
     singleView = BtlCam_UpdateOverride();
@@ -378,7 +386,11 @@ void Battle_Loop(void) {
 #ifdef PORT
         /* Leave through the normal teardown path, never dispatch an exit
            sentinel as if it were a sequence-table index. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern int TagNet_Stopped(void); if(0) {BattleResult_Set(BTL_RESULT_ABORT,0);break;} }
+#else
         { extern int TagNet_Stopped(void); if(TagNet_Stopped()) {BattleResult_Set(BTL_RESULT_ABORT,0);break;} }
+#endif
 #endif
         Snd_Update();
         Snd_SendFighters();
@@ -387,7 +399,11 @@ void Battle_Loop(void) {
         TagChallenge_Update();
         TagTeam_Update();
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        {extern void TagOnline_TestPrepare(void);((void)0);}
+#else
         {extern void TagOnline_TestPrepare(void);TagOnline_TestPrepare();}
+#endif
 #endif
         BtlAiMgr_Update();
         BtlChars_SampleInput();
@@ -395,7 +411,11 @@ void Battle_Loop(void) {
         TagTeam_UpdateMechanics();
         done = BtlGame_Update();
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern s32 TagOnline_BeginDraw(void); if(0) {
+#else
         { extern s32 TagOnline_BeginDraw(void); if(TagOnline_BeginDraw()) {
+#endif
             draw=0;BtlObj_UpdateVisibility(0);BtlObj_FinishVisibility(0);
         } }
 #endif
@@ -406,11 +426,19 @@ void Battle_Loop(void) {
             Battle_Draw();
         }
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern void TagOnline_EndDraw(void); ((void)0); }
+#else
         { extern void TagOnline_EndDraw(void); TagOnline_EndDraw(); }
+#endif
 #endif
         TagChallenge_Draw();
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        {extern void TagLobbyMenu_Draw(void),TagLobby_Draw(void);((void)0);((void)0);}
+#else
         {extern void TagLobbyMenu_Draw(void),TagLobby_Draw(void);TagLobbyMenu_Draw();TagLobby_Draw();}
+#endif
 #endif
         Gfx_EndFrame(2);
         Dma_Flush();
@@ -423,7 +451,11 @@ s32 Battle_Main(void) {
     Battle_Init();
     Battle_Loop();
 #ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern void TagNet_Finished(void),TagOnline_ReportResult(void);0;((void)0); }
+#else
     { extern void TagNet_Finished(void),TagOnline_ReportResult(void);TagOnline_ReportResult();TagNet_Finished(); }
+#endif
 #endif
     Battle_Term();
     Battle_GetWork()->running = 0;

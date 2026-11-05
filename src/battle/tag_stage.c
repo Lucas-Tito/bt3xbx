@@ -14,7 +14,11 @@ void TagStage_Prepare(void *file,s32 capacity) {
     TagSpawn_Reset();
     stagePan=-1;
     if(PortGame_IsBT4()) Port_TagStageRepair(file,capacity);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 requested=0?200:TagTeam_Active()?Port_TagOption(TAG_OPT_MAP_SIZE):100;
+#else
     s32 requested=TagLobby_Practice()?200:TagTeam_Active()?Port_TagOption(TAG_OPT_MAP_SIZE):100;
+#endif
     stagePercent=Port_TagStageScale(file,capacity,requested);
 }
 f32 TagStage_Scale(void) { return stagePercent/100.0f; }

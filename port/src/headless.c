@@ -127,19 +127,35 @@ int __wrap_Progress_Main(int arg) {
         Port_VerifyStart();
     }
     port_stage_replace_init();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {
+#else
     if(TagNet_Enabled()) {
+#endif
         extern void Port_TagOnlineSetup(void);
         extern void File_LoadPartitionNw(int),TagSession_Leave(void),TagLobby_LeavePractice(void),BattleResult_Clear(void);
         extern int File_WaitPartition(int);
         File_LoadPartitionNw(2);File_WaitPartition(2);
         gPortMenuMode=1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        {int result=0;
+#else
         {int result=TagNet_Room();
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+         if(result==1){gPortMenuMode=0;((void)0);sFromMenu=1;sBattles++;return 0;}
+#else
          if(result==1){gPortMenuMode=0;Port_TagOnlineSetup();sFromMenu=1;sBattles++;return 0;}
+#endif
          if(!result && getenv("BT3_TAG_AUTO_READY"))exit(0);}
 
         /* The connected host returns to the normal mode menu, not the
            previous battle's character select or tournament bracket. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        TagSession_Leave();((void)0);BattleResult_Clear();
+#else
         TagSession_Leave();TagLobby_LeavePractice();BattleResult_Clear();
+#endif
         {extern void TagMenu_Request(int);TagMenu_Request(1);}
         gProgress->flags&=~0x40;gProgress->mode=4;
         gPortMenuMode=0;
@@ -333,7 +349,11 @@ int Port_NetMenuListed(void) {
    state and the battle clock. (Not the whole state: each copy shows its own view, and two systems' programs keep
    other addresses in the game's memory.) */
 unsigned long long Port_NetDigest(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {extern unsigned long long TagOnline_Digest(void);return 0;}
+#else
     if(TagNet_Enabled()) {extern unsigned long long TagOnline_Digest(void);return TagOnline_Digest();}
+#endif
     struct { unsigned arrived; int mode, first, battle, seq, clock, hp[2]; unsigned pos[2][3]; } d;
     float q[4] __attribute__((aligned(16)));
     unsigned long long h = 0xCBF29CE484222325ull;

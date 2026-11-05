@@ -256,13 +256,29 @@ void TagBeam_TestTick(s32 tick) {
         activeFrames++;
         /* Mid-match room rules belong to the host's synchronized config.
          * Exercise local option changes only in the split-screen fixture. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(activeFrames==20 && !0)Port_TagOptionSet(TAG_OPT_SHARED_CLASH,1);
+#else
         if(activeFrames==20 && !TagNet_Active())Port_TagOptionSet(TAG_OPT_SHARED_CLASH,1);
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(activeFrames==30 && !0) {
+#else
         if(activeFrames==30 && !TagNet_Active()) {
+#endif
             extern s32 BtlScene_IsSingleView(void);
             Port_TagTestCheck(BtlScene_IsSingleView(),344);
         }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(activeFrames==40 && !0)Port_TagOptionSet(TAG_OPT_SHARED_CLASH,0);
+#else
         if(activeFrames==40 && !TagNet_Active())Port_TagOptionSet(TAG_OPT_SHARED_CLASH,0);
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(activeFrames==50 && !0) {
+#else
         if(activeFrames==50 && !TagNet_Active()) {
+#endif
             extern s32 BtlScene_IsSingleView(void);
             Port_TagTestCheck(!BtlScene_IsSingleView(),345);
         }
@@ -272,7 +288,11 @@ void TagBeam_TestTick(s32 tick) {
             Port_TagTestCheck(!TagTeam_ShareClashCamera(2) &&
                 TagTeam_CameraActor(0)==0 && TagTeam_CameraActor(1)==1,340);
             Port_TagTestCheck(TagTeam_CameraActor(2)>=2 && TagTeam_CameraActor(3)>=2,341);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            if(!0) {
+#else
             if(!TagNet_Active()) {
+#endif
                 extern s32 BtlCam_GetPriorityView(void);
                 Port_TagOptionSet(TAG_OPT_SHARED_CLASH,1);
                 Port_TagTestCheck(TagTeam_ShareClashCamera(2) && BtlCam_GetPriorityView()>=2,342);

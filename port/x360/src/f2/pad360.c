@@ -1,6 +1,6 @@
-/* Os controles do 360 pelo XInput, no lugar de port/src/gs/gs_input.c (F3, etapa 8). O jogo lê dois controles do
+/* Os controles do 360 pelo XInput, no lugar de port/src/gs/gs_input.c (F3, etapa 8). O jogo lê até quatro controles pelo formato do
    PS2 (scePad2Read, port/src/plat_stub.c). O jogador 1 é o primeiro controle ligado, em qualquer quadrante do anel,
-   e o jogador 2 o seguinte (decisão 21; o título não escolhe o quadrante, e o jogo espera o controle 1 no boot). Um
+   e os jogadores seguintes ocupam os próximos livres (decisão 21; o título não escolhe o quadrante, e o jogo espera o controle 1 no boot). Um
    jogador só troca de controle quando o dele some e há outro livre: sem controle, scePad2GetState deixa de dizer
    "pronto" e o jogo mostra o aviso de controle desconectado.
 
@@ -41,9 +41,9 @@ static unsigned char eixo(SHORT v, int vertical) {
 
 /* O estado de cada controle, lido uma vez por quadro: o jogo (Pad_Update, src/sys/pad.c) pergunta se o controle está
    pronto (scePad2GetState) logo antes de lê-lo (scePad2Read), e as duas respostas vêm da mesma leitura. */
-static XINPUT_STATE sEstado[2];
-static int sLigado[2];
-static int sQuadrante[2] = {-1, -1}; /* o controle de cada jogador (índice do XInput), -1 antes do primeiro */
+static XINPUT_STATE sEstado[4];
+static int sLigado[4];
+static int sQuadrante[4] = {-1, -1, -1, -1}; /* o controle de cada jogador (índice do XInput), -1 antes do primeiro */
 
 /* zerado antes: com a Guide aberta, o hiddriver devolve sucesso sem preencher o estado dos controles que ele emula
    (~/Documentos/hiddriver/hiddriver/main.cpp, "HUD is open"); zerado, o controle fica parado */
@@ -52,16 +52,16 @@ static int ler(int quadrante, XINPUT_STATE *e) {
     return XInputGetState((DWORD)quadrante, e) == ERROR_SUCCESS;
 }
 
-/* Roteiro de controle (BT3_ROTEIRO, port/x360/headless/roteiro.c, F4 etapa 4): os dois jogadores vêm do roteiro e
+/* Roteiro de controle (BT3_ROTEIRO, port/x360/headless/roteiro.c, F4 etapa 4): os quatro jogadores vêm do roteiro e
    seus controles contam como ligados, como na build sem janela (scePad2GetState sempre "pronto"); o XInput não é
    lido. */
 extern int Roteiro_Ativo(void);
 extern int Roteiro_Pad(int socket, unsigned char *data);
 
 int Port_PadConnected(int socket) {
-    int q;
+    int q, outro, ocupado;
 
-    if (socket < 0 || socket > 1) {
+    if (socket < 0 || socket > 3) {
         return 0;
     }
     if (Roteiro_Ativo()) {
@@ -74,7 +74,11 @@ int Port_PadConnected(int socket) {
     /* o controle dele sumiu (ou ainda não tinha): o primeiro ligado que não é o do outro jogador, mesmo que o do
        outro esteja desligado agora (ele o pega de volta ao religar) */
     for (q = 0; q < XUSER_MAX_COUNT; q++) {
-        if (q != sQuadrante[!socket] && q != sQuadrante[socket] && ler(q, &sEstado[socket])) {
+        ocupado = 0;
+        for (outro = 0; outro < 4; outro++) {
+            if (outro != socket && sQuadrante[outro] == q) ocupado = 1;
+        }
+        if (!ocupado && q != sQuadrante[socket] && ler(q, &sEstado[socket])) {
             sQuadrante[socket] = q;
             Diario_Escrever("controle: jogador %d no quadrante %d", socket + 1, q + 1);
             return 1;
@@ -101,7 +105,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     if (Roteiro_Ativo()) {
         return Roteiro_Pad(socket, data);
     }
-    if (socket < 0 || socket > 1 || !sLigado[socket]) {
+    if (socket < 0 || socket > 3 || !sLigado[socket]) {
         return 0;
     }
     e = &sEstado[socket];
@@ -142,9 +146,9 @@ int Port_PadRead(int socket, unsigned char *data) {
 
 static CRITICAL_SECTION sVibTrava;       /* o último enviado; o jogo espera, a vigia só tenta (TryEnter) */
 static int sVibPronta;                   /* 1 depois da trava, da vigia e do ouvinte (só a thread do jogo muda) */
-static int sVibQuad[2] = {-1, -1};       /* onde está o último valor enviado de cada jogador (-1: nenhum) */
-static WORD sVibGrave[2], sVibAgudo[2];  /* o último valor enviado */
-static int sVibVisto[2];                 /* a primeira vibração de cada jogador já foi para o diário */
+static int sVibQuad[4] = {-1, -1, -1, -1};       /* onde está o último valor enviado de cada jogador (-1: nenhum) */
+static WORD sVibGrave[4], sVibAgudo[4];  /* o último valor enviado */
+static int sVibVisto[4];                 /* a primeira vibração de cada jogador já foi para o diário */
 static volatile DWORD sVibQuando;        /* GetTickCount da última chamada do jogo */
 static volatile LONG sVibSistema;        /* a Guide ou outra tela do sistema aberta (XN_SYS_UI) */
 static HANDLE sOuvinte;
@@ -188,7 +192,7 @@ static void pararMotores(const char *motivo) {
     if (!TryEnterCriticalSection(&sVibTrava)) {
         return;
     }
-    for (s = 0; s < 2; s++) {
+    for (s = 0; s < 4; s++) {
         if (sVibQuad[s] >= 0 && (sVibGrave[s] != 0 || sVibAgudo[s] != 0)) {
             motores(s, sVibQuad[s], 0, 0);
             parou = 1;
@@ -246,7 +250,7 @@ int Port_PadVibrar(int socket, unsigned dados) {
     WORD grave, agudo;
     int quad;
 
-    if (socket < 0 || socket > 1 || Roteiro_Ativo()) {
+    if (socket < 0 || socket > 3 || Roteiro_Ativo()) {
         return 0;
     }
     if (!sVibPronta) {

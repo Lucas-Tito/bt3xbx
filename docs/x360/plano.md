@@ -68,7 +68,7 @@ etapa tem o seu arquivo; um agente que trabalha numa etapa lê este índice e o 
 | Etapa | Entrega | Estado |
 |---|---|---|
 | 1 | Merge da v0.1.37, licença AGPL-3.0, preservação do 360 e comparação com a 1.0.2 | aprovada no WSL em 05/11/2026; XDK e console pela revisão, [01-base](plano/F9/01-base.md) |
-| 2 | Merge do Tag Team nativo, BT3 e BT4 por perfil e tela dividida local, sem online nem voz de rede no 360 | por fazer |
+| 2 | Merge do Tag Team nativo, BT3 e BT4 por perfil e tela dividida local, sem online nem voz de rede no 360 | em integração no branch bt4-tagteam; aceite pendente, [02-tagteam](plano/F9/02-tagteam.md) |
 | 3 | Lacunas BT4 e quatro pacotes a partir do BT4decomp | por fazer |
 | 4 | Conversão do BT4 no PC, partes de até 4 GiB e escolha pelos dados num único default.xex | por fazer |
 | 5 | Medidas de uma a quatro vistas no console e cortes guiados pelo custo, sem mudar a luta | por fazer |

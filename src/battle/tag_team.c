@@ -64,7 +64,11 @@ void TagTeam_GrabContact(s32 attacker,s32 victim) {
     s32 n;
     if(!TagTeam_Active() || (u32)attacker>=(u32)count || (u32)victim>=(u32)count || attacker==victim) return;
     grabPartner[attacker]=victim; grabPartner[victim]=attacker;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    ((void)0);
+#else
     TagLobby_Contact(attacker,victim);
+#endif
     grabOwner[attacker]=grabOwner[victim]=attacker;
     targets[attacker]=victim; targets[victim]=attacker;
     /* A successful catch ends locomotion. Backstep velocity must not carry
@@ -78,7 +82,11 @@ void TagTeam_GrabContact(s32 attacker,s32 victim) {
 }
 s32 TagTeam_CinematicPaused(s32 actor) {
     return TagTeam_Active() && (u32)actor<(u32)count &&
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        (TagFusion_Hidden(actor) || 0 || 0 || TagChallenge_ModelHidden(actor) || BtlSeq_WaveIntroPaused(actor) || (cinematicPaused&(1u<<actor))!=0);
+#else
         (TagFusion_Hidden(actor) || TagLobby_Hidden(actor) || TagLobby_Editing(actor) || TagChallenge_ModelHidden(actor) || BtlSeq_WaveIntroPaused(actor) || (cinematicPaused&(1u<<actor))!=0);
+#endif
 }
 static void cinematic_pause(void) {
     s32 i,mode=Port_TagOption(TAG_OPT_CINEMATIC_PAUSE),owner;
@@ -131,7 +139,11 @@ s32 TagTeam_CanContact(s32 attacker,s32 victim) {
     s32 a,b;
     if(!TagTeam_Active())return 1;
     if((u32)attacker>=(u32)count || (u32)victim>=(u32)count)return 0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(!1)return 0;
+#else
     if(!TagLobby_CanContact(attacker,victim))return 0;
+#endif
     if(TagChallenge_Hidden(attacker)||TagChallenge_Hidden(victim))return 0;
     if(BtlChar_TestFlag(BtlChar_Get(attacker),7) || BtlChar_TestFlag(BtlChar_Get(victim),7))return 0;
     if(TagTeam_CinematicPaused(attacker)||TagTeam_CinematicPaused(victim))return 0;
@@ -175,7 +187,11 @@ static s32 rush_other(s32 actor) {
 }
 
 void TagTeam_Configure(s32 humans, s32 views, s32 coop) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 maximum=0||0?TN_PLAYERS:4;
+#else
     s32 maximum=TagNet_Active()||TagLobby_Practice()?TN_PLAYERS:4;
+#endif
     wantedPlayers = humans < 0 ? 0 : humans > maximum ? maximum : humans;
     wantedViews = views < 1 ? (wantedPlayers > 0 ? wantedPlayers : 1) : views > maximum ? maximum : views;
     cooperate = coop != 0;
@@ -184,7 +200,11 @@ void TagTeam_Configure(s32 humans, s32 views, s32 coop) {
 void TagTeam_SetAssignment(s32 actor,s32 player) {
     if((u32)actor<TAG_TEAM_CAPACITY) { assignment[actor]=player; assigned=1; }
 }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+s32 TagTeam_ViewCount(void) { return TagTeam_Active() ? (0?1:viewCount) : 2; }
+#else
 s32 TagTeam_ViewCount(void) { return TagTeam_Active() ? (TagNet_Active()?1:viewCount) : 2; }
+#endif
 s32 TagTeam_CameraCount(void) {return TagTeam_Active()?viewCount:2;}
 s32 TagTeam_ViewActor(s32 view) { return TagTeam_Active() ? TagFusion_Owner(viewActors[view]) : view; }
 s32 TagTeam_Player(s32 actor) { return TagTeam_Active() ? players[actor] : actor; }
@@ -205,21 +225,33 @@ static void view_layout(s32 rects[4][4],s32 visible[4]) {
 s32 TagTeam_ViewVisible(s32 view) {
     s32 r[4][4],visible[4];
     if(!TagTeam_Active()) return 1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0)return view==0;
+#else
     if(TagNet_Active())return view==0;
+#endif
     view_layout(r,visible);
     return (u32)view<(u32)viewCount && visible[view];
 }
 s32 TagTeam_VisibleViews(void) {
     s32 r[4][4],visible[4],i,n=0;
     if(!TagTeam_Active()) return 2;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0)return 1;
+#else
     if(TagNet_Active())return 1;
+#endif
     view_layout(r,visible);
     for(i=0;i<viewCount;i++) n+=visible[i];
     return n;
 }
 void TagTeam_ViewRect(s32 view, s32 *r) {
     s32 rects[4][4],visible[4],i;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0){r[0]=r[1]=0;r[2]=512;r[3]=448;return;}
+#else
     if(TagNet_Active()){r[0]=r[1]=0;r[2]=512;r[3]=448;return;}
+#endif
     view_layout(rects,visible);
     for(i=0;i<4;i++) r[i]=rects[view][i];
 }
@@ -248,10 +280,18 @@ s32 TagTeam_NativeSide(s32 fighter) {
 }
 
 s32 TagTeam_IsEnemy(s32 a, s32 b) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0)return 0;
+#else
     if(TagLobby_Practice())return TagLobby_Enemy(a,b);
+#endif
     return a != b && TagTeam_Team(a) != TagTeam_Team(b);
 }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+s32 TagTeam_RingOutEnabled(void) { return !0 && TagSession_Mode()!=TAG_MODE_TRAINING && Port_TagOption(TAG_OPT_RING_OUT); }
+#else
 s32 TagTeam_RingOutEnabled(void) { return !TagLobby_Practice() && TagSession_Mode()!=TAG_MODE_TRAINING && Port_TagOption(TAG_OPT_RING_OUT); }
+#endif
 s32 TagTeam_TransformFrequency(void) { return Port_TagOption(TAG_OPT_CPU_TRANSFORM); }
 s32 TagTeam_FusionsEnabled(void) { return Port_TagOption(TAG_OPT_FUSIONS); }
 s32 TagTeam_ShareClashCamera(s32 actor) {
@@ -356,12 +396,24 @@ void TagTeam_Begin(void) {
             slot++;
         }
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0) {
+#else
     if(TagLobby_Practice()) {
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        slot=0;assigned=1;
+#else
         slot=TagLobby_BuildSides(sides,teams,nativeSides,assignment);assigned=1;
+#endif
         wantedPlayers=TN_PLAYERS;wantedViews=1;
     }
     count = slot;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    viewCount = 0?wantedViews:wantedViews > count ? count : wantedViews;
+#else
     viewCount = TagNet_Active()?wantedViews:wantedViews > count ? count : wantedViews;
+#endif
     for (slot = 0; slot < count; slot++) {
         s32 actor = slot;
         if (cooperate) {
@@ -378,7 +430,11 @@ void TagTeam_Begin(void) {
       extern void TagFusion_TestAssign(s32);
       if(Port_TagFusionTest()==1 || Port_TagFusionTest()==3) TagFusion_TestAssign(wantedPlayers);
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(assigned && !0 && !0) {
+#else
     if(assigned && !TagNet_Active() && !TagLobby_Practice()) {
+#endif
         s32 n=wantedPlayers;
         for(slot=0;slot<count;slot++) {
             s32 player=assignment[slot];
@@ -477,7 +533,11 @@ void TagTeam_SetupDemo(s32 human, s32 team0, s32 team1) {
           TagChallenge_Select(Port_TagChallengeTest()-1);TagChallenge_SetupBattle();TagSession_Apply();
       }
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    ((void)0);
+#else
     TagLobby_TestSetup();
+#endif
     BattleSetup_Finish();
 }
 
@@ -493,9 +553,17 @@ void TagTeam_Reset(void) {
     TagCpu_Reset();
     TagPosition_Reset();
     TagSpawn_Reset();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    ((void)0);
+#else
     TagLobby_Reset();
+#endif
     for(i=0;i<TAG_TEAM_CAPACITY;i++){spectatorChosen[i]=0;controlActors[i]=-1;viewActors[i]=0;}
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0 || 0) {
+#else
     if(TagNet_Active() || TagLobby_Practice()) {
+#endif
         /* Player seats can have holes after a lobby role change. Never turn
            an unclaimed fighter into a player just to fill that hole. */
         for(i=0;i<count;i++) {
@@ -509,7 +577,11 @@ void TagTeam_Reset(void) {
     for (i = 0; i < count; i++) {
         s32 actor = initialActors[i];
         grabPartner[i]=grabOwner[i]=-1;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(!0 && !0) {
+#else
         if(!TagNet_Active() && !TagLobby_Practice()) {
+#endif
             controlActors[i] = viewActors[i] = actor;
             players[actor] = i < wantedPlayers ? i : -1;
             sides[actor].control = i < wantedPlayers ? BTL_CONTROL_PAD : BTL_CONTROL_CPU;
@@ -527,7 +599,11 @@ void TagTeam_Reset(void) {
 }
 
 static s32 alive(s32 i) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    return !TagFusion_Hidden(i) && !0 && !TagChallenge_Hidden(i) && BtlMember_GetActiveGauge(BtlChar_Get(i))->health > 0 && !BtlChar_TestFlag(BtlChar_Get(i), 7);
+#else
     return !TagFusion_Hidden(i) && !TagLobby_Hidden(i) && !TagChallenge_Hidden(i) && BtlMember_GetActiveGauge(BtlChar_Get(i))->health > 0 && !BtlChar_TestFlag(BtlChar_Get(i), 7);
+#endif
 }
 s32 TagTeam_IsAlive(s32 actor) { return (u32)actor<(u32)TagTeam_Count() && alive(actor); }
 
@@ -573,7 +649,11 @@ static void relock(s32 actor) {
     s32 i, v=0, best=-1, rect[4];
     f32 score=1.0e30f;
     Mtx44 *m;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    for (i=0;i<viewCount;i++) if ((0||TagTeam_ViewVisible(i))&&TagTeam_ViewActor(i)==actor) { v=i; break; }
+#else
     for (i=0;i<viewCount;i++) if ((TagNet_Active()||TagTeam_ViewVisible(i))&&TagTeam_ViewActor(i)==actor) { v=i; break; }
+#endif
     m=&BtlCam_GetNativeView(v)->view.world2screen;
     TagTeam_ViewRect(v,rect);
     for (i=0;i<count;i++) if (targetable(actor,i) && (unlocked[actor] || i!=targets[actor])) {
@@ -675,7 +755,11 @@ static void aim_target(s32 actor,s32 direction) {
     s32 i,v=0,best=-1,rect[4];
     f32 score=1.0e30f,bx=0,by=0;
     Vec4 p;Mtx44 *m;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    for(i=0;i<viewCount;i++) if((0||TagTeam_ViewVisible(i))&&TagTeam_ViewActor(i)==actor) {v=i;break;}
+#else
     for(i=0;i<viewCount;i++) if((TagNet_Active()||TagTeam_ViewVisible(i))&&TagTeam_ViewActor(i)==actor) {v=i;break;}
+#endif
     m=&BtlCam_GetNativeView(v)->view.world2screen;TagTeam_ViewRect(v,rect);
     /* Project into this player's actual viewport. All four directions use
        screen space, including elevated targets and rotated cameras. */
@@ -763,7 +847,11 @@ void TagTeam_CycleSpectator(s32 view) {
 }
 s32 TagTeam_TakeoverCandidate(s32 player) {
     s32 actor, i;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if (!TagTeam_Active() || 0 || (u32)player>=(u32)wantedPlayers || !Port_TagOption(TAG_OPT_TAKEOVER)) return -1;
+#else
     if (!TagTeam_Active() || TagLobby_Practice() || (u32)player>=(u32)wantedPlayers || !Port_TagOption(TAG_OPT_TAKEOVER)) return -1;
+#endif
     actor=controlActors[player];
     if(actor<0)return -1;
     if(TagFusion_Hidden(actor)) return -1;
@@ -839,10 +927,22 @@ s32 TagTeam_SetCpuTarget(s32 actor,s32 target) {
 void TagTeam_Update(void) {
     s32 i;
     if (!TagTeam_Active() || (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING))) return;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    ((void)0);
+#else
     TagLobby_Update();
+#endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0 && 0 && !0)for(i=0;i<count;i++) {
+#else
     if(TagNet_IsParty() && TagNet_Active() && !TagLobby_Practice())for(i=0;i<count;i++) {
+#endif
         s32 p=players[i];
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(p>=0 && !0) {bind_control(i,-1);controlActors[p]=-1;BtlAiMgr_ResetSide(i);}
+#else
         if(p>=0 && !TagNet_MemberPresent(p)) {bind_control(i,-1);controlActors[p]=-1;BtlAiMgr_ResetSide(i);}
+#endif
     }
     TagFusion_Update();
     TagAssist_Update();
@@ -867,7 +967,11 @@ void TagTeam_Update(void) {
     }
     if (BtlSeq_IsFighting()) for (i=0;i<viewCount;i++) {
         s32 actor=controlActors[i],candidate;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if(0 && actor<0)continue;
+#else
         if(TagNet_Active() && actor<0)continue;
+#endif
         if(!TagTeam_Spectating(i)) {
             viewActors[i]=TagFusion_Owner(actor); spectatorChosen[i]=0; watchHeld[i]=0; continue;
         }
@@ -907,7 +1011,11 @@ s32 TagTeam_CheckEnd(s32 timeUp) {
     BattleResult *result = Battle_GetResult();
     s32 live[TAG_TEAM_CAPACITY] = {0}, hp[TAG_TEAM_CAPACITY] = {0};
     s32 i, remaining=0, best=-1, tied=0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(0)return 0;
+#else
     if(TagLobby_Practice())return 0;
+#endif
     if(TagSession_Mode()==TAG_MODE_TRAINING && !timeUp) return 0;
     for (i = 0; i < count; i++) {
         if (alive(i)) {

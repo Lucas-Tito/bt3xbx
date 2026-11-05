@@ -125,7 +125,11 @@ void TagTeam_TestTick(void) {
     BtlMgrGauge *r,*g;
     BtlMovePose *rp,*bp;
     /* Online fixtures own their clock and completion state across rematches. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern s32 TagNet_Enabled(void);if(0)return;}
+#else
     {extern s32 TagNet_Enabled(void);if(TagNet_Enabled())return;}
+#endif
     {extern s32 Port_TagModeRushTest(void);extern void TagModeRush_TestTick(void);
      if(Port_TagModeRushTest()) {TagModeRush_TestTick();return;}}
     /* Ring-out coverage follows the actual finish and victory states too. */

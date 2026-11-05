@@ -156,7 +156,12 @@ extern SndRpc *gSndRpc;
 extern SndMgr *gSndMgr;
 extern SndRpcBuf gSndRpcBuf;
 extern u16 gSndSerial;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+/* A tabela do executável tem oito palavras; os bancos adicionais usam a de índice 4. */
+extern s32 gSndBankVolume[8];
+#else
 extern s32 gSndBankVolume[SND_BANK_COUNT];
+#endif
 
 s32 Snd_RpcCall(s32 cmd, void *data, s32 size);
 s32 Snd_RpcIsBusy(void);
