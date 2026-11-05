@@ -3422,3 +3422,14 @@ O leitor nativo de cenários usa C++17. tag_cxx03.py prepara a mesma lógica
 para C++03, sem mudar o arquivo do autor. Laços de intervalo precisam
 preservar o alvo de break; um for interno de uma volta seria incorreto.
 A prova compara também os bytes modificados, não só o retorno da função.
+
+### Inventário de cores na seleção local do Tag Team (F9, etapa 2)
+
+A primeira regressão de ec999e0c parou no cores.py: ele ainda examinava
+tag_online_menu.c, excluído das builds locais, e acusou a escrita de sprite
+sem classe. O inventário usa JOGO_PC e fontes.sem_online, como o unpacks.py,
+sem alterar a classificação de qualquer escrita ativa. Na cópia dos fontes,
+uma escrita local sem classe, a retirada da guarda exclusiva de rede e o
+menu online recolocado sob outro nome foram recusados. A árvore íntegra e
+o ramo explicitamente excluído passaram. Não classificar como cor do produto
+uma escrita que só existe no menu de rede, nem ignorar todo arquivo tag_*.

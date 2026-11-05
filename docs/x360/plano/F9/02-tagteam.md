@@ -78,6 +78,12 @@ sombra ou atualização alternada foi introduzido nesta etapa.
 
 ## Pendências de aceite
 
+A amostra de ec999e0c terminou com saída 1 antes dos roteiros: cores.py
+examinava tag_online_menu.c apesar da exclusão do build. O inventário passou
+a usar a seleção local comum. Os controles negativos em cópias recusaram
+escrita local sem classe, guarda de rede retirada e menu online reincluído.
+A correção do inventário não constitui aceite de execução do jogo.
+
 Rodada oficial do commit limpo, 19 roteiros BT3 e saves, comparação nominal
 com a bt4-base, BT4 no menu e combate nas duas arquiteturas, quatro controles
 e vistas reais, julgamento do HUD local e conversores BT4. O XDK e o console
