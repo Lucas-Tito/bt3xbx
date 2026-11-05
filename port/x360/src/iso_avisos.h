@@ -19,7 +19,7 @@ static const wchar_t *const ISO_CONV_ESPACO = L"Free more space than the ISO siz
 static const wchar_t *const ISO_CONV_FALHA_TITULO = L"Conversion failed";
 /* Propostas em uso para mods e partes, pendentes da revisão do Lucas. */
 static const wchar_t *const ISO_CONV_ARQUIVO = L"Unsupported file: ";
-static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check bt3xbx.log for the reason.";
+static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.";
 static const wchar_t *const ISO_CONV_DESTINO = L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.";
 /* Proposta para revisão: a Latino excede o limite do arquivo de origem no console. */
 static const wchar_t *const ISO_CONV_TAMANHO = L"This source ISO exceeds the console file size limit. Convert it on your PC with conversor-bt3, then copy all converted parts and bt3-x360.idx next to default.xex.";

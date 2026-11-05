@@ -3511,3 +3511,17 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Uma sonda que liga `snd.c` na x86 de 32 bits precisa também de `-DPORT`:
   sem isso, `dma.h` pede inteiro TI de 128 bits que esse alvo não oferece.
   A tentativa anterior não compilou e não constitui prova do leitor.
+
+### Dublagens: diagnósticos da busca por partes (5/11/2026, revisão)
+
+- Uma recusa do manifesto pode ser apagada antes mesmo do laço de `*.iso`:
+  a tentativa do nome público único também precisa conservar o motivo e o
+  caminho mais informativos. O teste com só `.idx` e `.000` de outra região
+  mostrou primeiro resultado 3 e depois a falha, resultado 2. Não basta
+  testar partes compatíveis nem deixar outra ISO na pasta.
+- A versão esperada da marca depende da posição: 4 no AFS0 da USA, 5 no
+  setor de sistema da modificada. Conferir a própria linha do diagnóstico,
+  incluindo marca ausente zerada e bytes desconhecidos, além do retorno.
+- A caixa pública não deve mandar ler um log desligado por padrão. A frase
+  proposta orienta conferir a origem e o armazenamento. O teste de textos
+  recusa uma cópia que restaure a orientação antiga para `bt3xbx.log`.

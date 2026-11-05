@@ -141,12 +141,18 @@ static int tem_marca(const char *caminho) {
         if(!ler(marca_pos,m,MARCA_TAM))return -1;
         if(memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
             for(i=0;i<MARCA_TAM;i++)zeros+=m[i]==0;
-            return zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)?0:-1;
+            if (zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)) {
+                Diario_Escrever("iso: %s: sem marca de conversão, região zerada como na original", caminho);
+                return 0;
+            }
+            Diario_Escrever("iso: %s: sem marca de conversão reconhecida, bytes desconhecidos", caminho);
+            return -1;
         }
     }
     modificada=marca_pos==IM_MARCA_MOD;
     if (le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)) {
-        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16), ISO_MARCA_VERSAO);
+        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16),
+                        modificada ? ISO_MARCA_MOD_VERSAO : ISO_MARCA_VERSAO);
         return -2;
     }
     if (le32(m+20)!=MARCA_TAM ||
@@ -338,9 +344,12 @@ void Iso_Iniciar(void) {
         sRecusada=tentar("game:\\" IP_MANIFESTO);
         strcpy(sNomeIso,"game:\\" IP_MANIFESTO);
         if(sRecusada==ISO_OK)goto carregar;
-        sRecusada = tentar("game:\\" ISO_NOME);
-        strcpy(sNomeIso, "game:\\" ISO_NOME);
-        if (sRecusada == ISO_OK) goto carregar;
+        motivo = tentar("game:\\" ISO_NOME);
+        if (motivo == ISO_OK || sRecusada == ISO_OK || sRecusada == ISO_AUSENTE || motivo == ISO_ORIGINAL) {
+            sRecusada = motivo;
+            strcpy(sNomeIso, "game:\\" ISO_NOME);
+        }
+        if (motivo == ISO_OK) goto carregar;
         h = FindFirstFile("game:\\*.iso", &d);
         if (h == INVALID_HANDLE_VALUE) return;
     }

@@ -4,6 +4,21 @@
 
 ## Contrato e igualdade
 
+Nota de revisão de 5/11/2026: a decisão das ISOs modificadas passa a **41**,
+reservando 40 para BT4/F9. A busca automática conserva a recusa e o caminho
+do manifesto quando o arquivo único seguinte está ausente. O ensaio
+`dublagens-r8/avisos-antes.log` reproduziu a falha antiga, de não suportada
+para ausente; `avisos-final-preliminar.log` aprovou partes recusadas sem ISO
+única, partes compatíveis e o mutante que restaura a sobrescrita. O leitor
+também volta a distinguir marca zerada de bytes desconhecidos no log e
+informa versão esperada 5 para modificadas, mantendo 4 na USA. Os quatro
+diagnósticos e cópias com linhas adulteradas foram conferidos.
+
+Novo texto proposto em uso para a falha de conversão, sem depender do log
+público desativado: `This ISO contains unsupported or damaged data. Check
+your source ISO and storage, then try again.` O Lucas revisará a frase.
+`teste_iso_avisos.py` viu falhar a cópia que restaura a orientação antiga.
+
 `conv/iso_conv.c` usa o mesmo `Conv_Arquivo`, a cobertura integral por byte e `Conv_Icones360` do PC. Não recompõe
 BPE nem muda tabelas ou posições. São 3.327 entradas, incluindo as duas transições da versão 3. O inventário C
 percorre DATA e os três AFS com limites conferidos antes da autenticação. A identidade SHA256 dos

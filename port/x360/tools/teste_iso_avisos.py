@@ -66,14 +66,14 @@ def troca(p, pos, b):
         f.write(b)
 
 
-def compilar(raiz, pasta, fonte=None):
+def compilar(raiz, pasta, fonte=None, teste=None):
     exe = pasta / "teste_iso"
     subprocess.run([os.environ.get("CC", "gcc"), "-std=gnu89", "-Wdeclaration-after-statement",
                     "-Wall", "-Wextra", "-Werror", "-Wno-stringop-truncation", "-O2",
                     "-I" + str(raiz / "port/x360/src/som/teste/xtl"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
                     str(fonte or raiz / "port/x360/src/iso360.c"),
-                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"),
+                    *([] if teste is False else [str(teste or raiz / "port/x360/src/teste_iso/teste_iso.c")]),
                     *(str(raiz / "port/x360/conv" / f) for f in
                       ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c")), "-lpthread", "-o", str(exe)], check=True)
     return exe
@@ -177,6 +177,17 @@ def rodada(exe, pasta, anunciar=True):
     nome_publico.unlink()
     b.unlink()
     a.unlink()
+    # Só partes na pasta: uma recusa informativa do manifesto não pode
+    # desaparecer quando bt3-x360.iso está ausente.
+    parte, manifesto = pasta / 'bt3-x360.000', pasta / 'bt3-x360.idx'
+    m = struct.pack('<16sIIQII', b'BT3X360-PARTES', 1, 512, TAMANHO, 0xfff00000, 1).ljust(512, b'\0')
+    manifesto.write_bytes(m)
+    imagem(parte, cnf=CNF.replace(b'SLUS_216.78', b'SLES_549.45'))
+    casos.append(('manifesto recusado sem ISO única conserva motivo e caminho',
+                  conferir(exe, pasta, 3, 'game:\\bt3-x360.idx')))
+    imagem(parte)
+    casos.append(('só manifesto compatível carrega', conferir(exe, pasta, 0, 'game:\\bt3-x360.idx')))
+    manifesto.unlink(); parte.unlink()
     for nome, r in casos:
         if anunciar:
             exigir(r, nome)
@@ -209,7 +220,7 @@ int main(void) {
         wcscmp(ISO_CONV_ESPACO_TITULO, L"Not enough space") ||
         wcscmp(ISO_CONV_ESPACO, L"Free more space than the ISO size in the game drive and try again.") ||
         wcscmp(ISO_CONV_FALHA_TITULO, L"Conversion failed") ||
-        wcscmp(ISO_CONV_FALHA, L"This ISO contains unsupported or damaged data. Check bt3xbx.log for the reason.") ||
+        wcscmp(ISO_CONV_FALHA, L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.") ||
         wcscmp(ISO_CONV_DESTINO, L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.") ||
         strcmp(ISO_CONV_AGUARDE, "Please wait. Do not turn off the console.") ||
         sizeof(ISO_CONV_PROGRESSO) / sizeof(ISO_CONV_PROGRESSO[0]) != 5) return 1;
@@ -253,6 +264,7 @@ int main(void) {
                                   ('L"Convert ISO"', 'L"Prepare ISO"'),
                                   ("Free space must exceed the ISO size,", "It needs 3 GB,"),
                                   ("This ISO contains unsupported or damaged data.", "The ISO failed."),
+                                  ("Check your source ISO and storage, then try again.", "Check bt3xbx.log for the reason."),
                                   ("Converted files already exist", "Output exists")]):
         if de not in fonte:
             raise ValueError("mutação dos textos: trecho ausente: "+de)
@@ -262,6 +274,60 @@ int main(void) {
         if executar(d).returncode != 1:
             raise ValueError("verificador dos textos aceitou mutante: "+de)
         print("ok: texto estragado recusado: "+de, flush=True)
+
+
+def diagnosticos(raiz, pasta):
+    # A identificação integral de uma modificada pede os executáveis do jogo.
+    # Aqui isolamos só tem_marca, mantendo sua leitura real sobre o arquivo lógico.
+    fonte = pasta / 'diagnosticos.c'
+    fonte.write_text(f'''#include "{raiz / 'port/x360/src/iso360.c'}"
+#define main programa_avisos
+#include "{raiz / 'port/x360/src/teste_iso/teste_iso.c'}"
+#undef main
+int main(int argc, char **argv) {{
+    int r;
+    if (argc != 3) return 2;
+    ia_iniciar(&sArquivos, NULL);
+    if (!IsoConjunto_Abrir(&sConjunto, &sArquivos, argv[1])) return 2;
+    sIso = (HANDLE)sConjunto.h[0];
+    sIsoTam = (__int64)sConjunto.partes.total;
+    r = tem_marca(argv[1]);
+    IsoConjunto_Fechar(&sConjunto);
+    return r != atoi(argv[2]);
+}}
+''')
+    exe = compilar(raiz, pasta, fonte, teste=False)
+    p = pasta / 'diagnosticos.iso'
+
+    def validar_log(codigo, log, texto):
+        if codigo or texto not in log:
+            raise ValueError(f'diagnóstico ausente: {texto}: {log}')
+
+    def conferir_log(esperado, texto):
+        r = subprocess.run([str(exe), str(p), str(esperado)], capture_output=True, text=True, timeout=10)
+        validar_log(r.returncode, r.stdout, texto)
+        # O mesmo comparador tem de recusar a linha ausente numa cópia.
+        try:
+            validar_log(r.returncode, r.stdout.replace(texto, 'linha adulterada'), texto)
+        except ValueError:
+            pass
+        else:
+            raise ValueError('comparador do diagnóstico aceitou cópia alterada')
+        print(f'ok: diagnóstico {texto}; linha adulterada recusada', flush=True)
+
+    imagem(p, marca=False)
+    conferir_log(0, 'região zerada como na original')
+    troca(p, MARCA, b'X')
+    conferir_log(-1, 'bytes desconhecidos')
+    imagem(p)
+    troca(p, MARCA + 16, struct.pack('<I', 5))
+    conferir_log(-2, 'conversão versão 5, esperada 4')
+    imagem(p, marca=False)
+    with p.open('r+b') as f:
+        f.truncate(TAMANHO + SETOR)
+    troca(p, 80, struct.pack('<16sIIQ', b'BT3X360-ISO', 4, 512, TAMANHO + SETOR).ljust(512, b'\0'))
+    conferir_log(-2, 'conversão versão 4, esperada 5')
+    p.unlink()
 
 
 def main():
@@ -278,6 +344,7 @@ def main():
             return
         rodada(exe, pasta)
         textos(args.raiz, pasta)
+        diagnosticos(args.raiz, pasta)
         # Entrada estragada: o mesmo verificador externo precisa recusar, com código 1, uma cópia sintética.
         p = pasta / "estragada.iso"
         imagem(p)
@@ -298,6 +365,8 @@ def main():
             ("nome público ignorado", 'tentar("game:\\\\" ISO_NOME)', 'ISO_AUSENTE'),
             ("marca dispensada", 'marca > 0 ? ISO_OK', 'marca >= 0 ? ISO_OK'),
             ("busca para na primeira", 'while (FindNextFile(h, &d))', 'while (0 && FindNextFile(h, &d))'),
+            ("recusa do manifesto sobrescrita", 'motivo = tentar("game:\\\\" ISO_NOME);\n        if (motivo == ISO_OK || sRecusada == ISO_OK || sRecusada == ISO_AUSENTE || motivo == ISO_ORIGINAL)',
+             'motivo = tentar("game:\\\\" ISO_NOME);\n        if (1)'),
         ]
         for i, (nome, de, para) in enumerate(mutantes):
             if fonte.count(de) != 1:
