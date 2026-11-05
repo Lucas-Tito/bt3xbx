@@ -91,7 +91,7 @@ O cabeçalho é a tabela de deslocamentos de `personagem.md` seção 2 com N = 3
 | 0x04 | `bodyOfs` | u32 | jogo (`Snd_SetupBank`, snd.c:362, :369); port (`bank_parts`, `le32`) | início das amostras = 0x40 em todos |
 | 0x08 | `hdOfs` | u32 | jogo (snd.c:362, :364, :369, :382, :760); port | início da seção `hd` |
 | 0x0C | `seqOfs` | u32 | jogo (snd.c:364, :366, :382, :395); port | início da seção `seq` |
-| 0x10 | `endOfs` | u32 | jogo (snd.c:366, :395); port | tamanho do arquivo |
+| 0x10 | `endOfs` | u32 | jogo (snd.c:366, :395); port | fim da sequência, até o tamanho do arquivo |
 | 0x14..0x3F | | | ninguém | zeros |
 
 Tamanhos das seções (`Snd_SetupBank`): amostras `[bodyOfs, hdOfs)`, `hd` `[hdOfs, seqOfs)`, `seq`
@@ -554,3 +554,25 @@ E contra todos os arquivos do mesmo tipo: os 361 bancos (1.11), as três folhas 
 O que a demo não exercita: nos bancos, todas as leituras do port (tabelas da Sony e amostras), os bancos do menu
 (00331) e o 00332; na tela de carregamento, os tipos 0 e 2; nos rostos, tudo além da relocação; em todos, o
 conteúdo dos pacotes de imagem e das amostras.
+
+
+### Dublagens: cauda depois de endOfs (5/11/2026)
+
+Oito bancos de cada dublagem, 03221, 03242, 03243, 03244, 03279, 03283,
+03284 e 03297, têm bytes não nulos após `endOfs`. `Snd_SetupBank` calcula
+`seqSize = endOfs - seqOfs`. `bank_parts`, inclusive no caminho de vozes
+alternativas, usa os três pares consecutivos da mesma tabela e não inclui
+a cauda. Portanto o conversor confere a tabela somente até `endOfs` e
+preserva integralmente a cauda física. Não aumenta a sequência nem relaxa a
+tabela de modelos. Exige `0x40 <= endOfs <= tamanho`, contagem 3, amostras
+em 0x40 e os índices anteriores ordenados dentro desse fim. A guarda do
+Vagi compara por subtração, evitando estouro ao somar 16.
+
+`teste_dublagens_bancos.py` confere todos os bytes dos 361 bancos de cada
+uma das três ISOs, inclusive as 16 caudas, por leitor independente. A sonda
+liga `src/sys/snd.c` real e chama `Snd_SetupBank` sem alocação: origens cruas
+na x86 e convertidas na PPC dão os mesmos deslocamentos, tamanhos,
+`vagMax` e bits de laço. Não reproduz som nem prova que todo banco é
+alcançado. Os comparadores recusam índice, número de amostras e cauda
+adulterados; a sonda PPC com fim alterado também diverge. Contagem, começo,
+ordem, fim, Vagi, máximo e cabeçalho inválidos são recusados pelo conversor.

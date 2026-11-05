@@ -937,3 +937,56 @@ no serviço próprio e no marcador da fila, conforme o relatório. Mesmo saída
 zero dessa rodada não aprova as recusas integrais nem as quatro falhas da r4.
 Ainda não há dublagem instalada integralmente, igualdade positiva PC/console,
 partes reais Latino ou prova de XDK/console.
+
+
+## Dublagens: r6 julgada, compressão e caudas dos bancos (5/11/2026)
+
+R6, commit `aba4bda0`, terminou às 07:53:44 -03:00 com resultado 1. As
+31 etapas e comandos estão em `~/convmods/dublagens-r6/`; os cinco builds e
+399 objetos passaram, `.text` x86 igual à base, SHA1
+`94fe2737c0b9f6663ca659685be77a7cd1d36659`. A USA lógica e seu manifesto
+repetiram o `cmp` histórico; 68.611 arquivos iguais pelo `iso360.c`. Passaram
+GSDT, bocas, UB, formatos, lacunas, 690 menus USA, limites, tela, avisos,
+partes sintéticas, 104 saídas PC/PPC, censo, recusas dos instaladores e save.
+
+Duelo específico e Opções passaram nas duas ISOs, incluindo os dois retratos
+vivos. História crua terminou nas duas; Missão 22/DP 4 e Disc Fusion crus
+terminaram na BR. Isso não aprova seus correspondentes PPC:
+
+| Roteiro | Julgamento r6 |
+|---|---|
+| História Latino | 14/14 imagens, rastro e 724 quadros de luta iguais; mapa com uma leitura de largura 4 sobre bytes do Flash e memória da tela 10 reprovados |
+| História BR | 14/14 imagens, rastro e 674 quadros iguais; mesmas classes de falha |
+| Missão 22 BR | PPC para na carga; recusas 02241/02242/02953 e largura do cenário 00382; só 7/12 imagens |
+| Disc Fusion BR | PPC para na carga; bancos 03283/03284 recusados; só 21/26 imagens |
+
+A tela 10 tem associação ambígua entre os conteúdos semelhantes 460 s4 e
+473 s2, de tamanhos diferentes. Não se dispensou a memória nem se escolheu
+referência por maior semelhança. As quatro falhas anteriores da r4 também
+continuam abertas. ELFs/mapas das duas rodadas foram conservados com os dumps.
+
+Duas classes de recusa recebem tratamento novo nesta retomada:
+
+- Os cinco BPE BR 00791/00795/00838/00839/00858 têm formato válido e cabem em
+  suas entradas originais com alternativas de divisão dos blocos e número
+  de códigos reservados. Só são tentadas depois das receitas antigas. A
+  saída ainda é expandida inteira e comparada antes de publicar o fluxo.
+  `teste_dublagens_recompressao.py` confere tamanho, reserva, expansão e
+  cauda por descompressor independente e recusa cópias adulteradas.
+- Oito bancos em cada ISO têm cauda depois de `endOfs`, que nenhum dos dois
+  leitores inclui na sequência. O conversor preserva todos esses bytes e
+  mantém os índices originais. Sonda `Snd_SetupBank` real x86/PPC e teste
+  independente dos **1.083 bancos completos** passaram preliminarmente,
+  incluindo limites, flags de laço e negativos. Ver o
+  [formato de som](../../formatos/som-e-sprites.md).
+
+A primeira recusa Latino continua 01474, sem prova de corrupção. Não se
+moveu sua assinatura de lábio. O censo preliminar passou novamente pelas extrações e pelos 3.366 conversores
+de cada ISO: **Latino 3.309 aceitas / 57 recusadas; BR 3.259 / 107**. São 21
+recusas resolvidas, sem novas recusas. A primeira BR agora é 01483, cauda da
+tabela de modelo, ainda sem prova de corrupção. O censo e os instaladores
+precisam ser repetidos no commit final; não há ISO integral aceita. A rodada
+seguinte deve repetir USA, censo, saídas nativas/PPC e instaladores, além de
+Disc Fusion, cujo bloqueio de bancos foi corrigido. Não repetir os quatro
+caminhos r4 sem hipótese e correção novas. Partes reais da Latino, igualdade
+positiva dos instaladores, XDK e console continuam sem prova.

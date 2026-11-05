@@ -246,7 +246,9 @@ static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, in
     conv_u8 *raw = NULL, *bits = NULL, *fluxo = NULL, *prova = NULL;
     int r = -1;
     static const unsigned limites[] = {10000, 8192, 16384, 4096, 32760};
-    unsigned i;
+    static const unsigned limites_extras[] = {10000, 8192, 16384, 12288, 15000};
+    static const unsigned distintos_extras[] = {160, 192, 208, 232};
+    unsigned i, j;
     if (nmsg) msg[0] = 0;
     if (cap < 8) goto fim;
     tam = be32(p); pack = be32(p + 4);
@@ -266,6 +268,12 @@ static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, in
     novo = preservar(p + 8, pack, prova, raw, tam, fluxo, cap - 8);
     for (i = 0; i < sizeof(limites) / sizeof(limites[0]) && !novo; i++)
         novo = comprimir(raw, tam, fluxo, cap - 8, limites[i], 200);
+    /* Só depois das tentativas históricas: preservar literalmente a receita USA.
+       Trocar a divisão dos blocos e a reserva de códigos pode fazer um fluxo
+       válido caber, sem mover nenhuma entrada nem alterar o conteúdo expandido. */
+    for (i = 0; i < sizeof(limites_extras) / sizeof(limites_extras[0]) && !novo; i++)
+        for (j = 0; j < sizeof(distintos_extras) / sizeof(distintos_extras[0]) && !novo; j++)
+            novo = comprimir(raw, tam, fluxo, cap - 8, limites_extras[i], distintos_extras[j]);
     if (!novo) {
         if (nmsg) { strncpy(msg, "menu recomprimido não cabe na entrada original", nmsg - 1); msg[nmsg - 1] = 0; }
         goto fim;

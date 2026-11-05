@@ -9,9 +9,21 @@
    Head.vagInfoChunkAddr e Vagi.maxNumber); o resto (amostras ADPCM e as tabelas da Sony, que o tocador do port lê
    byte a byte com le32/le16) fica como está. */
 void Conv_BancoSom(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[8], n, vagi, max;
+    conv_u32 ent[8] = {0}, n, vagi, max, fim;
     conv_ofs hd, sq;
-    n = Conv_Tabela(c, base, tam, ent, 3);
+    if (tam < 0x40) {
+        Conv_Erro(c, "banco de som: cabeçalho curto");
+        return;
+    }
+    fim = Conv_Ler32(c, base + 16);
+    if (c->erro || fim < 0x40 || fim > tam) {
+        Conv_Erro(c, "banco de som: fim fora do arquivo");
+        return;
+    }
+    /* Snd_SetupBank delimita as três seções por bodyOfs/hdOfs/seqOfs/endOfs.
+       bank_parts segue os mesmos limites. A cauda externa não é sequência:
+       preservar seus bytes sem ampliar o tamanho enviado ao tocador. */
+    n = Conv_Tabela(c, base, fim, ent, 3);
     if (c->erro || n != 3 || ent[1] != 0x40) {
         Conv_Erro(c, "banco de som: tabela de %lu entradas, amostras em 0x%lX", (unsigned long)n, (unsigned long)ent[1]);
         return;
@@ -24,7 +36,7 @@ void Conv_BancoSom(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         return;
     }
     vagi = Conv_U32(c, hd + 0x30);
-    if (c->erro || vagi < 0x50 || vagi + 0x10 > sq - hd) {
+    if (c->erro || vagi < 0x50 || vagi > sq - hd - 0x10) {
         Conv_Erro(c, "banco de som: Vagi em +0x%lX fora da seção hd", (unsigned long)vagi);
         return;
     }

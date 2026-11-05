@@ -3487,3 +3487,27 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   consumidor. Em 01474 Latino, a entrada 53 começa com 20 zeros e só então `LIPS`;
   o leitor atual vê contagem zero em +8. Isso não autoriza mover a assinatura,
   restaurar a USA ou declarar queda. A recusa permanece até uma prova dirigida.
+
+
+### Dublagens: julgar recursos alcançados e espaço BPE (5/11/2026, r6)
+
+- A r6 chegou ao fim, mas reprovou História nas duas ISOs, Missão 22 BR e
+  Disc Fusion BR. Julgar cada rede: História teve 14/14 imagens, rastro e luta
+  iguais, porém mapa e memória reprovados. Missão/Disc Fusion só têm imagens
+  iguais até a carga dos recursos recusados; não usar esse prefixo como aceite.
+- A ambiguidade do diálogo de save não é dado quebrado: os conteúdos 460 s4 e
+  473 s2 das dublagens são semelhantes, mas não idênticos. A regra de metade
+  dos trechos de memória casa ambos com o mesmo bloco. Não escolher o primeiro
+  nem ampliar classes de memória. Conservar dumps e executáveis da rodada.
+- A recusa de recompressão também não prova formato inválido. Os cinco BPE BR
+  00791/00795/00838/00839/00858 cabem ao variar a divisão dos blocos e a reserva
+  de códigos da gramática. Tentar a receita histórica primeiro para manter os
+  bytes USA; cada alternativa ainda precisa expandir inteira e coincidir com
+  a conversão do conteúdo. Não mover entradas nem truncar o fluxo.
+- `Snd_SetupBank` e `bank_parts` delimitam a sequência por endOfs, sem incluir
+  bytes posteriores. Oito bancos das duas ISOs têm cauda física não nula.
+  Conferir a tabela até o fim declarado e preservar a cauda, sem estender
+  essa regra aos modelos ou aos índices internos de textos.
+- Uma sonda que liga `snd.c` na x86 de 32 bits precisa também de `-DPORT`:
+  sem isso, `dma.h` pede inteiro TI de 128 bits que esse alvo não oferece.
+  A tentativa anterior não compilou e não constitui prova do leitor.
