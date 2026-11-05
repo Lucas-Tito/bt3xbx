@@ -874,3 +874,66 @@ dos instaladores, equivalência PC/PPC das entradas e critérios funcionais, inc
 Missão 22 e Disc Fusion BR. As quatro falhas da r4 continuam abertas e não foram
 dispensadas. Ainda faltam dublagens integralmente aceitas, igualdade positiva dos
 instaladores e partes reais da Latino lidas pelo `iso360.c`.
+
+## Dublagens, r5 interrompida e bocas BR compartilhadas (5/11/2026)
+
+A r5 usou `80644c85`, árvore limpa, e terminou em 05/11 às 03:57:19 -03:00
+com saída 1. Sua tabela completa está em `~/convmods/dublagens-r5/tabela.tsv`:
+
+| Etapa | Saída | Tempo (s) |
+|---|---:|---:|
+| build-x86 | 0 | 17 |
+| build-x86r | 0 | 22 |
+| build-ppc | 0 | 44 |
+| build-x86a | 0 | 21 |
+| build-ppca | 0 | 45 |
+| objetos | 0 | 1 |
+| GSDT e leitores reais | 0 | 5 |
+| Ultimate Battle | 0 | 28 |
+| formatos | 0 | 25 |
+| lacunas | 0 | 13 |
+| menus USA | 0 | 149 |
+| limites | 1 | 38 |
+
+O teste de limites esperava a primeira recusa BR antiga, 00451. O adaptador deu
+o retorno correto 4 e recusou 00681 por índice fora de ordem. A expectativa
+desatualizada parou a rodada antes de repetir USA integral, instaladores PPC,
+roteiros ou saves. Os 399 objetos sem depuração e `.text` passaram por `cmp`
+contra a base; SHA1 da `.text`: `94fe2737c0b9f6663ca659685be77a7cd1d36659`.
+Não houve novo aceite funcional da r5, nem solução das quatro falhas da r4.
+
+O consumidor de 00681/00731, `BtlScript_GetFile8Entry`, lê só o início da fala,
+arredondado a quatro bytes. As entradas 81..300 compartilham a faixa de 0x500;
+o leitor não exige ordem crescente. `Conv_LabioLuta` agora conserva essa tabela
+e os ids, convertendo uma vez cada faixa física distinta, com limites dados
+por uma cópia ordenada dos inícios. Exige as mesmas 300 entradas, cabeçalho
+completo, alinhamento, fim válido e chaves que caibam antes da próxima faixa.
+As tabelas dos modelos continuam estritas. Ver [formato](../../formatos/historia-luta.md).
+
+Ensaio preliminar `dublagens-r6/bocas-preliminar.log`, pela vez do emulador:
+**300 arquivos completos**, 100 de cada ISO, sem diferenças de bytes contra o
+leitor independente; os 300 ponteiros por arquivo, contagens e todas as chaves
+crus na x86 iguais aos convertidos PPC. A sonda liga o leitor real da decomp;
+não inicia o episódio 21. Comparadores recusaram índice, chave e byte opaco
+adulterados; o leitor real também acusou a chave alterada. Tabela truncada,
+contagem, fim, início, alinhamento, sobreposição e chaves inválidos recusados.
+O primeiro mutante de sobreposição reprovou na faixa anterior, por falta de
+espaço para cinco chaves, antes de chegar à faixa sobreposta: o ensaio exige
+essa causa, sem contar apenas a saída negativa.
+
+O teste de limites corrigido passou inteiro e viu o mutante sem guarda FATX
+falhar. BR foi recusada em 00791 por recompressão sem espaço, com destino vazio;
+Latino continua recusada antes da conversão por exceder FATX. O censo preliminar
+conferiu novamente as extrações contra as duas ISOs: Latino **3.301/65**;
+BR **3.246/120**, aceitas/recusadas de 3.366. Só 00681 e 00731 mudaram de estado.
+As 185 recusas restantes não são corrupção demonstrada. A primeira Latino,
+01474, tem 20 zeros antes da assinatura do lábio; conservar a recusa até
+seguir esse caso no consumidor real, sem deslocar os dados.
+
+A r6 repete os critérios com builds do commit final, inclusive USA integral,
+104 saídas do núcleo nativo/PPC, censo e primeiras recusas, os novos leitores,
+História nas duas ISOs, Missão 22 e Disc Fusion BR. A execução prolongada fica
+no serviço próprio e no marcador da fila, conforme o relatório. Mesmo saída
+zero dessa rodada não aprova as recusas integrais nem as quatro falhas da r4.
+Ainda não há dublagem instalada integralmente, igualdade positiva PC/console,
+partes reais Latino ou prova de XDK/console.

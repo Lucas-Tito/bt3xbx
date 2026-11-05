@@ -257,25 +257,52 @@ void Conv_TextosLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
-/* §4: faixas de boca das falas (BtlScript_GetFile8Entry, BtlObjFace BOBJ_MOUTH_LIP_PTR): a mesma tabela, cada
-   entrada vazia (fala sem boca) ou um BObjLipData (personagem.md 6.6) */
+/* §4: BtlScript_GetFile8Entry só consulta o início pedido, sem comparar com o
+   seguinte. As falas podem compartilhar faixas anteriores. Ordenar uma cópia
+   dos inícios apenas para validar os limites físicos, sem mudar os ids. */
 void Conv_LabioLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    static conv_u32 ent[FALAS + 2];
-    conv_u32 n, i;
-    n = Conv_Tabela(c, base, tam, ent, FALAS);
-    if (!c->erro && n != FALAS) {
+    conv_u32 ent[FALAS + 1], n, i, j, k, fim, a;
+    if (tam < (FALAS + 2) * 4 || !Conv_Cabe(c, base, tam, "bocas da luta")) {
+        Conv_Erro(c, "bocas da luta: tabela truncada");
+        return;
+    }
+    n = Conv_Ler32(c, base);
+    if (n != FALAS) {
         Conv_Erro(c, "bocas da luta com %lu entradas (esperado %d)", (unsigned long)n, FALAS);
+        return;
     }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "bocas da luta: fim fora do arquivo");
+        return;
+    }
+    k = 0;
     for (i = 1; i <= n && !c->erro; i++) {
-        if (ent[i] == ent[i + 1]) {
-            continue;
+        a = Conv_Ler32(c, base + i * 4);
+        if (a < (n + 2) * 4 || a > fim || a % 4) {
+            Conv_Erro(c, "boca %lu: início fora dos dados ou desalinhado", (unsigned long)i);
+            return;
         }
-        if (ent[i] % 4 != 0 || ent[i + 1] - ent[i] < 0x10) {
-            Conv_Erro(c, "boca %lu em 0x%lX com 0x%lX bytes", (unsigned long)i, (unsigned long)ent[i],
-                      (unsigned long)(ent[i + 1] - ent[i]));
-            break;
+        for (j = 0; j < k && ent[j] < a; j++) {}
+        if (j == k || ent[j] != a) {
+            conv_u32 l;
+            for (l = k; l > j; l--) ent[l] = ent[l - 1];
+            ent[j] = a;
+            k++;
         }
-        Conv_Labio(c, base + ent[i], base + ent[i + 1]);
-        Conv_Onde(c, "boca %lu", (unsigned long)i);
     }
+    /* O fim pode aparecer nas entradas não usadas. Não há faixa nesse endereço. */
+    ent[k] = fim;
+    Conv_U32s(c, base, ent[0] / 4);
+    for (i = 0; i < k && !c->erro; i++) {
+        if (ent[i] == fim) continue;
+        a = base + ent[i];
+        if (ent[i + 1] - ent[i] < 0x10 || Conv_Ler16(c, a + 8) == 0) {
+            Conv_Erro(c, "boca em 0x%lX: faixa curta ou sem chaves", (unsigned long)ent[i]);
+            return;
+        }
+        Conv_Labio(c, a, base + ent[i + 1]);
+        Conv_Onde(c, "faixa física %lu", (unsigned long)i);
+    }
+    Conv_Zeros(c, base + fim, base + tam, "cauda das bocas da luta");
 }

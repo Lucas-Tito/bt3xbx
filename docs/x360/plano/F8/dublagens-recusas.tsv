@@ -109,8 +109,8 @@ br-beta2	pzs3us1/00554.bin	roteiro: valor 8 apontado com os tipos 0 e 1 [ação 
 br-beta2	pzs3us1/00555.bin	roteiro: valor 7 apontado com os tipos 0 e 1 [ação 6]	convertido no censo nativo; GSDT ou Ultimate Battle conforme leitores; prova PPC final pendente	convertido
 br-beta2	pzs3us1/00556.bin	roteiro: valor 9 apontado com os tipos 0 e 1 [ação 6]	convertido no censo nativo; GSDT ou Ultimate Battle conforme leitores; prova PPC final pendente	convertido
 br-beta2	pzs3us1/00557.bin	roteiro: valor 6 apontado com os tipos 0 e 1 [ação 6]	convertido no censo nativo; GSDT ou Ultimate Battle conforme leitores; prova PPC final pendente	convertido
-br-beta2	pzs3us1/00681.bin	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo
-br-beta2	pzs3us1/00731.bin	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo
+br-beta2	pzs3us1/00681.bin	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo	convertido no censo nativo; índices e chaves pelos leitores reais x86/PPC; episódio completo pendente	convertido
+br-beta2	pzs3us1/00731.bin	Conv_Tabela: entrada 81 em 0x500 fora de ordem ou do arquivo	convertido no censo nativo; índices e chaves pelos leitores reais x86/PPC; episódio completo pendente	convertido
 br-beta2	pzs3us1/00791.bin	menu recomprimido não cabe na entrada original	recusado no censo nativo; consumidor e prova PPC pendentes	menu recomprimido não cabe na entrada original
 br-beta2	pzs3us1/00795.bin	menu recomprimido não cabe na entrada original	recusado no censo nativo; consumidor e prova PPC pendentes	menu recomprimido não cabe na entrada original
 br-beta2	pzs3us1/00838.bin	menu recomprimido não cabe na entrada original	recusado no censo nativo; consumidor e prova PPC pendentes	menu recomprimido não cabe na entrada original

@@ -163,6 +163,26 @@ e o quadro da última), e zeros até o fim da entrada. No disco: toda entrada n�
 quadros em ordem e zeros depois das chaves; +0x0A..+0x0F sempre zero, +0x00..+0x07 não (bytes sem leitor, como no
 lutador). O conversor é o `Conv_Labio` do lutador.
 
+Na BR BETA2, 00681 e 00731 reutilizam o início 0x500 nas entradas 81..300 depois
+de faixas que estão mais adiante no arquivo. `BtlScript_GetFile8Entry` só lê
+`file[n + 1] / 4 * 4`, sem comparar com o índice seguinte. Esses índices fora de
+ordem não são defeito. `Conv_LabioLuta` conserva os ids e a tabela original,
+ordena uma cópia dos inícios distintos para delimitar cada faixa física e a
+converte uma única vez. Continua exigindo 300 entradas, inícios alinhados fora
+do cabeçalho, fim dentro do arquivo e chaves inteiras antes do início seguinte.
+Um início igual ao fim representa uma entrada sem conteúdo. As faixas físicas
+não vazias precisam de ao menos uma chave; a tabela geral de modelos não mudou.
+
+`teste_dublagens_bocas.py` confere todos os bytes dos 100 arquivos de cada uma
+das três ISOs, USA, Latino e BR, por leitura independente dos campos. A sonda
+liga o `src/battle/btl_script.c` real: compara os 300 ponteiros por arquivo,
+contagens e pares quadro/boca da origem x86 com a saída PPC. Não inicia o
+episódio 21 nem demonstra que todas as 300 falas sejam pedidas pelo roteiro.
+Os comparadores recusam índice, chave e byte opaco adulterados na saída; com
+PPC, também uma chave efetivamente lida pelo leitor real. As guardas são vistas
+recusando tabela truncada, contagem, fim, início, alinhamento, sobreposição e
+contagem de chaves inválidos.
+
 ## 5. O que o disco e o rastreio deram
 
 - `conv_tool --disco`: 3.295 arquivos convertidos sem erro (os 250 novos, 510..759, com 100% de cobertura cada), e os

@@ -3467,3 +3467,23 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   buffer 0x20800 de Referência BR fora da lista de telas e sete cópias ShenWish por
   `ShenList_Fill` em posições diferentes das da USA. Conservar dumps e os executáveis
   usados antes da próxima build. Não ampliar exceções só para obter saída zero.
+
+### Dublagens: recusa seguinte e índices compartilhados das bocas (5/11/2026)
+
+- A r5 parou no teste de limites porque ele ainda exigia a recusa BR em 00451,
+  corrigida no commit anterior. O adaptador recusou 00681 com o retorno esperado 4;
+  foi a expectativa antiga do verificador que falhou. O teste de AFS/FATX deve
+  conferir o retorno, o contexto do formato e a limpeza do destino. A primeira
+  recusa exata e sua igualdade PC/PPC são conferidas pelo ensaio dos instaladores
+  contra o censo atual. Rever os dois ao resolver a primeira recusa de uma ISO.
+- `BtlScript_GetFile8Entry` não compara dois índices nem consulta o próximo. Na BR,
+  00681 e 00731 repetem o início 0x500 nas entradas 81..300, depois de inícios maiores.
+  Conservar os ids e converter cada faixa física distinta uma vez. Ordenar apenas
+  uma cópia dos inícios para conferir as fronteiras; não relaxar `Conv_Tabela` dos
+  modelos, cujo leitor é diferente. A sonda dos 300 arquivos das três ISOs compara
+  os ponteiros pelo leitor real x86/PPC e todas as chaves, sem provar um episódio
+  inteiro. Verificadores vistos falhando com índices, chaves e bytes adulterados.
+- Não tratar uma assinatura deslocada como cauda sem leitor antes de seguir o
+  consumidor. Em 01474 Latino, a entrada 53 começa com 20 zeros e só então `LIPS`;
+  o leitor atual vê contagem zero em +8. Isso não autoriza mover a assinatura,
+  restaurar a USA ou declarar queda. A recusa permanece até uma prova dirigida.

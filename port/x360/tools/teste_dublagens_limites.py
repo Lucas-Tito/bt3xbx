@@ -47,7 +47,7 @@ for iso in ['latino','br-beta2']:
  rodar([inv,origem],p/(iso+'-inventario.log'),contem='entradas=3366')
  dest=p/iso;dest.mkdir()
  texto=rodar([exe,origem],p/(iso+'-host.log'),7 if iso=='latino' else 4,dict(os.environ,TESTE_GAME=str(dest)),
-             'acima do limite' if iso=='latino' else '00451.bin')
+             'acima do limite' if iso=='latino' else 'conversão: resultado 4, pzs3us1/')
  exigir(not list(dest.iterdir()),'recusa deixou saída')
 # A cópia esparsa só guarda os metadados necessários: não é uma ISO utilizável.
 origem=args.isos/'br-beta2.iso';copia=p/'indices.iso'
