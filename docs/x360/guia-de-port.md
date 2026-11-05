@@ -3433,3 +3433,17 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   concluídos depois de repetir com a pasta privada de cartão removida. Uma tentativa de breakpoint
   sobre `diz` foi ineficaz por inlining e não prova o personagem no marcador; a prova é a memória
   comparada na rodada oficial, que segue pendente.
+
+### Dublagens: GSDT compartilhado e palavras sem operando (5/11/2026)
+
+- `GscTask_NextOperand` ignora o tipo declarado e devolve o endereço calculado por
+  `GscTask_PeekOperand`. Inteiro e float podem compartilhar a mesma palavra, pois ambos
+  precisam da troca u32. A exclusividade observada na USA não é regra do leitor. Não retirar
+  a recusa entre número e cadeia, nem os limites do índice e das cadeias.
+- O GSDT também contém palavras não nulas sem operando. Conservar esses bytes, em vez de
+  exigir zeros ou inferir um tipo. As cadeias ainda reservam suas palavras e não podem ter
+  operandos dentro delas. Os handlers da luta não chamam `Gsc_GetString` para percorrer arrays.
+- Uma sonda deve ligar os leitores reais, e comparar posição relativa e valor, além do
+  conversor. `teste_dublagens_gsc.py` cobre os 100 arquivos das duas ISOs e vê o comparador
+  independente falhar com cabeçalho, valor e palavra sem leitor adulterados. A opção PPC
+  também sabota um valor realmente lido; só pode ser executada pela vez do emulador.

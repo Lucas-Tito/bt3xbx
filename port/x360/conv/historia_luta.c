@@ -76,7 +76,9 @@ static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval) {
                   (unsigned long)idx, (unsigned long)nval, (unsigned long)tipo);
         return;
     }
-    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo) {
+    /* GscTask_NextOperand ignora o tipo e devolve o mesmo endereço. Int e float
+       precisam da mesma troca u32; só a cadeia exige conservar bytes. */
+    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo && (sTipo[idx] == 2 || tipo == 2)) {
         Conv_Erro(c, "roteiro: valor %lu apontado com os tipos %u e %lu", (unsigned long)idx, (unsigned)sTipo[idx],
                   (unsigned long)tipo);
         return;
@@ -142,7 +144,7 @@ static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval) {
 }
 
 /* §2.4: os valores do GSDT [a, a + 4 * nval): int e float u32; cadeia (tipo 2, que nenhum comando lê) em bytes até
-   o NUL, arredondada a 4; o que nenhum operando aponta tem de ser zero */
+   o NUL, arredondada a 4; palavras sem operando não têm leitor e se conservam em bytes */
 static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval) {
     conv_u32 i, k;
     conv_ofs o, fim;
@@ -170,7 +172,7 @@ static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval) {
             }
             i += (conv_u32)((fim - o) / 4);
         } else {
-            Conv_Zeros(c, o, o + 4, "valor sem operando");
+            Conv_Bytes(c, o, 4);
         }
     }
 }

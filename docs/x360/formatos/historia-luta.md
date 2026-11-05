@@ -70,7 +70,7 @@ operandos, e operandos avulsos), como no `Gsc_NextCommand`. O conversor anda cad
 fim e troca cada palavra como u32; depois do fim, até o fim dos dados da ação, o disco tem só zeros (1.472 palavras em
 745 das 1.010 ações), e o conversor os exige. No disco: 14.595 comandos (bits 4..7 sempre 0), 240 chamadas (só tipo
 2), 18.187 opções (bits 4..7 e byte 3 sempre 0), 62.516 operandos (40.425 int, 22.089 float, 2 cadeia), todo
-operando aponta um valor do GSDT e nenhum valor é apontado com dois tipos.
+operando aponta um valor do GSDT e nenhum valor é apontado com dois tipos na USA.
 
 ### 2.4 GSDT: os valores
 
@@ -78,9 +78,22 @@ Palavras de 4 bytes apontadas pelos operandos. Os comandos as leem por `Gsc_GetI
 variantes `...Or`, todos uma leitura de 4 bytes: u32. O `Gsc_GetString` (o endereço do valor, uma cadeia de bytes)
 nenhum comando chama. O conversor dá a cada valor o tipo dos operandos que o apontam: int e float como u32; cadeia
 (tipo 2) em bytes até o NUL, arredondada a 4, sem nenhum outro operando apontando dentro dela; valor que nenhum operando
-aponta tem de ser zero (o enchimento até múltiplo de 4 valores). No disco há duas cadeias, de 6 bytes, uma em cada um
+aponta é conservado em bytes. Na USA isso é o enchimento até múltiplo de 4 valores. No disco há duas cadeias, de 6 bytes, uma em cada um
 de dois roteiros, operandos do comando 1301 (`BtlScriptCmd_Nop1301`, que não lê nada); e 73 valores sem operando, todos
 zero ou a segunda palavra dessas cadeias.
+
+Nas dublagens Latino e BR BETA2, `GscTask_PeekOperand` continua devolvendo `values[word >> 8]`,
+e `GscTask_NextOperand` ignora seu argumento `type`. Os bits de tipo do arquivo não impedem que
+um inteiro e um float compartilhem a mesma palavra. Ambos exigem a mesma troca u32. O conversor
+aceita essa combinação, conserva os bits e continua recusando conflito entre número e cadeia,
+índice fora do GSDT, tipo desconhecido, cadeia sem NUL ou operando dentro de outra cadeia.
+Palavras sem operando não têm leitor por esses índices e podem ser não nulas, conservadas em bytes.
+
+`teste_dublagens_gsc.py` confere os 50 arquivos de cada dublagem por um leitor independente,
+incluindo todos os bytes e a ausência de mudança de posição. Compila também `src/sys/gsc.c` com
+`headless/teste_gsc_valores.c` para percorrer os operandos pelos leitores reais. Com `--ppc`, dentro
+de `~/vez.sh`, compara os endereços relativos e valores da origem crua x86 com a saída convertida
+PPC. Essa sonda não inicia ações nem substitui uma prova de episódio completo pelos roteiros.
 
 ### 2.5 As leituras de byte e de meia palavra: correção no código (pendente)
 
