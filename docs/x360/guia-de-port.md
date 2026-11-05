@@ -3433,3 +3433,13 @@ uma escrita local sem classe, a retirada da guarda exclusiva de rede e o
 menu online recolocado sob outro nome foram recusados. A árvore íntegra e
 o ramo explicitamente excluído passaram. Não classificar como cor do produto
 uma escrita que só existe no menu de rede, nem ignorar todo arquivo tag_*.
+
+O unpacks.py também voltou com saída 1, embora resumisse zero erros de
+Sprite_Unpack: havia duas descompressões diretas de animação sem gancho
+reconhecido. Em BtlObjAnim_Load, a validação BT4 precisa ler o conteúdo ainda
+little-endian antes de Port_ConvertAnim. O verificador reconhece somente
+esse preâmbulo explícito. No ChrView_StepLoad, o novo idle alternativo do BT4
+realmente não tinha conversão; foi acrescentada depois da validação, sob
+PORT_BIG_ENDIAN. O segundo preâmbulo aceito inclui a liberação do banco e a
+validação fatal. Buffer e tamanho devem ser os de Bpe_Decode. Retirar o
+conversor, mudar seu tamanho ou interpor outro código precisa reprovar.

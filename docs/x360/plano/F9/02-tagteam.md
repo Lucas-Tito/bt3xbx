@@ -84,6 +84,13 @@ a usar a seleção local comum. Os controles negativos em cópias recusaram
 escrita local sem classe, guarda de rede retirada e menu online reincluído.
 A correção do inventário não constitui aceite de execução do jogo.
 
+As duas chamadas diretas de Bpe_Decode também voltaram a ser conferidas:
+o verificador aceita os preâmbulos explícitos de validação BT4 e exige o
+buffer e o tamanho corretos. O idle alternativo de ChrView_StepLoad ganhou
+a conversão BE ausente, depois da validação do formato little-endian.
+Retirada do conversor, tamanho incorreto e código intermediário arbitrário
+foram recusados. A execução do visualizador BT4 ainda exige rodada própria.
+
 Rodada oficial do commit limpo, 19 roteiros BT3 e saves, comparação nominal
 com a bt4-base, BT4 no menu e combate nas duas arquiteturas, quatro controles
 e vistas reais, julgamento do HUD local e conversores BT4. O XDK e o console

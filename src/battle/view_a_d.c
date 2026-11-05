@@ -220,6 +220,12 @@ s32 ChrView_StepLoad(ChrViewJob *job) {
                 Heap_Free(bank);
                 if (PortGame_CheckAnimation(job->slot->idleMotion, decoded) < 0)
                     Port_TagTeamFatal("Invalid character viewer idle animation.");
+#ifdef PORT_BIG_ENDIAN
+                {
+                    extern void Port_ConvertAnim(void *buf, s32 size);
+                    Port_ConvertAnim(job->slot->idleMotion, decoded);
+                }
+#endif
                 obj->mdl.modelAnims[gChrView->anim] = job->slot->idleMotion;
             }
             BtlObjAnim_PlayModel(obj, gChrView->anim, 2);
