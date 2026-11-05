@@ -32,7 +32,8 @@ NATIVO_VAR = {"alpha", "bits", "blastPos", "buf", "col", "ctx", "gPortRandNext",
               "gPortSleptNs"}
 # Relógio de diagnóstico do upstream: o nome é comum, por isso a classe inclui
 # arquivo e função, sem liberar outro ponteiro chamado first.
-NATIVO_ESCOPO = {("port/src/plat_stub.c", "Port_LagMark", "first:unsigned long long")}
+NATIVO_ESCOPO = {("port/src/plat_stub.c", "Port_LagMark", "first:unsigned long long"),
+                 ("port/src/tagteam_trace.c", "Port_LoadTrace", "start:uint64_t")}
 # structs que são pacote da GPU (ou parte de um), pelo nome do tipo
 PACOTE_TIPO = re.compile(r"(Pkt|PktHead|RegPkt)$|^(GsQword|u128|Reg|EftTriGs|CbFontOut|TexBltPacket|TexChainEnt|"
                          r"TexChunkHdr|ScrXfade|sceGsDrawEnv1|sceGsClear)$")
@@ -200,30 +201,65 @@ def conferir(acs):
                 return True
         return False
 
-    def leitura_no_ramo_be(arq, lin, lhs):
-        # O AST x86 visita o #else original. Aceitar só a contraparte idêntica
-        # sob PORT_BIG_ENDIAN, com esta leitura envolta por PS2_PKT64.
+    def ramos_be(arq, lin):
+        # O AST x86 visita o #else original. Não atravessar guardas aninhadas.
         ls = (ROOT / arq).read_text(errors="replace").splitlines()
         i = lin - 1
         for a in range(i - 1, -1, -1):
-            if ls[a] == "#ifdef PORT_BIG_ENDIAN":
+            if ls[a].strip() in ("#ifdef PORT_BIG_ENDIAN", "#if defined(PORT_BIG_ENDIAN)"):
                 break
             if ls[a].startswith(("#if", "#endif")):
-                return False
+                return None
         else:
-            return False
+            return None
         try:
             meio = ls.index("#else", a + 1)
             fim = ls.index("#endif", meio + 1)
         except ValueError:
-            return False
+            return None
         be, original = "".join(ls[a+1:meio]), "".join(ls[meio+1:fim])
         if not meio < i < fim or "#" in be + original:
-            return False
+            return None
         compacta = lambda t: re.sub(r"\s+", "", t)
-        be, original, lhs = map(compacta, (be, original, lhs))
+        return compacta(be), compacta(original), len(compacta("".join(ls[meio+1:i])))
+
+    def leitura_no_ramo_be(arq, lin, lhs):
+        ramos = ramos_be(arq, lin)
+        if not ramos:
+            return False
+        be, original, _ = ramos
+        lhs = re.sub(r"\s+", "", lhs)
         envolto = "PS2_PKT64(" + lhs + ")"
         return envolto in be and be.replace(envolto, lhs) == original
+
+    def gravacao_no_ramo_be(arq, lin, lhs):
+        ramos = ramos_be(arq, lin)
+        if not ramos:
+            return False
+        be, original, inicio_linha = ramos
+        lhs = re.sub(r"\s+", "", lhs)
+        alvo = lhs + "="
+        if alvo not in original[inicio_linha:]:
+            return False
+        pos_rhs = inicio_linha + original[inicio_linha:].index(alvo) + len(alvo)
+        # A única diferença aceita é envolver expressões na macro de pacote.
+        # Comparar o bloco inteiro também recusa valores ou comandos alterados.
+        sem, envolvida = be, False
+        while MAC in sem:
+            inicio = sem.index(MAC)
+            fim, nivel = inicio + len(MAC), 1
+            for fim in range(fim, len(sem)):
+                if sem[fim] == "(": nivel += 1
+                elif sem[fim] == ")": nivel -= 1
+                if nivel == 0: break
+            if nivel:
+                return False
+            if MAC in sem[inicio + len(MAC):fim]:
+                return False
+            if inicio == pos_rhs:
+                envolvida = True
+            sem = sem[:inicio] + sem[inicio + len(MAC):fim] + sem[fim + 1:]
+        return envolvida and sem == original
 
     copias_rhs = {(a[1].rsplit(":", 1)[0], a[7].strip("() ")) for a in acs if a[0] == "grav" and a[4]}
     out = []
@@ -255,7 +291,8 @@ def conferir(acs):
             out.append(("ok" if no_macro(arq, l, lhs, op) else "em macro", a))
             continue
         resto = l[m[0].end():].strip() or linha(arq, int(lin) + 1).strip()  # (o lado direito na linha seguinte)
-        out.append(("ok" if resto.startswith(MAC) else "falta", a))
+        out.append(("ok" if resto.startswith(MAC) or tipo == "grav" and
+                    gravacao_no_ramo_be(arq, int(lin), lhs) else "falta", a))
     return out
 
 
@@ -278,4 +315,5 @@ def main():
     sys.exit(1 if any(s == "falta" for s, _ in res) else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -99,6 +99,16 @@ x86 e PPC foram recompilados antes/depois e comparados por objcopy
 Nenhum roteiro adicional foi aberto apenas para essa limpeza. O XDK e o
 console devem conferir as duas placas disponíveis desde a entrada.
 
+O pacotes64.py também foi executado antes da nova rodada: oito gravações
+novas de GIF/CLAMP em StgBlur_Draw precisavam de PS2_PKT64 na PPC. A correção
+preserva o original no #else e o objeto x86 sem depuração ficou idêntico.
+O inventário reconhece agora as contrapartes BE de gravação somente quando
+o bloco inteiro difere pelos invólucros e a ocorrência exata está envolvida.
+O relógio uint64_t de Port_LoadTrace tem classe numérica por escopo.
+Os controles negativos recusaram macro ausente, dupla, valor diferente,
+comando extra e guarda trocada. A regressão deve repetir a checagem completa
+e comparar os objetos x86 e a .text contra 93466cdd.
+
 Rodada oficial do commit limpo, 19 roteiros BT3 e saves, comparação nominal
 com a bt4-base, BT4 no menu e combate nas duas arquiteturas, quatro controles
 e vistas reais, julgamento do HUD local e conversores BT4. O XDK e o console

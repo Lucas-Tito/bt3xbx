@@ -3447,3 +3447,23 @@ realmente não tinha conversão; foi acrescentada depois da validação, sob
 PORT_BIG_ENDIAN. O segundo preâmbulo aceito inclui a liberação do banco e a
 validação fatal. Buffer e tamanho devem ser os de Bpe_Decode. Retirar o
 conversor, mudar seu tamanho ou interpor outro código precisa reprovar.
+
+### Pacotes novos e contrapartes BE depois do merge Tag Team
+
+O pacotes64.py encontrou 86 acessos sem classe na integração. Oito eram
+gravações novas de GIF/CLAMP em StgBlur_Draw realmente sem PS2_PKT64; foram
+envolvidas sob PORT_BIG_ENDIAN, conservando o original no #else. O objeto
+x86 sem depuração continuou idêntico. Dois acessos eram do relógio uint64_t
+start em Port_LoadTrace, classificado por arquivo, função e tipo, sem liberar
+outros objetos chamados start. Os 76 restantes já tinham contraparte BE:
+o verificador reconhecia a leitura no #else, mas ainda não a gravação.
+
+Para aceitar essa contraparte, o bloco inteiro deve ser igual ao original
+depois de retirar somente os invólucros PS2_PKT64, e a ocorrência exata da
+gravação precisa estar envolvida. Não basta achar o mesmo destino em outra
+linha: o controle negativo retirando a primeira macro de um bloco com destino
+repetido revelou esse erro no verificador durante a correção. Macro ausente,
+valor alterado, comando extra, macro dupla e guarda trocada foram recusados
+em cópia. O módulo passou a proteger main com __name__ para permitir a prova
+isolada; importar o antigo módulo iniciava um pool dentro da importação e
+bloqueava os testes. Não iniciar a regressão longa antes dessas checagens.
