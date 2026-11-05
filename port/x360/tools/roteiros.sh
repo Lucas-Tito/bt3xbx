@@ -227,7 +227,7 @@ for n in "${NOMES[@]}"; do
     # (o "sem conversor" de cada arquivo e conteúdo, o do que não é de menu inclusive, o confere julga logo abaixo)
     grep -v -e "sem conversor$" -e ': convertido; cobertura [0-9]* de [0-9]* bytes (100.0%)' \
         -e ' iguais, 0 com outra largura, 0 não trocadas$' $D/conv.txt | sed 's/^/   /' | head -10
-    python3 port/x360/tools/roteiros.py confere $D/gdb.txt --prog $B/x86/bt3_x86 --conv $D/conv.txt > $D/confere.txt
+    python3 port/x360/tools/roteiros.py confere $D/gdb.txt --prog $B/x86/bt3_x86 --conv $D/conv.txt --dados "$DADOS" > $D/confere.txt
     r=$?
     sed 's/^/   /' $D/confere.txt
     [ $r = 0 ] || falhou "confere: o sem conversor do --mapa diferente do inventário"
@@ -404,7 +404,7 @@ for n in "${NOMES[@]}"; do
                         > $M/memdiff.txt
                     echo "memdiff saiu com ${PIPESTATUS[0]}" >> $M/memdiff.txt
                 fi
-                python3 port/x360/tools/roteiros.py memoria $M/memdiff.txt --tela $t --roteiro $n --lidos $D/lidos.txt \
+                python3 port/x360/tools/roteiros.py memoria $M/memdiff.txt --tela $t --roteiro $n --lidos $D/lidos.txt --dados "$DADOS" \
                     > $M/memoria.txt
                 r=$?
                 echo "   memória na tela $t (vblank $VT):"; sed 's/^/     /' $M/memoria.txt

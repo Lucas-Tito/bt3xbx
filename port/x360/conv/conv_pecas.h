@@ -7,6 +7,8 @@
 
 /* §2: tabela de deslocamentos (N, N deslocamentos, fim = tam, enchimento); ent[1..N+1]; devolve N */
 conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max);
+/* MPACK_AT só consulta o índice pedido; admite tabela compacta sem sentinela. */
+conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max);
 /* §4.2.1: pacote DMA/VIF terminado pela etiqueta end; devolve o fim */
 conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim);
 /* §4.4: pacote de pixels ou de paleta (cabeçalho e fim em u32, imagem em bytes) */

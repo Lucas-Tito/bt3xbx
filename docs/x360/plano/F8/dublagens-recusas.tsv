@@ -1,16 +1,16 @@
 iso	arquivo	motivo inicial	estado
 latino	pzs3us1/00004.bin	Conv_Tabela: 23 entradas (máximo 11)	convertido e ícones conferidos
-latino	pzs3us1/00387.bin	cenário com 24 entradas (esperado 25)	investigação dos leitores pendente
-latino	pzs3us1/00399.bin	cenário com 24 entradas (esperado 25)	investigação dos leitores pendente
-latino	pzs3us1/00400.bin	cenário com 24 entradas (esperado 25)	investigação dos leitores pendente
-latino	pzs3us1/00448.bin	Conv_Tabela: 30 entradas (máximo 27) [Duelo]	investigação dos leitores pendente
-latino	pzs3us1/00450.bin	Conv_Tabela: 30 entradas (máximo 27) [menu do Torneio]	investigação dos leitores pendente
-latino	pzs3us1/00452.bin	Conv_Tabela: entrada 1 em 0x10, dentro da tabela	investigação dos leitores pendente
-latino	pzs3us1/00453.bin	Conv_Tabela: entrada 1 em 0xB0, dentro da tabela [seção 33 das Opções]	investigação dos leitores pendente
-latino	pzs3us1/00461.bin	lista de ids em 0x6C0570: id 24 = 0x1A acima de 0x19 [seção 56 da seleção]	investigação dos leitores pendente
+latino	pzs3us1/00387.bin	cenário com 24 entradas (esperado 25)	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00399.bin	cenário com 24 entradas (esperado 25)	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00400.bin	cenário com 24 entradas (esperado 25)	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00448.bin	Conv_Tabela: 30 entradas (máximo 27) [Duelo]	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00450.bin	Conv_Tabela: 30 entradas (máximo 27) [menu do Torneio]	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00452.bin	Conv_Tabela: entrada 1 em 0x10, dentro da tabela	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00453.bin	Conv_Tabela: entrada 1 em 0xB0, dentro da tabela [seção 33 das Opções]	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
+latino	pzs3us1/00461.bin	lista de ids em 0x6C0570: id 24 = 0x1A acima de 0x19 [seção 56 da seleção]	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
 latino	pzs3us1/00463.bin	Conv_Tabela: entrada 3 em 0x0 fora de ordem ou do arquivo	investigação dos leitores pendente
 latino	pzs3us1/00472.bin	conteúdo inativo: extensão desconhecida (555776 bytes)	investigação dos leitores pendente
-latino	pzs3us1/00473.bin	Conv_Tabela: entrada 1 em 0x10, dentro da tabela	investigação dos leitores pendente
+latino	pzs3us1/00473.bin	Conv_Tabela: entrada 1 em 0x10, dentro da tabela	convertido no censo nativo; variantes MPACK/BPE, limites preservados; PPC pendente
 latino	pzs3us1/00523.bin	roteiro: valor 74 apontado com os tipos 0 e 1 [ação 6]	investigação dos leitores pendente
 latino	pzs3us1/01474.bin	lábio: byte 0xB8E54 não reconhecido (não é enchimento) [entrada 53]	investigação dos leitores pendente
 latino	pzs3us1/01494.bin	lábio: byte 0xAF110 não reconhecido (não é enchimento) [entrada 53]	investigação dos leitores pendente

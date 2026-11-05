@@ -19,11 +19,33 @@ void Conv_Vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n) {
 
 /* tabela de seções com exatamente `n` entradas (§2.1, a de personagem.md 2) */
 int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 n, const char *oque) {
-    conv_u32 lidas = Conv_Tabela(c, base, tam, ent, n);
+    conv_u32 lidas = Conv_TabelaMpack(c, base, tam, ent, n);
     if (!c->erro && lidas != n) {
         Conv_Erro(c, "%s com %lu seções (esperado %lu)", oque, (unsigned long)lidas, (unsigned long)n);
     }
     Conv_Onde(c, oque, 0); /* o nome do pacote vai junto com o erro (oque não tem formato) */
+    return !c->erro;
+}
+
+/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. A Latino
+   declara 30, mas mantém o fim em 28 e três palavras zero, sem novos recursos.
+   Conferir essa variante inteira, preservando inclusive a contagem original. */
+int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, const char *oque) {
+    conv_u32 i;
+    if (Conv_Ler32(c, base) != 30 || c->erro)
+        return Conv_Secoes(c, base, tam, ent, 27, oque);
+    for (i = 1; i <= 28 && !c->erro; i++) {
+        ent[i] = Conv_Ler32(c, base + i * 4);
+        if (ent[i] > tam || (i > 1 && ent[i] < ent[i - 1]))
+            Conv_Erro(c, "menu de 27 seções: deslocamento %lu inválido", (unsigned long)i);
+    }
+    if (!c->erro && (ent[1] != 0x80 || ent[28] != tam))
+        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem 30 inválidos");
+    for (i = 29; i <= 31 && !c->erro; i++)
+        if (Conv_Ler32(c, base + i * 4) != 0)
+            Conv_Erro(c, "menu de 27 seções: índice extra %lu não vazio", (unsigned long)i);
+    if (!c->erro) Conv_U32s(c, base, 32);
+    Conv_Onde(c, oque, 0);
     return !c->erro;
 }
 
@@ -46,7 +68,7 @@ static void contem_bpe(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* §2: arquivo de menu (00449, 00473): tabela de seções, cada uma um contêiner BPE (MPACK_AT) */
 void Conv_MenuPacote(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[0x40 + 2], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0x40);
+    n = Conv_TabelaMpack(c, base, tam, ent, 0x40);
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
             contem_bpe(c, ENT(i));
@@ -395,7 +417,7 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
 void Conv_Textos(ConvCtx *c, conv_ofs a, conv_ofs b) {
     static conv_u32 ent[0x400 + 2]; /* os textos de item têm um por item (SAVE_ITEM_COUNT = 350; menus-pecas.md 5.1) */
     conv_u32 n, i;
-    n = Conv_Tabela(c, a, b - a, ent, 0x400);
+    n = Conv_TabelaMpack(c, a, b - a, ent, 0x400);
     for (i = 1; i <= n && !c->erro; i++) {
         Conv_Texto(c, a + ent[i], a + ent[i + 1]);
         Conv_Onde(c, "texto %lu", (unsigned long)i);
@@ -511,7 +533,7 @@ void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u32 minimo[25] = {0, 8, 3, 4, 4, 6, 3, 3, 4, 1, 3, 2, 3, 2, 2, 2, 2, 6, 2, 0, 0, 0, 0, 0, 1};
     conv_u32 ent[29], i;
-    if (!Conv_Secoes(c, base, tam, ent, 27, "Duelo")) {
+    if (!Conv_SecoesMenu27(c, base, tam, ent, "Duelo")) {
         return;
     }
     for (i = 1; i <= 27 && !c->erro; i++) {

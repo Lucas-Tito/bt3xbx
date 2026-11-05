@@ -3386,3 +3386,24 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Ao sabotar a contagem de um pacote, conservar um fim de tabela coerente se a intenção é alcançar a guarda de
   contagem: trocar 23 por 22 sozinho fez a validação da cauda acusar primeiro os últimos avisos. O negativo final
   também move o novo sentinela para o fim da cópia e exige a mensagem de contagem 22.
+
+
+### Dublagens: tabelas compactas e origem dos verificadores (4/11/2026, noite)
+
+- `roteiros.sh` exportava BT3_DATA, mas `roteiros.py confere` e a memória por tela conservavam o argumento
+  padrão `gamedata`. Com outra ISO, isso trocava seções válidas por nomes `@0x...` e acusava ganchos ausentes.
+  Passar DADOS explicitamente aos dois. O mesmo registro da BR passa com seus dados e falha com os da USA.
+- MPACK_AT não consulta o deslocamento seguinte: uma tabela compacta pode não ter sentinela. A Latino usa
+  esse caso em 00452, 00473 e num subpacote das Opções. Não generalizar para BObjFile_GetEntry, que compara
+  os dois índices. A função da tabela compacta só atende os leitores MPACK.
+- Nos primeiros BPE de 00452/00473, rawSize coincide com o fim externo e supera a expansão real. Bpe_Decode termina
+  por packSize; exigir saída exatamente igual à reserva recusava conteúdo que o jogo usa. Validar o formato
+  nos bytes efetivamente produzidos e preservar a reserva. O `conv_tool` também precisa usar esse tamanho
+  efetivo ao validar o rastreio. Nunca permitir expansão além da reserva nem validar números na cauda não produzida.
+- Duelo e Torneio da Latino declaram 30, mas os leitores só usam 27 e os três índices extras são zero. Essa
+  variante exige o fim antigo correto e índices extras vazios; não basta aumentar o máximo de Conv_Tabela.
+- Um negativo de Conv_Arquivo precisa conservar um nome reconhecido pela tabela: um rótulo inventado recebe
+  0 (sem conversor) e não alcança a guarda que se pretende testar. Usar o nome real e estragar apenas a cópia.
+- Não promover os marcadores fixos 00923/00921 do roteiro Duelo a cobertura de qualquer grade modificada.
+  A BR terminou a luta e deu as mesmas imagens, mas esses marcadores não provaram os retratos exigidos.
+  Investigar a seleção e o bloco vivo, sem dispensar a comparação por ela ter dado ambiguidade.

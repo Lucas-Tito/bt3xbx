@@ -8,8 +8,8 @@
 /* ------------------------------------------------------------------ peças comuns */
 
 /* §2: tabela de deslocamentos. Devolve N; ent[n] = início da entrada n (n = 1..N+1, o último é o fim). */
-conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
-    conv_u32 n = Conv_Ler32(c, base), i, ini;
+static conv_u32 tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max, int compacta) {
+    conv_u32 n = Conv_Ler32(c, base), i, ini, limite;
     if (c->erro) {
         return 0;
     }
@@ -17,24 +17,37 @@ conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, con
         Conv_Erro(c, "Conv_Tabela: %lu entradas (máximo %lu)", (unsigned long)n, (unsigned long)max);
         return 0;
     }
-    for (i = 1; i <= n + 1; i++) {
+    ini = Conv_Ler32(c, base + 4);
+    /* MPACK_AT consulta somente o índice pedido. A tabela compacta termina
+       logo depois do índice n, sem sentinela: o limite final vem do contêiner.
+       Não ler o primeiro número do recurso como se fosse outro deslocamento. */
+    limite = compacta && ini == (n + 1) * 4 ? n : n + 1;
+    for (i = 1; i <= limite; i++) {
         ent[i] = Conv_Ler32(c, base + i * 4);
         if (!c->erro && (ent[i] > tam || (i > 1 && ent[i] < ent[i - 1]))) {
             Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo", (unsigned long)i, (unsigned long)ent[i]);
         }
     }
+    if (limite == n) ent[n + 1] = (conv_u32)tam;
     /* O leitor PS2 usa os deslocamentos, não o tamanho externo do AFS. Alguns
        mods arredondam esse tamanho. Só zeros depois do fim declarado são seguros. */
     if (!c->erro && ent[n + 1] < tam)
         Conv_Zeros(c, base + ent[n + 1], base + tam, "cauda depois da tabela");
-    ini = ent[1];
-    if (!c->erro && ini < (n + 2) * 4) {
+    if (!c->erro && ini < (limite + 1) * 4) {
         Conv_Erro(c, "Conv_Tabela: entrada 1 em 0x%lX, dentro da tabela", (unsigned long)ini);
     }
     if (!c->erro) {
         Conv_U32s(c, base, ini / 4); /* a contagem, os deslocamentos, o fim e o enchimento: tudo u32 */
     }
     return c->erro ? 0 : n;
+}
+
+conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    return tabela(c, base, tam, ent, max, 0);
+}
+
+conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    return tabela(c, base, tam, ent, max, 1);
 }
 
 /* §4.2.1: pacote DMA/VIF (etiqueta ret, fluxo, etiqueta end de 16 Conv_BytesEntrada): toda palavra u32. Devolve o fim. */

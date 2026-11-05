@@ -665,3 +665,61 @@ que encaminha a mensagem genérica no lugar da orientação de tamanho. Não sã
 A comparação inicial conferiu 399 objetos por `objcopy --strip-debug` e `cmp`, permitindo só
 `obj/x360_passos.o`. A seção `.text` manteve SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659`.
 A rodada do serviço recompila os três alvos e repete essa conferência no commit final.
+
+
+### Julgamento da primeira rodada e formatos da Latino (4/11/2026, noite)
+
+A rodada de `9ff4d650`, em `~/convmods/dublagens-rodada/`, terminou. O resultado do serviço era apenas o fim
+da investigação: os dois `roteiros.sh` saíram com 1. As quatro execuções cruas sob gdb terminaram normalmente,
+com o fim de Duelo e Opções, nas duas dublagens. Não há evidência de queda da x86 nesses caminhos.
+
+| Critério | Resultado julgado nessa rodada |
+|---|---|
+| USA C PC contra receita anterior | manifesto e ISO lógica iguais por `cmp`; leitor real: 68.611 iguais |
+| Adaptador PPC Latino anterior / atual | recusa 00004 / recusa de tamanho, código 7 sem ler a origem |
+| C PC e adaptador PPC BR atual | mesma recusa em 00450, células da seleção do Torneio; nenhum destino publicado |
+| BR, Duelo x86/PPC | rastro de 39 linhas e 46 leituras iguais; 122 quadros de luta iguais; som, mixer e saves iguais; 9/9 imagens iguais; memória final e telas 38/39 conformes |
+| BR, Opções x86/PPC | fim, rastro de 63 linhas, 17 leituras, memória, som, mixer, saves e 11/11 imagens iguais |
+| BR, verificadores ainda vermelhos | `confere` lia a USA em vez de DADOS; Duelo também acusa ambiguidade e ausência dos retratos dos marcadores 00923/00921 |
+| Latino PPC | bloqueada nos formatos; nenhuma imagem PPC nessa rodada |
+| Objetos e saves USA | 399 objetos sem depuração; `.text` SHA1 `94fe2737c0b9f6663ca659685be77a7cd1d36659`; `save_mc.sh` saiu com 0 |
+
+O `roteiros.sh` agora passa `--dados "$DADOS"` tanto ao `confere` quanto ao julgamento da memória por tela.
+Sobre os registros preservados de Opções da BR, o `confere` sai com 0 usando seus dados e com 1 usando a USA.
+Isso corrige a identificação das seções, sem dispensar nenhuma leitura ou regra de memória. O problema dos
+retratos de Duelo continua aberto: a grade de uma modificada pode mudar o que os mesmos botões selecionam.
+Não se retirou a exigência de conteúdo vivo para esconder essa falha.
+
+Novos formatos demonstrados pela decomp e conferidos nativamente com os dados intactos da Latino:
+
+- `MPACK_AT` (`include/menu/menu_a.h`) usa o deslocamento do índice pedido. Admite-se a tabela compacta,
+  com a entrada 1 exatamente após os N índices, sem sentinela. Isso atende 00452, 00473 e o subpacote da
+  seção 33 de Opções. A regra vale somente para leitores MPACK; `BObjFile_GetEntry`, que compara os dois
+  índices vizinhos, conserva a tabela estrita e sua sentinela.
+- `Bpe_Decode` (`src/sys/bpe.c`) reserva rawSize, mas termina por packSize. Na primeira seção de 00452 e
+  00473, rawSize coincide com o fim externo e a reserva é maior que a expansão real. A hipótese de
+  sobrescrita pelo montador não é necessária para a conversão nem foi demonstrada. O conversor
+  conserva a reserva, limita a expansão a ela, valida o formato somente nos bytes produzidos e recomprime
+  esses mesmos bytes. O leitor independente compara todos eles. `Conv_BpeAbrir` continua exigindo tamanho
+  exato para seus outros chamadores; a decodificação limitada é interna à conversão dos menus.
+- `DuelMenu_Init` e `TourMenu_Init` usam 1..27. Seus pacotes declaram 30, mas o fim continua no índice 28 e
+  os três índices seguintes são zero. Aceita-se somente essa variante completa, com início 0x80 e fim exato,
+  preservando a contagem 30; índice extra não nulo, fim errado ou qualquer outra contagem continua recusado.
+- `CharSel_Init` e `TeamSel_Init` passam toda a lista de músicas por `BgmList_ApplyUnlocks`, retiram quatro
+  posições e sobrescrevem a quinta com RANDOM. Na Latino, os ids 26..29 estão nesse final. Ali basta que
+  caibam na máscara u32 consultada pelo leitor; as posições que podem chegar ao desenho/som mantêm o teto 25.
+  Não se ampliou a lista das músicas realmente selecionáveis.
+- Os cenários 00387, 00399 e 00400 têm 24 entradas e início 0x70. `BtlStage` não lê a entrada 25, vazia na USA
+  (especificação `cenario.md`, seção 11). Convertem-se as 24 entradas pelo formato existente, sem deslocá-las.
+
+`teste_dublagens_formatos.py` confere os pacotes completos de Torneio, Evolution, Opções e abertura por um
+leitor BPE independente, com todos os conteúdos iguais aos conversores individuais. Confere ainda os três
+cenários, Duelo e a seleção. Foi visto recusando cópias com índice sobreposto, índice fora do arquivo,
+reserva BPE insuficiente, fim errado, índice extra não vazio, contagem de cenário 23 e ids de música fora da
+faixa. O próprio verificador independente foi visto falhando com um índice alterado na saída convertida.
+Registros em `~/convmods/dublagens-r2/formatos.log` e `ganchos.log`.
+
+O novo censo nativo da Latino tem **3.290 aceitas e 76 recusadas** de 3.366. São nove recusas adicionais
+resolvidas; as demais continuam no TSV, sem classificá-las como corrupção. As provas dinâmicas PPC das novas
+variantes e a nova igualdade integral USA precisam da segunda rodada. As duas ISOs continuam sem aceite
+integral, e ainda não existe uma Latino publicada para conferir em partes pelo leitor real.

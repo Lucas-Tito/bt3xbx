@@ -190,11 +190,13 @@ static conv_u8 *descomprimir(const conv_u8 *arq, long tam, unsigned long ofs, lo
             }
         }
     }
-    if (in != fimin || out != (unsigned long)n) {
+    if (in != fimin || out == 0) {
         free(res);
         return NULL;
     }
-    *bruto = n;
+    /* Como Bpe_Decode: n é a reserva, o fim do fluxo vem de packSize.
+       O formato e o rastreio só podem consultar os bytes produzidos. */
+    *bruto = (long)out;
     return res;
 }
 

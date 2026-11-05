@@ -917,16 +917,18 @@ static void palavras(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, const char 
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[N_ENTRADAS + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, N_ENTRADAS);
-    if (!c->erro && n != N_ENTRADAS) {
-        Conv_Erro(c, "cenário com %lu entradas (esperado %d)", (unsigned long)n, N_ENTRADAS);
+    /* A entrada 25 não tem leitor (stg_a..stg_c; cenario.md 11). Na
+       variante com 24, a palavra 25 já é o fim, sem deslocar os recursos. */
+    if (!c->erro && n != 24 && n != N_ENTRADAS) {
+        Conv_Erro(c, "cenário com %lu entradas (esperado 24 ou %d)", (unsigned long)n, N_ENTRADAS);
     }
-    if (!c->erro && ent[1] != 0x80) {
-        Conv_Erro(c, "cenário com a entrada 1 em 0x%lX (esperado 0x80)", (unsigned long)ent[1]);
+    if (!c->erro && ent[1] != (n == 24 ? 0x70 : 0x80)) {
+        Conv_Erro(c, "cenário com a entrada 1 em 0x%lX (esperado 0x70 ou 0x80 conforme a contagem)", (unsigned long)ent[1]);
     }
     if (c->erro) {
         return;
     }
-    for (i = 1; i <= N_ENTRADAS && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs a = base + ent[i], b = base + ent[i + 1];
         if (a == b) {
             continue;
