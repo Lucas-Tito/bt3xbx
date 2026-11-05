@@ -770,6 +770,25 @@ Lucas, não tomada aqui):
 
 ### 6.3 Animação decodificada (`BobjAnim`)
 
+Nas dublagens há bytes não nulos entre/depois das estruturas apontadas.
+Os leitores `BtlObjAnim_*` seguem somente os eventos, seus volumes e as 71
+trilhas pelos respectivos campos e contagens. Depois de validar esses
+limites e converter os campos, conservar todo restante em bytes, inclusive
+o alinhamento das trilhas. A constatação de zeros na USA abaixo não é uma
+exigência do consumidor. A prova independente cobre 78 animações internas
+de 26 modelos modificados, incluindo lacunas e caudas inteiras. O leitor
+real de carga direta e `BtlObjAnim_QueryEvent` são conferidos na sonda.
+
+No file[1] BR 02241, os 2.113 bytes após o sentinela também não são lidos:
+`BObjFile_GetEntry` usa cada par de índices e `BtlObjAnim_Load` entrega o
+início a `Bpe_Decode`, que termina por packSize. Validar a tabela até o
+sentinela, os cabeçalhos e cada fluxo dentro de sua entrada; conservar a
+cauda externa inteira. Não estender a regra aos modelos ou efeitos.
+As 414 posições alcançáveis pela tabela de animações do objeto são
+exercitadas nos leitores reais. Há BPE vazios válidos, rawSize 0 e packSize
+6, com gramática identidade e bloco de zero bytes; não são animações
+truncadas. A prova PPC do novo commit fica registrada na rodada da tarefa.
+
 Structs: `BobjAnim` (include/battle/bobj_a.h:89), `BobjAnimEvent` (:81), `BobjTrack` (:72),
 `BobjKey` (:64), `BobjPackedQuat` (:58), `BobjAnimShape` (:99); descrição em bobj_a.h:13..37.
 Leitores: `BtlObjAnim_SamplePose`, `_SampleRot`, `_SamplePosRot`, `_UpdateEvents`, `_QueryEvent`,
@@ -935,6 +954,23 @@ invertido.
 Na demo: 37..40 vazias em 01473 e 01793. Não usadas na demo.
 
 ### 6.6 Entradas 0x35..0xFC do file[0] (53..252): faixas de lábio
+
+Variantes medidas nas dublagens (5/11/2026): a assinatura e os bytes depois
+das chaves não são consultados pelos leitores. `BtlObj_SetSubState` lê
+`count` em +8 e `keys[count-1].frame`; com contagem zero essa última leitura
+u16 fica em **+0x0C**, dentro do cabeçalho. `BObjFace_StepLipData` não entra
+no laço e retorna ao repouso. Converter também esse u16 quando count é zero,
+preservando o restante em bytes, sem mover a assinatura para coincidir com
+os deslocamentos. Contagens que passam da entrada continuam recusadas.
+Latino 01498 e BR 02756/02760 têm bytes não nulos sem leitor e passam.
+
+`teste_dublagens_movimentos.py` confere todas as faixas desses três modelos
+e de dois controles USA por um leitor independente. A sonda liga os
+`BObjFile_GetEntry`, `BtlObj_SetSubState` e `BObjFace_StepLipData` reais;
+confronta 200 índices, chaves, último quadro e o repouso em cada modelo.
+Usa uma face com boca habilitada e um modelo sem mandíbula, sem relocar
+texturas nem iniciar a luta. Um controle privado grava 0x1234 em +0x0C para
+provar a leitura com count zero. Isso não prova todas as falas em jogo.
 
 Duas tabelas de 100: entradas 0x35..0x98 (53..152) quando `gSaveData->flags & 1` é 0, e 0x99..0xFC
 (153..252) quando é 1 (bobj_a.c:2337..2343; o mesmo bit escolhe a segunda língua das vozes em

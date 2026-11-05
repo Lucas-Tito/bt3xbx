@@ -3525,3 +3525,26 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - A caixa pública não deve mandar ler um log desligado por padrão. A frase
   proposta orienta conferir a origem e o armazenamento. O teste de textos
   recusa uma cópia que restaure a orientação antiga para `bt3xbx.log`.
+
+### Dublagens: lábios vazios e restos das animações (5/11/2026, r8)
+
+- Assinatura deslocada não exige mover o recurso: o leitor usa o início
+  registrado. Count zero no lábio ainda lê `keys[-1].frame`, em +0x0C,
+  depois volta ao repouso sem percorrer chaves. Converter esse u16, provar
+  a leitura com valor não nulo e preservar o restante; contagens que
+  ultrapassam a entrada continuam recusadas. Isso resolveu 01498 Latino,
+  mas não 01474, que depois encontra 164 chaves fora da entrada 60.
+- As lacunas e caudas de uma animação não são trilhas implícitas. Seguir
+  os 71 inícios e as contagens de eventos, volumes e chaves. Os 26 modelos
+  com essa recusa passaram, sem mudar os números ou a ordem das chaves.
+- O file[1] usa BObjFile_GetEntry e Bpe_Decode: a cauda externa não aumenta
+  packSize nem a expansão. A BR 02241 tem 2.113 bytes após o fim declarado,
+  preservados. Não extrapolar essa conclusão para o file[0] ou file[2].
+- A sonda de lábios precisa do auxiliar Vec4_Set também no retorno ao
+  repouso, além das tabelas de conversa referenciadas por outros ramos.
+  O controle USA 02756 é traje ausente de 64 bytes, não modelo de 252
+  entradas. Usar controles existentes, sem promover falha da sonda a
+  corrupção dos dados. As primeiras tentativas incompletas não valem.
+- O leitor independente de menus exige rawSize positivo. Animações têm
+  BPE vazios de rawSize 0, packSize 6 e gramática identidade. Conferir
+  esse caso exato e o decodificador real, sem enfraquecer o teste de menus.

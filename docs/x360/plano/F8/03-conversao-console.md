@@ -1005,3 +1005,59 @@ seguinte deve repetir USA, censo, saídas nativas/PPC e instaladores, além de
 Disc Fusion, cujo bloqueio de bancos foi corrigido. Não repetir os quatro
 caminhos r4 sem hipótese e correção novas. Partes reais da Latino, igualdade
 positiva dos instaladores, XDK e console continuam sem prova.
+
+## Dublagens: r7 julgada e movimentos na r8 (5/11/2026)
+
+A r7 terminou no commit `4d82d285`, árvore limpa, resultado 0, em 5/11 às
+11:18:06 -03:00. Foram 30 etapas, todas com saída 0, registradas em
+`~/convmods/dublagens-r7/tabela.tsv`. Passaram cinco builds, 399 objetos
+sem depuração contra a base e `.text`, GSDT/bocas, recompressão dos cinco
+BPE BR, 1.083 bancos com leitores reais, UB/formatos/lacunas/menus USA,
+limites/tela/avisos/partes sintéticas, USA integral, 125 saídas nativas/PPC,
+censo, recusas dos instaladores, quatro execuções cruas, cinco roteiros,
+`save_mc.sh` e árvore final. Não se atribuíram testes novos à r6.
+
+| Caminho r7 | Latino | BR BETA2 |
+|---|---|---|
+| Duelo específico | 39 linhas, 122 quadros de luta, som/mixer/save, memória e 9/9 imagens iguais; 00923/00921 vivos | mesmos critérios aprovados |
+| Opções | 63 linhas, som/mixer/save, memória e 11/11 imagens iguais | mesmos critérios aprovados |
+| Disc Fusion | não repetido | **aprovado**, 71 linhas, som/mixer/save, memória nas oito telas e 26/26 imagens iguais |
+
+A USA permanece idêntica por `cmp` do manifesto e da ISO lógica à receita
+histórica; o `iso360.c` real conferiu 68.611 arquivos iguais. SHA1 da `.text`
+x86: `94fe2737c0b9f6663ca659685be77a7cd1d36659`. Os negativos foram
+repetidos. Esses resultados são da r7; não aprovam as dublagens inteiras.
+História/Missão 22 r6 e Evolution/Referência/Shenlong r4 continuam abertos.
+Os executáveis das provas foram preservados antes de outra build.
+
+Esta retomada corrigiu mais três classes, pelos leitores de `bobj_a.c`:
+
+- Lábios: conservar bytes após as chaves. Count zero ainda precisa da
+  leitura u16 em +0x0C, por `keys[count-1].frame`, antes do repouso.
+  Não se deslocam assinaturas. Resolve 01498 Latino e 02756/02760 BR.
+  Os demais lábios com contagem fora do limite continuam recusados.
+- Animações internas: após validar eventos, volumes e 71 trilhas,
+  conservar lacunas e caudas não lidas. Resolve doze modelos Latino
+  e catorze BR, com 78 conteúdos comparados inteiros independentemente.
+- File[1] BR 02241: a tabela delimita cada BPE; o decodificador não lê os
+  2.113 bytes após o sentinela. Conservar a cauda externa sem alterar
+  packSize. A sonda exerceu 414 cargas reais, inclusive BPE vazios.
+
+`teste_dublagens_movimentos.py` exige cobertura integral dos 30 arquivos,
+confere todos os bytes dos recursos envolvidos e compara os leitores reais
+de lábios, carga de animação e consultas de eventos. Seus comparadores
+nativos recusaram reserva/índice, número, duração e bytes sem leitor
+adulterados; as guardas recusaram cabeçalho curto, contagem de chaves,
+trilha e packSize fora do recurso. A etapa PPC e os negativos próprios
+dos leitores precisam passar na r8 do commit final. As primeiras sondas
+incompletas foram corrigidas e não contam como prova.
+
+O censo preliminar r8 reconferiu todas as extrações contra as ISOs e os
+3.366 conversores individualmente: **Latino 3.322 aceitas / 44 recusadas;
+BR 3.276 / 90**. Nenhuma recusa nova. Primeiras recusas ainda 01474 e
+01483; em 01474 o diagnóstico agora alcança 164 chaves fora da entrada 60.
+As **134 recusas** restantes não foram demonstradas como corrupção.
+Mantém-se a recusa integral. A r8 repetirá as regressões e os cinco
+roteiros aprovados, sem repetir caminhos reprovados sem correção nova.
+Ainda faltam conversão integral positiva PC/PPC, jogo com a ISO inteira
+instalada e Latino única/partes reais pelo leitor do console.

@@ -385,15 +385,24 @@ void Conv_Texto(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* §6.6: faixa de lábio */
 void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 n;
+    if (b - a < 0x10) {
+        Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
+        return;
+    }
     Conv_Bytes(c, a, 8);
     n = Conv_U16(c, a + 8);
-    Conv_Bytes(c, a + 0x0A, 6);
-    if (!c->erro && a + 0x10 + n * 4 > b) {
+    if (!c->erro && n > (b - a - 0x10) / 4) {
         Conv_Erro(c, "lábio em 0x%lX: %lu chaves", (unsigned long)a, (unsigned long)n);
         return;
     }
+    /* BtlObj_SetSubState lê keys[count-1].frame inclusive com count zero:
+       nesse caso a leitura u16 fica no cabeçalho, em +0x0C. StepLipData
+       não percorre chaves e volta ao repouso. Não mover assinaturas de mods. */
+    if (n == 0) {
+        Conv_U16(c, a + 0x0C);
+    }
     Conv_U16s(c, a + 0x10, n * 2);
-    Conv_Zeros(c, a, b, "lábio");
+    Conv_RestoBytes(c, a, b); /* só count e as chaves têm leitor; o resto pode não ser zero */
 }
 
 /* §6.3: animação (no arquivo, entradas 29..36, ou descomprimida); deslocamentos em palavras a partir de a */
@@ -470,7 +479,9 @@ static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
             }
         }
     }
-    Conv_Zeros(c, a, b, "animação");
+    /* BtlObjAnim_* só segue os eventos, volumes e as 71 trilhas delimitadas
+       acima. Lacunas e bytes posteriores não pertencem a outra trilha. */
+    Conv_RestoBytes(c, a, b);
 }
 
 static void malha_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -981,23 +992,40 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    se converte depois de descomprimida (Conv_Animacao, chamada por BtlObjAnim_Load). */
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static conv_u32 ent[0x200 + 2];
-    conv_u32 n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0x200);
+    conv_u32 n, i, fim;
+    n = Conv_Ler32(c, base);
+    if (c->erro || n == 0 || n > 0x200 || tam < (n + 2) * 4) {
+        Conv_Erro(c, "animações: tabela curta ou contagem inválida");
+        return;
+    }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "animações: fim fora do arquivo");
+        return;
+    }
+    /* BObjFile_GetEntry usa os pares de índices. BtlObjAnim_Load passa só
+       o início a Bpe_Decode, que termina em packSize; não lê a cauda AFS. */
+    n = Conv_Tabela(c, base, fim, ent, 0x200);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs a = base + ent[i], b = base + ent[i + 1];
         conv_u32 pack;
         if (a == b) {
             continue;
         }
+        if (b - a < 8) {
+            Conv_Erro(c, "BPE da entrada %lu: cabeçalho curto", (unsigned long)i);
+            break;
+        }
         Conv_U32(c, a);
         pack = Conv_U32(c, a + 4);
-        if (!c->erro && 8 + pack > b - a) {
+        if (!c->erro && pack > b - a - 8) {
             Conv_Erro(c, "BPE da entrada %lu: fluxo de 0x%lX passa do fim", (unsigned long)i, (unsigned long)pack);
             break;
         }
         /* o fluxo e o resto da entrada: Conv_BytesEntrada (há bytes não nulos depois do fluxo, que o decodificador não lê) */
         Conv_Bytes(c, a + 8, b - a - 8);
     }
+    if (!c->erro) Conv_Bytes(c, base + fim, tam - fim);
 }
 
 /* uma animação descomprimida inteira */
