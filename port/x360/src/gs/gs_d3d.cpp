@@ -5051,7 +5051,8 @@ static int d3d_init(void) {
     }
     gsScale = 1;
     area_init(); /* (720p, etapa 2) */
-    if (sizeof(Vtx) != 28 || sizeof(GsDraw) != 128) { /* o mesmo layout dos dois lados (cl/stdint.h) */
+    /* o mesmo layout dos dois lados (cl/stdint.h). GsDraw: 132 desde a v0.1.37 (c39c5c25 acrescentou `wall`). */
+    if (sizeof(Vtx) != 28 || sizeof(GsDraw) != 132) {
         Diario_Escrever("gs_d3d: ERRO: Vtx %u bytes, GsDraw %u bytes", (unsigned)sizeof(Vtx), (unsigned)sizeof(GsDraw));
         return 0;
     }
