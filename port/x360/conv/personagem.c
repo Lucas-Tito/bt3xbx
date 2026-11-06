@@ -150,9 +150,9 @@ void Conv_PacoteImagem(ConvCtx *c, conv_ofs ofs, conv_ofs tam) {
 /* §4.4: arquivo de textura (TexFile + TexEntry[count] + pacotes) em [a, b), com os deslocamentos (entOfs, pixOfs,
    clutOfs, em palavras) contados a partir de base. No personagem base = a; no cenário (cenario.md 4.11) a base é o
    início da entrada 1, que contém o TexFile. */
-void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+static void texfile(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud, int cauda) {
     conv_u32 n = Conv_U32(c, a), ent = Conv_U32(c, a + 4), i;
-    conv_ofs e0;
+    conv_ofs e0, fim;
     Conv_U32s(c, a + 8, 3); /* 0x08 não determinado (2 x u32 provável), 0x10 ponteiro gravado na carga */
     if (c->erro || n > 256 || ent > (b - base) / 4 || base + ent * 4 < a + 0x14 || base + ent * 4 + n * 0x40 > b) {
         Conv_Erro(c, "texturas em 0x%lX: %lu registros em +0x%lX", (unsigned long)a, (unsigned long)n,
@@ -160,6 +160,7 @@ void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) 
         return;
     }
     e0 = base + ent * 4;
+    fim = e0 + n * 0x40;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs e = e0 + i * 0x40;
         conv_u32 pix = Conv_U32(c, e), clut = Conv_U32(c, e + 4);
@@ -174,12 +175,25 @@ void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) 
         Conv_U32s(c, e + 0x38, 2);
         if (pix != 0) {
             Conv_PacoteImagem(c, base + pix * 4, ptam);
+            if (base + pix * 4 + ptam > fim) fim = base + pix * 4 + ptam;
         }
         if (clut != 0) {
             Conv_PacoteImagem(c, base + clut * 4, ctam);
+            if (base + clut * 4 + ctam > fim) fim = base + clut * 4 + ctam;
         }
     }
+    /* Só file[0]: Res_RelocateOffsets e TexFile_UploadAll seguem count,
+       entOfs e os pares ofs/size. Nenhum deles percorre a cauda após o
+       último pacote. As lacunas anteriores continuam exigindo zeros. */
+    if (cauda && !c->erro) {
+        if (fim > b) Conv_Erro(c, "texturas: pacote fora da entrada");
+        else Conv_Bytes(c, fim, b - fim);
+    }
     Conv_Zeros(c, a, b, "texturas");
+}
+
+void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+    texfile(c, base, a, b, hud, 0);
 }
 
 /* §4.4: arquivo de textura com a base no próprio TexFile */
@@ -621,7 +635,7 @@ void Conv_U32Entrada(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void texturas(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    Conv_TexFile(c, a, b, 0);
+    texfile(c, a, a, b, 0, 1);
 }
 
 /* §4.4, entrada 1: a folha do rosto do lutador, que a HUD desenha (HudGauge_DrawFace, src/battle/hud_b.c, pelo
