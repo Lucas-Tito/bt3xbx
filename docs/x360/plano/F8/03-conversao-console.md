@@ -1441,3 +1441,57 @@ O aceite integral continua pendente. Valem como rodada integral anterior
 apenas as provas da r13. As 79 recusas preliminares e os bloqueios r4/r6
 não foram resolvidos por essa correção. Nenhum texto inglês mudou,
 sem XDK, console ou FTP.
+
+
+## Dublagens: r15 julgada, índices reutilizados e r16 (6/11/2026)
+
+A r15 terminou às 08:46:32 -03:00, commit `bf82daea`, resultado 0,
+árvore limpa e 37 etapas aprovadas. O julgamento conferiu os códigos,
+logs, carimbos e arquivos, recusando uma tabela com conjuntos adulterado
+para saída 1. As cinco builds foram preservadas em r15/builds.
+
+| Prova oficial r15 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp, só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 223 saídas iguais por byte, 108 Latino e 115 BR; cópias adulteradas recusadas |
+| Câmeras e conjuntos | BR 02242 inteiro preservado; BR 01782 com dois controles USA, oito pares de leitores reais iguais, guardas x86/PPC e negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save, 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save, 11/11 imagens |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+| Censo final | Latino 3.346/20; BR 3.307/59, aceitas/recusadas |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+Nesta retomada, Latino 01765/01769 passaram nativamente após respeitar o
+índice reutilizado dos lábios, sem ordenar a origem. O teste atualizado
+falhou com o conversor anterior. Os 44 arquivos da prova de slots,
+as regressões de câmeras/fins/pacotes/índices/conjuntos e os negativos
+passaram nativamente. O censo preliminar reconferiu as extrações contra
+as ISOs: **Latino 3.348/18, BR 3.307/59**, nenhuma recusa nova. PPC da
+correção ainda pendente. Ver [formato](../../formatos/personagem.md#23-índice-de-lábio-que-volta-a-uma-faixa-anterior-6112026-r16).
+
+Em 20 arquivos ainda recusados, a x86 crua com guarda caiu dentro de
+BtlObj_SetSubState lendo count de cabeçalhos ausentes. Latino:
+01514/01518/01695/01699. BR: 01490/02013/02015/02016/02017/02018/02019/
+02020/02793/02794/02797/02798/02953/02954/02957/02958. Na Latino 01514,
+a entrada 252 aponta a 0xBB340 num arquivo de 0xBB32E bytes. Na BR 01490,
+a 251 aponta a 0xA8EB0 em 0xA8EA4 bytes. Os dois pares são ativos.
+
+Os controles USA 01473, Latino 01765/01769 e BR 01483 terminaram
+normalmente. O julgador recusou cópias com sinal, campo e índice alterados.
+São falhas do uso dirigido desses recursos crus; não se demonstrou que
+uma luta os peça automaticamente. Todas ficam na segunda língua de
+BtlObj_BindTables. Não excluir essa língua, completar bytes ou considerar
+os 57 casos restantes como corrupção. Logs e tabela em
+`~/convmods/dublagens-labios-crus/` e prova repetida em r16/labios-crus-nativo.
+
+A r16 preparada repete a conferência no commit final: **38 etapas**,
+acrescentando diagnóstico PPC dos cabeçalhos ausentes, 44 slots,
+**225 saídas previstas** (110 Latino/115 BR), USA integral, instaladores,
+roteiros e save. No diagnóstico PPC somente tabela e campos dos lábios
+presentes recebem troca de bytes; não é um modelo convertido nem uma
+exceção do conversor. Ainda não há conversão integral positiva de
+qualquer dublagem, jogo lendo sua ISO inteira instalada ou Latino real
+única/partes pelo iso360.c. Bloqueios r4/r6 preservados, sem repetir sem
+correção. Nenhum texto inglês mudou. Sem XDK, console ou FTP.

@@ -17,17 +17,17 @@ latino	pzs3us1/01494.bin	lábio: byte 0xAF110 não reconhecido (não é enchimen
 latino	pzs3us1/01498.bin	lábio: byte 0xB1BD2 não reconhecido (não é enchimento) [entrada 53]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01504.bin	lábio: byte 0xAF990 não reconhecido (não é enchimento) [entrada 53]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01508.bin	lábio: byte 0xBA6D0 não reconhecido (não é enchimento) [entrada 53]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
-latino	pzs3us1/01514.bin	Conv_Tabela: entrada 252 em 0xBB340 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-latino	pzs3us1/01518.bin	Conv_Tabela: entrada 252 em 0xBE5C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+latino	pzs3us1/01514.bin	Conv_Tabela: entrada 252 em 0xBB340 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+latino	pzs3us1/01518.bin	Conv_Tabela: entrada 252 em 0xBE5C0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 latino	pzs3us1/01573.bin	cauda depois da tabela: byte 0xA6FC0 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01576.bin	lábio em 0xA59C0: 35 chaves [entrada 53]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01636.bin	cauda depois da tabela: byte 0xBA780 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01640.bin	cauda depois da tabela: byte 0xBA780 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01680.bin	Conv_Tabela: entrada 253 em 0x9DA40 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
-latino	pzs3us1/01695.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
-latino	pzs3us1/01699.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
-latino	pzs3us1/01765.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo
-latino	pzs3us1/01769.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo
+latino	pzs3us1/01695.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
+latino	pzs3us1/01699.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
+latino	pzs3us1/01765.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	convertido nativamente; índices reutilizados conferidos por leitores reais, área inteira e negativos; PPC r16 pendente	convertido
+latino	pzs3us1/01769.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	convertido nativamente; índices reutilizados conferidos por leitores reais, área inteira e negativos; PPC r16 pendente	convertido
 latino	pzs3us1/01794.bin	cauda depois da tabela: byte 0xA8280 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01798.bin	cauda depois da tabela: byte 0xA8280 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 latino	pzs3us1/01815.bin	cauda depois da tabela: byte 0xB3800 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
@@ -123,7 +123,7 @@ br-beta2	pzs3us1/01486.bin	cauda depois da tabela: byte 0xA8F32 não reconhecido
 br-beta2	pzs3us1/01487.bin	cauda depois da tabela: byte 0xB5D72 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/01488.bin	cauda depois da tabela: byte 0xB26B2 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/01489.bin	cauda depois da tabela: byte 0xC8422 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
-br-beta2	pzs3us1/01490.bin	Conv_Tabela: entrada 251 em 0xA8EB0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/01490.bin	Conv_Tabela: entrada 251 em 0xA8EB0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/01603.bin	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]
 br-beta2	pzs3us1/01607.bin	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]
 br-beta2	pzs3us1/01613.bin	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]
@@ -148,14 +148,14 @@ br-beta2	pzs3us1/01780.bin	animação: byte 0x9D6D0 não reconhecido (não é en
 br-beta2	pzs3us1/01782.bin	cauda depois da tabela: byte 0xBD1C0 não reconhecido (não é enchimento)	convertido no censo nativo r14; emissores vazios, chaves finais e câmera na cauda conferidos na x86; PPC r14 pendente	convertido
 br-beta2	pzs3us1/02002.bin	Conv_Tabela: entrada 9 em 0x35340 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x35340 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02004.bin	lábio em 0xA3B40: 3328 chaves [entrada 53]	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA3C80: 3328 chaves fora da área de lábios [entrada 57]
-br-beta2	pzs3us1/02013.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02013.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02014.bin	costura em +0x52D80, mas os registros terminam em +0x52D60 [entrada 3]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x9EC1F não reconhecido (não é enchimento) [entrada 13]
-br-beta2	pzs3us1/02015.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02016.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02017.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02018.bin	Conv_Tabela: entrada 252 em 0xB80A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02019.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02020.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02015.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02016.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02017.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02018.bin	Conv_Tabela: entrada 252 em 0xB80A0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02019.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02020.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02022.bin	Conv_Tabela: entrada 9 em 0x370C0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x370C0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02023.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
 br-beta2	pzs3us1/02024.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
@@ -219,16 +219,16 @@ br-beta2	pzs3us1/02682.bin	cauda depois da tabela: byte 0xA67E0 não reconhecido
 br-beta2	pzs3us1/02756.bin	lábio: byte 0x98F90 não reconhecido (não é enchimento) [entrada 252]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/02760.bin	lábio: byte 0x98F90 não reconhecido (não é enchimento) [entrada 252]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/02762.bin	pacote de imagem em 0x835A0: DIRECT não cobre o pacote [sub 2] [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote de imagem em 0x835A0: DIRECT não cobre o pacote [sub 2] [entrada 6]
-br-beta2	pzs3us1/02793.bin	Conv_Tabela: entrada 239 em 0xAFD20 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02794.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02797.bin	Conv_Tabela: entrada 239 em 0xBB680 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02798.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02793.bin	Conv_Tabela: entrada 239 em 0xAFD20 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02794.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02797.bin	Conv_Tabela: entrada 239 em 0xBB680 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02798.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02906.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/02910.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
-br-beta2	pzs3us1/02953.bin	Conv_Tabela: entrada 252 em 0xA4500 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02954.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02957.bin	Conv_Tabela: entrada 250 em 0xAFE50 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
-br-beta2	pzs3us1/02958.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02953.bin	Conv_Tabela: entrada 252 em 0xA4500 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02954.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02957.bin	Conv_Tabela: entrada 250 em 0xAFE50 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02958.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado; x86 crua com guarda cai no leitor real ao ler count fora da origem; alcance automático e PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02964.bin	cauda depois da tabela: byte 0x7DB44 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/02968.bin	cauda depois da tabela: byte 0x7DB44 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/03002.bin	Conv_Tabela: entrada 5 em 0x1000 fora de ordem ou do arquivo [sub 8] [entrada 6]	convertido no censo r13; três pares, gerenciadores, avaliação/guarda x86/PPC e negativos conferidos	convertido

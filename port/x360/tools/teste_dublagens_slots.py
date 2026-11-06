@@ -18,7 +18,10 @@ def tabela(b):
     n, = struct.unpack_from('<I', b)
     exigir(n in (6, 252) and len(b) >= (n+2)*4, 'tabela curta ou contagem')
     t = struct.unpack_from('<'+'I'*(n+2), b)
-    exigir((n+2)*4 <= t[1] and list(t[1:]) == sorted(t[1:]) and t[-1] <= len(b), 'índices inválidos')
+    anteriores = t[1:54] if n == 252 else t[1:]
+    exigir((n+2)*4 <= t[1] and list(anteriores) == sorted(anteriores) and t[-1] <= len(b), 'índices inválidos')
+    if n == 252:
+        exigir(all(t[53] <= a <= t[-1] for a in t[54:253]), 'lábio fora da área')
     return t
 
 
@@ -102,8 +105,11 @@ def main():
     comandos = [('x86', ['gcc', '-m32'])]
     if args.ppc:
         comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
+    (p/'malloc_sonda.h').write_text('#undef malloc\n')
     for alvo, cc in comandos:
         comum = [*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffunction-sections', '-fdata-sections',
+                 '-fno-strict-aliasing', '-include', str(RAIZ/'port/include/port_compat.h'),
+                 '-include', str(p/'malloc_sonda.h'),
                  '-I', str(RAIZ/'include'), '-Wl,--gc-sections']
         subprocess.run([*comum, '-o', str(p/('indices-'+alvo)),
                         str(RAIZ/'port/x360/headless/teste_tabelas_slot.c'),
@@ -119,7 +125,8 @@ def main():
     amostras = [('usa', args.dados_usa, [1473, 1482]),
                 ('latino', args.dados_latino, [1474, 1494, 1504, 1508, 1573, 1576, 1636, 1640,
                                              1794, 1798, 1815, 1819, 1825, 1829, 1885, 1889,
-                                             1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749]),
+                                             1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749,
+                                             1765, 1769]),
                 ('br-beta2', args.dados_br, [1483, 1484, 1485, 1486, 1487, 1488, 1489, 2115, 2119, 2964, 2968, 2153])]
     arredondados = {'latino': {1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749},
                    'br-beta2': {2153}, 'usa': set()}
@@ -138,10 +145,19 @@ def main():
             normal = bytearray(b[:t[-1]])
             if t[0] == 252:
                 normal[t[53]:] = bytes(t[-1]-t[53])
+                if iso == 'latino' and i in (1765, 1769):
+                    # Só a cópia usada como referência dos outros recursos tem
+                    # índices normalizados. A origem continua intacta.
+                    for k in range(53, 253):
+                        struct.pack_into('<I', normal, k*4, t[53])
             (dados/nome).write_bytes(normal)
             subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(dados), nome],
                            check=True, stdout=subprocess.DEVNULL)
-            referencia = (ref/nome).read_bytes()
+            referencia = bytearray((ref/nome).read_bytes())
+            if iso == 'latino' and i in (1765, 1769):
+                # A tabela original é conferida independentemente da referência.
+                for k in range(t[1]//4):
+                    referencia[k*4:k*4+4] = b[k*4:k*4+4][::-1]
             saida = converter(b, nome)
             exigir(converter(b, nome, bits=True) == saida, 'mapa de bits divergiu')
             comparar(b, saida, referencia)
@@ -163,7 +179,10 @@ def main():
                                        check=True, capture_output=True).stdout
                     exigir(x == y, f'{iso}/{i}: leitor real {leitor} divergiu')
                 (p/f'{iso}-{i}-{leitor}.txt').write_bytes(x)
-            for pos in [4, t[-1]]+([t[53], t[53]+8] if t[0] == 252 and t[53] < t[-1] else []):
+            posicoes = [4, t[-1]]+([t[53], t[53]+8] if t[0] == 252 and t[53] < t[-1] else [])
+            if iso == 'latino' and i in (1765, 1769):
+                posicoes += [226*4, t[226]+8, t[226]+16]
+            for pos in posicoes:
                 if pos == len(saida):
                     continue
                 ruim = bytearray(saida); ruim[pos] ^= 1
@@ -195,7 +214,12 @@ def main():
     for i in [2433, 2434, 2437, 2438]:
         converter((args.dados_latino/f'pzs3us1/{i:05d}.bin').read_bytes(),
                   f'pzs3us1/{i:05d}.bin', motivo='chaves fora da área')
-    print(f'Slots: {total} arquivos, 27 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
+    b = (args.dados_latino/'pzs3us1/01765.bin').read_bytes()
+    t = tabela(b)
+    for valor in (t[53]-4, len(b)+4):
+        ruim = bytearray(b); struct.pack_into('<I', ruim, 226*4, valor)
+        converter(ruim, 'pzs3us1/01765.bin', motivo='fora de ordem ou do arquivo')
+    print(f'Slots: {total} arquivos, 29 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

@@ -3725,3 +3725,27 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   escolhido. Os testes antigos de câmeras, índices e pacotes precisam
   continuar passando junto da sonda nova. A r14 não executou as etapas
   posteriores à falha; as provas integrais anteriores continuam sendo r13.
+
+
+### Dublagens: retorno de índice e cabeçalhos ausentes (6/11/2026, r16)
+
+- Latino 01765/01769 não têm a tabela quebrada só porque o índice 226
+  volta ao 222. BObjFile_GetEntry só compara o par para reconhecer NULL,
+  e os campos lidos cabem. Exigir ordem nos recursos anteriores e limites
+  físicos em todos os lábios; preservar os índices e trocar a união dos
+  campos uma vez. Não aplicar isso às tabelas que delimitam pelo próximo
+  índice. A prova atualizada falhou antes da correção e passou depois em
+  44 arquivos, com referências anteriores e cópias adulteradas.
+- Uma recusa do conversor e uma queda da sonda ao imprimir chaves não
+  demonstram uma queda no leitor do jogo. Exigir o SIGSEGV dentro da
+  função real e conferir entrada, ponteiro e tamanho. Nas primeiras
+  recusas, Latino 01514 e BR 01490, BtlObj_SetSubState cai lendo count
+  em +8 além do arquivo. O mesmo foi demonstrado em 20 arquivos, usando
+  os tipos de port_compat.h e o redirecionamento de malloc desfeito só
+  na sonda. Os outros 15 ensaios exploratórios não provam esse resultado.
+- Essas entradas pertencem à segunda língua, escolhida pela máscara 1 de
+  gSaveData->flags em BtlObj_BindTables. A sonda força o uso do recurso:
+  não demonstra que um diálogo comum pede aquele índice, nem permite
+  dispensar a língua, completar zeros ou usar a reserva de heap. Uma
+  visão com troca só dos campos presentes serve ao diagnóstico PPC e
+  não constitui conversão integral ou aprovação da ISO.

@@ -119,6 +119,34 @@ limite alinhado e exige SIGSEGV da função real. Comparadores também
 recusam sentinela, chave e byte opaco alterados. Prova nativa preliminar
 em `dublagens-r11/fins-nativo4.log`; PPC e regressões na r11 armada.
 
+### 2.3 Índice de lábio que volta a uma faixa anterior (6/11/2026, r16)
+
+A sequência crescente é uma observação da USA, não uma exigência do
+leitor de lábios. Latino 01765 e 01769 têm a entrada 226 em 0xAB300,
+depois da 225 em 0xAB3C0, reutilizando a faixa da 222. Os dois índices
+são distintos do seguinte, portanto `BObjFile_GetEntry` devolve ponteiros
+ativos. `BtlObj_SetSubState` lê count e a última chave; nenhum desses
+leitores subtrai o índice seguinte para delimitar o lábio.
+
+No modelo completo de 252 entradas, a conversão conserva todos os índices
+e exige ordem até a entrada 53. Daí até a 252, cada início precisa ficar
+entre o começo da área de lábios e o sentinela. A validação individual
+continua limitada aos bytes presentes, inclusive quando o sentinela
+inclui enchimento ausente. Contagens cruas e união dos campos u16 seguem
+a regra de 6.6, sem trocar duas vezes a faixa compartilhada. A tabela
+geral, o file[2] e os pacotes internos continuam estritos.
+
+`teste_dublagens_slots.py` passou nativamente em 44 arquivos. Confere
+índices, recursos anteriores, área inteira de lábios, cauda e mapas de
+bytes/bits; compara ponteiros e todas as chaves nos leitores reais. Para
+as duas novas entradas, somente a cópia que fornece a referência dos
+outros recursos tem índices normalizados. A tabela original tem seus
+bytes conferidos separadamente. Índice, count e chave compartilhada
+adulterados foram acusados; inícios fora da área continuam recusados.
+O teste atualizado foi visto falhando com o conversor anterior em 01765.
+PPC e a prova integral ficam para a r16.
+
+
 ## 3. Tabela de entradas
 
 "Objeto" é o campo do objeto onde `BtlObj_BindTables` guarda o ponteiro (`obj + 0x18 + campo de

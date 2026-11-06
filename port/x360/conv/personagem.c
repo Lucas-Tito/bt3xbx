@@ -54,7 +54,7 @@ conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent
    índices, sem incluir os bytes AFS após o sentinela em nenhuma entrada.
    As tabelas internas continuam estritas: seus consumidores são diferentes. */
 static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
-    conv_u32 n = Conv_Ler32(c, base), fim;
+    conv_u32 n = Conv_Ler32(c, base), fim, i;
     if (c->erro || n == 0 || n > max || tam < (n + 2) * 4) {
         Conv_Erro(c, "slot: tabela curta ou contagem inválida");
         return 0;
@@ -67,7 +67,26 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
         Conv_Erro(c, "slot: fim fora do arquivo");
         return 0;
     }
-    n = Conv_Tabela(c, base, fim, ent, max);
+    if (max == 0xFC && n == 0xFC) {
+        /* Os lábios são escolhidos por BObjFile_GetEntry, que só compara
+           o par de índices para reconhecer NULL. Um índice pode voltar
+           a uma faixa já usada. Só os recursos anteriores precisam ficar
+           em ordem; todos os lábios continuam dentro da própria área. */
+        for (i = 1; i <= n + 1 && !c->erro; i++) {
+            ent[i] = Conv_Ler32(c, base + i * 4);
+            if (ent[i] > fim || (i <= 53 && i > 1 && ent[i] < ent[i - 1]) ||
+                (i > 53 && ent[i] < ent[53])) {
+                Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo",
+                          (unsigned long)i, (unsigned long)ent[i]);
+            }
+        }
+        if (!c->erro && ent[1] < (n + 2) * 4) {
+            Conv_Erro(c, "Conv_Tabela: entrada 1 em 0x%lX, dentro da tabela", (unsigned long)ent[1]);
+        }
+        if (!c->erro) Conv_U32s(c, base, ent[1] / 4);
+    } else {
+        n = Conv_Tabela(c, base, fim, ent, max);
+    }
     if (!c->erro && ent[n] > tam) {
         Conv_Erro(c, "slot: início fora do arquivo");
     }
@@ -465,7 +484,7 @@ static void labios_modelo(ConvCtx *c, conv_ofs base, conv_ofs tam, const conv_u3
     for (i = 53; i <= 252 && !c->erro; i++) {
         conv_ofs a = base + (ent[i] & ~3u);
         if (ent[i] == ent[i + 1]) continue;
-        if (fim - a < 16) {
+        if (a > fim || fim - a < 16) {
             Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
             break;
         }
