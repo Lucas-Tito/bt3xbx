@@ -3664,3 +3664,34 @@ formas e larguras proibidas permanecem os mesmos. O relatório real do
 combate passou; cópias com rótulo ausente, capacidade, largura e forma
 erradas reprovaram. Ponteiro, limite e tamanho vivos adulterados também
 foram recusados, com restauração aprovada. Não se provou ganho de desempenho.
+
+### BT4 extraído em setores: sonda não é formato BT3 por semelhança (F9, etapa 2)
+
+extract_bt4.py guarda setores completos. Nos seis primeiros arquivos
+sondados, Conv_Tabela recusava o tamanho lógico menor que o arquivo. A
+sonda bt4_sonda_formatos.py valida contagem, ordem, fim no último setor e
+cauda inteiramente zero; entrega só o corpo ao conversor e repõe os mesmos
+bytes zero depois, conservando o tamanho lido pelo jogo. A receita é
+explícita e recusas não entram em convertidos.txt. Nenhum volume pzs4 foi
+adicionado à escolha automática do conversor ou ao leitor de ISO do 360.
+
+O comum 00001 do BT4 tem 250 registros de quatro u32 na seção 12, lidos por
+BtlParam_GetFlags, em vez da câmera comum BT3. bt4_comum1 exige exatamente
+250 registros e respeita as faixas de lábio vazias, que BtlObj_BindCommonTables
+trata como NULL. Os bancos 00329 e 00330 começam em 0x20; outros mantêm
+0x40. bt4_som só admite esses dois valores; vagInfoChunkAddr e maxNumber
+continuam nativos e as amostras ADPCM ficam intactas. Os formatos BT3
+conservam os requisitos anteriores. Oito arquivos BT3 produziram os mesmos
+bytes com as ferramentas anterior e nova.
+
+Oito recursos BT4 passaram com 36 negativos e restauração, incluindo cauda
+não nula, tabela dentro do cabeçalho, setor truncado, contagem de flags,
+Vagi e início de amostras inválidos. O conversor C BT3 recusou o comum e
+os bancos BT4 incompatíveis. Na receita de equipes, 17 recursos passaram;
+oito foram recusados: quatro modelos com 52 entradas, contra 252 do BT3,
+e quatro pacotes de efeitos com sete, contra seis. Não executar esses
+arquivos crus na PPC só porque os primeiros bancos agora têm conversor.
+PortGame_Metadata ainda abre arquivos diretamente com fopen e os entrega
+a leitores nativos; a coleta de Port_FileReadAt não os inventaria. Conferir
+esses caminhos antes de alegar combate BT4 na PPC. A etapa 4 continua com
+o empacotamento e a leitura dos quatro volumes no console.

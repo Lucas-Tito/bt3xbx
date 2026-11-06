@@ -241,3 +241,20 @@ arquiteturas. Não concede exceção pelo tamanho apenas; não muda formas,
 tetos ou larguras proibidas. O relatório real passou e as cópias com
 contexto, capacidade, forma ou largura erradas foram recusadas. A rodada
 oficial do commit final continua pendente.
+
+## Primeiros formatos BT4 sondados sem executar dados crus na PPC
+
+A extração preserva enchimento de setor. A sonda agora o valida e restaura,
+com receita explícita, sem seleção automática por nome ou suporte de ISO
+no 360. bt4_comum1 tipa a seção 12 como quatro u32 por personagem, conforme
+BtlParam_GetFlags. bt4_som admite os inícios 0x20 e 0x40 presentes no mod.
+Oito recursos passaram e 36 estragos em cópias foram recusados; os oito
+recursos BT3 correspondentes mantiveram saída idêntica à ferramenta anterior.
+
+A receita da equipe de quatro humanos converteu 17 arquivos e recusou oito:
+modelos com 52 entradas e pacotes de efeitos com sete. Isso ainda não é
+prova de BT4/PPC. Também faltam as leituras diretas de PortGame_Metadata,
+fora da coleta de Port_FileReadAt. Não executar luta sobre a conversão
+parcial. A próxima rodada deve primeiro sondar o boot BT4, com os formatos
+que de fato passarem, e registrar a próxima guarda. O empacotamento e o
+leitor BT4 de console continuam reservados à etapa 4.

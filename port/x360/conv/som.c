@@ -8,11 +8,11 @@
 /* §1: banco de som. Saída A da §1.8: só os números que o jogo lê em ordem nativa (a tabela do cabeçalho,
    Head.vagInfoChunkAddr e Vagi.maxNumber); o resto (amostras ADPCM e as tabelas da Sony, que o tocador do port lê
    byte a byte com le32/le16) fica como está. */
-void Conv_BancoSom(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void banco_som(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 inicio) {
     conv_u32 ent[8], n, vagi, max;
     conv_ofs hd, sq;
     n = Conv_Tabela(c, base, tam, ent, 3);
-    if (c->erro || n != 3 || ent[1] != 0x40) {
+    if (c->erro || n != 3 || (ent[1] != inicio && !(inicio == 0 && (ent[1] == 0x20 || ent[1] == 0x40)))) {
         Conv_Erro(c, "banco de som: tabela de %lu entradas, amostras em 0x%lX", (unsigned long)n, (unsigned long)ent[1]);
         return;
     }
@@ -35,6 +35,9 @@ void Conv_BancoSom(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     Conv_RestoBytes(c, base, base + tam);
 }
+
+void Conv_BancoSom(ConvCtx *c, conv_ofs base, conv_ofs tam) { banco_som(c, base, tam, 0x40); }
+void Conv_BancoSomBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) { banco_som(c, base, tam, 0); }
 
 /* §2.2: folha da tela de carregamento no disco: um contêiner BPE inteiro; só o cabeçalho é número */
 void Conv_FolhaBpe(ConvCtx *c, conv_ofs base, conv_ofs tam) {

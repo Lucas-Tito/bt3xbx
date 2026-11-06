@@ -104,7 +104,7 @@ static void golpes_acao(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "golpes por ação");
 }
 
-static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, 0xFF);
     if (!c->erro && n != 213) {
@@ -122,9 +122,21 @@ static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_BytesEntrada(c, ENT(9));
     vazia(c, ent, 10);
     vazia(c, ent, 11);
-    Conv_Camera(c, ENT(12));
+    if (bt4) {
+        /* BtlParam_GetFlags: quatro u32 por personagem, sem câmera comum. */
+        if (ent[13] - ent[12] != 250 * 16) {
+            Conv_Erro(c, "BT4 comum1: parâmetros de 250 personagens ausentes");
+            return;
+        }
+        Conv_U32Entrada(c, ENT(12));
+    } else {
+        Conv_Camera(c, ENT(12));
+    }
     Conv_U32Entrada(c, ENT(13));
     for (i = 14; i <= 213 && !c->erro; i++) {
+        if (bt4 && ent[i] == ent[i + 1]) {
+            continue; /* BtlObj_BindCommonTables deixa a faixa vazia como NULL. */
+        }
         Conv_Labio(c, ENT(i));
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
@@ -322,7 +334,7 @@ static void hud(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 void Conv_Comum(ConvCtx *c, conv_ofs base, conv_ofs tam, int qual) {
     switch (qual) {
-    case 1: comum1(c, base, tam); break;
+    case 1: comum1(c, base, tam, 0); break;
     case 2: comum2(c, base, tam); break;
     case 3: comum3(c, base, tam); break;
     case 4: comum4(c, base, tam); break;
@@ -331,6 +343,7 @@ void Conv_Comum(ConvCtx *c, conv_ofs base, conv_ofs tam, int qual) {
 }
 
 void Conv_Comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 1); }
+void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam) { comum1(c, base, tam, 1); }
 void Conv_Comum2(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 2); }
 void Conv_Comum3(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 3); }
 void Conv_Comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 4); }

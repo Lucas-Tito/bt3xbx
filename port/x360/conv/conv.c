@@ -180,6 +180,8 @@ void Conv_Zeros(ConvCtx *c, conv_ofs ini, conv_ofs fim, const char *oque) {
 /* ------------------------------------------------------------------ registro */
 
 /* os formatos (um arquivo .c cada) */
+void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_BancoSomBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -255,11 +257,13 @@ static const Formato sFormatos[] = {
     {"personagem_efeitos", Conv_PersonagemEfeitos}, /* file[2]: pacote de efeitos */
     {"animacao", Conv_BobjAnim},               /* uma animação descomprimida (Conv_Animacao, em tempo de jogo) */
     {"comum1", Conv_Comum1},                   /* comuns.md: 00001, tabelas da luta e IA */
+    {"bt4_comum1", Conv_Comum1BT4},            /* B14 Rev2: flags por personagem na seção 12 */
     {"comum2", Conv_Comum2},                   /* 00002, efeitos comuns */
     {"comum3", Conv_Comum3},                   /* 00003, personagens e itens */
     {"comum4", Conv_Comum4},                   /* 00004, fontes, ícones, avisos do controle */
     {"hud", Conv_Hud},                         /* 00005 e 00006, HUD e menu de pausa por idioma */
     {"som", Conv_BancoSom},                    /* som-e-sprites.md 1: banco de som */
+    {"bt4_som", Conv_BancoSomBT4},             /* B14 Rev2: amostras a partir de 0x20 */
     {"folha_bpe", Conv_FolhaBpe},              /* 2: folha da tela de carregamento (só o cabeçalho BPE) */
     {"folha", Conv_Folha},                     /* 2.3: a folha descomprimida (em tempo de jogo) */
     {"rosto", Conv_Rosto},                     /* 3: rosto de membro */
