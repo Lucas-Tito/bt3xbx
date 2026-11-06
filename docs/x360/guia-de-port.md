@@ -3638,3 +3638,24 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   mas falta o cabeçalho: exigir essa causa, sem pedir a mensagem de início
   fora dos bytes. As execuções com expectativa incorreta param e não
   substituem a rodada inteira corrigida.
+
+### Dublagens: tabela compacta dos efeitos e bits indiretos (6/11/2026, r12)
+
+- O N=11 dos efeitos do personagem não obriga a existir um sentinela.
+  Há tabelas de 0x30 com os índices 10/11 zerados e a palavra seguinte já
+  pertencendo ao bloco de bits. Os leitores MPACK só usam o início pedido.
+  Não generalizar para BObjFile_GetEntry, que compara dois índices.
+- Seguir a leitura inteira dos bits: TestCharPackBit consulta a entrada 1
+  duas vezes. A segunda usa o deslocamento em +4 do bloco. Exigir zero
+  nessa variante antes de usar a palavra inicial como máscara. A prova
+  inclui o deslocamento adulterado, além dos três bits dos recursos
+  ausentes e das quatro combinações de tipos de rajada em EftChar_Init.
+- Dezesseis candidatos tinham a tabela externa dessa variante, mas só
+  sete converteram inteiros. O primeiro ensaio parou na Latino 02132,
+  cujo conjunto de emissores tem outra tabela recusada. A execução nativa
+  completa é pacotes-nativo3.log; os nove candidatos restantes precisam
+  continuar recusados. Uma troca de diagnóstico não resolve o arquivo.
+- Uma referência com tabela canônica só confere os recursos anteriores.
+  Interpretar independentemente os índices originais, bits e caudas, sem
+  atribuir independência aos demais formatos. Os gerenciadores registrados
+  pela sonda não são partículas executadas nem cobertura de todas as técnicas.

@@ -1244,3 +1244,50 @@ com conversor em cada uma. Duas e dez recusas resolvidas, nenhuma nova.
 As **93 restantes** não são corrupção demonstrada. Primeiras recusas:
 Latino 01514 e BR 01490, agora com diagnóstico de início fora dos bytes
 presentes. O TSV preserva os motivos iniciais e registra os atuais.
+
+## Dublagens: r11 julgada e tabelas compactas dos efeitos (6/11/2026)
+
+A r11 terminou às 00:50:58 -03:00, commit `c3227bc2`, árvore limpa,
+resultado 0. As **34 etapas** de `~/convmods/dublagens-r11/tabela.tsv`
+passaram. O julgamento conferiu cada código e os logs, incluindo os 14
+modelos com fins curtos na x86/PPC, a guarda da última chave e a chave
+adulterada. Uma cópia da tabela com a etapa fins alterada para saída 1
+foi recusada. Builds e mapas foram preservados antes da próxima rodada.
+
+| Prova oficial r11 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp; só diagnóstico permitido difere; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 209 saídas iguais por byte, 102 Latino e 107 BR, com negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save, 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save, 11/11 imagens |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+| Censo final | Latino 3.340/26, BR 3.299/67, aceitas/recusadas |
+| Instaladores | PC recusa Latino 01514 e BR 01490; adaptador PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+R11 não aprova as dublagens inteiras. Os roteiros convertem os arquivos
+lidos, sem ISO integral instalada. Continuam os bloqueios r4/r6 e não
+se demonstrou corrupção nas recusas restantes.
+
+Nesta retomada, sete arquivos passaram após seguir a tabela compacta da
+entrada 6 dos efeitos: Latino 02012/02022/02212/02242/02532/02922 e BR
+02142. A regra exige os oito recursos presentes em ordem, bits 7..9
+desligados e bloco de bits apontando para si. Conserva índices e caudas,
+sem estender recursos internos. O [formato](../../formatos/personagem.md#variante-compacta-das-dublagens-6112026-r12)
+registra os consumidores e o limite da exceção.
+
+O ensaio nativo completo passou em nove arquivos, com dois controles USA,
+mapas de bytes/bits, índices/bits/caudas independentes e recursos anteriores
+conferidos à referência r11 normalizada. A sonda exerceu os leitores reais
+e a seleção dos gerenciadores em quatro combinações de rajada. Índices,
+bits, recursos e caudas adulterados foram acusados. Nove candidatos
+continuam recusados por outra tabela interna, conferida no ensaio.
+
+Censo preliminar r12: **Latino 3.346/20; BR 3.300/66**, aceitas/recusadas
+de 3.366. São sete recusas resolvidas, sem novas; as **86 restantes**
+continuam em investigação. Primeiras recusas permanecem 01514 e 01490.
+A r12 repete os critérios no commit final, acrescentando os leitores PPC
+dos pacotes e sete saídas completas, 216 no total. Ainda faltam conversões
+integrais positivas, igualdade positiva PC/console e Latino única/partes
+reais pelo iso360.c. Sem XDK, console ou FTP.

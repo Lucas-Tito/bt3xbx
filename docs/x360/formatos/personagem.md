@@ -1230,6 +1230,48 @@ diz que alguém a lê (23 casos), e o formato encontrado é o que a tabela diz e
 
 ### 7.5 F2.3 Pacote do personagem (entrada 6)
 
+#### Variante compacta das dublagens (6/11/2026, r12)
+
+Alguns pacotes mantêm N=11, mas a primeira entrada começa em 0x30:
+há onze inícios, sem sentinela. Os índices 1..9 delimitam os primeiros
+oito recursos; 10 e 11 são zero. Não interpretar os bits da entrada 1
+como um décimo segundo deslocamento. `BtlScene_GetCharPackEntry` e
+`BtlScene_GetPackEntry` consultam somente o início solicitado, com
+arredondamento para quatro bytes.
+
+As entradas 9 e 11 são pedidas pelos gerenciadores de CharaFx e absorção.
+`EftChar_Init` só os cria com os bits 7 e 9 ligados, respectivamente;
+as substituições de rajadas só atingem os tipos 1..3. Não há consumidor
+da entrada 10. A variante aceita exige os bits 7..9 desligados e o
+deslocamento em +4 do bloco de bits igual a zero: `TestCharPackBit`
+faz uma segunda consulta de pacote antes de testar os bits. O valor
+0x77 observado sozinho não permite ignorar essa consulta indireta.
+
+O conversor exige os oito recursos em ordem e dentro dos bytes presentes,
+conserva todos os índices originais e converte cada recurso pelo formato
+anterior. A mesma regra atende a tabela de 0x40 quando 9..12 são iguais
+ao fim. Bytes posteriores a esse fim são preservados, sem ampliar os
+limites dos recursos internos. Com outros bits, deslocamentos ou formas,
+continua a validação estrita anterior. Não vale para o file[0], para a
+tabela externa do file[2] nem para suas outras tabelas internas.
+
+`teste_dublagens_pacotes.py` passou nativamente em nove arquivos:
+Latino 02012/02022/02212/02242/02532/02922, BR 02142 e dois controles USA.
+Sete recusas antigas resolvidas. A sonda liga os leitores de índices e
+bits de `btl_scene.c` e `EftChar_Init`/`EftChar_CreateKind` de `eft_q.c`.
+Exerce as quatro combinações de tipos de rajada e compara os gerenciadores
+com uma interpretação independente. As funções de criação da árvore só
+registram as classes; não executam partículas ou uma luta.
+
+A tabela, os bits e a cauda têm comparação independente. Os recursos
+anteriores são comparados à ferramenta r11 sobre uma cópia privada com
+tabela canônica e sem cauda, nunca usada como prova da origem intacta.
+Mapas de bytes e bits coincidem, com cobertura integral. Índice, bit,
+recurso e cauda adulterados foram acusados. Duas caudas artificiais não
+nulas, compacta e canônica, foram conservadas. Nove outros candidatos
+continuam recusados por tabelas internas, sem classificação de corrupção.
+A prova PPC dos novos leitores fica na r12.
+
 Pacote F2.1 com N = 11 (idêntico em estrutura nos dois arquivos, exceto a 8):
 
 | Sub | Uso | Formato | Quem lê | Demo |

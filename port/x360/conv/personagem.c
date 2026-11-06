@@ -998,9 +998,39 @@ static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §7.5: pacote do personagem (entrada 6 do topo) */
+static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent) {
+    conv_u32 n = Conv_Ler32(c, a), ini = Conv_Ler32(c, a + 4), i, bits;
+    /* GetCharPackEntry/GetPackEntry usam somente o início. Em alguns mods,
+       9..11 estão desativadas pelos bits do próprio pacote e não há sentinela.
+       Aceitar só essa variante delimitada: oito recursos em ordem, índices
+       restantes zerados ou iguais ao fim, bits 7..9 desligados. O bloco
+       de bits precisa apontar para si mesmo, como TestCharPackBit o lê. */
+    if (!c->erro && n == 11 && (ini == 0x30 || ini == 0x40) && b - a >= ini) {
+        for (i = 1; i <= 11; i++) ent[i] = Conv_Ler32(c, a + i * 4);
+        if (!c->erro && ent[1] + 8 <= ent[2] && ent[2] <= b - a) {
+            bits = Conv_Ler32(c, a + ent[1]);
+            if (Conv_Ler32(c, a + ent[1] + 4) == 0 && !(bits & 0x380) && ent[9] <= b - a &&
+                ((ent[10] == 0 && ent[11] == 0 && ini == 0x30) ||
+                 (ent[10] == ent[9] && ent[11] == ent[9] && ini == 0x40 &&
+                  Conv_Ler32(c, a + 48) == ent[9]))) {
+                for (i = 2; i <= 9; i++) {
+                    if (ent[i] < ent[i - 1]) {
+                        Conv_Erro(c, "efeitos do personagem: início fora de ordem");
+                        return 0;
+                    }
+                }
+                Conv_U32s(c, a, ini / 4);
+                Conv_Bytes(c, a + ent[9], b - a - ent[9]);
+                return c->erro ? 0 : 8;
+            }
+        }
+    }
+    return pacote(c, a, b, ent, 11);
+}
+
 static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 ent[16], sub[16], n, i, m, j;
-    n = pacote(c, a, b, ent, 11);
+    n = tabela_efeitos_personagem(c, a, b, ent);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs x = a + ent[i], y = a + ent[i + 1];
         if (x == y) {
