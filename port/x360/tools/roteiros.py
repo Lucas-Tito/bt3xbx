@@ -674,6 +674,11 @@ OWNER_NA_PILHA = {
 
 
 def conhecida(regiao, desl, tam, tela=None, estado=""):
+    # Tag Team: 14 bancos ampliam o gerente. Só o ponteiro iopBuf deste dono,
+    # com quatro bytes exatos, pode variar por alocação no host.
+    if (regiao == "heap:0x470" and desl == 0x428 and tam == 4 and
+            re.search(r", SndMgr de Snd_Init@snd\.c:\d+ <", estado)):
+        return "SndMgr.iopBuf: ponteiro sceSifAllocIopHeap do host, fora da memória do jogo"
     # Só esses ponteiros de 4 bytes (o owner; e o overArg com o owner ao lado, 8 bytes, nas telas com caixas de
     # texto), na tela da tabela, com o tipo e a cadeia de alocação conferidos por --donos. Nem slots/frames, nem os
     # números vizinhos, nem outro dono do mesmo tamanho recebem a explicação.

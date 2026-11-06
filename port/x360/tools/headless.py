@@ -274,7 +274,7 @@ def construir(alvo):
         o = alvo.obj / f"x360_{nome}.o"
         # (o roteiro lê o save do jogo pela estrutura dele, include/sys/save.h, com os tipos do jogo: port_compat.h)
         # (F7, etapa 2: as receitas de cartão, receitas.c, também: escrevem no save pelos setters do jogo)
-        tipos_jogo = ["-Iinclude", "-Iport/include", "-include", "port_compat.h"] if nome in ("roteiro", "receitas") else []
+        tipos_jogo = ["-Iinclude", "-Iport/include", "-include", "port_compat.h"] if nome in ("roteiro", "receitas", "memoria") else []
         # (F5, etapa 3: a medida de tempo diz no log de que commit a build saiu, o mesmo CARIMBO desta pasta)
         if nome == "passos":
             tipos_jogo = [f'-DBT3_CARIMBO="{carimbo().strip()}"']

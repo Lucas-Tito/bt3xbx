@@ -3577,3 +3577,46 @@ as builds do jogo continuam usando o perfil real. Não alegar com esse
 ensaio que o complemento ou os saves BT4 foram provados. O teste isolado
 x86 passou os casos de escrita e recuperação; PPC e fluxo completo do
 cartão continuam para a rodada oficial.
+
+
+### O testemunho da memória também precisa acompanhar as capacidades do fork (F9, etapa 2)
+
+O piloto c31c996e completou a Referência nas duas arquiteturas com nove
+imagens idênticas, mas o verificador ainda pedia BtlObjWork de 0x6b740.
+O tipo real tem 0x2a0b20 e 192 objetos. Os comentários dos headers ainda
+mostram vários deslocamentos antigos: layout_vivo.py extrai tamanho,
+campos e passos dos vetores do DWARF dos dois executáveis e exige igualdade.
+A lista viva continua validando faixa, alinhamento, anterior, cauda e
+contagem. O teste aceita o último objeto e recusa ciclos e nós fora do vetor.
+
+BtlPool tem 25 slots locais. memoria.c ainda testemunhava nove e lia a
+máscara em 0x98, embora agora esteja em 0x198. O coletor passou a usar o
+tipo real. No port nativo, Reset também libera blocos de slots sem arena:
+ambos os testemunhos devem retirar essas alocações, avançando a geração.
+O contexto confere todas as listas nativeBlocks contra os testemunhos e
+os blocos vivos do heap. O bloco contém 64 bytes de cabeçalho antes do
+endereço entregue: só next é escrito e lido; os outros 60 são alinhamento.
+A comparação tipada precisa começar nesse cabeçalho, para alcançar os dados
+vivos. Não basta tipar o ponteiro interior que o comparador não consulta.
+
+EftDiscMgr_WorkSize arredonda o tamanho real da fila para 16 bytes, hoje
+0xa60. A marcação deve compor EftODiscRes, os dois EftMesh e a cauda do
+EftDiscMgr obtida pelo campo head; não repetir a vista parcial nem fixar
+0x660. O ensaio no gdb usa a função real de composição e recusa três tamanhos
+errados. Não houve alteração de dados ou de código do jogo nesta correção.
+
+SndMgr passou a 0x470 bytes e iopBuf a 0x428. A diferença de quatro bytes é
+o ponteiro de sceSifAllocIopHeap no host. O julgador só aceita esse campo
+com o dono Snd_Init comprovado. Nas cópias do relatório real, deslocamento
+vizinho, oito bytes e dono diferente continuam reprovando com saída 1.
+O relatório íntegro e restaurado da memória final da Referência passaram.
+As memórias com pools antigos incompletos exigem nova coleta; não completar
+testemunhos antigos com linhas inventadas nem regravar referências.
+
+O mesmo piloto só coletou os arquivos da equipe de quatro jogadores para
+converter todas as equipes. A de um jogador usa também o cenário 00369,
+que ficou cru e foi corretamente recusado pela guarda. A próxima coleta
+precisa unir as leituras das três configurações. No BT4, nenhum volume
+pzs4 tem formato escolhido pela tabela BT3: a queda em SpuHeap_Alloc ao
+carregar o banco 00330 não prova defeito do alocador. Registrar e conferir
+o formato antes de executar novamente dados crus na PPC.

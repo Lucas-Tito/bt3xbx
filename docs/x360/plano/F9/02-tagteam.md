@@ -178,3 +178,36 @@ deve refazer as builds limpas, conferir objetos fora dos fontes afetados,
 executar os saves completos e repetir os pilotos corrigidos antes de
 outra rodada dos 19. Os verificadores de memória ainda exigem adaptação
 às capacidades do fork, sem dispensar o contexto vivo ou diferenças reais.
+
+
+## Pilotos c31c996e julgados e correção da coleta de memória
+
+Serviço encerrado em 06/11 às 14:51:49, saída 1 e cinco critérios reprovados.
+Oito builds e provas estáticas passaram. A x86 comum mudou somente o teste
+roteiro e o carimbo validado; .text SHA1
+46a28c879d51429fafa7d6ac30eb27301aac406f. Os saves completos passaram:
+save_mc, confere_save_mc e save_entre. A Referência completou o percurso e
+produziu nove imagens idênticas entre x86/PPC, mas reprovou na memória.
+
+As seis equipes BT3/BT4 na x86 passaram. Na PPC passaram as de dois e quatro
+humanos do BT3; a de um humano parou na guarda do cenário 00369, ausente da
+coleta de leituras de quatro humanos. As três do BT4 caíram em SpuHeap_Alloc
+após o banco 00330: os volumes pzs4 ainda não têm formatos selecionados pelo
+conversor BT3 e chegaram crus. Não há aceite BT4/PPC nem imagem de equipes.
+
+A coleta passou a usar os 25 slots e a máscara do BtlPool real, retirando
+registros no reset dos pools nativos. O contexto obtém os limites dos
+objetos pelo DWARF das duas builds e valida a lista de blocos nativos, seus
+donos e tamanhos, inclusive o cabeçalho de 64 bytes. O gerente de discos
+combina a vista de recursos com a fila real ampliada. Testes recusaram tipos
+ausentes ou incompatíveis, testemunhos incompletos, slots inválidos, listas
+cíclicas, nós deslocados e tamanhos adulterados. O bloco SndMgr só explica
+o ponteiro iopBuf no campo exato, com dono conferido; o relatório real da
+memória final da Referência foi rejulgado e passou, inclusive restauração.
+
+Nova rodada dirigida deve provar os objetos fora de memoria.c, registrar
+a .text final e executar Referência e f5_duelo com imagem, som e memória,
+além dos negativos sobre as memórias reais. Não repetir os 19 antes de
+julgar os deltas de áudio, rnd e Sim Dragon. Continuam pendentes BT4/PPC,
+seleção de equipes pelo menu, imagens e julgamento do HUD local, além dos
+itens de console e dos dados compartilhados já registrados no relatório.

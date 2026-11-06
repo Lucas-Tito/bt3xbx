@@ -128,6 +128,23 @@ def marcas(t):
     if k is not None:
         cache[k] = bytes(m)
     return bytes(m)
+
+def marcas_disco(t, size):
+    # Recursos e fila são duas vistas do mesmo bloco; só a cauda cresce.
+    mt = bytearray(marcas(t))
+    fila = marcas(gdb.lookup_type("EftDiscMgr"))
+    if size != (len(fila)+15)//16*16 or len(mt) > size:
+        raise ValueError("alocação do gerente de discos não corresponde ao tipo real")
+    cabeca = int(gdb.parse_and_eval("&((EftDiscMgr*)0)->head"))
+    mt += b"\x00" * (size-len(mt))
+    mt[cabeca:len(fila)] = fila[cabeca:]
+    mesh = marcas(gdb.lookup_type("EftMesh"))
+    for campo in ("modelA", "modelB"):
+        inicio = int(gdb.parse_and_eval("&((EftODiscRes*)0)->"+campo))
+        if len(mesh) != int(gdb.parse_and_eval("sizeof(((EftODiscRes*)0)->"+campo+")")):
+            raise ValueError("modelo do gerente de discos incompatível com EftMesh")
+        mt[inicio:inicio+len(mesh)] = mesh
+    return mt
 '''
 
 GLOBAIS = MARCAS_PY + r'''
@@ -255,14 +272,9 @@ class PoolAloc(gdb.Breakpoint):
         sal = caller.find_sal()
         if t:
             mt = bytearray(marcas(t))
-            if caller.name() == "EftDiscMgr_Init" and size == 0x660:
+            if caller.name() == "EftDiscMgr_Init" and str(t) == "EftODiscRes":
                 # As duas vistas se completam: recursos em eft_o.h, fila de discos em eft_p.h.
-                fila = marcas(gdb.lookup_type("EftDiscMgr"))
-                mt += b"\x00" * (size-len(mt))
-                mt[0x554:len(fila)] = fila[0x554:]
-                mesh = marcas(gdb.lookup_type("EftMesh"))
-                mt[0x420:0x4b0] = mesh
-                mt[0x4b0:0x540] = mesh
+                mt = marcas_disco(t, size)
             pool_tipos[str(t)] = mt.hex()
         info = (slot, size, caller.name(), sal.line, str(t) if t else None)
         fr.select()
@@ -272,7 +284,7 @@ class PoolReset(gdb.Breakpoint):
     def stop(self):
         slot = int(gdb.parse_and_eval("slot"))
         mgr = int(gdb.parse_and_eval("*(unsigned*)&gBtlPool"))
-        if not mgr or not (int(gdb.parse_and_eval("*(unsigned*)%d" % (mgr+0x98))) & (2 << slot)):
+        if not mgr:
             return False
         for a in list(pool_vivos):
             if pool_vivos[a][0] == slot: del pool_vivos[a]
@@ -281,7 +293,7 @@ class PoolLivre(gdb.Breakpoint):
     def stop(self):
         slot = int(gdb.parse_and_eval("slot"))
         mgr = int(gdb.parse_and_eval("*(unsigned*)&gBtlPool"))
-        if not mgr or not (int(gdb.parse_and_eval("*(unsigned*)%d" % (mgr+0x98))) & (2 << slot)):
+        if not mgr or not (int(gdb.parse_and_eval("((BtlPool*)%d)->arenaMask" % mgr)) & (2 << slot)):
             pool_vivos.pop(int(gdb.parse_and_eval("(unsigned)ptr")),None)
         return False
 class PoolLimpa(gdb.Breakpoint):
