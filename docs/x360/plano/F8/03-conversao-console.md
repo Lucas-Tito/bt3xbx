@@ -1179,3 +1179,68 @@ repetem caminhos reprovados sem uma hipótese que remova seus bloqueios.
 O relatório externo e o marcador da fila registram a armação. Ainda
 faltam conversão integral positiva, igualdade positiva PC/console e
 Latino única/partes reais lidas pelo `iso360.c`. Sem XDK ou console.
+
+
+## Dublagens: r10 julgada e enchimento final ausente na r11 (5/11/2026)
+
+A r10 terminou às 22:21:11 -03:00, commit `90bcc8d0`, árvore limpa,
+resultado 0. As **33 etapas** de `~/convmods/dublagens-r10/tabela.tsv`
+passaram. A prova PPC das oito câmeras em seis arquivos confirmou o leitor
+real, o valor da última chave adulterado e a guarda da chave ausente nas
+duas arquiteturas. Os executáveis, mapas e memórias foram preservados em
+`dublagens-r10/builds`. O julgamento também recusou uma tabela que trocava
+a saída da etapa câmeras por 1.
+
+| Prova oficial r10 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp; só diagnóstico permitido difere; .text igual à base, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 197 saídas iguais por byte, 100 Latino e 97 BR, com negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save, 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save, 11/11 imagens |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+| Censo final | Latino 3.338/28, BR 3.289/77, aceitas/recusadas |
+| Instaladores | PC recusa Latino 01514 e BR 01490; adaptador PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+A r10 não aprova as dublagens inteiras. Continuam os bloqueios funcionais
+r4/r6. Os cinco roteiros convertem só os arquivos lidos, sem uma ISO
+integral instalada. Nenhuma recusa restante foi classificada como corrupção.
+
+Nesta retomada, o leitor mostrou que doze modelos só perdem enchimento
+após o último lábio. O sentinela externo é preservado mesmo além do tamanho
+físico; todos os inícios e campos lidos precisam caber nos bytes presentes.
+A regra vale só para o file[0] completo de 252 entradas. Não modifica
+contagens, índices ou tamanhos, não cria zeros e não estende limites de
+outros formatos. Ver o [formato](../../formatos/personagem.md#22-enchimento-final-ausente-no-modelo-completo-5112026-r11).
+
+O novo ensaio passou nativamente em **14 arquivos**, incluindo os doze
+antes recusados e dois controles USA. Compara independentemente a área
+inteira de lábios, a referência r10 dos demais recursos, mapas de bytes e
+bits, e os 200 lábios nos leitores reais com guarda. O comparador recusou
+sentinela, chave e byte opaco adulterados; a função real recebeu SIGSEGV
+na cópia sem a última chave. Guardas do conversor recusaram início fora,
+ordem, cabeçalho/chaves ausentes e tabela curta. A prova PPC fica na r11.
+
+Os primeiros ensaios escolheram um controle USA de efeitos, incompatível
+com o escopo de modelos, e um candidato BR ainda recusado por VIF. Também
+corrigiram a expectativa de um negativo cujo cabeçalho falta, sem início
+fora do arquivo. Pararam sem aprovação; a execução inteira válida é
+`dublagens-r11/fins-nativo4.log`. Nove dos 21 candidatos com lábios
+presentes mantêm recusas em outros formatos, conferidas individualmente.
+O ensaio anterior dos 42 slots foi repetido nativamente e passou.
+
+A r11 armada acrescenta os novos leitores PPC e doze saídas completas
+ao comparador nativo/PPC, além de repetir censo, instaladores, USA,
+objetos, cinco roteiros e save no commit final. Os caminhos r4/r6 não são
+repetidos sem correção dos bloqueios. Ainda faltam conversões integrais
+positivas, igualdade positiva dos instaladores e Latino única/partes reais
+pelo iso360.c. Sem XDK, console ou FTP.
+
+
+Censo preliminar r11, com todas as extrações reconferidas contra as ISOs:
+**Latino 3.340 aceitas / 26 recusadas; BR 3.299 / 67**, de 3.366 entradas
+com conversor em cada uma. Duas e dez recusas resolvidas, nenhuma nova.
+As **93 restantes** não são corrupção demonstrada. Primeiras recusas:
+Latino 01514 e BR 01490, agora com diagnóstico de início fora dos bytes
+presentes. O TSV preserva os motivos iniciais e registra os atuais.

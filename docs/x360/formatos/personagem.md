@@ -77,8 +77,9 @@ mas só usa o primeiro no ponteiro. `BtlScene_GetPackEntrySize` delimita o
 pacote pela diferença entre os índices. Nenhum inclui os bytes AFS após o
 sentinela. Os file[0] e file[2] agora validam a tabela até esse fim e
 preservam a cauda externa. Não se relaxaram as tabelas internas dos efeitos.
-O file[1] já conservava essa cauda desde a r8. Contagem, ordem, fim dentro
-do arquivo e recursos internos continuam obrigatórios.
+O file[1] já conservava essa cauda desde a r8. Contagem, ordem e recursos
+internos continuam obrigatórios; a exceção ao fim físico do modelo completo
+está descrita abaixo.
 
 O ensaio `teste_dublagens_slots.py` usa `BObjFile_GetEntry`,
 `BtlScene_GetPackEntry` e `BtlScene_GetPackEntrySize` reais. Confere seus
@@ -87,6 +88,36 @@ Compara os recursos anteriores aos lábios à saída da ferramenta r8 sobre
 uma cópia privada com a área de lábios zerada e a cauda removida; compara
 independentemente todos os bytes da área de lábios e da cauda real.
 Isso não é um segundo conversor independente dos demais formatos.
+
+### 2.2 Enchimento final ausente no modelo completo (5/11/2026, r11)
+
+No file[0] de 252 entradas, o sentinela 253 pode ultrapassar os bytes
+presentes. `BObjFile_GetEntry` só o compara ao início do último lábio;
+`BtlObj_SetSubState` e `BObjFace_StepLipData` leem count e chaves, sem
+consultar esse fim. Exigir todos os inícios dentro do arquivo e conferir
+os lábios até o menor entre o fim declarado e o tamanho físico. Não
+acrescentar bytes, mudar índices ou reduzir contagens. O cabeçalho inteiro
+de 16 bytes e todas as chaves continuam obrigatórios no conversor.
+As tabelas dos efeitos, animações e pacotes internos mantêm suas regras.
+
+Isso resolve Latino 01680/02348 e BR 01635/01639/02446/02450,
+02595/02596/02599/02600 e 02906/02910. Nove outros candidatos têm todos os
+lábios presentes, mas continuam recusados por VIF, tabela ou textura.
+Modelos com cabeçalhos ou chaves ausentes continuam recusados. As reservas
+zeradas de `BtlRes_Init` não justificam completar nem converter dados que
+não vieram do AFS, especialmente depois da reutilização do buffer.
+
+`teste_dublagens_fins.py` compara a área inteira de lábios independentemente
+e os demais formatos à ferramenta r10 sobre uma cópia privada com lábios
+zerados e tamanho completo. Essa cópia serve apenas de referência dos
+formatos anteriores. São 14 arquivos, incluindo dois controles USA, com
+200 índices de lábio por modelo. A sonda real admite `--guarda`: põe uma
+página inacessível após o tamanho arredondado a quatro bytes; os zero a
+três bytes adicionais ficam envenenados. Não há afirmação de guarda exata
+para arquivos de tamanho ímpar. O negativo retira a última chave num
+limite alinhado e exige SIGSEGV da função real. Comparadores também
+recusam sentinela, chave e byte opaco alterados. Prova nativa preliminar
+em `dublagens-r11/fins-nativo4.log`; PPC e regressões na r11 armada.
 
 ## 3. Tabela de entradas
 

@@ -185,7 +185,7 @@ def main():
 
     b = (args.dados_latino/'pzs3us1/01474.bin').read_bytes()
     t = tabela(b)
-    for pos, valor, motivo in [(0, 253, 'contagem inválida'), (253*4, len(b)+1, 'fim fora'),
+    for pos, valor, motivo in [(0, 253, 'contagem inválida'), (253*4, t[252]-1, 'fora de ordem'),
                                (53*4, t[52]-4, 'fora de ordem'), (4, 4, 'dentro da tabela')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
         converter(ruim, 'pzs3us1/01474.bin', motivo=motivo)

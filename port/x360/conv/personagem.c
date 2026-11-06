@@ -60,12 +60,18 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
         return 0;
     }
     fim = Conv_Ler32(c, base + (n + 1) * 4);
-    if (fim > tam || fim < (n + 2) * 4) {
+    /* No modelo completo, o sentinela só distingue o último lábio de NULL.
+       Ele pode incluir enchimento ausente, mas nenhum início pode sair do
+       arquivo e todos os campos lidos serão conferidos nos bytes presentes. */
+    if ((fim > tam && (max != 0xFC || n != 0xFC)) || fim < (n + 2) * 4) {
         Conv_Erro(c, "slot: fim fora do arquivo");
         return 0;
     }
     n = Conv_Tabela(c, base, fim, ent, max);
-    if (!c->erro) Conv_Bytes(c, base + fim, tam - fim);
+    if (!c->erro && ent[n] > tam) {
+        Conv_Erro(c, "slot: início fora do arquivo");
+    }
+    if (!c->erro && fim < tam) Conv_Bytes(c, base + fim, tam - fim);
     return n;
 }
 
@@ -444,10 +450,11 @@ void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
    contagens cruas antes de trocar campos compartilhados, todos u16 alinhados.
    O leitor arredonda cada início para baixo a quatro bytes, sem mudar o índice.
    Nenhum campo pode sair da área de lábios delimitada pelo arquivo. */
-static void labios_modelo(ConvCtx *c, conv_ofs base, const conv_u32 *ent) {
+static void labios_modelo(ConvCtx *c, conv_ofs base, conv_ofs tam, const conv_u32 *ent) {
     conv_u16 contagens[200];
     conv_u32 i, j;
     conv_ofs inicio = base + ent[53], fim = base + ent[253], p;
+    if (ent[253] > tam) fim = base + tam;
     for (p = inicio; p < fim && !c->erro; p++) {
         if (Conv_Marca(c, p) != CONV_LIVRE) {
             Conv_Erro(c, "lábios sobrepostos a outro recurso em 0x%lX", (unsigned long)p);
@@ -658,7 +665,7 @@ void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         f(c, base + ent[i], base + ent[i + 1]);
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
-    if (!c->erro && n == 0xFC) labios_modelo(c, base, ent);
+    if (!c->erro && n == 0xFC) labios_modelo(c, base, tam, ent);
 }
 
 /* ------------------------------------------------------------------ file[2]: pacote de efeitos (§7) */

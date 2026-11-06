@@ -17,15 +17,15 @@ latino	pzs3us1/01494.bin	lábio: byte 0xAF110 não reconhecido (não é enchimen
 latino	pzs3us1/01498.bin	lábio: byte 0xB1BD2 não reconhecido (não é enchimento) [entrada 53]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
 latino	pzs3us1/01504.bin	lábio: byte 0xAF990 não reconhecido (não é enchimento) [entrada 53]	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 latino	pzs3us1/01508.bin	lábio: byte 0xBA6D0 não reconhecido (não é enchimento) [entrada 53]	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
-latino	pzs3us1/01514.bin	Conv_Tabela: entrada 252 em 0xBB340 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-latino	pzs3us1/01518.bin	Conv_Tabela: entrada 252 em 0xBE5C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+latino	pzs3us1/01514.bin	Conv_Tabela: entrada 252 em 0xBB340 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+latino	pzs3us1/01518.bin	Conv_Tabela: entrada 252 em 0xBE5C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
 latino	pzs3us1/01573.bin	cauda depois da tabela: byte 0xA6FC0 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 latino	pzs3us1/01576.bin	lábio em 0xA59C0: 35 chaves [entrada 53]	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 latino	pzs3us1/01636.bin	cauda depois da tabela: byte 0xBA780 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 latino	pzs3us1/01640.bin	cauda depois da tabela: byte 0xBA780 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
-latino	pzs3us1/01680.bin	Conv_Tabela: entrada 253 em 0x9DA40 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-latino	pzs3us1/01695.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-latino	pzs3us1/01699.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+latino	pzs3us1/01680.bin	Conv_Tabela: entrada 253 em 0x9DA40 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+latino	pzs3us1/01695.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
+latino	pzs3us1/01699.bin	Conv_Tabela: entrada 253 em 0xA6B00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA6AC0: cabeçalho curto
 latino	pzs3us1/01765.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo
 latino	pzs3us1/01769.bin	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 226 em 0xAB300 fora de ordem ou do arquivo
 latino	pzs3us1/01794.bin	cauda depois da tabela: byte 0xA8280 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
@@ -53,7 +53,7 @@ latino	pzs3us1/02222.bin	cauda depois da tabela: byte 0x97650 não reconhecido (
 latino	pzs3us1/02234.bin	pacote VIF em 0x38D00: sem a etiqueta end em 0x41050 [entrada 3]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x38D00: sem a etiqueta end em 0x41050 [entrada 3]
 latino	pzs3us1/02238.bin	pacote VIF em 0x38D00: sem a etiqueta end em 0x41050 [entrada 3]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x38D00: sem a etiqueta end em 0x41050 [entrada 3]
 latino	pzs3us1/02242.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
-latino	pzs3us1/02348.bin	Conv_Tabela: entrada 253 em 0x9DF40 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+latino	pzs3us1/02348.bin	Conv_Tabela: entrada 253 em 0x9DF40 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
 latino	pzs3us1/02433.bin	lábio em 0xABEF0: 21328 chaves [entrada 53]	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xABEF0: 21328 chaves fora da área de lábios [entrada 53]
 latino	pzs3us1/02434.bin	lábio em 0xABEF0: 21328 chaves [entrada 53]	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xABEF0: 21328 chaves fora da área de lábios [entrada 53]
 latino	pzs3us1/02437.bin	lábio em 0xAB900: 21328 chaves [entrada 53]	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xAB900: 21328 chaves fora da área de lábios [entrada 53]
@@ -123,19 +123,19 @@ br-beta2	pzs3us1/01486.bin	cauda depois da tabela: byte 0xA8F32 não reconhecido
 br-beta2	pzs3us1/01487.bin	cauda depois da tabela: byte 0xB5D72 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 br-beta2	pzs3us1/01488.bin	cauda depois da tabela: byte 0xB26B2 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 br-beta2	pzs3us1/01489.bin	cauda depois da tabela: byte 0xC8422 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
-br-beta2	pzs3us1/01490.bin	Conv_Tabela: entrada 251 em 0xA8EB0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/01490.bin	Conv_Tabela: entrada 251 em 0xA8EB0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/01603.bin	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]
 br-beta2	pzs3us1/01607.bin	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94760 não reconhecido (não é enchimento) [entrada 13]
 br-beta2	pzs3us1/01613.bin	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]
 br-beta2	pzs3us1/01617.bin	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x94430 não reconhecido (não é enchimento) [entrada 13]
-br-beta2	pzs3us1/01635.bin	Conv_Tabela: entrada 253 em 0xA7260 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/01639.bin	Conv_Tabela: entrada 253 em 0xA50E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/01635.bin	Conv_Tabela: entrada 253 em 0xA7260 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/01639.bin	Conv_Tabela: entrada 253 em 0xA50E0 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
 br-beta2	pzs3us1/01763.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/01764.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/01765.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/01765.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
 br-beta2	pzs3us1/01767.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/01768.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/01769.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/01769.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
 br-beta2	pzs3us1/01772.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/01773.bin	animação: byte 0x999C0 não reconhecido (não é enchimento) [entrada 33]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
 br-beta2	pzs3us1/01774.bin	animação: byte 0x9A4F0 não reconhecido (não é enchimento) [entrada 33]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
@@ -148,19 +148,19 @@ br-beta2	pzs3us1/01780.bin	animação: byte 0x9D6D0 não reconhecido (não é en
 br-beta2	pzs3us1/01782.bin	cauda depois da tabela: byte 0xBD1C0 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	cauda depois da tabela: byte 0xBD0E0 não reconhecido (não é enchimento) [entrada 6]
 br-beta2	pzs3us1/02002.bin	Conv_Tabela: entrada 9 em 0x35340 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x35340 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02004.bin	lábio em 0xA3B40: 3328 chaves [entrada 53]	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xA3C80: 3328 chaves fora da área de lábios [entrada 57]
-br-beta2	pzs3us1/02013.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02013.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02014.bin	costura em +0x52D80, mas os registros terminam em +0x52D60 [entrada 3]	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x9EC1F não reconhecido (não é enchimento) [entrada 13]
-br-beta2	pzs3us1/02015.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02016.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02017.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02018.bin	Conv_Tabela: entrada 252 em 0xB80A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02019.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02020.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02015.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02016.bin	Conv_Tabela: entrada 250 em 0xB96D0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02017.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02018.bin	Conv_Tabela: entrada 252 em 0xB80A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02019.bin	Conv_Tabela: entrada 252 em 0xC6810 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02020.bin	Conv_Tabela: entrada 250 em 0xC44C0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02022.bin	Conv_Tabela: entrada 9 em 0x370C0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x370C0 fora de ordem ou do arquivo [entrada 6]
-br-beta2	pzs3us1/02023.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02024.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02027.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02028.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02023.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
+br-beta2	pzs3us1/02024.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
+br-beta2	pzs3us1/02027.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
+br-beta2	pzs3us1/02028.bin	Conv_Tabela: entrada 253 em 0xB3C00 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xB07C0: 21328 chaves fora da área de lábios [entrada 54]
 br-beta2	pzs3us1/02032.bin	cauda depois da tabela: byte 0xBE570 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 3 em 0x3280 fora de ordem ou do arquivo [sub 8] [entrada 6]
 br-beta2	pzs3us1/02112.bin	cauda depois da tabela: byte 0x9CB80 não reconhecido (não é enchimento) [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	cauda depois da tabela: byte 0x9CB80 não reconhecido (não é enchimento) [entrada 6]
 br-beta2	pzs3us1/02115.bin	cauda depois da tabela: byte 0xB5500 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
@@ -168,11 +168,11 @@ br-beta2	pzs3us1/02119.bin	cauda depois da tabela: byte 0xB5500 não reconhecido
 br-beta2	pzs3us1/02132.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02142.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02152.bin	Conv_Tabela: entrada 9 em 0x35C00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x35C00 fora de ordem ou do arquivo [entrada 6]
-br-beta2	pzs3us1/02172.bin	câmera em 0x88CC0: canal 5 com 34 chaves [sub 8] [entrada 6]	convertido no censo nativo r10; câmera crua no leitor real x86 com guarda; PPC pendente	convertido
-br-beta2	pzs3us1/02173.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02174.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02177.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02178.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02172.bin	câmera em 0x88CC0: canal 5 com 34 chaves [sub 8] [entrada 6]	convertido; câmera e leitor real PPC aprovados na r10	convertido
+br-beta2	pzs3us1/02173.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xBF030: cabeçalho curto
+br-beta2	pzs3us1/02174.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xBF030: cabeçalho curto
+br-beta2	pzs3us1/02177.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xBF030: cabeçalho curto
+br-beta2	pzs3us1/02178.bin	Conv_Tabela: entrada 253 em 0xBF070 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	lábio em 0xBF030: cabeçalho curto
 br-beta2	pzs3us1/02182.bin	Conv_Tabela: entrada 7 em 0x851F0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
 br-beta2	pzs3us1/02183.bin	animação: byte 0xB619C não reconhecido (não é enchimento) [entrada 36]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
 br-beta2	pzs3us1/02184.bin	animação: byte 0xB613C não reconhecido (não é enchimento) [entrada 36]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
@@ -183,32 +183,32 @@ br-beta2	pzs3us1/02189.bin	animação: byte 0xB613C não reconhecido (não é en
 br-beta2	pzs3us1/02192.bin	Conv_Tabela: entrada 9 em 0x35A00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x35A00 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02212.bin	cauda depois da tabela: byte 0xAF684 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x32B40 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02213.bin	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]
-br-beta2	pzs3us1/02215.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02215.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo
 br-beta2	pzs3us1/02217.bin	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote de imagem em 0x77B20: DIRECT não cobre o pacote [entrada 13]
-br-beta2	pzs3us1/02219.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02219.bin	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 49 em 0xC2830 fora de ordem ou do arquivo
 br-beta2	pzs3us1/02241.bin	cauda depois da tabela: byte 0x101184 não reconhecido (não é enchimento)	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
-br-beta2	pzs3us1/02242.bin	cauda depois da tabela: byte 0x9D086 não reconhecido (não é enchimento)	convertido no censo nativo r10; câmera crua no leitor real x86 com guarda; PPC pendente	convertido
+br-beta2	pzs3us1/02242.bin	cauda depois da tabela: byte 0x9D086 não reconhecido (não é enchimento)	convertido; câmera e leitor real PPC aprovados na r10	convertido
 br-beta2	pzs3us1/02309.bin	cauda depois da tabela: byte 0xB1670 não reconhecido (não é enchimento)	recusado no censo nativo; consumidor e prova PPC pendentes	file[0] com 251 entradas (esperado 0xFC)
 br-beta2	pzs3us1/02412.bin	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02413.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02414.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/02415.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02415.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
 br-beta2	pzs3us1/02417.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02418.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/02419.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02419.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
 br-beta2	pzs3us1/02422.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]
-br-beta2	pzs3us1/02446.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02450.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02454.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02457.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02458.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02446.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02450.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02454.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x84E00 não reconhecido (não é enchimento) [entrada 12]
+br-beta2	pzs3us1/02457.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x84E00 não reconhecido (não é enchimento) [entrada 12]
+br-beta2	pzs3us1/02458.bin	Conv_Tabela: entrada 253 em 0x9E1A0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	texturas: byte 0x84E00 não reconhecido (não é enchimento) [entrada 12]
 br-beta2	pzs3us1/02526.bin	costura em +0x56580, mas os registros terminam em +0x56550 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02530.bin	costura em +0x56580, mas os registros terminam em +0x56550 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02532.bin	cauda depois da tabela: byte 0x9C9C0 não reconhecido (não é enchimento) [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	cauda depois da tabela: byte 0x9C9C0 não reconhecido (não é enchimento) [entrada 6]
-br-beta2	pzs3us1/02595.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02596.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02599.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02600.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02595.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02596.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02599.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02600.bin	Conv_Tabela: entrada 253 em 0x9B890 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
 br-beta2	pzs3us1/02623.bin	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]	recusado no censo nativo; consumidor e prova PPC pendentes	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]
 br-beta2	pzs3us1/02624.bin	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]	recusado no censo nativo; consumidor e prova PPC pendentes	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]
 br-beta2	pzs3us1/02627.bin	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]	recusado no censo nativo; consumidor e prova PPC pendentes	boca: byte 0x46FB0 não reconhecido (não é enchimento) [entrada 4]
@@ -219,16 +219,16 @@ br-beta2	pzs3us1/02682.bin	cauda depois da tabela: byte 0xA67E0 não reconhecido
 br-beta2	pzs3us1/02756.bin	lábio: byte 0x98F90 não reconhecido (não é enchimento) [entrada 252]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
 br-beta2	pzs3us1/02760.bin	lábio: byte 0x98F90 não reconhecido (não é enchimento) [entrada 252]	conversão nativa/PPC igual por byte na r8; aceite integral pendente	convertido
 br-beta2	pzs3us1/02762.bin	pacote de imagem em 0x835A0: DIRECT não cobre o pacote [sub 2] [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	pacote de imagem em 0x835A0: DIRECT não cobre o pacote [sub 2] [entrada 6]
-br-beta2	pzs3us1/02793.bin	Conv_Tabela: entrada 239 em 0xAFD20 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02794.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02797.bin	Conv_Tabela: entrada 239 em 0xBB680 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02798.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02906.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02910.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02953.bin	Conv_Tabela: entrada 252 em 0xA4500 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02954.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02957.bin	Conv_Tabela: entrada 250 em 0xAFE50 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
-br-beta2	pzs3us1/02958.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: fim fora do arquivo
+br-beta2	pzs3us1/02793.bin	Conv_Tabela: entrada 239 em 0xAFD20 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02794.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02797.bin	Conv_Tabela: entrada 239 em 0xBB680 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02798.bin	Conv_Tabela: entrada 239 em 0xB49B0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02906.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02910.bin	Conv_Tabela: entrada 253 em 0xBCF40 fora de ordem ou do arquivo	convertido no censo nativo; lábios/guarda x86 conferidos; PPC r11 pendente	convertido
+br-beta2	pzs3us1/02953.bin	Conv_Tabela: entrada 252 em 0xA4500 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02954.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02957.bin	Conv_Tabela: entrada 250 em 0xAFE50 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
+br-beta2	pzs3us1/02958.bin	Conv_Tabela: entrada 252 em 0xA9190 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	slot: início fora do arquivo
 br-beta2	pzs3us1/02964.bin	cauda depois da tabela: byte 0x7DB44 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 br-beta2	pzs3us1/02968.bin	cauda depois da tabela: byte 0x7DB44 não reconhecido (não é enchimento)	convertido no censo nativo r9; cauda externa ou campos de lábio compartilhados; PPC final pendente	convertido
 br-beta2	pzs3us1/03002.bin	Conv_Tabela: entrada 5 em 0x1000 fora de ordem ou do arquivo [sub 8] [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 5 em 0x1000 fora de ordem ou do arquivo [sub 8] [entrada 6]

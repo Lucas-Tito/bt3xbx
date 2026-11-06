@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 /* As tabelas de conversa não são alcançadas: só iniciamos o lábio e,
    quando count é zero, avançamos até o repouso. O modelo não tem mandíbula. */
@@ -24,9 +26,24 @@ int main(int argc, char **argv) {
     BObjFace face;
     BObj *obj;
     BObjLipData *lip;
-    if (argc != 2 || !(f = fopen(argv[1], "rb"))) return 2;
+    unsigned char *area = NULL;
+    long pagina = sysconf(_SC_PAGESIZE), reserva = 0, arredondado;
+    int guarda = argc == 3 && !strcmp(argv[2], "--guarda");
+    if ((argc != 2 && !guarda) || !(f = fopen(argv[1], "rb"))) return 2;
     if (fseek(f, 0, SEEK_END) || (tamanho = ftell(f)) < 1024 || fseek(f, 0, SEEK_SET)) return 2;
-    b = malloc(tamanho);
+    if (guarda) {
+        /* A base fica alinhada; no máximo três bytes não pertencentes ao
+           arquivo ficam legíveis antes da página de guarda, com veneno. */
+        arredondado = (tamanho + 3) / 4 * 4;
+        reserva = (arredondado + pagina - 1) / pagina * pagina;
+        area = mmap(NULL, reserva + pagina, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (area == MAP_FAILED || mprotect(area + reserva, pagina, PROT_NONE)) return 2;
+        b = area + reserva - arredondado;
+        memset(b, 0xA5, arredondado);
+    } else {
+        b = malloc(tamanho);
+    }
     obj = calloc(1, sizeof(*obj));
     if (!b || !obj || fread(b, 1, tamanho, f) != (size_t)tamanho || fclose(f)) return 2;
     memset(&file, 0, sizeof(file));
@@ -37,9 +54,9 @@ int main(int argc, char **argv) {
     for (i = 53; i <= 252; i++) {
         p = BObjFile_GetEntry(&file, i);
         if (!p) { printf("%u nula\n", i); continue; }
-        if (p < b + 1024 || p > b + tamanho - 16) return 3;
+        if (!guarda && (p < b + 1024 || p > b + tamanho - 16)) return 3;
         lip = (BObjLipData *)p;
-        if (lip->count > (b + tamanho - p - 16) / 4) return 3;
+        if (!guarda && lip->count > (b + tamanho - p - 16) / 4) return 3;
         memset(&face, 0, sizeof(face));
         face.flags = BOBJ_FACE_MOUTH;
         obj->mdl.lip[0] = lip;
@@ -55,6 +72,10 @@ int main(int argc, char **argv) {
         printf("\n");
     }
     free(obj);
-    free(b);
+    if (guarda) {
+        if (munmap(area, reserva + pagina)) return 2;
+    } else {
+        free(b);
+    }
     return 0;
 }

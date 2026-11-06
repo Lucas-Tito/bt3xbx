@@ -3611,3 +3611,30 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   não prova uma queda da x86 crua nem autoriza completar o arquivo ou
   preservar números crus que possam ser lidos. Manter a recusa e seguir
   os consumidores e a inicialização da reserva.
+
+
+### Dublagens: fim declarado e bytes realmente lidos (5/11/2026, r11)
+
+- O sentinela do modelo completo pode incluir enchimento ausente sem
+  faltar nenhum campo de lábio. BObjFile_GetEntry só compara o último par;
+  os leitores de lábio seguem count. Conservar o sentinela original e
+  validar todos os inícios e campos nos bytes presentes, sem acrescentar
+  dados nem usar a reserva maior como substituto da origem. A exceção
+  não vale automaticamente para efeitos ou tabelas internas.
+- Vinte e um slots tinham os lábios presentes, mas só doze converteram
+  inteiros: nove escondiam outra recusa de VIF, tabela ou textura. O ensaio
+  completo precisa da referência de todos os recursos. A primeira prova
+  parou em BR 01765 por VIF; não contar esse arquivo como aceito porque
+  seu lábio isolado é válido. USA 01482 também é efeitos, não modelo:
+  usar USA 01473/01483 como controles desta sonda.
+- Uma página de guarda exige alinhamento. Nos modelos com tamanho ímpar,
+  arredondar a quatro e envenenar os até três bytes adicionais, deixando
+  esse limite explícito. O negativo que retira a última chave termina
+  alinhado, exatamente junto à página inacessível, e deve receber SIGSEGV
+  pela função real, com core desativado.
+- Uma guarda de fim maior que o arquivo deixa de ser negativa nesse
+  formato quando só falta enchimento. Sabotar campo lido, início ou ordem
+  para testar a regra atual. Latino 01695/01699 têm início no fim físico,
+  mas falta o cabeçalho: exigir essa causa, sem pedir a mensagem de início
+  fora dos bytes. As execuções com expectativa incorreta param e não
+  substituem a rodada inteira corrigida.
