@@ -462,6 +462,25 @@ no 360).
 
 ### 4.4 Arquivos de textura (entradas 1, 12, 13, 14..17)
 
+Nas entradas **12..17 de file[0]**, os bytes após o maior fim entre a
+tabela e os pacotes referenciados são opacos, mesmo quando não são zero.
+Res_RelocateOffsets e TexFile_UploadAll não percorrem essa cauda.
+Conservam-se todos os limites e tamanhos; pacotes fora da entrada,
+DIRECT incoerente e lacunas anteriores não nulas continuam recusados.
+A entrada 1, usada pelo rosto/HUD, continua no caminho estrito.
+
+Prova r19, commit 6f6659ca: BR 01603/01607/01613/01617/02014/02454/
+02457/02458 e controles USA/Latino 01473. O teste
+`teste_dublagens_caudas_texturas.py` compara o arquivo inteiro contra
+a receita anterior numa cópia privada com a cauda zerada, repõe somente
+os bytes opacos e confere separadamente cabeçalhos, registros e pacotes.
+São dez arquivos, 20 recursos, mapas bytes/bits e relocação/envio reais
+x86/PPC, com a guarda imediatamente após o último pacote. As cópias com
+DIRECT, tabela, tamanho, lacuna, pacote além da entrada e rosto adulterados
+são recusadas; a tabela ausente cai na guarda em ambas as arquiteturas.
+Registros e bytes adulterados também são acusados pelos comparadores.
+O destino DMA registra referências e conteúdo, sem executar GPU ou luta.
+
 Formato `TexFile`/`TexEntry` (include/sys/gfxm_b_b.h:29 e :47). `Res_RelocateOffsets`
 (src/sys/gfxm_b_b.c:244) transforma os deslocamentos em ponteiros **no próprio arquivo**; base = início
 da entrada.

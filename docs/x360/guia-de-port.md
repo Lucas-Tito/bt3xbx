@@ -3786,3 +3786,26 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   e rebase real com guarda. Uma entrada USA adulterada também o fez
   falhar. Não contar somente o desaparecimento da primeira mensagem:
   o censo deve demonstrar que os quatro arquivos convertem inteiros.
+
+### Dublagens: caudas de texturas e controles antigos (6/11/2026, r19)
+
+- As entradas 12..17 de file[0] podem conter bytes não nulos depois da
+  tabela e do último pacote referenciado. Res_RelocateOffsets percorre
+  count e entOfs; TexFile_UploadAll segue os pares ofs/size. Preservar
+  essa cauda como bytes, conservando os limites da entrada. As lacunas
+  anteriores continuam exigindo zeros; DIRECT, tamanho, tabela e rosto
+  da HUD mantêm as verificações. O ensaio anterior recusou BR 01603
+  precisamente nessa cauda. A r19 passou em dez arquivos, 20 recursos,
+  mapas bytes/bits, relocação e envio reais x86/PPC com guarda, incluindo
+  cópias sabotadas. O registro do DMA não executa GPU nem prova uma luta.
+- Atualizar também os negativos de outras famílias quando uma recusa
+  conhecida passa a ter suporte. A r19 parou em fins porque BR
+  02454/02457/02458 ainda eram esperadas como recusadas por textura.
+  Esses controles agora exigem aceitação e mapas iguais; a prova
+  integral fica no teste específico de texturas. O teste corrigido
+  passou nativamente e recusou uma cópia BR 02454 com DIRECT sabotado,
+  saída 1. Não retirar o controle sem substituir sua expectativa.
+- Ao copiar uma rodada, conferir também os arquivos de entrada privados
+  lidos pelos scripts. A r19 não tinha novas-entradas.json, exigido por
+  ppc-entradas.py; teria parado mais adiante. Gerar a lista da referência
+  preservada e acrescentar as oito novas entradas BR sem duplicatas.

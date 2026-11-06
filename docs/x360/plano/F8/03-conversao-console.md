@@ -1591,3 +1591,43 @@ Ainda faltam conversões integrais positivas das dublagens e Latino real
 única/partes pelo iso360.c. Os roteiros aprovados convertem os arquivos
 lidos, sem instalar a ISO inteira. Nenhum texto inglês mudou. Sem XDK,
 console ou FTP.
+
+## Dublagens: r18 julgada, caudas de textura e correção da r19 (6/11/2026)
+
+A r18 foi julgada: **39 etapas aprovadas**, 230 saídas nativo/PPC
+iguais por byte, os cinco roteiros, USA integral, objetos/.text e
+save_mc.sh conformes. O julgador voltou a recusar uma tabela com slots
+adulterado. As quatro bocas BR têm 22 cadeias x86/PPC conferidas.
+As cinco builds ficaram preservadas em r18/builds.
+
+No commit 6f6659ca, a r19 passou nas 14 etapas anteriores a fins,
+incluindo **dez arquivos e 20 recursos de textura na x86/PPC**.
+A cauda após o último pacote das entradas 12..17 de file[0] é preservada
+sem alargar pacotes ou converter bytes não lidos. Rosto/HUD continua
+estrito. Ver [formato](../../formatos/personagem.md#44-arquivos-de-textura-entradas-1-12-13-1417).
+As cinco builds r19 foram preservadas antes de recompilar.
+
+Fins parou porque três controles ainda esperavam recusa por textura em
+BR 02454/02457/02458, agora suportadas. O teste corrigido exige aceitação
+e mapas iguais; passou nativamente e recusou uma cópia BR 02454 com
+DIRECT sabotado, saída 1. Não se alterou o conversor nessa correção.
+
+| Censo nativo r19 | Aceitas | Recusadas | Delta contra r18 |
+|---|---:|---:|---|
+| Latino | 3.348 | 18 | nenhuma mudança |
+| BR BETA2 | 3.320 | 46 | oito resolvidas, nenhuma recusa nova |
+
+Denominador de 3.366 entradas com conversor por ISO. Foram reconferidos
+68.630/68.631 arquivos extraídos contra as origens. Restam **64 recusas**:
+33 campos ausentes demonstrados em uso dirigido e **31 sem causa provada**.
+O censo atualizado está em [recusas](dublagens-recusas.tsv).
+Nenhuma nova recusa foi atribuída a corrupção sem provar seu leitor.
+
+A r20 repetirá os critérios no commit final em **40 etapas**, incluindo
+caudas de boca/textura, fins corrigido, 238 saídas previstas (110 Latino,
+128 BR), censo, instaladores, cinco roteiros e save_mc.sh. Usa ~/vez.sh
+diretamente, aceitando suas quatro vagas. Não lhe atribuir resultados
+antes de julgar tabela, logs e arquivos. A r19 incompleta não aprova os
+critérios posteriores a fins. Continuam pendentes as conversões integrais
+positivas e Latino real única/partes, o alcance automático dos 33 campos
+ausentes e os bloqueios r4/r6. Nenhum texto inglês mudou. Sem XDK ou console.

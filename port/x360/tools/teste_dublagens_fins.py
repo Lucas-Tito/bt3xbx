@@ -187,10 +187,17 @@ def main():
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
     # O fim externo escondia outras incompatibilidades, ainda não resolvidas.
     for ids, motivo in [([1765, 1769, 2415, 2419], 'etiqueta end'),
-                        ([2215, 2219], 'fora de ordem'),
-                        ([2454, 2457, 2458], 'texturas')]:
+                        ([2215, 2219], 'fora de ordem')]:
         for i in ids:
             converter((args.dados_br/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
+    # As caudas de textura destes três modelos já têm prova integral no
+    # teste_dublagens_caudas_texturas.py. Exigir agora sua aceitação aqui;
+    # o fim externo ausente continua sem autorizar pacotes inválidos.
+    for i in [2454, 2457, 2458]:
+        original = (args.dados_br/f'pzs3us1/{i:05d}.bin').read_bytes()
+        convertido = converter(original)
+        exigir(converter(original, bits=True) == convertido, 'mapas de bytes/bits diferentes')
+        print(f'BR {i:05d}: fim externo e cauda de textura aceitos', flush=True)
     # O campo final é um comparando, não um endereço desreferenciado.
     ruim = bytearray(b)
     struct.pack_into('<I', ruim, 253*4, 0xffffffff)
