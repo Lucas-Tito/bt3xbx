@@ -3769,3 +3769,20 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   mutantes. Não confundir esse uso dirigido com a chamada automática
   numa luta. A visão PPC não pode acrescentar bytes nem restaurar USA;
   trocar só os campos presentes permite testar a mesma ausência.
+
+### Dublagens: cauda da cadeia da boca (6/11/2026, r18)
+
+- BR 02623/02624/02627/02628 não têm um pacote inválido só porque há
+  bytes não nulos após end. O pacote da entrada 4 termina em 0x46FB0,
+  antes do próximo índice em 0x49250. MdlTex_RebaseChain(1) para em end;
+  o desenho escolhe o início pelo índice da boca e o DMA ret retorna
+  após QWC. Preservar os 8.864 bytes seguintes, sem converter outra
+  cadeia nem mudar os limites das malhas ou das texturas.
+- O controle USA 02623 não tem cadeia de boca. A primeira versão do
+  teste parou ao pressupor que ela existia; esse ensaio não valia como
+  falha anterior da correção. O teste corrigido usa USA/Latino 01473 e
+  falhou precisamente na recusa de BR 02623 antes da mudança. Depois
+  passou nos seis arquivos, com comparação integral, mapas, negativos
+  e rebase real com guarda. Uma entrada USA adulterada também o fez
+  falhar. Não contar somente o desaparecimento da primeira mensagem:
+  o censo deve demonstrar que os quatro arquivos convertem inteiros.

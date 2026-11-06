@@ -601,8 +601,11 @@ static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void malha_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    Conv_PacoteVif(c, a, b);
-    Conv_Zeros(c, a, b, "boca");
+    conv_ofs fim = Conv_PacoteVif(c, a, b);
+    /* MdlTex_RebaseChain(1) para na etiqueta end, e o DMA ret devolve
+       ao chamador sem percorrer a cauda da entrada. Ela pode conter
+       outros dados, mas nenhum índice desta boca a seleciona. */
+    if (!c->erro) Conv_Bytes(c, fim, b - fim);
 }
 
 void Conv_BytesEntrada(ConvCtx *c, conv_ofs a, conv_ofs b) {

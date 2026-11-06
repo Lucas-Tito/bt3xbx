@@ -536,6 +536,35 @@ malha + 0x60, começando no início da entrada, seguido da etiqueta `end` de 16 
 presentes em 01473 (4..7 em 01793), lidas por `MdlTex_RebaseChain`; nenhuma forma de boca chegou a ser
 desenhada como substituta no rastreio (só há leituras do rebase).
 
+#### 4.5.1 Cauda depois do pacote da boca (6/11/2026, r18)
+
+BR 02623/02624/02627/02628 têm a entrada 4 em 0x44D10..0x49250,
+mas o pacote termina em 0x46FB0, incluindo a etiqueta end. Sobram
+8.864 bytes, dos quais 6.269 não são zero. `MdlTex_RebaseChain(1)`
+percorre palavras até o primeiro 0x70000000; `ObjDraw_DrawParts`
+seleciona o início da cadeia pelo índice da boca, e o DMA ret devolve
+ao chamador após seu QWC. Nenhum desses caminhos percorre essa cauda.
+
+Converter o pacote como antes e preservar a cauda em bytes. Continuam
+obrigatórios ret, QWC dentro da entrada e end na posição calculada.
+Isso não permite procurar um terminador mais adiante, converter a cauda
+como outro pacote ou afrouxar os pacotes das malhas e texturas.
+
+`teste_dublagens_caudas_boca.py` compara o arquivo inteiro à referência
+r17 numa cópia privada com a cauda zerada, substituindo somente esses
+bytes pela origem. Confere separadamente todas as palavras do pacote
+ativo, mapas de bytes/bits e cópias com índice, pacote ou cauda alterados.
+O teste falhou no conversor anterior em 02623, depois dos controles USA
+01473 e Latino 01473. A cópia USA com DMA adulterado também fez o
+verificador inteiro falhar. Ret, QWC e end adulterados são recusados.
+
+A sonda chama o rebase real com o pacote imediatamente antes de uma
+página inacessível, sem incluir a cauda. Os seis arquivos têm 22 cadeias
+no total. Na prova nativa, todas terminaram normalmente; retirar end
+provocou SIGSEGV antes da impressão. Prova PPC na r18 preparada, ainda
+sem resultado. A sonda não demonstra a chamada automática dessas bocas
+numa luta nem aprova a ISO integralmente.
+
 ## 5. file[0]: parâmetros de jogo, IA, câmera e texto
 
 Todas as entradas desta seção são lidas no lugar, pelo ponteiro que `BtlObj_BindTables`

@@ -1547,3 +1547,47 @@ as conversões integrais positivas PC/console e Latino real única/partes
 pelo iso360.c; os roteiros aprovados só convertem os arquivos lidos.
 Os bloqueios r4/r6 permanecem, sem repetir sem hipótese ou correção nova.
 Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+
+## Dublagens: r17 julgada e caudas das bocas BR (6/11/2026)
+
+A r17 terminou às 13:54:24 -03:00, commit `3c0f4fda`, resultado 0,
+árvore limpa e **38 etapas aprovadas**. O julgamento conferiu ordem,
+códigos, carimbos, logs e arquivos, repetiu os 226 pares de saídas e
+os oito pares de leitores de conjuntos. Recusou uma tabela com slots
+alterado de 0 para 1. As cinco builds foram preservadas em r17/builds;
+as 66 imagens dos cinco roteiros foram comparadas novamente por cmp.
+
+| Prova oficial r17 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp, só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659; objeto adulterado recusado |
+| Conversores nativo/PPC | 226 saídas iguais por byte, 110 Latino e 116 BR |
+| Slots | 45 arquivos; BR 02309 mantém 251 no cabeçalho, 252 índices e 200 lábios conferidos na PPC |
+| Campos ausentes | 20 contagens e 13 últimas chaves ausentes na x86 crua, repetidas na visão PPC; controles e mutantes conformes; alcance automático não provado |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo final | Latino 3.348/18; BR 3.308/58, aceitas/recusadas de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+Nesta retomada, BR 02623/02624/02627/02628 passaram nativamente após
+preservar os bytes posteriores ao pacote da boca. Não se alteraram os
+índices, QWC, end ou os bytes da cauda. A prova atualizada falhou antes
+da correção no motivo esperado e depois passou nos quatro arquivos e
+dois controles: comparação integral, mapas bytes/bits, 22 cadeias no
+rebase real com guarda e cópias adulteradas. O verificador inteiro
+recusou uma entrada USA adulterada. Ver [formato](../../formatos/personagem.md#451-cauda-depois-do-pacote-da-boca-6112026-r18).
+
+O censo nativo r18 reconferiu as extrações contra as ISOs: Latino
+**3.348/18**, BR **3.312/54**, quatro recusas resolvidas e nenhuma nova.
+Restam **72 recusas**, 33 campos ausentes demonstrados e **39 sem causa
+provada**. A r18 preparada repetirá os critérios no commit final em **39 etapas**,
+incluindo essa família na PPC e quatro saídas BR adicionais. Não lhe
+atribuir resultados antes de julgar seus arquivos. Os 33 campos ausentes
+continuam sem prova de alcance automático e os bloqueios r4/r6 permanecem.
+Ainda faltam conversões integrais positivas das dublagens e Latino real
+única/partes pelo iso360.c. Os roteiros aprovados convertem os arquivos
+lidos, sem instalar a ISO inteira. Nenhum texto inglês mudou. Sem XDK,
+console ou FTP.
