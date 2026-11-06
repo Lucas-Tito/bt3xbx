@@ -3680,3 +3680,27 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   avaliação também visto recusando chave adulterada. Os três candidatos
   sem campos presentes continuam recusados; não contar diagnóstico novo
   como conversão resolvida.
+
+
+### Dublagens: recusas encadeadas e limites físicos (6/11/2026, r14)
+
+- Corrigir só o sentinela de BR 01782 revelou N=0 na sub 3; tratá-la
+  como tabela inválida escondia o cabeçalho vazio que LoadSet lê no
+  próprio pacote. Depois apareceu a câmera na cauda. Investigar as três
+  recusas antes de contar um arquivo resolvido. A prova usa a origem
+  intacta; as normalizações só fornecem a referência dos outros recursos.
+- Passar o fim físico a todas as câmeras de oito recursos ampliou a
+  regra indevidamente: o censo preliminar aceitou Latino 02222 e o teste
+  anterior o acusou. O ensaio foi reprovado. Restringir a extensão à
+  forma de câmera única no segundo espaço, com todos os limites finais
+  iguais e os recursos posteriores desativados. A rodada nativa completa
+  refeita mantém 02222/02642 Latino e 02032 BR recusadas. Não transformar
+  um diagnóstico novo ou uma guarda mais larga em prova de conversão.
+- Sondas com as structs do jogo usam os tipos de port_compat.h, inclusive
+  u64 de 64 bits. Esse header também redireciona malloc para Port_Malloc;
+  numa sonda isolada com a libc comum, desfazer somente esse redirecionamento
+  no header gerado da sonda. A primeira ligação dos gerenciadores falhou
+  por essa dependência; a execução inteira foi refeita após a correção.
+- O sentinela além do fim só era enchimento no conjunto BR 01782. Nos
+  dois 02132, a última chave começa já fora do conjunto. São casos
+  distintos; a regra dos arcos não permite lê-la do próximo recurso.

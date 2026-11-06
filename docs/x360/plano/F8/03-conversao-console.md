@@ -1345,3 +1345,58 @@ comparador, **222** no total, repetindo os critérios no commit final.
 Ainda faltam conversões integrais positivas PC/console, jogo com a ISO
 inteira instalada e Latino única/partes reais pelo iso360.c. Os caminhos
 r4/r6 não se repetem sem hipótese/correção nova. Sem XDK, console ou FTP.
+
+
+## Dublagens: r13 julgada e emissores/câmera de BR 01782 (6/11/2026)
+
+A r13 terminou às 05:54:04 -03:00, commit `0308ad35`, árvore limpa,
+resultado 0. As **36 etapas** passaram. O julgamento conferiu cada código,
+os logs e oito pares de saídas dos gerenciadores e nove da avaliação de
+câmeras x86/PPC, incluindo guardas e negativos. Uma cópia da tabela com
+indices-cameras alterada para saída 1 foi recusada. As cinco builds,
+objetos, mapas, memórias e carimbos foram preservados em r13/builds.
+
+| Prova oficial r13 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp; só diagnóstico permitido difere; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 222 saídas iguais por byte, 108 Latino e 114 BR, com negativos |
+| Câmeras r13 | oito arquivos, nove câmeras, gerenciadores/avaliação/guarda x86/PPC e negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save, 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save, 11/11 imagens |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+| Censo final | Latino 3.346/20; BR 3.306/60, aceitas/recusadas |
+| Instaladores | PC recusa Latino 01514 e BR 01490; adaptador PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+A r13 não aprova as dublagens inteiras nem os bloqueios r4/r6. Os roteiros
+convertem os arquivos lidos, sem uma ISO integral instalada.
+
+BR **01782** agora converte nativamente após seguir três diferenças:
+chaves finais do arco dentro dos bytes presentes apesar do sentinela,
+cabeçalho de emissores vazio no próprio pacote e câmera que continua
+na cauda física do file[2]. As regras preservam todos os índices, tamanhos
+e bytes opacos; não completam a origem nem usam reserva de heap. Ver o
+[formato](../../formatos/personagem.md#conjunto-vazio-último-arco-e-câmera-na-cauda-6112026-r14).
+
+A prova nativa completa compara arquivo inteiro, mapas de bytes/bits,
+recursos anteriores contra a r13 normalizada, as três chaves dos arcos,
+seleção pelos dois gerenciadores, avaliação da câmera e dois controles USA.
+Comparadores acusaram índice, sentinela, cabeçalho vazio, chave, câmera e
+cauda adulterados. Campos removidos provocaram SIGSEGV nos dois leitores
+reais com guarda. A prova não executa partículas ou uma técnica numa luta.
+O ensaio inicial com limite físico amplo demais foi recusado pela regressão;
+a execução inteira válida é `r14/conjuntos-nativo-prova.log`.
+
+Censo preliminar r14: **Latino 3.346/20; BR 3.307/59**, de 3.366 entradas
+com conversor. Uma recusa resolvida, nenhuma nova; as **79 restantes**
+continuam em investigação, sem corrupção demonstrada. As duas 02132
+continuam sem última chave dentro do conjunto. As nove tabelas e as nove
+câmeras das provas anteriores foram novamente conferidas nativamente.
+
+A r14 preparada repete os critérios no commit final, acrescenta os leitores
+PPC e BR 01782 ao comparador, **223 saídas** no total. Ainda faltam as
+conversões integrais positivas PC/console, jogo lendo cada ISO inteira
+instalada e Latino única/partes reais pelo iso360.c. Os caminhos r4/r6
+não se repetem sem correção nova. Nenhum texto inglês mudou, nem houve
+XDK, console ou FTP.

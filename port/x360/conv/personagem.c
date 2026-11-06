@@ -71,7 +71,9 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
     if (!c->erro && ent[n] > tam) {
         Conv_Erro(c, "slot: início fora do arquivo");
     }
-    if (!c->erro && fim < tam) Conv_Bytes(c, base + fim, tam - fim);
+    /* O file[2] pode ter a última câmera nos bytes após o fim declarado.
+       Seu chamador marca a cauda depois de seguir os campos consumidos. */
+    if (!c->erro && fim < tam && max != 6) Conv_Bytes(c, base + fim, tam - fim);
     return n;
 }
 
@@ -865,7 +867,70 @@ conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 
 /* um pacote F2.1 cujo conteúdo é um conjunto de emissores com cabeçalho na entrada idx e nada mais */
 static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx) {
     conv_u32 ent[0x100 + 2], n, k;
-    n = pacote(c, a, b, ent, 0x100);
+    conv_u32 fim, grupos, partes, g, total = 0, entradas = 1, ultimo = 0, mascara = 0, recursos = 0;
+    conv_ofs h;
+    /* LoadSet usa GetPackEntry, sem consultar N. Na variante vazia, o
+       índice 1 é zero: o próprio pacote é o cabeçalho, sem grupos ou
+       partes. Os bytes restantes não são recursos selecionáveis. */
+    n = Conv_Ler32(c, a);
+    if (!c->erro && idx == 1 && n == 0 && b - a >= 0x40 && Conv_Ler32(c, a + 4) == 0) {
+        Conv_U32(c, a);
+        Conv_Bytes(c, a + 4, 4);
+        Conv_U32s(c, a + 8, 6);
+        Conv_Bytes(c, a + 0x20, 8);
+        Conv_U32s(c, a + 0x28, 6);
+        Conv_RestoBytes(c, a + 0x40, b);
+        return;
+    }
+    /* Só o sentinela do último bloco de chaves tipo 18 pode incluir
+       enchimento ausente. Preservar seu valor, mas conferir os 0x114
+       bytes das chaves dentro do conjunto, sem invadir o recurso seguinte. */
+    if (!c->erro && idx == 1 && n > 1 && n <= 0x100 && b - a >= (n + 2) * 4) {
+        fim = Conv_Ler32(c, a + (n + 1) * 4);
+        if (fim > b - a && fim - (b - a) < 0x40) {
+            for (k = 1; k <= n + 1; k++) ent[k] = Conv_Ler32(c, a + k * 4);
+            for (k = 1; k <= n; k++) {
+                if ((ent[k] & 3) || ent[k] < (n + 2) * 4 || ent[k] >= b - a ||
+                    (k > 1 && ent[k] < ent[k - 1])) {
+                    Conv_Erro(c, "conjunto: início fora dos bytes presentes");
+                    return;
+                }
+            }
+            h = a + ent[1];
+            if (ent[2] - ent[1] < 0x40) {
+                Conv_Erro(c, "conjunto: cabeçalho curto");
+                return;
+            }
+            grupos = c->buf[h + 4]; partes = c->buf[h + 5];
+            if (0x40 + grupos * 0x20 + partes * 0x40 > ent[2] - ent[1]) {
+                Conv_Erro(c, "conjunto: grupos ou partes fora do cabeçalho");
+                return;
+            }
+            for (g = 0; g < grupos; g++) {
+                conv_ofs gr = h + 0x40 + g * 0x20;
+                conv_u32 tipo = c->buf[gr], np = c->buf[gr + 1];
+                if (tipo >= 19 || (mascara & (1U << tipo))) {
+                    Conv_Erro(c, "conjunto: grupos não determinados");
+                    return;
+                }
+                mascara |= 1U << tipo;
+                total += np;
+                if (tipo) {
+                    recursos += c->buf[gr + 2];
+                    entradas += c->buf[gr + 2] + np * (tipo == 2 || tipo == 14 ? 1 : 2);
+                }
+                ultimo = tipo;
+            }
+            if (total != partes || total > 40 || recursos > 32 || mascara != Conv_Ler32(c, h) ||
+                entradas != n || ultimo != 18 ||
+                !grupos || !c->buf[h + 0x40 + (grupos - 1) * 0x20 + 1] || b - a - ent[n] < 0x114) {
+                Conv_Erro(c, "conjunto: últimas chaves ausentes ou variante não determinada");
+                return;
+            }
+            n = Conv_Tabela(c, a, fim, ent, 0x100);
+            ent[n + 1] = (conv_u32)(b - a);
+        } else n = pacote(c, a, b, ent, 0x100);
+    } else n = pacote(c, a, b, ent, 0x100);
     if (c->erro || n < idx) {
         if (!c->erro) {
             Conv_Erro(c, "pacote em 0x%lX: %lu entradas, cabeçalho em %lu", (unsigned long)a, (unsigned long)n, (unsigned long)idx);
@@ -1036,6 +1101,11 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
     int estrita = 1;
     if (ultima && y - x >= 0x40 && Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40) {
         for (j = 1; j <= 5; j++) sub[j] = Conv_Ler32(c, x + j * 4);
+        /* Uma única câmera, no segundo espaço, pode continuar na cauda
+           física do file[2]. Os outros pares precisam estar vazios e os
+           três limites finais precisam coincidir com o fim interno. */
+        if (fim > y && sub[1] == 0x40 && sub[2] == 0x40 &&
+            sub[3] == y - x && sub[4] == sub[3] && sub[5] == sub[3]) estrita = 0;
         for (j = 1; j <= 5; j++) {
             if (sub[j] > y - x || (j > 1 && sub[j] < sub[j - 1])) estrita = 0;
         }
@@ -1077,7 +1147,7 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
     }
 }
 
-static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) {
     conv_u32 ent[16], sub[16], n, i, m, j;
     n = tabela_efeitos_personagem(c, a, b, ent);
     for (i = 1; i <= n && !c->erro; i++) {
@@ -1120,9 +1190,17 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
                 }
             }
             break;
-        case 8: /* câmeras das técnicas */
-            cameras_personagem(c, x, y, b, n == 8);
+        case 8: { /* câmeras das técnicas */
+            conv_ofs limite = b;
+            /* A extensão física só vale para esta forma de câmera única.
+               Os casos anteriores conservam o limite externo original. */
+            if (n == 8 && fim > b && y - x >= 0x40 &&
+                Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40 &&
+                Conv_Ler32(c, x + 8) == 0x40 && Conv_Ler32(c, x + 12) == y - x &&
+                Conv_Ler32(c, x + 16) == y - x && Conv_Ler32(c, x + 20) == y - x) limite = fim;
+            cameras_personagem(c, x, y, limite, n == 8);
             break;
+        }
         default:
             Conv_Erro(c, "pacote do personagem: subentrada %lu não determinada", (unsigned long)i);
             break;
@@ -1140,10 +1218,12 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            (i == 6 ? pacote_personagem : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
+            if (i == 6) pacote_personagem(c, base + ent[i], base + ent[i + 1], base + tam);
+            else pacote_tecnica(c, base + ent[i], base + ent[i + 1]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }
+    if (!c->erro) Conv_RestoBytes(c, base + ent[n + 1], base + tam);
 }
 
 /* ------------------------------------------------------------------ file[1] */

@@ -1362,6 +1362,48 @@ para cada uma das `nParts` partes, a entrada **a** e, salvo nos tipos 2 e 14, a 
 tipo 0 (luz) não consomem entradas. Conferido: em todos os 9 conjuntos de cada arquivo esse percurso consome
 exatamente as N entradas do pacote, sem sobra.
 
+#### Conjunto vazio, último arco e câmera na cauda (6/11/2026, r14)
+
+BR 01782 tem três diferenças encadeadas no pacote do personagem:
+
+- Sub 2, carga de ki: N=37, com todos os inícios presentes e alinhados.
+  O sentinela excede o fim do conjunto em 16 bytes, mas os 0x114 bytes
+  finais de `EftArcKeys` cabem. `EftEmit_LoadSet` consulta somente os
+  inícios via `BtlScene_GetPackEntry`; `EftChain_SetKey` lê as três chaves,
+  inclusive `mulTime[2]` em +0x110. O fim declarado permanece intacto.
+  A exceção exige menos de 0x40 bytes ausentes, grupos únicos em 0..18,
+  máscara coerente, totais de partes/recursos dentro das tabelas do jogo,
+  consumo exato das N entradas e último grupo 18 com partes. Só o limite
+  local da última entrada passa a ser o fim físico presente do conjunto.
+- Sub 3, rajadas: N=0 e índice 1=0. O leitor real devolve o próprio
+  pacote como cabeçalho, com máscara, grupos e partes zero. Não consulta
+  recursos ou pares. Converter o cabeçalho de 0x40 conforme F2.4 e
+  preservar os bytes posteriores, sem inventar uma tabela canônica.
+  Não aceitar zero grupos com partes não zero ou cabeçalho incompleto.
+- Sub 8, câmeras: somente o segundo espaço está ativo. A tabela tem
+  N=4, início 0x40, índices 1/2 iguais e 3/4/5 iguais ao fim interno.
+  O segundo gerenciador aponta para +0x40; os campos da câmera continuam
+  depois dos limites internos e do sentinela externo do file[2], ainda
+  nos bytes físicos desse arquivo. A extensão até o fim físico só vale
+  nessa forma, com 9..11 desativadas pela variante de oito recursos.
+  Nenhum início, contagem ou sentinela é alterado. Os casos anteriores
+  conservam o limite externo antigo. Marcar a cauda só após a câmera.
+
+`teste_dublagens_conjuntos.py` compara o arquivo inteiro, mapas de bytes
+e bits, índices/cabeçalho vazio/últimas chaves/câmera de forma
+independente e os demais recursos contra a r13 sobre cópia normalizada
+privada. A cópia não prova a ISO intacta nem interpreta os outros formatos.
+A sonda usa `EftEmit_LoadSet`, `EftChain_SetKey`, os dois gerenciadores
+reais e a avaliação real da câmera. Texturas e alocações são auxiliares;
+não executa partículas ou uma técnica numa luta. A guarda fica imediatamente
+após cada origem. A prova nativa completa é `r14/conjuntos-nativo-prova.log`;
+PPC, regressão integral e aceite da rodada ficam para a r14.
+
+Latino e BR 02132 continuam recusadas: o início da última entrada b do
+arco coincide com o fim do conjunto e o sentinela aponta muito além.
+A ausência não é só enchimento demonstrado. Não usar o recurso seguinte
+como chaves sem seguir os consumidores, nem concluir corrupção pela tabela.
+
 ### 7.7 F2.5 Pacote de texturas (`TexFile`)
 
 Mesmo formato das texturas do modelo: `TexFile` / `TexEntry` (`include/sys/gfxm_b_b.h:47`, `:29`); views
