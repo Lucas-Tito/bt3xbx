@@ -1396,8 +1396,14 @@ privada. A cópia não prova a ISO intacta nem interpreta os outros formatos.
 A sonda usa `EftEmit_LoadSet`, `EftChain_SetKey`, os dois gerenciadores
 reais e a avaliação real da câmera. Texturas e alocações são auxiliares;
 não executa partículas ou uma técnica numa luta. A guarda fica imediatamente
-após cada origem. A prova nativa completa é `r14/conjuntos-nativo-prova.log`;
-PPC, regressão integral e aceite da rodada ficam para a r14.
+após cada origem. A prova nativa completa é `r14/conjuntos-nativo-prova.log`.
+A r14 oficial parou na regressão integral de BR 02242 antes desta prova
+PPC. A r15 conserva o limite interno quando cabeçalho, pose, canais e os
+três campos lidos de cada chave já cabem nele. Só amplia na forma descrita
+quando algum desses campos exige a cauda, como em BR 01782. Em BR 02242,
+o último campo termina em 0x9D07C, antes do limite 0x9D080; manter a última
+chave curta e os bytes opacos da receita anterior. A prova PPC e a
+regressão integral ficam para a r15.
 
 Latino e BR 02132 continuam recusadas: o início da última entrada b do
 arco coincide com o fim do conjunto e o sentinela aponta muito além.

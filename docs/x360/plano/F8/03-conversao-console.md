@@ -1400,3 +1400,44 @@ conversões integrais positivas PC/console, jogo lendo cada ISO inteira
 instalada e Latino única/partes reais pelo iso360.c. Os caminhos r4/r6
 não se repetem sem correção nova. Nenhum texto inglês mudou, nem houve
 XDK, console ou FTP.
+
+
+## Dublagens: r14 reprovada por ampliar uma câmera que já cabia (6/11/2026)
+
+A r14 terminou às 06:20:48 -03:00, commit `42123908`, resultado 1.
+As cinco builds, objetos e quatro famílias anteriores passaram; a etapa
+cameras falhou na comparação integral de BR 02242. Foram dez etapas
+aprovadas e uma reprovada. As outras 26 etapas não foram executadas,
+inclusive conjuntos PPC, USA integral, censo, instaladores e roteiros.
+Não há 223 saídas oficiais nem novos roteiros aprovados nessa rodada.
+As cinco builds foram preservadas em `r14/builds`. O julgamento recusou
+uma cópia da tabela que transformava a falha em saída zero.
+
+A extensão introduzida para BR 01782 também atingia a forma de câmera
+única de BR 02242. Neste controle, os campos lidos já cabem no limite
+interno; ampliar transformava a última chave curta em completa e trocava
+oito bytes opacos da referência anterior. O comparador detectou a
+regressão sem qualquer mudança no teste ou na referência. A correção
+confere os campos crus antes de escolher o limite: se já cabem, mantém
+o limite anterior. A forma delimitada da r14 continua obrigatória para
+ampliar quando necessário, e Conv_Camera ainda valida a câmera inteira.
+
+A prova nativa de câmeras passou novamente nos seis arquivos e oito
+recursos, incluindo o arquivo inteiro de BR 02242, chaves adulteradas,
+guarda e negativos. Pacotes (nove arquivos), índices (oito arquivos/nove
+câmeras) e conjuntos BR 01782 com dois controles USA também passaram
+nativamente de novo, com comparadores adulterados, leitores e guardas.
+O censo preliminar r15 reconferiu os arquivos contra as duas ISOs:
+Latino 3.346/20 e BR 3.307/59, uma recusa resolvida desde r13, nenhuma
+nova. Essas provas estão em `~/convmods/dublagens-r15/nativo.log`.
+A r15 repete a rodada completa no commit da correção,
+com os leitores de BR 01782, regressões, USA e 223 saídas previstas.
+Nenhum teste foi afrouxado para aceitar os bytes divergentes. O SHA1 da
+.text x86 da r14 permanece igual à base:
+`94fe2737c0b9f6663ca659685be77a7cd1d36659`, com 399 objetos comparados por
+objcopy --strip-debug e cmp, só o diagnóstico permitido diferente.
+
+O aceite integral continua pendente. Valem como rodada integral anterior
+apenas as provas da r13. As 79 recusas preliminares e os bloqueios r4/r6
+não foram resolvidos por essa correção. Nenhum texto inglês mudou,
+sem XDK, console ou FTP.

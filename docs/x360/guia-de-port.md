@@ -3704,3 +3704,24 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - O sentinela além do fim só era enchimento no conjunto BR 01782. Nos
   dois 02132, a última chave começa já fora do conjunto. São casos
   distintos; a regra dos arcos não permite lê-la do próximo recurso.
+
+
+### Dublagens: preservar a receita quando a câmera já cabe (6/11/2026, r15)
+
+- A r14 oficial parou no comparador integral de BR 02242. A forma de
+  câmera única no segundo espaço também aparece nesse controle antigo:
+  ampliar sempre até o fim físico transformou a última chave curta em
+  completa e trocou oito bytes que a referência preservava. Houve
+  diferenças em 0x9D07C..0x9D07F e 0x9D084..0x9D087, sem falta de cobertura.
+  Não atualizar a referência para acomodar essa regressão.
+- Antes de ampliar, conferir sem mutação se cabeçalho, pose, tabela de
+  canais e os três campos lidos de cada chave já cabem no limite interno.
+  Se couberem, conservar o limite e a receita anteriores. Em BR 02242 o
+  último campo termina em 0x9D07C, antes de 0x9D080; a cauda não precisa
+  participar. BR 01782 ainda exige extensão: quatro canais ultrapassam
+  o fim interno 0xBD0D0, com campos presentes até 0xBF06C no arquivo.
+- A seleção do limite não substitui a validação de Conv_Camera. Manter
+  a forma delimitada da r14 e conferir todos os campos contra o limite
+  escolhido. Os testes antigos de câmeras, índices e pacotes precisam
+  continuar passando junto da sonda nova. A r14 não executou as etapas
+  posteriores à falha; as provas integrais anteriores continuam sendo r13.

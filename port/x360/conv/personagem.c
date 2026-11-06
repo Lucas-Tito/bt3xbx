@@ -1092,6 +1092,28 @@ static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, co
     return pacote(c, a, b, ent, 11);
 }
 
+/* Escolher o limite antes de converter. Uma cauda física maior não torna
+   completos os bytes opacos de uma chave cujo último campo já cabe no
+   limite original. Conv_Camera conserva a receita anterior nesse caso. */
+static int camera_cabe(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_u32 canais, n, pose, i;
+    conv_ofs tam;
+    if (b < a || b - a < 0x24) return 0;
+    tam = b - a;
+    canais = Conv_Ler32(c, a + 8);
+    n = Conv_Ler32(c, a + 12);
+    pose = Conv_Ler32(c, a + 24);
+    if (c->erro || n > 64 || canais > tam || n > (tam - canais) / 16 ||
+        pose > tam || tam - pose < 32) return 0;
+    for (i = 0; i < n; i++) {
+        conv_ofs ch = a + canais + i * 16;
+        conv_u32 inicio = Conv_Ler32(c, ch + 4), k = Conv_Ler32(c, ch + 8);
+        if (c->erro || k > 4096 || inicio > tam || (k &&
+            (tam - inicio < 12 || k - 1 > (tam - inicio - 12) / 32))) return 0;
+    }
+    return 1;
+}
+
 /* EftShotTechMgr_Init/EftRushShotMgr_Init comparam somente os pares 1..4.
    Na variante com 9..11 desativadas, a câmera é o último recurso. Alguns
    mods deixam os limites seguintes antigos, mas conservam os campos lidos
@@ -1197,7 +1219,8 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) 
             if (n == 8 && fim > b && y - x >= 0x40 &&
                 Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40 &&
                 Conv_Ler32(c, x + 8) == 0x40 && Conv_Ler32(c, x + 12) == y - x &&
-                Conv_Ler32(c, x + 16) == y - x && Conv_Ler32(c, x + 20) == y - x) limite = fim;
+                Conv_Ler32(c, x + 16) == y - x && Conv_Ler32(c, x + 20) == y - x &&
+                !camera_cabe(c, x + 0x40, y)) limite = fim;
             cameras_personagem(c, x, y, limite, n == 8);
             break;
         }
