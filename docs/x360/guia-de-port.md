@@ -3485,3 +3485,35 @@ Em cópias, foram recusados instrução alterada no jogo ou em passos, carimbo
 inesperado, preenchimento alterado e objeto extra, ausente ou renomeado.
 As cópias íntegras e restauradas passaram. Falha antes dos roteiros não
 prova regressão no jogo e exige corrigir a checagem antes de rearmar.
+
+
+### Limites da preparação C89 e do layout D3D9 (F9, etapa 2)
+
+A revisão no XDK da etapa 1 achou três falhas que a preparação no WSL não
+provava: inicializador de vetor com valores não constantes em interp_wall_into,
+Port_pow definido só pelo plat_libm.c do PC e GsDraw com 132 bytes enquanto
+o backend esperava 128. Os três commits da revisão foram incorporados com
+autor e mensagens preservados. A contraparte original do inicializador fica
+no #else; a mesma checagem achou outro vetor de ponteiros locais em wall_tri,
+agora preenchido elemento a elemento no ramo big-endian.
+
+confere_limites_xdk.py c89 confere a sintaxe dos preparados e aplica também
+-std=c89 -pedantic-errors ao gravador GS. __int64 e macros variádicas são
+extensões aceitas pelo cl, dispensadas nesse comando. A aplicação estrita é
+restrita ao gravador: o restante do jogo usa também uniões anônimas, campos
+de bits e conversões de ponteiros aceitos pelo cl e recusados pelo C89 ISO.
+Não confundir essa prova dirigida com aceitação de todas as extensões pelo XDK.
+
+O modo matematica cruza as referências Port_* de float/double dos objetos
+com os provedores newlib e float360.c compilado em 32 bits. O plat_libm.c do
+PC fica fora dos provedores; sua existência não pode esconder Port_pow
+faltando no 360. Isso antecipa esse stub, sem alegar ligação completa do XDK
+ou igualdade dos 103 stubs conhecidos de todas as configurações.
+
+O modo layout extrai os sizeof esperados do gs_d3d.cpp e os compara com o
+DWARF da build PPC GPU. Mudança de estrutura compartilhada pode passar pelo
+compilador e só ser recusada no console; executar a comparação antes disso.
+Vtx tem 28 bytes e GsDraw tem 132 nesta integração. teste_limites_xdk.py
+exige positivos, restauração e negativos de vetor por valor, vetor de
+ponteiros, Port_pow retirado e GsDraw esperado com 128 bytes. Não substitui
+cl, ABI C/C++ do XDK, nem medição no console.

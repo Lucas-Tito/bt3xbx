@@ -133,3 +133,15 @@ exige igualdade de todo o restante. Cópias com instruções, carimbo, zeros
 de preenchimento e lista de objetos adulterados foram recusadas. A nova
 rodada deve repetir essa prova com as builds do commit limpo e executar os
 critérios ainda pendentes. A saída desta rodada não aprova o jogo.
+
+
+## Correções recebidas da revisão XDK da etapa 1
+
+Incorporados os commits ee7dd252, f6287bc7 e 85cc0208 do bundle fornecido
+pela tarefa, mantendo autor e mensagens: cópia dos WallPt, Port_pow no
+float360.c e GsDraw esperado com 132 bytes. A conferência dirigida encontrou
+também o vetor de ponteiros de wall_tri; o ramo BE agora o preenche por
+atribuições, preservando a linha original no #else. A checagem de sintaxe,
+provedores matemáticos e layout compartilhado fica em confere_limites_xdk.py,
+com negativos e restauração em teste_limites_xdk.py. As builds de teste
+precisam repetir a comparação dos objetos fora dos fontes afetados.
