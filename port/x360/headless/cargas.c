@@ -53,13 +53,15 @@ void *__wrap_Bpe_Decode(void *src, void *dst, int32_t *n) {
 extern void __real_Load_RunBlocking(void);
 void __wrap_Load_RunBlocking(void) {
     uint64_t t = agora();
+    unsigned inicio = gPortVBlanks;
     __real_Load_RunBlocking();
-    anota("bloqueante", "-", 0, 0, agora() - t);
+    anota("bloqueante", "-", (long)inicio, 0, agora() - t);
 }
 
 extern void __real_Load_RunFileQueue(void);
 void __wrap_Load_RunFileQueue(void) {
     uint64_t t = agora();
+    unsigned inicio = gPortVBlanks;
     __real_Load_RunFileQueue();
-    anota("fila", "-", 0, 0, agora() - t);
+    anota("fila", "-", (long)inicio, 0, agora() - t);
 }

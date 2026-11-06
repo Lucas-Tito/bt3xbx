@@ -662,7 +662,7 @@ NAO_RASTREAR static void despejar(void) {
     FILE *fp;
     uint32_t i;
     int k;
-    if (caminho == NULL || sTab == NULL) {
+    if (caminho == NULL) {
         return;
     }
     resolver();
@@ -672,6 +672,8 @@ NAO_RASTREAR static void despejar(void) {
             anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc, sAnel[k].origem);
         }
     }
+    /* Uma sonda curta pode terminar antes de o anel produzir o primeiro uso. */
+    if (sTab == NULL) return;
     fp = fopen(caminho, "w");
     if (fp == NULL) {
         return;

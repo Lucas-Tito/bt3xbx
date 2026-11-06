@@ -28,7 +28,7 @@ int main(void) {
 def confere(p):
     linhas = [l.split('\t') for l in p.read_text().splitlines()]
     esperado = [('arquivo', '7', 'teste', '3', '8')] * 2 + [('bpe', '7', '-', '0', '12')] * 2
-    esperado += [(t, '7', '-', '0', '0') for t in ('bloqueante', 'fila')]
+    esperado += [(t, '7', '-', '7', '0') for t in ('bloqueante', 'fila')]
     if [tuple(l[:5]) for l in linhas] != esperado or any(len(l) != 6 or int(l[5]) < 0 for l in linhas):
         raise ValueError('contagens, repetições ou regiões incorretas')
 

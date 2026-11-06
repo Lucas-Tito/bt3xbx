@@ -3764,3 +3764,8 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Os 360 ns por cópia de 264 bytes da F5/08-gravacao, seção 13, medem cópia VIF no Xenon, com pré-carga.
   Dividir dá uma referência de 1,36 ns/byte, não uma medição de troca de bytes. Campos pequenos dispersos,
   validação e relocações precisam de medida própria no console antes de prometer o tempo de carga.
+- Sondas dirigidas precisam instrumentar somente o leitor, não o código que imprime os campos para conferência.
+  `sonda_conversor_global.py` faz isso e marca a origem no fread da sonda. A resolução pendente do rastreio tem
+  de acontecer antes de free/munmap do recurso, pois o harness não recebe callbacks de escrita do compilador.
+  Também é preciso esvaziar o anel antes de testar se a tabela de usos existe: menos de 32 leituras podiam
+  terminar sem produzir rastreio. O mutante do anel final em `teste_rastreio.py` demonstra essa perda.
