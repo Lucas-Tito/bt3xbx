@@ -5453,13 +5453,16 @@ static void interp_wall_into(float t, Vtx *buf, int test) {
                     }
                 }
                 {
-                    WallPt ta[3] = {w[0], w[1], w[2]}, tb[3] = {w[2], w[1], w[3]};
+                    WallPt ta[3], tb[3];
                     /* Two fighters at the same stretch of the wall: two patches in one surface. In the game, which
                        of them a pixel shows over the other falls to the last bit of its depth, triangle by triangle;
                        drawn here the bits fall differently and the wall changed its shade in triangles from the real
                        picture to the in-between one. So each patch is drawn a few depth steps in front of the one
                        before it (every later one is then drawn over the earlier, everywhere), and the tick's real
                        picture gets the wall drawn this way too (interp_wall_real), so that the pictures agree. */
+                    /* Copied one by one: the 360's cl (C89) only takes constant initialisers for an array. */
+                    ta[0] = w[0]; ta[1] = w[1]; ta[2] = w[2];
+                    tb[0] = w[2]; tb[1] = w[1]; tb[2] = w[3];
                     made += wall_tri(out + made, room - made, m, ta, wNear, Dt, 4.0f * (float)(WALL_RING - mi));
                     made += wall_tri(out + made, room - made, m, tb, wNear, Dt, 4.0f * (float)(WALL_RING - mi));
                 }
