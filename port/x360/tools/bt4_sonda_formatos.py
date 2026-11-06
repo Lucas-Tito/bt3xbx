@@ -2,7 +2,7 @@
 """Sonda explícita dos formatos extraídos do BT4, sem empacotar ou mudar o disco.
 
 Uso: bt4_sonda_formatos.py DADOS MODS RECEITA CONV_TOOL
-Receita: caminho relativo, tabulação, formato. Só arquivos com tabela externa.
+Receita: caminho relativo, tabulação, formato. Tabela externa ou contêiner BPE.
 As saídas mantêm o tamanho em setores; erro não inclui o arquivo em convertidos.txt.
 """
 from pathlib import Path, PurePosixPath
@@ -13,19 +13,26 @@ import tempfile
 
 
 FORMATOS = {'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som',
-            'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote'}
+            'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
+            'menu_bpe', 'folha_bpe'}
 
 
-def sem_cauda(dados):
+def sem_cauda(dados, formato=None):
     if len(dados) < 12 or len(dados) % 2048:
         raise ValueError('recurso sem tamanho inteiro em setores')
-    n = struct.unpack_from('<I', dados)[0]
-    if not 0 < n <= 1024 or (n+2)*4 > len(dados):
-        raise ValueError('contagem fora da tabela')
-    offsets = struct.unpack_from('<'+str(n+1)+'I', dados, 4)
-    if offsets[0] < (n+2)*4 or any(a > b for a, b in zip(offsets, offsets[1:])):
-        raise ValueError('tabela fora de ordem ou dentro do cabeçalho')
-    fim = offsets[-1]
+    if formato in {'menu_bpe', 'folha_bpe'}:
+        bruto, comprimido = struct.unpack_from('<II', dados)
+        if not 0 < bruto <= 16*1024*1024 or not comprimido:
+            raise ValueError('cabeçalho BPE inválido')
+        fim = 8+comprimido
+    else:
+        n = struct.unpack_from('<I', dados)[0]
+        if not 0 < n <= 1024 or (n+2)*4 > len(dados):
+            raise ValueError('contagem fora da tabela')
+        offsets = struct.unpack_from('<'+str(n+1)+'I', dados, 4)
+        if offsets[0] < (n+2)*4 or any(a > b for a, b in zip(offsets, offsets[1:])):
+            raise ValueError('tabela fora de ordem ou dentro do cabeçalho')
+        fim = offsets[-1]
     if not 0 < fim <= len(dados) or (fim+2047)//2048*2048 != len(dados):
         raise ValueError('fim fora do último setor')
     if any(dados[fim:]):
@@ -40,7 +47,7 @@ def converter(dados, formato, ferramenta, destino, rel):
     if nome.is_absolute() or '..' in nome.parts or len(nome.parts) != 2 or nome.parts[0] not in {
             'pzs4us0', 'pzs4us1', 'pzs4us2', 'pzs4us3'} or nome.suffix != '.bin':
         raise ValueError('caminho de recurso inválido')
-    corpo, cauda = sem_cauda(dados)
+    corpo, cauda = sem_cauda(dados, formato)
     with tempfile.TemporaryDirectory(prefix='bt4-formato-', dir=Path.home()) as temp:
         pasta = Path(temp)
         entrada = pasta/rel

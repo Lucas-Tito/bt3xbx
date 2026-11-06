@@ -258,3 +258,8 @@ fora da coleta de Port_FileReadAt. Não executar luta sobre a conversão
 parcial. A próxima rodada deve primeiro sondar o boot BT4, com os formatos
 que de fato passarem, e registrar a próxima guarda. O empacotamento e o
 leitor BT4 de console continuam reservados à etapa 4.
+
+A sonda de setores também distingue contêineres BPE inteiros das tabelas:
+00961 passou como folha_bpe, com tamanho lógico 8 + packSize. O conjunto
+agora tem nove recursos restaurados e 39 negativos recusados. O boot real
+BT4/PPC ainda precisa ser executado com a receita dos arquivos coletados.

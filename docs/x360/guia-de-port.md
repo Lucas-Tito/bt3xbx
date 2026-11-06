@@ -3695,3 +3695,9 @@ PortGame_Metadata ainda abre arquivos diretamente com fopen e os entrega
 a leitores nativos; a coleta de Port_FileReadAt não os inventaria. Conferir
 esses caminhos antes de alegar combate BT4 na PPC. A etapa 4 continua com
 o empacotamento e a leitura dos quatro volumes no console.
+
+Na sonda de boot BT4, a folha 00961 é um BPE inteiro, não uma tabela de
+seções. O tamanho lógico vem de 8 + packSize; o limite de rawSize, o setor
+final e a cauda zero são exigidos antes do conversor. A mesma separação
+serve ao menu_bpe. A prova ampliada passou nove recursos e 39 negativos,
+incluindo tamanho comprimido errado, sem interpretar rawSize como contagem.

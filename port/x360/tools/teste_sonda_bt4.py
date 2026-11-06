@@ -38,10 +38,11 @@ def main():
             print('RECUSOU perfil BT3 pelo conversor C: '+rel)
 
         for indice, formato in ((1, 'bt4_comum1'), (2, 'comum2'), (3, 'comum3'), (4, 'comum4'),
-                                (5, 'hud'), (329, 'bt4_som'), (330, 'bt4_som'), (331, 'bt4_som')):
+                                (5, 'hud'), (329, 'bt4_som'), (330, 'bt4_som'), (331, 'bt4_som'),
+                                (961, 'folha_bpe')):
             rel = f'pzs4us1/{indice:05d}.bin'
             raw = (dados/rel).read_bytes()
-            corpo, cauda = sem_cauda(raw)
+            corpo, cauda = sem_cauda(raw, formato)
             converter(raw, formato, ferramenta, destino, rel)
             saida = (destino/rel).read_bytes()
             assert len(saida) == len(raw) and saida[len(corpo):] == cauda
@@ -53,7 +54,7 @@ def main():
             recusar(estrago, formato, rel, 'cauda não nula '+rel)
             estrago = bytearray(raw)
             struct.pack_into('<I', estrago, 4, 4)
-            recusar(estrago, formato, rel, 'entrada dentro da tabela '+rel)
+            recusar(estrago, formato, rel, 'entrada ou tamanho comprimido inválido '+rel)
             if formato == 'bt4_comum1':
                 a, b = struct.unpack_from('<II', raw, 12*4)
                 assert saida[a:b] == b''.join(raw[i:i+4][::-1] for i in range(a, b, 4))
@@ -79,7 +80,7 @@ def main():
             assert (destino/rel).read_bytes() == saida
         recusar(raw, 'formato_inventado', rel, 'formato desconhecido')
         recusar(raw, 'bt4_som', '../fora.bin', 'caminho externo')
-    print(f'TUDO CERTO: oito recursos, {provas} estragos recusados; restaurados conformes')
+    print(f'TUDO CERTO: nove recursos, {provas} estragos recusados; restaurados conformes')
 
 
 if __name__ == '__main__':
