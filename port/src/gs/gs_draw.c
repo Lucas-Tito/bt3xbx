@@ -2363,7 +2363,8 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
         }
     }
 #ifdef PORT_BIG_ENDIAN
-    if (Port_IsWide() && !gPortMenuMode && !d.tex_is_target && (type == 6 || fst) && gsTargets[d.target].fbp == (uint32_t)GS_FBP_QUADRO) {
+    /* A transição de câmeras cobre a vista inteira, mesmo em tiras estreitas. */
+    if (Port_IsWide() && !gPortMenuMode && !sWholeFrame && !d.tex_is_target && (type == 6 || fst) && gsTargets[d.target].fbp == (uint32_t)GS_FBP_QUADRO) {
 #else
     /* A piece of a side panel of the HUD (a health bar, a portrait) that can be seen was drawn: the frame it was
        in. What the overlay shows with the HUD (the players' names of an online fight, ui.cpp) asks through

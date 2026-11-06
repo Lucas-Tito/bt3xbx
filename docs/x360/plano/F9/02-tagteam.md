@@ -153,3 +153,10 @@ threads e o áudio, recupera a posse do D3D e volta ao dashboard sem botão.
 O ensaio nativo cobre cinco caminhos e três negativos; a desmontagem
 existente passou também seus negativos. A prova das APIs reais fica no
 XDK/console, sem tela de aviso ou texto pendente de aprovação.
+
+
+O retângulo 4:3 ao pular a apresentação corresponde ao caminho ScrXfade,
+cuja captura em tiras ainda era estreitada no ramo BE. A exclusão
+sWholeFrame de 60a8a3ed agora vale nesse ramo também, preservando o PC.
+O teste de vértices passou nos dois ramos e recusou a condição anterior;
+a prova visual continua reservada ao console.

@@ -3539,3 +3539,22 @@ além do modo sem GPU. Retirar a chamada de falha, a descarga do diário ou a
 marca de saída automática faz a cópia falhar. teste_saida360.py --mutantes
 confere separadamente a desmontagem e os tetos. Ainda é preciso provocar a
 recusa no XDK/console para provar as APIs reais e a volta ao dashboard.
+
+
+### A captura do pulo da apresentação precisa cobrir a tela larga (F9, etapa 2)
+
+BtlSeqIntroTalk_Update pede ScrXfade_RequestCapture/ScrXfade_Start ao pular
+as falas. ScrXfade_Draw envia a captura de 512x448 em tiras texturizadas;
+Fade_DrawRect, por sua vez, envia um véu sem textura. O gravador reconhece a
+captura em sWholeFrame, mas a condição preservada no ramo BE ainda a
+tratava como arte 2D comum, estreitando cada tira para 3/4. Em 16:9 o
+conjunto ocupa 4:3 no centro. O upstream corrigiu exatamente isso em
+60a8a3ed; a condição desse commit só estava no #else do nosso port.
+
+O ramo BE passa também a excluir sWholeFrame do estreitamento. A condição
+e o corpo originais do PC ficam intactos. teste_xfade_largo.py compila o
+bloco real nos dois ramos: captura de 16 tiras mantém os extremos, arte
+comum continua proporcional, véu sólido, alvo auxiliar e 4:3 mantêm as
+coordenadas. Uma cópia sem a exclusão da captura falha. A prova é de
+vértices sintéticos, sem reprodução visual no PC nem pixels do D3D9; o
+console ainda precisa conferir o pulo da apresentação em 16:9 e 4:3.
