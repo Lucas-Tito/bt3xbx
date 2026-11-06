@@ -16,11 +16,15 @@ from teste_menus_iso import RAIZ, exigir
 
 def tabela(b):
     n, = struct.unpack_from('<I', b)
-    exigir(n in (6, 252) and len(b) >= (n+2)*4, 'tabela curta ou contagem')
-    t = struct.unpack_from('<'+'I'*(n+2), b)
-    anteriores = t[1:54] if n == 252 else t[1:]
+    exigir(n in (6, 251, 252) and len(b) >= (n+2)*4, 'tabela curta ou contagem')
+    if n == 251:
+        exigir(struct.unpack_from('<I', b, 4)[0] == 1024 and len(b) >= 1024,
+               'modelo de 251 sem tabela completa')
+    usados = 252 if n == 251 else n
+    t = struct.unpack_from('<'+'I'*(usados+2), b)
+    anteriores = t[1:54] if usados == 252 else t[1:]
     exigir((n+2)*4 <= t[1] and list(anteriores) == sorted(anteriores) and t[-1] <= len(b), 'índices inválidos')
-    if n == 252:
+    if usados == 252:
         exigir(all(t[53] <= a <= t[-1] for a in t[54:253]), 'lábio fora da área')
     return t
 
@@ -46,10 +50,10 @@ def labios(b, t):
 
 def comparar(b, saida, referencia):
     t = tabela(b)
-    inicio = t[53] if t[0] == 252 else t[-1]
+    inicio = t[53] if t[0] in (251, 252) else t[-1]
     exigir(len(saida) == len(b), 'tamanho mudou')
     exigir(saida[:inicio] == referencia[:inicio], 'recursos anteriores aos lábios mudaram')
-    if t[0] == 252:
+    if t[0] in (251, 252):
         esperado, _ = labios(b, t)
         exigir(saida[inicio:t[-1]] == esperado[inicio:t[-1]], 'área inteira de lábios diferente')
     exigir(saida[t[-1]:] == b[t[-1]:], 'cauda externa alterada')
@@ -58,7 +62,7 @@ def comparar(b, saida, referencia):
 def conferir_leitores(b, texto):
     t = tabela(b)
     esperado = []
-    for i in range(1, t[0]+1):
+    for i in range(1, len(t)-1):
         a, z = t[i:i+2]
         esperado.append(f'{i} {a & ~3 if a != z else -1} {a & ~3} {z-a}\n')
     exigir(texto == ''.join(esperado).encode(), 'leitores reais dos índices diferentes')
@@ -89,7 +93,7 @@ def main():
         marcas = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
         msg = C.create_string_buffer(256)
         parametros = [nome.encode(), buf, len(b), marcas, msg, 256]
-        formato = b'personagem' if struct.unpack_from('<I', b)[0] == 252 else b'personagem_efeitos'
+        formato = b'personagem' if struct.unpack_from('<I', b)[0] in (251, 252) else b'personagem_efeitos'
         rc = lib.Conv_FormatoBits(formato, *parametros) if bits else lib.Conv_Arquivo(*parametros)
         texto = msg.value.decode()
         if motivo:
@@ -127,7 +131,7 @@ def main():
                                              1794, 1798, 1815, 1819, 1825, 1829, 1885, 1889,
                                              1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749,
                                              1765, 1769]),
-                ('br-beta2', args.dados_br, [1483, 1484, 1485, 1486, 1487, 1488, 1489, 2115, 2119, 2964, 2968, 2153])]
+                ('br-beta2', args.dados_br, [1483, 1484, 1485, 1486, 1487, 1488, 1489, 2115, 2119, 2964, 2968, 2153, 2309])]
     arredondados = {'latino': {1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749},
                    'br-beta2': {2153}, 'usa': set()}
     total = 0
@@ -143,8 +147,13 @@ def main():
             exigir(antigo.returncode == (0 if i in arredondados[iso] else 1) and b'; cobertura ' in antigo.stdout,
                     'resultado da versão anterior mudou')
             normal = bytearray(b[:t[-1]])
-            if t[0] == 252:
+            if t[0] in (251, 252):
                 normal[t[53]:] = bytes(t[-1]-t[53])
+                if t[0] == 251:
+                    # Referência somente dos recursos anteriores: a cópia
+                    # declara os 252 índices que já existem na origem.
+                    # A contagem original será conferida separadamente.
+                    struct.pack_into('<I', normal, 0, 252)
                 if iso == 'latino' and i in (1765, 1769):
                     # Só a cópia usada como referência dos outros recursos tem
                     # índices normalizados. A origem continua intacta.
@@ -154,6 +163,8 @@ def main():
             subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(dados), nome],
                            check=True, stdout=subprocess.DEVNULL)
             referencia = bytearray((ref/nome).read_bytes())
+            if t[0] == 251:
+                referencia[:4] = struct.pack('>I', 251)
             if iso == 'latino' and i in (1765, 1769):
                 # A tabela original é conferida independentemente da referência.
                 for k in range(t[1]//4):
@@ -162,7 +173,7 @@ def main():
             exigir(converter(b, nome, bits=True) == saida, 'mapa de bits divergiu')
             comparar(b, saida, referencia)
             raw.write_bytes(b); out.write_bytes(saida)
-            for leitor, extra in [('indices', [str(t[0])])]+([('labios', [])] if t[0] == 252 else []):
+            for leitor, extra in [('indices', [str(len(t)-2)])]+([('labios', [])] if t[0] in (251, 252) else []):
                 x = subprocess.run([str(p/(leitor+'-x86')), str(raw), *extra], check=True, capture_output=True).stdout
                 if leitor == 'indices':
                     conferir_leitores(b, x)
@@ -179,7 +190,9 @@ def main():
                                        check=True, capture_output=True).stdout
                     exigir(x == y, f'{iso}/{i}: leitor real {leitor} divergiu')
                 (p/f'{iso}-{i}-{leitor}.txt').write_bytes(x)
-            posicoes = [4, t[-1]]+([t[53], t[53]+8] if t[0] == 252 and t[53] < t[-1] else [])
+            posicoes = [0, 4, t[-1]]+([t[53], t[53]+8] if t[0] in (251, 252) and t[53] < t[-1] else [])
+            if t[0] == 251:
+                posicoes += [252*4, 253*4, t[252]+8, t[252]+16]
             if iso == 'latino' and i in (1765, 1769):
                 posicoes += [226*4, t[226]+8, t[226]+16]
             for pos in posicoes:
@@ -219,7 +232,17 @@ def main():
     for valor in (t[53]-4, len(b)+4):
         ruim = bytearray(b); struct.pack_into('<I', ruim, 226*4, valor)
         converter(ruim, 'pzs3us1/01765.bin', motivo='fora de ordem ou do arquivo')
-    print(f'Slots: {total} arquivos, 29 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
+    b = (args.dados_br/'pzs3us1/02309.bin').read_bytes()
+    t = tabela(b)
+    for pos, valor, motivo in [(0, 250, 'file[0] com 250 entradas'),
+                               (4, 1016, 'modelo de 251 sem tabela'),
+                               (253*4, t[252]-4, 'fora de ordem ou do arquivo')]:
+        ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
+        converter(ruim, 'pzs3us1/02309.bin', motivo=motivo)
+    ruim = bytearray(b); struct.pack_into('<H', ruim, t[252]+8, 65535)
+    converter(ruim, 'pzs3us1/02309.bin', motivo='chaves fora da área')
+    converter(b[:t[252]+8], 'pzs3us1/02309.bin', motivo='cabeçalho curto')
+    print(f'Slots: {total} arquivos, 30 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

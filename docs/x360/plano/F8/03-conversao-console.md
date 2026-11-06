@@ -1495,3 +1495,55 @@ exceção do conversor. Ainda não há conversão integral positiva de
 qualquer dublagem, jogo lendo sua ISO inteira instalada ou Latino real
 única/partes pelo iso360.c. Bloqueios r4/r6 preservados, sem repetir sem
 correção. Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+## Dublagens: r16 julgada e o modelo de 251 entradas (6/11/2026)
+
+A r16 terminou às 11:20:30 -03:00, commit `8ff03648`, árvore limpa,
+resultado 0 e **38 etapas aprovadas**. O julgamento conferiu ordem,
+códigos, carimbos, logs e arquivos. Uma cópia da tabela com slots
+alterado para saída 1 foi recusada. As cinco builds, objetos e mapas
+foram preservados em `~/convmods/dublagens-r16/builds` antes de recompilar.
+As 66 imagens dos cinco roteiros foram novamente comparadas por cmp.
+
+| Prova oficial r16 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp; só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 225 saídas iguais por byte, 110 Latino e 115 BR, novamente comparadas no julgamento |
+| Slots | 44 arquivos, incluindo Latino 01765/01769; índices, lábios, recursos anteriores, mapas e negativos conformes |
+| Cabeçalhos ausentes | 20 falhas no leitor real x86 cru, repetidas na visão PPC; quatro controles e mutantes conformes; alcance automático não demonstrado |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo final | Latino 3.348/18; BR 3.307/59, aceitas/recusadas de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+O uso dirigido nativo agora explica mais 13 recusas: Latino
+02433/02434/02437/02438 e BR 02004/02023/02024/02027/02028/
+02173/02174/02177/02178. BtlObj_SetSubState cai ao ler a última chave,
+além do tamanho físico. São **33 leituras ausentes demonstradas** com
+os 20 cabeçalhos anteriores. O verificador exige função, campo,
+índice, ponteiro e tamanho; recusa sinal/função/campo/índice alterados
+e a cópia USA com count adulterado. Não demonstra sua chamada automática
+em luta, nem permite dispensar a língua. PPC dos 13 casos novos pendente.
+
+BR **02309** passou nativamente após seguir os 252 índices fixos que o
+jogo consulta, apesar da palavra 251 no cabeçalho. Todos já existiam
+na tabela de 0x400 bytes, inclusive o par da entrada 252. Contagem,
+índices e tamanho permanecem originais. O teste de slots atualizado
+falhou antes da correção e passou depois em 45 arquivos, com 200 lábios
+por modelo, comparação integral, mapas e cópias adulteradas. Ver o
+[formato](../../formatos/personagem.md#24-contagem-251-com-os-252-índices-presentes-6112026-r17).
+
+O censo nativo r17 reconferiu as extrações contra as ISOs: **Latino
+3.348/18; BR 3.308/58**, uma recusa resolvida e nenhuma nova. Das
+**76 recusas restantes**, 33 têm a leitura ausente demonstrada no uso
+dirigido e **43 continuam sem causa provada**, sem classificar como
+corrupção. A r17 repetirá os critérios no commit final, acrescentando BR 02309,
+**226 saídas previstas**, os 45 slots e os 33 diagnósticos x86/PPC.
+Não atribuir à r17 provas ainda não executadas. Continuam pendentes
+as conversões integrais positivas PC/console e Latino real única/partes
+pelo iso360.c; os roteiros aprovados só convertem os arquivos lidos.
+Os bloqueios r4/r6 permanecem, sem repetir sem hipótese ou correção nova.
+Nenhum texto inglês mudou. Sem XDK, console ou FTP.

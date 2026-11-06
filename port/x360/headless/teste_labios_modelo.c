@@ -27,18 +27,21 @@ int main(int argc, char **argv) {
     BObj *obj;
     BObjLipData *lip;
     unsigned char *area = NULL;
-    long pagina = sysconf(_SC_PAGESIZE), reserva = 0, arredondado;
+    long pagina = sysconf(_SC_PAGESIZE), reserva = 0, arredondado, cauda = 0;
     int guarda = argc == 3 && !strcmp(argv[2], "--guarda");
     if ((argc != 2 && !guarda) || !(f = fopen(argv[1], "rb"))) return 2;
     if (fseek(f, 0, SEEK_END) || (tamanho = ftell(f)) < 1024 || fseek(f, 0, SEEK_SET)) return 2;
     if (guarda) {
         /* A base fica alinhada; no máximo três bytes não pertencentes ao
-           arquivo ficam legíveis antes da página de guarda, com veneno. */
+           arquivo ficam legíveis antes da guarda, com veneno. A última
+           chave pode saltar 65535 registros de quatro bytes: uma única
+           página deixaria essa leitura alcançar outro mapeamento. */
         arredondado = (tamanho + 3) / 4 * 4;
         reserva = (arredondado + pagina - 1) / pagina * pagina;
-        area = mmap(NULL, reserva + pagina, PROT_READ | PROT_WRITE,
+        cauda = (65536 * 4 + pagina - 1) / pagina * pagina;
+        area = mmap(NULL, reserva + cauda, PROT_READ | PROT_WRITE,
                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (area == MAP_FAILED || mprotect(area + reserva, pagina, PROT_NONE)) return 2;
+        if (area == MAP_FAILED || mprotect(area + reserva, cauda, PROT_NONE)) return 2;
         b = area + reserva - arredondado;
         memset(b, 0xA5, arredondado);
     } else {
@@ -73,7 +76,7 @@ int main(int argc, char **argv) {
     }
     free(obj);
     if (guarda) {
-        if (munmap(area, reserva + pagina)) return 2;
+        if (munmap(area, reserva + cauda)) return 2;
     } else {
         free(b);
     }

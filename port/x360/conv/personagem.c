@@ -59,6 +59,17 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
         Conv_Erro(c, "slot: tabela curta ou contagem inválida");
         return 0;
     }
+    if (max == 0xFC && n == 0xFB) {
+        /* BtlObj_BindTables consulta os 252 índices fixos, sem ler buf[0].
+           A forma de 251 conserva todos eles na tabela de 0x400 bytes,
+           inclusive o par do último lábio. Só a quantidade local muda:
+           a palavra original continua 251 e cada índice será validado. */
+        if (tam < 0x400 || Conv_Ler32(c, base + 4) != 0x400) {
+            Conv_Erro(c, "slot: modelo de 251 sem tabela de 0x400 bytes");
+            return 0;
+        }
+        n = 0xFC;
+    }
     fim = Conv_Ler32(c, base + (n + 1) * 4);
     /* No modelo completo, o sentinela só distingue o último lábio de NULL.
        Ele pode incluir enchimento ausente, mas nenhum início pode sair do

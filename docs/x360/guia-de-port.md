@@ -3749,3 +3749,23 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   dispensar a língua, completar zeros ou usar a reserva de heap. Uma
   visão com troca só dos campos presentes serve ao diagnóstico PPC e
   não constitui conversão integral ou aprovação da ISO.
+
+### Dublagens: contagem declarada e salto da última chave (6/11/2026, r17)
+
+- Em BR 02309, buf[0] é 251, mas os índices até buf[253] existem na
+  tabela de 0x400 bytes. BObjFile_GetEntry não consulta a contagem, e
+  BtlObj_BindTables usa índices fixos até 252. Não reduzir o percurso a
+  251 nem corrigir a origem para 252: validar todos os índices presentes
+  e conservar a palavra original. A exceção só vale nessa forma do
+  modelo, sem relaxar as tabelas internas. O teste atualizado falhou na
+  versão anterior e passou nativamente em 45 arquivos após a correção.
+- A guarda de uma página após o arquivo não cobre uma leitura que salta
+  count registros de quatro bytes. Um count u16 pode saltar 256 KiB e
+  alcançar outro mapeamento. Reservar toda essa faixa inacessível e
+  exigir a queda no campo lido da função real, com índice e ponteiro
+  conferidos. Queda na impressão da sonda não comprova queda no jogo.
+- A r16 demonstrou 20 contagens ausentes; a sonda ampliada também
+  demonstrou 13 últimas chaves ausentes nativamente, com controles e
+  mutantes. Não confundir esse uso dirigido com a chamada automática
+  numa luta. A visão PPC não pode acrescentar bytes nem restaurar USA;
+  trocar só os campos presentes permite testar a mesma ausência.

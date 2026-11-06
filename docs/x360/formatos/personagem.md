@@ -144,7 +144,49 @@ outros recursos tem índices normalizados. A tabela original tem seus
 bytes conferidos separadamente. Índice, count e chave compartilhada
 adulterados foram acusados; inícios fora da área continuam recusados.
 O teste atualizado foi visto falhando com o conversor anterior em 01765.
-PPC e a prova integral ficam para a r16.
+A r16 do commit 8ff03648 confirmou os 44 arquivos na PPC, 225 saídas
+nativo/PPC iguais e as regressões USA. Não aprovou as duas ISOs inteiras.
+
+### 2.4 Contagem 251 com os 252 índices presentes (6/11/2026, r17)
+
+BR 02309 declara 251 em buf[0], mas mantém a tabela de 0x400 bytes e os
+índices até buf[253]. Os últimos são 0xB1630, 0xB1670 e 0xB16B0; o último
+também é o tamanho físico. BObjFile_GetEntry não lê buf[0], e
+BtlObj_BindTables consulta os 200 lábios pelos índices fixos 53..252,
+conforme a língua. Os três leitores de índices e os 200 lábios crus
+terminam normalmente na x86, inclusive a entrada 252 ativa.
+
+O conversor reconhece esta forma somente no modelo, com tabela em
+0x400, e percorre os 252 índices presentes. Conserva a palavra 251, todos
+os deslocamentos e o tamanho original. A tabela geral, o file[2] e os
+pacotes internos mantêm suas regras. Nenhum índice ou cabeçalho é criado.
+
+O teste de slots atualizado falhou antes da correção em 02309. Depois
+passou nativamente em 45 arquivos: confere a contagem original, os 252
+índices, os recursos anteriores contra a r8, a área inteira de lábios,
+cauda e mapas. Somente a cópia usada como referência dos outros recursos
+declara 252; os quatro bytes da contagem são conferidos separadamente.
+Os leitores reais consultam também o último índice e os 200 lábios.
+Contagem 250, tabela curta, último par invertido, chave ausente e cópias
+adulteradas continuam recusados. PPC e regressão integral pendentes da r17.
+
+### 2.5 Contagem e última chave fora da origem (6/11/2026, r17)
+
+`teste_dublagens_labios_crus.py` demonstra falhas em 33 arquivos crus:
+20 ao ler count e 13 ao ler keys[count-1].frame em BtlObj_SetSubState.
+O diagnóstico nativo confere SIGSEGV, função, campo, índice, ponteiro e
+tamanho, recusando registros adulterados e uma cópia USA com count 65535.
+Quatro controles intactos terminam normalmente. Isso não prova que uma
+luta comum peça esses índices, nem permite excluir a segunda língua.
+
+A sonda protege 256 KiB após o arquivo, cobrindo o salto máximo dos
+65535 registros de quatro bytes. Uma página só poderia deixar a leitura
+da última chave chegar a outro mapeamento, ou fazer a impressão de chaves
+cair antes da próxima chamada. A base continua alinhada, com no máximo
+três bytes de veneno antes da guarda. Só se aceita como prova um campo
+cujo início já está na guarda e uma queda dentro do leitor real.
+PPC pendente: a visão diagnóstica troca apenas os campos presentes e
+mantém o tamanho e todas as ausências; não constitui modelo convertido.
 
 
 ## 3. Tabela de entradas
