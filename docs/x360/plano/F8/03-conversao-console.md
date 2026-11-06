@@ -1291,3 +1291,57 @@ A r12 repete os critérios no commit final, acrescentando os leitores PPC
 dos pacotes e sete saídas completas, 216 no total. Ainda faltam conversões
 integrais positivas, igualdade positiva PC/console e Latino única/partes
 reais pelo iso360.c. Sem XDK, console ou FTP.
+
+
+## Dublagens: r12 julgada e três pares das câmeras BR (6/11/2026)
+
+A r12 terminou às 03:22:57 -03:00, commit `31522368`, árvore limpa,
+resultado 0. As **35 etapas** passaram. O julgamento conferiu tabela,
+logs e os nove pares de saídas dos leitores reais de pacotes x86/PPC.
+Uma cópia da tabela com a etapa pacotes alterada para saída 1 foi
+recusada. Builds, objetos, mapas e memórias foram preservados em r12/builds.
+
+| Prova oficial r12 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp; só diagnóstico permitido difere; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659 |
+| Conversores nativo/PPC | 216 saídas iguais por byte, 108 de cada ISO, com negativos |
+| Pacotes de efeitos | nove arquivos, incluindo sete recusas resolvidas, índices/bits/gerenciadores x86/PPC e negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save, 9/9 imagens |
+| Opções nas duas | 63 linhas, memória/som/mixer/save, 11/11 imagens |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save, 26/26 imagens |
+| Censo final | Latino 3.346/20; BR 3.300/66, aceitas/recusadas |
+| Instaladores | PC recusa Latino 01514 e BR 01490; adaptador PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+R12 não aprova as dublagens inteiras nem os bloqueios r4/r6. A conversão
+dos roteiros continua limitada aos arquivos lidos, sem ISO integral instalada.
+
+Nesta retomada, os dois gerenciadores de técnicas demonstraram que só
+três pares de índices selecionam câmeras. Em seis arquivos BR, limites
+antigos não são inícios ativos ou não têm consumidor. A conversão agora
+segue esses pares e valida os campos das câmeras até o fim externo
+presente, exclusivamente na variante de oito recursos com os posteriores
+desativados. Ver o [formato](../../formatos/personagem.md#limites-antigos-das-três-câmeras-br-6112026-r13).
+
+A prova nativa completa passou em **oito arquivos e nove câmeras**, com
+dois controles USA. Compara o arquivo inteiro, índices/câmeras de forma
+independente, demais recursos contra a referência r12 normalizada, mapas
+de bytes/bits, seleção pelos dois gerenciadores e avaliação real. Os
+comparadores recusaram índice, limite não consumido, campo, byte opaco e
+chave adulterados. A guarda acusou chave ausente na x86. O primeiro
+ensaio parou por um negativo que apenas mudava a técnica selecionada;
+a terceira execução inteira é a válida. A prova PPC fica na r13.
+
+O censo preliminar r13 reconfere as extrações das duas ISOs e exige
+cobertura integral das aceitas. Seis recusas BR foram resolvidas:
+01772/02112/02422/02532/03002/03012. Latino permanece **3.346/20**;
+BR passa a **3.306/60**, sem recusa nova. As **80 restantes** não foram
+demonstradas como corrupção. Latino 02222/02642 e BR 02032 mantêm
+recusas de início ativo ou chaves ausentes.
+
+A r13 acrescenta os novos leitores PPC e seis saídas completas ao
+comparador, **222** no total, repetindo os critérios no commit final.
+Ainda faltam conversões integrais positivas PC/console, jogo com a ISO
+inteira instalada e Latino única/partes reais pelo iso360.c. Os caminhos
+r4/r6 não se repetem sem hipótese/correção nova. Sem XDK, console ou FTP.

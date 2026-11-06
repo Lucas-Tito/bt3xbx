@@ -212,10 +212,11 @@ def main():
         else:
             raise ValueError('comparador aceitou cauda alterada')
     # Uma mudança de diagnóstico não aprova arquivos com outra recusa.
-    for dados, ids, motivo in [(args.dados_latino, [2132, 2222], 'fora de ordem'),
-                               (args.dados_br, [1772, 1782, 2112, 2132, 2422, 2532, 3012], 'fora de ordem')]:
+    for dados, ids, motivo in [(args.dados_latino, [2132], 'fora de ordem'),
+                               (args.dados_br, [1782, 2132], 'fora de ordem')]:
         for i in ids:
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
+    converter((args.dados_latino/'pzs3us1/02222.bin').read_bytes(), motivo='início ativo')
     print(f'Pacotes: {total} arquivos, sete recusas antigas, leitores e negativos; tudo certo', flush=True)
 
 

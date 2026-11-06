@@ -3659,3 +3659,24 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   Interpretar independentemente os índices originais, bits e caudas, sem
   atribuir independência aos demais formatos. Os gerenciadores registrados
   pela sonda não são partículas executadas nem cobertura de todas as técnicas.
+
+### Dublagens: distinguir início ativo de limite não consumido (6/11/2026, r13)
+
+- Os gerenciadores de técnicas leem três pares de índices das câmeras,
+  não N câmeras. Em 03002 BR, o quinto índice inválido não é consumido.
+  Em cinco outros arquivos BR, o limite seguinte antigo não impede a
+  leitura da câmera presente depois do fim interno. Seguir os campos
+  até o fim externo presente, somente na variante de oito recursos com
+  os posteriores desativados. Não usar a reserva de heap como origem.
+- A cauda do pacote não pode ser marcada como opaca antes de converter
+  a câmera que a ocupa. Adiar a marcação e preservar só o que sobrou.
+  Guardar os índices crus antes de trocar a tabela: a igualdade usa os
+  bits baixos originais, o arredondamento só vale para o ponteiro.
+- Um negativo que iguala o segundo índice ao terceiro pode apenas mudar
+  o espaço da técnica que seleciona a mesma câmera, sem criar início
+  inválido. O primeiro ensaio nativo parou por essa expectativa errada.
+  Usar início ativo além do fim, não o próprio valor do sentinela antigo.
+  A terceira execução nativa inteira é a válida, com o comparador de
+  avaliação também visto recusando chave adulterada. Os três candidatos
+  sem campos presentes continuam recusados; não contar diagnóstico novo
+  como conversão resolvida.

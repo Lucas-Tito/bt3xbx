@@ -1020,12 +1020,61 @@ static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, co
                     }
                 }
                 Conv_U32s(c, a, ini / 4);
-                Conv_Bytes(c, a + ent[9], b - a - ent[9]);
                 return c->erro ? 0 : 8;
             }
         }
     }
     return pacote(c, a, b, ent, 11);
+}
+
+/* EftShotTechMgr_Init/EftRushShotMgr_Init comparam somente os pares 1..4.
+   Na variante com 9..11 desativadas, a câmera é o último recurso. Alguns
+   mods deixam os limites seguintes antigos, mas conservam os campos lidos
+   dentro do pacote externo. Não usar esses limites como inícios ativos. */
+static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim, int ultima) {
+    conv_u32 sub[10], inicio[4], n, j, k, ini;
+    int estrita = 1;
+    if (ultima && y - x >= 0x40 && Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40) {
+        for (j = 1; j <= 5; j++) sub[j] = Conv_Ler32(c, x + j * 4);
+        for (j = 1; j <= 5; j++) {
+            if (sub[j] > y - x || (j > 1 && sub[j] < sub[j - 1])) estrita = 0;
+        }
+        if (!c->erro && !estrita) {
+            /* Conferir todos os inícios antes de trocar a tabela. O quarto
+               índice só distingue a terceira câmera de NULL; o quinto não
+               é consultado. Nenhum campo da câmera pode sair da origem. */
+            ini = 0x40;
+            for (j = 1; j <= 3; j++) {
+                if (sub[j] == sub[j + 1]) continue;
+                inicio[j] = sub[j] & ~3U;
+                if (inicio[j] < ini || inicio[j] >= fim - x) {
+                    Conv_Erro(c, "câmeras do personagem: início ativo fora do pacote");
+                    return;
+                }
+                ini = inicio[j] + 1;
+            }
+            Conv_U32s(c, x, 0x40 / 4);
+            for (j = 1; j <= 3 && !c->erro; j++) {
+                conv_ofs limite = fim;
+                /* A igualdade usa os índices originais, inclusive seus bits
+                   baixos. O arredondamento é só do ponteiro devolvido. */
+                if (sub[j] == sub[j + 1]) continue;
+                for (k = j + 1; k <= 3; k++) {
+                    if (sub[k] != sub[k + 1]) {
+                        limite = x + inicio[k];
+                        break;
+                    }
+                }
+                Conv_Camera(c, x + inicio[j], limite);
+            }
+            if (!c->erro) Conv_RestoBytes(c, x + 0x40, fim);
+            return;
+        }
+    }
+    n = pacote(c, x, y, sub, 8);
+    for (j = 1; j <= n && !c->erro; j++) {
+        if (sub[j] != sub[j + 1]) Conv_Camera(c, x + sub[j], x + sub[j + 1]);
+    }
 }
 
 static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -1072,12 +1121,7 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
             }
             break;
         case 8: /* câmeras das técnicas */
-            m = pacote(c, x, y, sub, 8);
-            for (j = 1; j <= m && !c->erro; j++) {
-                if (sub[j] != sub[j + 1]) {
-                    Conv_Camera(c, x + sub[j], x + sub[j + 1]);
-                }
-            }
+            cameras_personagem(c, x, y, b, n == 8);
             break;
         default:
             Conv_Erro(c, "pacote do personagem: subentrada %lu não determinada", (unsigned long)i);
@@ -1085,6 +1129,7 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
         }
         Conv_Onde(c, "sub %lu", (unsigned long)i);
     }
+    if (!c->erro && n == 8) Conv_RestoBytes(c, a + ent[9], b);
 }
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {

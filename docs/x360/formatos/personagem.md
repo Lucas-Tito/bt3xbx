@@ -1498,6 +1498,40 @@ registros). O número de cenários não está no arquivo (vem de `Battle_GetStag
 `DemoCam_FixupAnim` (`src/battle/btl_demo_cam.c:31`) soma o endereço da animação a `channels`, `defaults`,
 `unk1C` e a cada `keys`, IN-PLACE, e zera `needsFixup`. A conversão de ordem de bytes tem de acontecer antes.
 
+#### Limites antigos das três câmeras BR (6/11/2026, r13)
+
+`EftShotTechMgr_Init` e `EftRushShotMgr_Init`, em `eft_k.c`, percorrem
+somente três pares, índices 1/2, 2/3 e 3/4. A igualdade dos valores
+originais significa ausência. Caso contrário, `BtlScene_GetPackEntry`
+arredonda somente o início para baixo a quatro bytes. Ninguém usa o
+índice 5 desse pacote, nem `GetPackEntrySize` para essas câmeras.
+
+Em BR 01772/02112/02422/02532/03012, os limites antigos não delimitam
+os bytes efetivos da câmera. Em 03002 o quinto índice é menor, mas não
+tem consumidor. Os seis arquivos preservam todos os campos das câmeras
+nos bytes do pacote externo. A primeira câmera de 01772 começa depois
+do fim interno declarado; a reserva de heap não entra nesta prova.
+
+A exceção exige o pacote de personagem da variante de oito recursos,
+com bits 7..9 desligados e o bloco de bits apontando para si. O pacote
+de câmeras precisa declarar N=4, início 0x40, e reprovar a validação
+estrita. Os inícios ativos dos três pares devem caber, em ordem e sem
+repetição, até o fim externo presente. Cada câmera é validada até o
+próximo início ativo ou esse fim. Todos os canais, a pose e os campos
+lidos das chaves precisam existir. Índices, contagens, tamanhos e caudas
+permanecem nos mesmos lugares, sem acrescentar bytes ou consertar a ISO.
+A receita estrita anterior continua nos outros casos.
+
+`teste_dublagens_indices_cameras.py` compara oito arquivos, incluindo
+dois controles USA, nove câmeras, mapas de bytes/bits e as seleções dos
+dois gerenciadores reais. A avaliação real usa guarda após cada recurso.
+Os índices e as câmeras têm interpretação independente; os demais
+recursos são comparados à versão r12 sobre cópia privada com câmeras
+vazias, nunca usada como prova da origem intacta. Os stubs só dispensam
+partículas e listas de tarefas. Não demonstram as técnicas numa luta.
+BR 02032 continua sem chaves suficientes; Latino 02222/02642 têm início
+ativo fora. Os três permanecem recusados, sem diagnóstico de corrupção.
+
 ### 7.13 Escritas no file[2] na carga
 
 `Res_RelocateOffsets` (TexFile +0x10, TexEntry +0x38 e +0x3C), `EftSprPack_Bind` (camada +0x14),
