@@ -717,6 +717,8 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
         print(f"{pre}DIFERENÇA: memória: sem {caminho} (a PPC não chegou ao vblank do dump?)")
         return False
     linhas = p.read_text(errors="replace").splitlines()
+    pacotes_gpu = {m.group(1): int(m.group(2), 16) for l in linhas if
+                   (m := re.fullmatch(r'pacote DMA validado: (heap#\d+) capacidade (0x[0-9a-f]+)', l))}
     ok = True
     if "contexto vivo: ok" not in linhas:
         print(f"{pre}DIFERENÇA: memória sem contexto vivo validado")
@@ -824,6 +826,9 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
             regiao, esperados, vistos = m.group(1), int(m.group(4)), 0
             estado = m.group(2) or ""
             chave_r = chave_regiao(regiao, m.group(2))
+            if regiao in pacotes_gpu and chave_r != f'heap:{pacotes_gpu[regiao]:#x}':
+                print(f"{pre}DIFERENÇA: memória: {regiao} com capacidade DMA diferente do pedido")
+                ok = False
             # (num bloco do heap, o deslocamento dos trechos conta do começo dos dados, HeapBlock.data: o enchimento de
             # alinhamento entre o cabeçalho e os dados muda de um bloco para outro)
             md0 = re.search(r"dados \+(0x[0-9a-f]+)", m.group(2) or "")
@@ -831,7 +836,7 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
             cl = classes_da_linha(m.group(3))
             for c in SUSPEITAS:
                 somadas[c] += cl.get(c, 0)
-            if chave_r == PACOTE_GPU:
+            if chave_r == PACOTE_GPU or regiao in pacotes_gpu:
                 ruins = [c for c in PROIBIDAS_EM_PACOTE if cl.get(c)]
                 if ruins:
                     print(f"{pre}DIFERENÇA: memória: {regiao} (pacotes da GPU) com palavras {', '.join(ruins)}: "
@@ -855,7 +860,7 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
                 continue
             for c in SUSPEITAS:
                 n = cl.get(c, 0)
-                if not n or (chave_r == PACOTE_GPU and c in PROIBIDAS_EM_PACOTE):
+                if not n or ((chave_r == PACOTE_GPU or regiao in pacotes_gpu) and c in PROIBIDAS_EM_PACOTE):
                     continue  # (nos pacotes da GPU as proibidas já são diferença, acima)
                 teto = next((t[c] for r, t, _ in CLASSES_CONHECIDAS if r == chave_r and c in t), None)
                 # (no fim, a tela em que o roteiro termina: o historia_novo acaba na lista de episódios, tela 7)
@@ -877,7 +882,7 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
         if m and regiao is not None:
             vistos += 1
             ender, tam, d = int(m.group(1), 16), int(m.group(2), 16), int(m.group(4), 16)
-            if chave_r == PACOTE_GPU:
+            if chave_r == PACOTE_GPU or regiao in pacotes_gpu:
                 if tam in FORMAS_GPU.get(ender % 16, ()):
                     explicados["pacotes da GPU"] += 1
                 else:

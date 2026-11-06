@@ -346,6 +346,46 @@ REF_HANDLERS = ["CharRef_StateIntro", "CharRef_StateList", "CharRef_StateDetails
 REF_ALIASES = ["gUbMenuPlate3Open", "gSimTrainOutcome0", "gSimTrainOutcome1", "gSimTrainOutcome2", "gSimCardShown"]
 
 
+def contexto_dma(x, p, lx, lp, pares):
+    """Identifica buffers completos pelos ponteiros vivos, tamanho e limites DMA."""
+    resultados = []
+    for regs, linhas, ordem, lado in ((x, lx, '<', 0), (p, lp, '>', 1)):
+        syms = {q[-1]: int(q[0], 16) for l in linhas if len(q := l.split()) >= 3}
+        def u32(a):
+            raw = ler_endereco(regs, a, 4)
+            if raw is None:
+                raise ValueError('contexto DMA fora do dump')
+            return struct.unpack(ordem+'I', raw)[0]
+        tamanho = u32(syms['gDmaBufSize'])
+        encontrados = {}
+        for i in range(2):
+            a = u32(syms['gDmaBuf']+i*4)
+            fim = u32(syms['gDmaBufEnd']+i*4)
+            if not a and not fim and not tamanho:
+                continue
+            if a % 32 or tamanho <= 0 or fim != a+tamanho:
+                raise ValueError('contexto DMA com limite ou alinhamento inválido')
+            candidatos = []
+            for par in pares:
+                nome, base, dados = par[lado]
+                if not nome.startswith('heap#') or len(dados) < 0x20:
+                    continue
+                if (struct.unpack_from(ordem+'I', dados, 0)[0] == MAGIC and
+                        struct.unpack_from(ordem+'I', dados, 4)[0] == 1 and
+                        struct.unpack_from(ordem+'I', dados, 0x14)[0] == a):
+                    pedido = struct.unpack_from(ordem+'I', dados, 0x18)[0]
+                    if tamanho > pedido:
+                        raise ValueError('contexto DMA excede o bloco vivo')
+                    candidatos.append((nome, (a, fim, pedido, tamanho)))
+            if len(candidatos) != 1 or any(n in encontrados for n, _ in candidatos):
+                raise ValueError('contexto DMA sem bloco único e vivo')
+            encontrados.update(candidatos)
+        resultados.append(encontrados)
+    if resultados[0] != resultados[1]:
+        raise ValueError('contexto DMA diferente entre arquiteturas')
+    return {nome: pedido for nome, (_, _, pedido, tamanho) in resultados[0].items() if tamanho == pedido}
+
+
 def contexto_charref(x, p, lx, lp, pares, donos, layout):
     """Visões provadas pelos valores nativos, símbolos, estado e dono; nenhuma faixa genérica de ponteiros."""
     def simbolos(linhas):
@@ -702,6 +742,8 @@ def main():
     PONTEIROS_PILHA.update(contexto_shen(pares, donos))
     import layout_vivo
     ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos, layout_vivo.pareados(args[2:4]))
+    for nome, capacidade in contexto_dma(x, p, lx, lp, pares).items():
+        print(f'pacote DMA validado: {nome} capacidade {capacidade:#x}')
     import memoria_xfade
     capturas = memoria_xfade.capturas(x, p, lx, lp, pares, donos, ler_endereco)
     for nome in sorted(ref_aliases):

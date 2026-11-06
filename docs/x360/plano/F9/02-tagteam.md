@@ -232,3 +232,12 @@ de vida útil. Dez estragos do contexto dos buffers vazios foram recusados.
 As memórias 60 e 600 da Referência e 38/39 do duelo foram rejulgadas sobre
 os dumps originais e passaram. Falta repetir a conferência oficial final;
 não há aceite BT4/PPC nem de menus, HUD e imagens de equipes nesta rodada.
+
+O rejulgamento do ponto de combate localizou a regra antiga de buffers DMA
+de 1 MiB. Os dois buffers do fork têm 16 MiB, com as mesmas 16 diferenças
+nos campos sem leitor dos pacotes de sprite. O novo contexto identifica
+os buffers pelos ponteiros, limites e pedidos vivos, pareados entre as
+arquiteturas. Não concede exceção pelo tamanho apenas; não muda formas,
+tetos ou larguras proibidas. O relatório real passou e as cópias com
+contexto, capacidade, forma ou largura erradas foram recusadas. A rodada
+oficial do commit final continua pendente.

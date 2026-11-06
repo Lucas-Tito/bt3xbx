@@ -3648,3 +3648,19 @@ excluir bytes nunca inicializados. teste_contexto_charref sobre o dump real
 recusou dez contextos alterados em cópias em memória. As memórias 60 e 600
 da Referência foram rejulgadas e passaram, sem modificar os dumps. A rodada
 oficial do commit final ainda precisa repetir esse resultado.
+
+### O tamanho do buffer DMA não é a identidade do seu dono (F9, etapa 2)
+
+Depois de corrigir o contexto do gerente de discos, o ponto de combate do
+f5_duelo ainda recusava 16 trechos em cada um dos dois buffers de 16 MiB.
+São as mesmas formas de uv0.pad, uv1.pad e nop sem leitor dos pacotes de
+sprite já documentadas na F5. O fork ampliou DMA_BUF_SIZE de 1 para 16 MiB,
+mas a regra só reconhecia heap:0x100000. Não ampliar a concessão para todo
+bloco de 16 MiB: contexto_dma identifica os dois pelos ponteiros gDmaBuf,
+gDmaBufEnd e gDmaBufSize, alinhamento e bloco único vivo nas duas memórias.
+Só o buffer completo recebe o rótulo; cauda emprestada não recebe a regra.
+A capacidade do rótulo deve coincidir com o pedido do relatório. Tetos,
+formas e larguras proibidas permanecem os mesmos. O relatório real do
+combate passou; cópias com rótulo ausente, capacidade, largura e forma
+erradas reprovaram. Ponteiro, limite e tamanho vivos adulterados também
+foram recusados, com restauração aprovada. Não se provou ganho de desempenho.
