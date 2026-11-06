@@ -117,3 +117,19 @@ ficam para o Lucas. Não marcar esta etapa concluída antes dessas provas.
 As 178 funções do anexo estão em [03-lacunas-inventario](03-lacunas-inventario.md).
 BtlSkill_Apply e BtlAct_SetFormRandom continuam iguais à v0.1.37 nos dois
 forks: são lacunas prioritárias para comparar com o executável BT4.
+
+## Julgamento da rodada d1fe3f94
+
+Terminou em 05/11 às 20:54:37 com saída 1, antes de qualquer roteiro ou save.
+As oito variantes compilaram e ligaram, os layouts PPC compararam 1.980
+estruturas sem diferença e a .text x86 manteve SHA1
+f5216e81d521f5f9267ccef02b73073c382457c8. A comparação integral dos objetos
+parou no carimbo de x360_passos.o, que identifica o próprio commit.
+
+A conferência posterior cobriu a lista exata dos 370 objetos: 369 idênticos
+por cmp sem depuração; x360_passos.o idêntico salvo kCarimbo, inclusive o
+mesmo código. headless_objetos.py valida somente os 64 bytes desse vetor e
+exige igualdade de todo o restante. Cópias com instruções, carimbo, zeros
+de preenchimento e lista de objetos adulterados foram recusadas. A nova
+rodada deve repetir essa prova com as builds do commit limpo e executar os
+critérios ainda pendentes. A saída desta rodada não aprova o jogo.

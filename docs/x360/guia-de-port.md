@@ -3467,3 +3467,21 @@ valor alterado, comando extra, macro dupla e guarda trocada foram recusados
 em cópia. O módulo passou a proteger main com __name__ para permitir a prova
 isolada; importar o antigo módulo iniciava um pool dentro da importação e
 bloqueava os testes. Não iniciar a regressão longa antes dessas checagens.
+
+### Comparação de objetos e carimbo entre commits (F9, etapa 2)
+
+A rodada de d1fe3f94 fez oito builds e confirmou a .text x86 idêntica a
+93466cdd, mas parou antes dos roteiros ao comparar x360_passos.o inteiro.
+Os 370 objetos sem depuração foram então conferidos: 369 idênticos por cmp;
+no objeto de teste, só o vetor kCarimbo mudou de commit. A .text desse objeto
+também ficou idêntica. Retirar a depuração não retira o carimbo de execução.
+
+headless_objetos.py exige a mesma lista de objetos e compara todos os bytes.
+Só em x360_passos.o permite normalizar os 64 bytes de kCarimbo: confere o
+símbolo local, seção, tamanho, valor explícito de cada build e preenchimento
+nulo, antes da comparação. Não excluir o objeto inteiro nem toda .rodata.
+A comparação da .text do executável continua separada e obrigatória.
+Em cópias, foram recusados instrução alterada no jogo ou em passos, carimbo
+inesperado, preenchimento alterado e objeto extra, ausente ou renomeado.
+As cópias íntegras e restauradas passaram. Falha antes dos roteiros não
+prova regressão no jogo e exige corrigir a checagem antes de rearmar.
