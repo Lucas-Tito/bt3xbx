@@ -102,6 +102,7 @@ static volatile DWORD gThreadDesenho;        /* a thread de desenho do gs_draw.c
 static volatile DWORD gCor = 0xFFE0C000;     /* amarelo */
 static volatile LONG gTerminou = 0;
 static volatile LONG gCodigo = 0;
+static volatile LONG sFalhaVideo = 0;
 static DWORD gThreadJogo, gThreadPrincipal;
 static DWORD WINAPI VoltarAoDashboard(LPVOID arg);
 
@@ -158,6 +159,14 @@ extern "C" void Port_Sair(int codigo) {
     InterlockedExchange((volatile LONG *)&gCor, codigo == 0 ? 0xFF20A040 : 0xFFC02020);
     InterlockedExchange(&gTerminou, 1);
     ExitThread((DWORD)codigo);
+}
+
+/* O backend já registrou o motivo preciso. A main desmonta tudo e sai sem esperar botão. */
+extern "C" void Port_FalhaVideo360(void) {
+    Diario_Escrever("vídeo: inicialização recusada; encerrando o jogo e voltando ao dashboard");
+    Diario_Descarregar();
+    InterlockedExchange(&sFalhaVideo, 1);
+    Port_Sair(7);
 }
 
 /* Checkpoint sem trava: uma queda do desenho não deixa o jogo alimentando um GS já parado. */
@@ -464,6 +473,9 @@ void __cdecl main() {
                sai aqui (ela só guarda o relógio e sinaliza um evento que nunca se fecha, mas não fica para o Release) */
             dev->SetVerticalBlankCallback(NULL);
             gpu = false;
+        }
+        if (sFalhaVideo) { /* threads desmontadas e posse recuperada, sem esperar botão */
+            break;
         }
         if (sQuedaTomada && !quedaMostrada) {
             quedaMostrada = true;

@@ -3517,3 +3517,25 @@ Vtx tem 28 bytes e GsDraw tem 132 nesta integração. teste_limites_xdk.py
 exige positivos, restauração e negativos de vetor por valor, vetor de
 ponteiros, Port_pow retirado e GsDraw esperado com 128 bytes. Não substitui
 cl, ABI C/C++ do XDK, nem medição no console.
+
+
+### Falha no início do vídeo não pode deixar o jogo às cegas (F9, etapa 2)
+
+GsGpu_Init devolvia 0 após a recusa do layout D3D9, mas gs_on mantinha a
+GPU desligada e o jogo seguia. A main também esperava um botão após uma
+saída, sem avisar sobre essa falha. A decisão da tarefa é voltar direto ao
+dashboard: depois da resposta síncrona da inicialização, gs_on chama
+Port_FalhaVideo360 na thread do jogo. O backend registra o motivo preciso;
+o gancho registra o encerramento, chama Diario_Descarregar e Port_Sair(7).
+A main usa a desmontagem existente de threads, cargas e áudio, recupera a
+posse do dispositivo e finaliza vídeo e diário antes de XLaunchNewImage na
+thread de saída. Não espera botão nem cria tela ou caixa de aviso.
+
+A Guide depende dos Present do título: registrar "Guide aberta" sem
+apresentar não produz uma Guide visível, e a tela preta parece travamento.
+Não deixar o título continuar sem vídeo. teste_inicio_video360.py compila
+as funções reais com APIs simuladas e cobre sucesso e falha com e sem thread,
+além do modo sem GPU. Retirar a chamada de falha, a descarga do diário ou a
+marca de saída automática faz a cópia falhar. teste_saida360.py --mutantes
+confere separadamente a desmontagem e os tetos. Ainda é preciso provocar a
+recusa no XDK/console para provar as APIs reais e a volta ao dashboard.

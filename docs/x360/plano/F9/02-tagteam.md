@@ -145,3 +145,11 @@ atribuições, preservando a linha original no #else. A checagem de sintaxe,
 provedores matemáticos e layout compartilhado fica em confere_limites_xdk.py,
 com negativos e restauração em teste_limites_xdk.py. As builds de teste
 precisam repetir a comparação dos objetos fora dos fontes afetados.
+
+
+A falha de GsGpu_Init no 360 agora encerra o jogo pelo caminho comum de
+saída, com motivo no diário e descarga antes de sair. A main desmonta as
+threads e o áudio, recupera a posse do D3D e volta ao dashboard sem botão.
+O ensaio nativo cobre cinco caminhos e três negativos; a desmontagem
+existente passou também seus negativos. A prova das APIs reais fica no
+XDK/console, sem tela de aviso ou texto pendente de aprovação.
