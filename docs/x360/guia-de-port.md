@@ -3749,3 +3749,18 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   dispensar a língua, completar zeros ou usar a reserva de heap. Uma
   visão com troca só dos campos presentes serve ao diagnóstico PPC e
   não constitui conversão integral ou aprovação da ISO.
+
+### Sondas do conversor global (pesquisa 05)
+
+- O rastreio da base das dublagens ainda consultava a origem ao esvaziar o anel. A pesquisa usa as duas correções
+  da `bt4-base`: guardar a origem no instante da leitura e só reconhecer reescrita se ela continuar igual.
+  `teste_rastreio.py --mutantes` confere as duas, incluindo reutilização da pilha. Sem isso uma leitura antiga
+  pode ser atribuída ao arquivo seguinte e inventar conflito de larguras.
+- `headless.py --alvo x86 --cargas` cria a variante de teste `x86q`, fora da build normal e do produto.
+  `BT3_CARGAS=arquivo` registra volumes de leitura e descompressão e os tempos das regiões de carga.
+  A `x86r` também aceita essa variável, com a origem dos BPE, mas seus tempos não servem para desempenho.
+  Bytes lidos, bytes descomprimidos e bytes numéricos distintos são denominadores diferentes. A união do
+  rastreio multiplicada pelas cargas é orçamento da amostra, não prova de conversão nem receita universal.
+- Os 360 ns por cópia de 264 bytes da F5/08-gravacao, seção 13, medem cópia VIF no Xenon, com pré-carga.
+  Dividir dá uma referência de 1,36 ns/byte, não uma medição de troca de bytes. Campos pequenos dispersos,
+  validação e relocações precisam de medida própria no console antes de prometer o tempo de carga.
