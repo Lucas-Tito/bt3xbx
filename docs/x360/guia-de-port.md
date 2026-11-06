@@ -3558,3 +3558,22 @@ comum continua proporcional, véu sólido, alvo auxiliar e 4:3 mantêm as
 coordenadas. Uma cópia sem a exclusão da captura falha. A prova é de
 vértices sintéticos, sem reprodução visual no PC nem pixels do D3D9; o
 console ainda precisa conferir o pulo da apresentação em 16:9 e 4:3.
+
+
+### Tipos espelhados dos testes também envelhecem no merge (F9, etapa 2)
+
+O roteiro da Referência esperou a tela 600 e falhou, embora o visualizador
+abrisse: roteiro.c ainda lia state em 0x1628 numa struct espelhada. O Tag
+Team ampliou CharRef.entry de 161 para 250 itens; o estado mudou de lugar.
+O teste agora inclui menu_h.h e usa o tipo e os estados reais, sem alterar
+os botões ou as referências do roteiro para disfarçar a falha. A confirmação
+pelo roteiro completo e imagens precisa usar as builds do commit limpo.
+
+save_mc.sh também não chegou a executar: plat_mc.c passou a incluir
+plat_game.h e a citar PortGame_SaveCustom. O ensaio isolado agora inclui
+port/include e fornece explicitamente o retorno neutro do complemento BT3
+em teste_mc.c. Essa substituição só existe no executável de teste_mc;
+as builds do jogo continuam usando o perfil real. Não alegar com esse
+ensaio que o complemento ou os saves BT4 foram provados. O teste isolado
+x86 passou os casos de escrita e recuperação; PPC e fluxo completo do
+cartão continuam para a rodada oficial.

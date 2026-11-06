@@ -160,3 +160,21 @@ cuja captura em tiras ainda era estreitada no ramo BE. A exclusão
 sWholeFrame de 60a8a3ed agora vale nesse ramo também, preservando o PC.
 O teste de vértices passou nos dois ramos e recusou a condição anterior;
 a prova visual continua reservada ao console.
+
+
+## Julgamento da regressão d5c36476 e próximos pilotos
+
+O serviço regressao3 terminou em 06/11 às 13:43:45, com resultado.rc=1.
+As seis sondas de equipe e o menu BT4 passaram na x86; o controle de equipe
+adulterado foi recusado. Os 19 roteiros BT3 foram executados, mas o aceite
+falhou: memória com tipos/tamanhos antigos, Referência sem reconhecer o
+estado ampliado e comparações contra a base com diferenças de som, mixer,
+História nova e Sim Dragon. As referências não foram alteradas.
+
+A leitura espelhada de CharRef no teste foi substituída pelo tipo real.
+O ensaio isolado do cartão ganhou o include de plat_game.h e o provedor
+neutro BT3 explícito; na x86 passou com zero falhas. O serviço seguinte
+deve refazer as builds limpas, conferir objetos fora dos fontes afetados,
+executar os saves completos e repetir os pilotos corrigidos antes de
+outra rodada dos 19. Os verificadores de memória ainda exigem adaptação
+às capacidades do fork, sem dispensar o contexto vivo ou diferenças reais.

@@ -39,6 +39,7 @@
 
 #include "sys/save.h"      /* gSaveData (SaveData), Save_UnlockAll */
 #include "menu/menu_d.h"
+#include "menu/menu_h.h"
 #include "battle/btl_cam.h"
 #include "battle/battle.h" /* BattleWork (Battle_GetWork): a regra, os lados, o resultado e as bandeiras da luta */
 
@@ -55,11 +56,7 @@ typedef char RoteiroLutaConfere[offsetof(BattleWork, flags) == 0x19F0 && offseto
    deslocamentos (as três builds têm ponteiros de 32 bits). */
 extern struct { int unk0[9]; int state; } *gMcFlow;             /* include/sys/mcflow_a.h: state 0x24; NULL fora */
 extern struct { int state; } *gBtlSeq;                         /* include/battle/btl_seq.h: >= 2 com a luta andando */
-/* (F5, etapa 9) a Referência de personagens (include/menu/menu_h.h: state em 0x1628, CHARREF_ST_VIEW 7, o modelo 3D
-   aberto); NULL fora da tela, o jogo o zera ao sair (menu_h_b.c). A mesma struct de 0x1638 bytes nas três builds. */
-extern struct { char unk0[0x1628]; int state; } *gCharRef;
-#define CHARREF_VIEW 7       /* CHARREF_ST_VIEW: o modelo na tela */
-#define CHARREF_VIEW_WAIT 8  /* CHARREF_ST_VIEW_WAIT: a carga do modelo, depois da escolha do traje */
+/* O tamanho da lista mudou com o BT4; o estado vem do tipo real do jogo. */
 /* o golpe que derruba (passo "termina luta"): o lutador ativo de um lado (BtlChar_Get, src/battle/btl_char_get.c; cada
    arquivo do jogo o declara com a sua visão da struct), se ainda tem vida (BtlCtrl_IsActiveDead, btl_capi_b.c), e o
    dano do próprio jogo (BtlMember_Damage, src/battle/btl_char_member.c) */
@@ -162,7 +159,7 @@ static int tela_atual(void) {
             return TELA_INICIO;
         }
         if (gProgress->mode == TELA_REF && gCharRef != NULL &&
-            (gCharRef->state == CHARREF_VIEW || gCharRef->state == CHARREF_VIEW_WAIT)) {
+            (gCharRef->state == CHARREF_ST_VIEW || gCharRef->state == CHARREF_ST_VIEW_WAIT)) {
             return TELA_MODELO;
         }
         return gProgress->mode;
