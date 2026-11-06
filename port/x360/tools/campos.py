@@ -145,6 +145,12 @@ def marcas_disco(t, size):
             raise ValueError("modelo do gerente de discos incompatível com EftMesh")
         mt[inicio:inicio+len(mesh)] = mesh
     return mt
+
+def marcas_pool(t, size, dono):
+    # O GDB pode preservar o typedef ou devolver a vista struct do mesmo tipo.
+    if dono == "EftDiscMgr_Init" and t.strip_typedefs().tag == "EftODiscRes":
+        return marcas_disco(t, size)
+    return bytearray(marcas(t))
 '''
 
 GLOBAIS = MARCAS_PY + r'''
@@ -271,10 +277,7 @@ class PoolAloc(gdb.Breakpoint):
             if "sizeof(EftTShotFxMgr)" in linha0: t = gdb.lookup_type("EftShotFxWork")
         sal = caller.find_sal()
         if t:
-            mt = bytearray(marcas(t))
-            if caller.name() == "EftDiscMgr_Init" and str(t) == "EftODiscRes":
-                # As duas vistas se completam: recursos em eft_o.h, fila de discos em eft_p.h.
-                mt = marcas_disco(t, size)
+            mt = marcas_pool(t, size, caller.name())
             pool_tipos[str(t)] = mt.hex()
         info = (slot, size, caller.name(), sal.line, str(t) if t else None)
         fr.select()

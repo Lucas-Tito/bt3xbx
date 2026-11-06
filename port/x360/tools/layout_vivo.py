@@ -13,6 +13,9 @@ CAMPOS = {
     'BObj': ('push',),
     'SndMgr': ('bank', 'iopBuf'),
     'SndBank': ('seqIop', 'hdIop'),
+    'ChrView': ('loading', 'stageOn', 'visible', 'cur', 'slot'),
+    'ChrViewSlot': ('file',),
+    'ChrViewFile': ('buf', 'size', 'id'),
 }
 
 

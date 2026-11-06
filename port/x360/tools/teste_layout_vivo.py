@@ -60,6 +60,11 @@ fila = gdb.lookup_type('EftDiscMgr')
 n = (fila.sizeof+15)//16*16
 m = marcas_disco(t, n)
 assert len(m) == n and n > t.sizeof
+for nome in ('EftODiscRes', 'struct EftODiscRes'):
+    vista = gdb.lookup_type(nome)
+    assert marcas_pool(vista, n, 'EftDiscMgr_Init') == m, nome
+    assert len(marcas_pool(vista, n, 'Outro_Init')) == vista.sizeof, nome
+    print('VISTA CONFORME', nome)
 for campo in ('head', 'tail', 'node', 'cursor'):
     o = int(gdb.parse_and_eval('&((EftDiscMgr*)0)->'+campo))
     s = int(gdb.parse_and_eval('sizeof(((EftDiscMgr*)0)->'+campo+')'))

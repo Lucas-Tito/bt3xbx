@@ -3620,3 +3620,31 @@ precisa unir as leituras das três configurações. No BT4, nenhum volume
 pzs4 tem formato escolhido pela tabela BT3: a queda em SpuHeap_Alloc ao
 carregar o banco 00330 não prova defeito do alocador. Registrar e conferir
 o formato antes de executar novamente dados crus na PPC.
+
+### Um typedef e a falta do dump final não podem esconder as provas intermediárias (F9, etapa 2)
+
+A rodada aaab2b8e passou as três equipes BT3 na PPC, mas o f5_duelo foi
+interrompido pelo timeout antes do retorno ao menu. Sem o dump final,
+roteiros.sh não gerava nenhuma marca de arquivo, embora as memórias das
+telas anteriores estivessem completas. As marcas agora são geradas antes
+dessa condição e erro do conversor reprova. O ensaio do trecho real do
+shell passou com e sem dump final e recusou erro do conversor; o trecho
+antigo deixou as marcas ausentes. A falta do dump final continua reprovando.
+Não interpretar as duas imagens ausentes dessa rodada como delta de pixels:
+as onze imagens efetivamente produzidas coincidem e o log termina cortado.
+
+O GDB da coleta devolve `struct EftODiscRes`, enquanto a sonda isolada usava
+o typedef `EftODiscRes`. Comparar str(t) impedia a composição da fila real
+no caminho efetivamente exercido. marcas_pool usa a tag do tipo sem typedef
+e exige também EftDiscMgr_Init como dono. As duas vistas passam pela mesma
+função no teste; outro dono não ganha a cauda. Os tamanhos inválidos continuam
+recusados. Não basta testar só marcas_disco diretamente.
+
+O contexto dos buffers vazios da Referência ainda exigia ChrView de 0xbc
+e slots de 0x38. idleMotion ampliou o trabalho para 0xc4 e os slots para
+0x3c, mesmo no BT3. O contexto usa agora campos e tamanhos do DWARF pareado.
+Mantém dono, tela, primeira palavra, id -1 e tamanho zero exigidos antes de
+excluir bytes nunca inicializados. teste_contexto_charref sobre o dump real
+recusou dez contextos alterados em cópias em memória. As memórias 60 e 600
+da Referência foram rejulgadas e passaram, sem modificar os dumps. A rodada
+oficial do commit final ainda precisa repetir esse resultado.

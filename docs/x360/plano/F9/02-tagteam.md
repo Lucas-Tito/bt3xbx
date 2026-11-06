@@ -211,3 +211,24 @@ além dos negativos sobre as memórias reais. Não repetir os 19 antes de
 julgar os deltas de áudio, rnd e Sim Dragon. Continuam pendentes BT4/PPC,
 seleção de equipes pelo menu, imagens e julgamento do HUD local, além dos
 itens de console e dos dados compartilhados já registrados no relatório.
+
+## Rodada aaab2b8e julgada e contexto intermediário corrigido
+
+O serviço de memória terminou em 06/11 às 17:30:12 com saída 1. Oito builds,
+objetos fora de memoria.c e do carimbo, estáticos, rede excluída e equipes
+BT3 de um, dois e quatro humanos passaram nas duas arquiteturas. A .text
+x86 tem SHA1 1f98052a7f822d06f32fc38eae7904438de3e099. As capacidades de 25
+slots foram testemunhadas e os negativos da Referência passaram. O aceite
+oficial ainda falhou na comparação completa de memória.
+
+O f5_duelo foi cortado pelo timeout antes do retorno, com onze das treze
+imagens, todas idênticas. A ausência do dump final impedia gerar marcas
+para as memórias anteriores; a ferramenta agora as gera independentemente.
+A coleta do GDB devolveu struct EftODiscRes, deixando de compor a fila
+porque o teste comparava apenas o nome do typedef. A seleção agora usa
+a tag e o dono; o teste passa pelas duas formas do tipo. ChrView e seu slot
+também cresceram; o contexto usa o DWARF real e preserva todas as condições
+de vida útil. Dez estragos do contexto dos buffers vazios foram recusados.
+As memórias 60 e 600 da Referência e 38/39 do duelo foram rejulgadas sobre
+os dumps originais e passaram. Falta repetir a conferência oficial final;
+não há aceite BT4/PPC nem de menus, HUD e imagens de equipes nesta rodada.

@@ -315,8 +315,10 @@ for n in "${NOMES[@]}"; do
         # bloco achado pelo conteúdo, o .orig ao lado das marcas); sem os bytes: o sed corta o hexa das linhas de
         # trecho e deixa a região e o deslocamento. O semmapa julga (roteiros.py memoria)
         rm -rf $D/marcas $D/memdiff.txt; mkdir -p $D/marcas
+        # As telas intermediárias também precisam das marcas se o dump final faltar.
+        $O/conv_tool --marcas $D/marcas gamedata $(cat $D/lidos.txt) > /dev/null ||
+            falhou "conversão das marcas de memória"
         if [ -s $D/hq.txt.dump ] && [ -s $D/hm.txt.dump ]; then
-            $O/conv_tool --marcas $D/marcas gamedata $(cat $D/lidos.txt) > /dev/null
             python3 port/x360/tools/memdiff.py $D/hm.txt.dump $D/hq.txt.dump $B/x86/bt3_x86 $B/ppc/bt3_ppc \
                 --so-em-uso --marcas-vivas $D/marcas --tipos $O/globais --donos $D/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
                 > $D/memdiff.txt

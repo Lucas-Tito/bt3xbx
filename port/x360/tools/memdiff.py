@@ -346,7 +346,7 @@ REF_HANDLERS = ["CharRef_StateIntro", "CharRef_StateList", "CharRef_StateDetails
 REF_ALIASES = ["gUbMenuPlate3Open", "gSimTrainOutcome0", "gSimTrainOutcome1", "gSimTrainOutcome2", "gSimCardShown"]
 
 
-def contexto_charref(x, p, lx, lp, pares, donos):
+def contexto_charref(x, p, lx, lp, pares, donos, layout):
     """Visões provadas pelos valores nativos, símbolos, estado e dono; nenhuma faixa genérica de ponteiros."""
     def simbolos(linhas):
         return {q[-1]: int(q[0], 16) for l in linhas if len(q := l.split()) >= 3}
@@ -367,6 +367,12 @@ def contexto_charref(x, p, lx, lp, pares, donos):
     # recebeu o arquivo), o mesmo vale só para o OUTRO slot, que nunca recebeu arquivo; o do modelo (tamanho e id de
     # um modelo, 0x590 + chara * 10 + traje) é conteúdo vivo e fica com as marcas.
     trabalhos, em_uso = [], []
+    tipo = layout['ChrView']
+    slots_inicio, slots_tamanho, slots_passo = tipo['slot']
+    nslots = slots_tamanho // slots_passo
+    file_inicio = layout['ChrViewSlot']['file'][0]
+    arquivo = layout['ChrViewFile']
+    tamanho_trabalho = tipo['tamanho']
     for r, s, o in lados:
         if "gChrView" not in s or "gProgress" not in s:
             return aliases, vazios
@@ -374,12 +380,14 @@ def contexto_charref(x, p, lx, lp, pares, donos):
         work = palavra(r, s["gChrView"], o)
         if prog is None or work is None or palavra(r, prog + 0x18, o) != 60:
             return aliases, vazios
-        loading, stage, visivel, cur = (palavra(r, work + d, o) for d in (0x24, 0x30, 0x34, 0x3c))
+        loading, stage, visivel, cur = (palavra(r, work + tipo[c][0], o)
+                                      for c in ('loading', 'stageOn', 'visible', 'cur'))
         if (loading, stage, visivel, cur) == (0, 0, 0, 0):
             em_uso.append(None)
         elif (loading, stage, visivel) == (0, 1, 1) and cur is not None and cur != 0:
-            k, resto = divmod(cur - work - 0x40, 0x38)
-            ficha = (palavra(r, cur + 0xc, o), palavra(r, cur + 0x10, o)) if resto == 0 and k in (0, 1) else None
+            k, resto = divmod(cur - work - slots_inicio, slots_passo)
+            ficha = tuple(palavra(r, cur + file_inicio + arquivo[c][0], o)
+                          for c in ('size', 'id')) if resto == 0 and 0 <= k < nslots else None
             if ficha is None or ficha[0] in (None, 0) or ficha[1] is None or \
                     not 0x590 <= ficha[1] < 0x590 + 0xa1 * 10 + 10:
                 return aliases, vazios
@@ -391,7 +399,7 @@ def contexto_charref(x, p, lx, lp, pares, donos):
         return aliases, vazios
     em_uso = em_uso[0]
     dono = donos.get(trabalhos[0])
-    if not dono or dono[0] != "ChrView" or len(dono[1]) != 0xbc or \
+    if not dono or dono[0] != "ChrView" or len(dono[1]) != tamanho_trabalho or \
             not dono[2].startswith("ChrView_Init@view_a_d.c:") or " < CharRef_Init@menu_h_b.c:" not in dono[2]:
         return aliases, vazios
     works = [nome for (nome, a, b), (_, c, d) in pares
@@ -399,19 +407,20 @@ def contexto_charref(x, p, lx, lp, pares, donos):
              and struct.unpack_from("<I", b, 0)[0] == MAGIC and struct.unpack_from(">I", d, 0)[0] == MAGIC
              and struct.unpack_from("<I", b, 0x14)[0] == trabalhos[0]
              and struct.unpack_from(">I", d, 0x14)[0] == trabalhos[1]
-             and struct.unpack_from("<I", b, 0x18)[0] == 0xbc and struct.unpack_from(">I", d, 0x18)[0] == 0xbc
+             and struct.unpack_from("<I", b, 0x18)[0] == tamanho_trabalho
+             and struct.unpack_from(">I", d, 0x18)[0] == tamanho_trabalho
              and struct.unpack_from("<i", b, 4)[0] != 0 and struct.unpack_from(">i", d, 4)[0] != 0]
     if len(works) != 1:
         return aliases, vazios
-    for i in range(2):
+    for i in range(nslots):
         if em_uso is not None and em_uso[0] == i:
             continue  # (o slot do modelo aberto: conteúdo vivo, das marcas)
         buffers = []
         for (r, s, o), work in zip(lados, trabalhos):
-            ofs = work + 0x40 + i * 0x38 + 8
-            if palavra(r, ofs + 4, o) != 0 or palavra(r, ofs + 8, o) != 0xffffffff:
+            ofs = work + slots_inicio + i * slots_passo + file_inicio
+            if palavra(r, ofs + arquivo['size'][0], o) != 0 or palavra(r, ofs + arquivo['id'][0], o) != 0xffffffff:
                 break
-            buf = palavra(r, ofs, o)
+            buf = palavra(r, ofs + arquivo['buf'][0], o)
             if buf is None or palavra(r, buf, o) != 0:
                 break
             buffers.append(buf)
@@ -691,7 +700,8 @@ def main():
     listar = {"diferente"} | ({"2xu16", "u64", "u64-com-zero", "igual-sem-inverter"} if estrito else set())
     PONTEIROS_PILHA.clear()
     PONTEIROS_PILHA.update(contexto_shen(pares, donos))
-    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos)
+    import layout_vivo
+    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos, layout_vivo.pareados(args[2:4]))
     import memoria_xfade
     capturas = memoria_xfade.capturas(x, p, lx, lp, pares, donos, ler_endereco)
     for nome in sorted(ref_aliases):
