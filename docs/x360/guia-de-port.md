@@ -3769,3 +3769,8 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   de acontecer antes de free/munmap do recurso, pois o harness não recebe callbacks de escrita do compilador.
   Também é preciso esvaziar o anel antes de testar se a tabela de usos existe: menos de 32 leituras podiam
   terminar sem produzir rastreio. O mutante do anel final em `teste_rastreio.py` demonstra essa perda.
+- Na repetição do estudo global, o verificador recusou o reuso do mapa: contagens de uso/escrita do rastreio
+  variaram em Duelo, embora volumes, união numérica e orçamento coincidissem. Igualdade dos totais não prova
+  igualdade do rastreio. Não afrouxar o verificador para obter reuso: recalcular o mapa contra a build nova e
+  conservar a recusa como diagnóstico. A tabela de investigação mantém separada a saída bruta 1 da História,
+  pelas duas larguras já documentadas de itens, da conclusão dos roteiros.
