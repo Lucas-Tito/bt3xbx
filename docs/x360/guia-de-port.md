@@ -3978,3 +3978,13 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   LEGADO_BE continuam com as marcas anteriores. O memdiff não foi relaxado.
   `teste_hibrido_memoria.py` vê índice cru, cabeçalho não convertido, fluxo
   adulterado e conversão prematura reprovarem, além dos insumos corrompidos.
+- No manifesto híbrido, `comum4` LEGADO_BE também conserva a aplicação dos
+  ícones do 360 da receita legada. Na BR BETA2 ele é idêntico à USA; comparar
+  só pela inversão da origem PS2 acusou 9.321 números/bytes diferentes, apesar
+  de 11/11 imagens iguais. A referência reproduz `conv_tool --icones360` sobre
+  a origem autenticada e exige tamanho e SHA256 armazenado no manifesto.
+  Só esse estado recebe a referência com arte; CRU_LE mantém sua origem.
+  Nenhum byte da instalação ou da PPC escolhe o resultado esperado. Os dumps
+  preservados passaram no fim e em Opções, sem alterar o produto ou o memdiff.
+  O teste vê ícones ausentes, hash errado, receita ausente e conversor que
+  falha serem recusados, incluindo o despacho por estado no preparador.

@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
+import tempfile
 
 
 def exigir(ok, msg):
@@ -37,7 +39,7 @@ def entradas(caminho):
         nome = f'pzs3us{p}/{i:05d}.bin'
         exigir(nome not in out and estado in (1, 2, 3), 'entrada duplicada ou estado inválido')
         tipo = e[24:48].split(b'\0')[0].decode('ascii')
-        out[nome] = (tam, estado, tipo, e[80:112])
+        out[nome] = (tam, estado, tipo, e[80:112], e[48:80])
     return out
 
 
@@ -70,7 +72,27 @@ def referencia(original, tipo, cabecalhos):
     return bytes(esperado), bytes(marcas)
 
 
-def preparar(marcas, manifesto, cargas, vblank, saida):
+def referencia_legada(original, nome, sha, conversor):
+    """Reproduz a receita e a arte do 360 sem ler a instalação nem a PPC."""
+    exigir(conversor is not None, 'receita legada exige o conversor independente')
+    with tempfile.TemporaryDirectory(prefix='bt3-referencia-legada-',
+                                     dir=conversor.resolve().parent) as tmp:
+        d = Path(tmp)
+        origem = d/'origem'/nome
+        origem.parent.mkdir(parents=True)
+        origem.write_bytes(original)
+        q = subprocess.run([str(conversor.resolve()), '--icones360', '--saida', str(d/'saida'),
+                            str(d/'origem'), nome], capture_output=True, text=True)
+        exigir(q.returncode == 0, 'receita legada recusou a referência: '+q.stdout+q.stderr)
+        arquivo = d/'saida'/nome
+        exigir(arquivo.is_file(), 'receita legada não publicou referência')
+        esperado = arquivo.read_bytes()
+    exigir(len(esperado) == len(original) and hashlib.sha256(esperado).digest() == sha,
+           'receita legada diverge do hash armazenado no manifesto')
+    return esperado
+
+
+def preparar(marcas, manifesto, cargas, vblank, saida, conversor=None):
     exigir(marcas.resolve() != saida.resolve(), 'saída deve preservar as marcas originais')
     registro = entradas(manifesto)
     atuais, anterior, eventos = {}, -1, 0
@@ -84,7 +106,8 @@ def preparar(marcas, manifesto, cargas, vblank, saida):
             continue
         eventos += 1
         if tipo == 'arquivo':
-            if nome in registro and registro[nome][1:3] in ((2, 'menu_pacote'), (2, 'menu_bpe')):
+            if nome in registro and registro[nome][1:3] in (
+                    (2, 'menu_pacote'), (2, 'menu_bpe'), (1, 'comum4')):
                 exigir(ofs == 0 and tam == registro[nome][0], 'carga parcial do contêiner')
                 atuais[nome] = {}
         else:
@@ -102,15 +125,22 @@ def preparar(marcas, manifesto, cargas, vblank, saida):
         orig = Path(str(base)+'.orig')
         exigir(orig.is_file(), 'sem referência original: '+nome)
         original = orig.read_bytes()
-        tam, _, tipo, sha = registro[nome]
+        tam, estado, tipo, sha, armazenado = registro[nome]
         exigir(len(original) == tam and hashlib.sha256(original).digest() == sha,
                'origem das marcas diverge do manifesto: '+nome)
-        esperado, m = referencia(original, tipo, cabecalhos)
+        if estado == 1:
+            # Só LEGADO_BE recebe os ícones da receita. CRU_LE conserva a arte
+            # da origem, inclusive quando o mesmo formato estiver modificado.
+            esperado = referencia_legada(original, nome, armazenado, conversor)
+            m = Path(str(base)+'.marcas').read_bytes()
+            exigir(len(m) == tam, 'marcas legadas truncadas')
+        else:
+            esperado, m = referencia(original, tipo, cabecalhos)
         Path(str(base)+'.convertido').write_bytes(esperado)
         Path(str(base)+'.marcas').write_bytes(m)
         alterados += 1
     exigir(alterados > 0, 'nenhum contêiner cru conferido')
-    print(f'referências híbridas: {alterados} contêineres, vblank {vblank}, sem consultar a PPC')
+    print(f'referências híbridas: {alterados} arquivos, vblank {vblank}, sem consultar a PPC')
 
 
 if __name__ == '__main__':
@@ -120,5 +150,6 @@ if __name__ == '__main__':
     p.add_argument('cargas', type=Path)
     p.add_argument('vblank', type=int)
     p.add_argument('saida', type=Path)
+    p.add_argument('--conversor', type=Path)
     a = p.parse_args()
-    preparar(a.marcas, a.manifesto, a.cargas, a.vblank, a.saida)
+    preparar(a.marcas, a.manifesto, a.cargas, a.vblank, a.saida, a.conversor)

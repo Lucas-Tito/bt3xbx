@@ -339,7 +339,7 @@ for n in "${NOMES[@]}"; do
             MARCAS=$D/marcas
             if [ -n "${HIBRIDO:-}" ]; then
                 MARCAS=$D/marcas-hibridas
-                python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$V" "$MARCAS" || {
+                python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$V" "$MARCAS" --conversor "$O/conv_tool" || {
                     falhou "referências híbridas do fim inválidas"; continue;
                 }
             fi
@@ -426,7 +426,7 @@ for n in "${NOMES[@]}"; do
                     MARCAS=$D/marcas
                     if [ -n "${HIBRIDO:-}" ]; then
                         MARCAS=$M/marcas-hibridas
-                        python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$VT" "$MARCAS" || {
+                        python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$VT" "$MARCAS" --conversor "$O/conv_tool" || {
                             falhou "referências híbridas da tela $t inválidas"; continue;
                         }
                     fi

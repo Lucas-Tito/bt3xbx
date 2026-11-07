@@ -104,3 +104,10 @@ sequência independente x86r de cargas e BPE até o vblank de cada ponto. Exige
 crus. Recarga invalida o conjunto anterior. As referências dos conteúdos expandidos
 e dos arquivos LEGADO_BE não mudam; o memdiff conserva seus critérios. Os controles
 negativos estão em teste_hibrido_memoria.py. A nova rodada recompila o commit final.
+
+A r2 aprovou a Latino e parou na referência dos ícones de `comum4` LEGADO_BE
+da BR BETA2: o instalador aplicou corretamente a arte do 360, mas as marcas
+esperavam os pixels PS2. O preparador agora reproduz a receita independente
+com `--icones360` e exige o hash armazenado no manifesto. CRU_LE conserva
+a arte original. O produto não mudou. Os dumps BR do fim e de Opções passaram
+no rejulgamento; a r3 recompila o commit final e repete as redes oficiais.

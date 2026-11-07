@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import tempfile
 
-from hibrido_memoria import preparar, referencia
+from hibrido_memoria import preparar, referencia, referencia_legada
 from memdiff import pelo_formato
 
 
@@ -87,6 +87,55 @@ def main():
         recusa('hash da origem', conteudo=bytes([original[0]^1])+original[1:])
         ruim = bytearray(b+r); ruim[200] ^= 1
         recusa('manifesto adulterado', manifest=ruim)
+
+        # Receita simulada sobre bytes sintéticos. A referência dos ícones
+        # precisa vir da receita e coincidir com o hash, sem consultar a PPC.
+        convertido = bytearray(esperado)
+        convertido[30] ^= 1
+        convertido = bytes(convertido)
+        conversor = d/'conversor'
+        conversor.write_text(
+            '#!/usr/bin/env python3\nimport pathlib, sys\n'
+            'assert sys.argv[1:3] == ["--icones360", "--saida"]\n'
+            'p=pathlib.Path(sys.argv[3])/sys.argv[5]\n'
+            'p.parent.mkdir(parents=True)\n'
+            'p.write_bytes(bytes.fromhex('+repr(convertido.hex())+'))\n')
+        conversor.chmod(0o700)
+        sha = hashlib.sha256(convertido).digest()
+        assert referencia_legada(original, 'pzs3us1/00004.bin', sha, conversor) == convertido
+        assert pelo_formato(0x1000, cab+original, cab+esperado, marcas,
+                            original=original, convertido=convertido)[2]['fora-do-formato']
+        print('ícones legados ausentes: recusados pelo memdiff')
+
+        # Inclui a escolha por estado no mesmo preparador usado pela rede.
+        b2 = bytearray(b)
+        struct.pack_into('<IIQII', b2, 160, 1, 4, 4096, len(original), 1)
+        b2[184:208] = b'comum4'.ljust(24, b'\0')
+        b2[208:240] = sha
+        r2 = bytearray(r); r2[48:80] = hashlib.sha256(b2).digest()
+        manifesto.write_bytes(b2+r2)
+        base2 = m/'pzs3us1_00004.bin'
+        Path(str(base2)+'.orig').write_bytes(original)
+        Path(str(base2)+'.marcas').write_bytes(marcas)
+        cargas.write_text('arquivo\t1\tpzs3us1/00004.bin\t0\t96\n')
+        preparar(m, manifesto, cargas, 3, saida, conversor)
+        assert Path(str(saida/base2.name)+'.convertido').read_bytes() == convertido
+        for nome, ferramenta, resumo in [
+                ('receita ausente', None, sha),
+                ('hash armazenado', conversor, bytes(32))]:
+            try:
+                referencia_legada(original, 'pzs3us1/00004.bin', resumo, ferramenta)
+            except ValueError:
+                print(nome+': recusado pelo preparador legado')
+            else:
+                raise AssertionError(nome+' aceito')
+        conversor.write_text('#!/usr/bin/env python3\nraise SystemExit(1)\n')
+        try:
+            preparar(m, manifesto, cargas, 3, saida, conversor)
+        except ValueError:
+            print('falha do conversor: recusada pelo preparador legado')
+        else:
+            raise AssertionError('conversor falho aceito')
     print('tudo certo')
 
 
