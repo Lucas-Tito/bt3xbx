@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot B14 sem mapa: DADOS SAIDA. Executar na raiz, dentro de uma vaga de vez.sh.
+# Boot B14 sem mapa: DADOS SAIDA [--imagens]. Executar dentro de uma vaga de vez.sh.
 # --confere LOG RC permite testar o aceite sem executar o jogo.
 set -euo pipefail
 
@@ -17,7 +17,10 @@ confere() {
 }
 
 if [ "${1:-}" = --confere ]; then confere "$2" "$3"; exit; fi
-test "$#" = 2 || { echo 'Uso: bt4_boot.sh DADOS SAIDA'; exit 2; }
+test "$#" = 2 || { test "$#" = 3 && test "$3" = --imagens; } || {
+    echo 'Uso: bt4_boot.sh DADOS SAIDA [--imagens]'; exit 2;
+}
+imagens=${3:-}
 dados=$(realpath "$1")
 saida=$(realpath -m "$2")
 test ! -e "$saida" || { echo 'FALHA: saída já existe'; exit 1; }
@@ -40,6 +43,18 @@ carimbo="$(git rev-parse --short HEAD) diff:da39a3ee5e"
 for alvo in x86 ppc; do
     test "$(cat "port/build/$alvo/CARIMBO")" = "$carimbo"
 done
+if [ -n "$imagens" ]; then
+    export BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=8
+    for alvo in x86 ppc; do
+        mkdir -p "$saida/img/$alvo"
+        cat > "$saida/img/$alvo/lista.txt" <<'LISTA'
+titulo 180 tela 1
+cartao 45 ok mcflow 10
+menu 60 ok tela 4
+LISTA
+    done
+    export BT3_IMAGENS="$saida/img/x86/lista.txt"
+fi
 
 executa() {
     local nome=$1 rc=0; shift
@@ -90,6 +105,7 @@ python3 port/x360/tools/bt4_sonda_formatos.py "$dados" "$saida/dados/mods" \
 cut -f1 "$saida/receita.tsv" | sort > "$saida/esperados.txt"
 sort "$saida/dados/mods/convertidos.txt" > "$saida/convertidos.txt"
 cmp "$saida/esperados.txt" "$saida/convertidos.txt"
+if [ -n "$imagens" ]; then export BT3_IMAGENS="$saida/img/ppc/lista.txt"; fi
 executa ppc env SEMMAPA=1 BT3_DATA="$saida/dados" BT3_LEU=1 \
     BT3_CONVERTIDOS="$saida/dados/mods/convertidos.txt" BT3_SAVES="$saida/saves-ppc" \
     timeout 1800 qemu-ppc port/build/ppc/bt3_ppc
@@ -98,5 +114,10 @@ for alvo in x86 ppc; do
 done
 python3 port/x360/tools/roteiros.py compara "$saida/x86.telas" "$saida/ppc.telas" \
     2>&1 | tee "$saida/compara.log"
-printf 'TUDO CERTO: boot BT4 completo e telas iguais; sem prova de imagem ou combate\n' \
+if [ -n "$imagens" ]; then
+    python3 port/x360/tools/roteiros.py compara_imagens "$saida/img/x86/lista.txt" \
+        "$saida/img/x86" "$saida/img/ppc" --saidas "$saida/x86.log" "$saida/ppc.log" \
+        --telas "$saida/x86.telas" 2>&1 | tee "$saida/imagens-compara.log"
+fi
+printf 'TUDO CERTO: boot BT4 completo e telas iguais; sem prova de combate\n' \
     | tee -a "$saida/resumo.txt"

@@ -3764,3 +3764,23 @@ erro antes do fim, saída 2 com fim, fim de outro roteiro e log vazio.
 A cópia restaurada passa. Dois processos mínimos sob o GDB demonstram
 também a propagação real das saídas 0 e 2, sem executar o jogo.
 Essa prova do controlador não substitui repetir o boot com a chave correta.
+
+### Boot completo ainda precisa de imagem e cada porta precisa de ação (F9, etapa 2)
+
+boot2-bcc0005e terminou com as 30 linhas de telas idênticas e fim real
+nas duas arquiteturas. Isso prova boot e menu, mas nenhum pixel. O modo
+--imagens de bt4_boot.sh usa o rasterizador existente e janelas ancoradas
+no título, pergunta do cartão e menu, mantendo o aceite de processo/fim.
+O comparador exige imagens presentes, não uniformes, no quadro esperado
+e byte a byte iguais; sua restauração e cinco recusas foram demonstradas
+em cópias de uma captura real, sem modificar a coleta aprovada.
+
+f9_equipes_imagens.sh une as leituras das três equipes BT3 antes de
+converter, incluindo o cenário próprio da vista única, e confere a lista
+inteira de convertidos. O novo aceite exige 1/2/4 vistas, quatro atores,
+as portas únicas esperadas, a ação 0x37 de cada humano e fim em ordem.
+36 cópias dos três logs reais foram recusadas: saída, falha, etapas
+ausentes, portas, vistas, atores, ações, roteiro, ordem e log vazio.
+As capturas de equipes continuam sondas de carga direta. Mesmo iguais
+entre arquiteturas, exigem inspeção de cada vista/HUD e não provam seleção
+pelo menu, desenho D3D9 nem desempenho no Xenon.

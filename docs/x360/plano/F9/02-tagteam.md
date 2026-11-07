@@ -317,3 +317,37 @@ antes de comparar as telas. Os oito negativos do aceite foram recusados
 em cópias dos logs reais e o positivo restaurado passou. O GDB também foi
 visto propagando saídas 0 e 2 de processos mínimos. Nenhum fonte compilado
 do jogo mudou nesta correção; falta a nova execução com builds do HEAD.
+
+## Boot bcc0005e aprovado e próxima prova com capturas
+
+A rodada boot2 terminou em 06/11 às 23:33:16, resultado.rc=0. Oito builds
+limpas e objetos sem depuração passaram: somente o carimbo validado mudou
+nas duas arquiteturas. A .text x86 continua com SHA1
+1f98052a7f822d06f32fc38eae7904438de3e099, cmp igual à 043a0617.
+Estáticos e negativos aprovados. Os saves BT3 da 043a0617 continuam
+aplicáveis pela igualdade dos fontes compilados e dos objetos.
+
+BT4 chegou ao menu nas duas arquiteturas, com saída 0, tela 4 confirmada
+no vblank2873/quadro2867 e fim no vblank2993/quadro2987. As 30 linhas de
+telas são iguais. A receita explícita converteu os nove arquivos inteiros.
+Isso aprova o percurso de boot sem imagem, não combate ou a etapa inteira.
+
+bt4_boot.sh --imagens acrescenta três capturas ancoradas no título,
+pergunta de criação do cartão e menu. f9_equipes_imagens.sh prepara os
+recursos pela união das leituras de uma, duas e quatro vistas BT3 e exige
+capturas do começo, da ação de cada humano e do combate posterior: 13 pares.
+O aceite f9_equipes.py exige equipe, portas, ações e fim em ordem. Os três
+logs reais passaram; 36 cópias adulteradas foram recusadas e restauradas.
+O comparador de imagens existente recusou cinco cópias: imagem ausente,
+PPM truncado, pixel alterado, momento ausente e duas imagens pretas iguais.
+Nenhum fonte compilado do jogo mudou nesta preparação. As capturas reais
+dessas sondas ainda precisam de rodada e inspeção visual do HUD e recorte.
+
+O levantamento dos recursos recusados confirma que não basta ampliar uma
+contagem: os modelos B14 têm seções 26/52 não vazias, com dados diferentes
+do BT3, e o pacote de efeitos tem sétima entrada vazia nas quatro amostras.
+PortGame_Metadata lê quatro arquivos próprios fora de Port_FileReadAt;
+ao menos uma tabela de lábio não é monotônica no último deslocamento.
+Não foi relaxado o validador nem executado combate PPC sobre esses dados.
+Permanecem os deltas dos 19 contra a base, combate BT4/PPC, seleção pelo
+menu, complemento de save BT4, cobertura das tabelas e dados compartilhados.
