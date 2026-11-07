@@ -206,7 +206,7 @@ for n in "${NOMES[@]}"; do
     echo "   Sprite_Unpack alcançados:"; python3 port/x360/tools/roteiros.py chamadas $D/gdb.txt --prog $B/x86/bt3_x86
     mede x86r
     roda_x86 && BT3_RASTREIO_BITS=24 BT3_ROTEIRO=$R BT3_SAVES=$D/sr BT3_HASH=$D/hr.txt \
-        BT3_RASTREIO=$D/rastreio.tsv timeout 3600 setarch -R $B/x86r/bt3_x86r > $D/x86r.txt 2>&1
+        BT3_CARGAS=$D/cargas.tsv BT3_RASTREIO=$D/rastreio.tsv timeout 3600 setarch -R $B/x86r/bt3_x86r > $D/x86r.txt 2>&1
     echo "   x86r: $(grep -a '^rastreio:' $D/x86r.txt)"
     python3 port/x360/tools/roteiros.py telas $D/x86r.txt > $D/telas_r.txt
     echo "   x86r contra x86: $(python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_r.txt | tr '\n' ' ')"
@@ -336,8 +336,15 @@ for n in "${NOMES[@]}"; do
         rm -rf $D/marcas $D/memdiff.txt; mkdir -p $D/marcas
         if [ -s $D/hq.txt.dump ] && [ -s $D/hm.txt.dump ]; then
             $O/conv_tool --marcas $D/marcas "$DADOS" $(cat $D/lidos.txt) > /dev/null
+            MARCAS=$D/marcas
+            if [ -n "${HIBRIDO:-}" ]; then
+                MARCAS=$D/marcas-hibridas
+                python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$V" "$MARCAS" || {
+                    falhou "referências híbridas do fim inválidas"; continue;
+                }
+            fi
             python3 port/x360/tools/memdiff.py $D/hm.txt.dump $D/hq.txt.dump $B/x86/bt3_x86 $B/ppc/bt3_ppc \
-                --so-em-uso --marcas-vivas $D/marcas --tipos $O/globais --donos $D/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
+                --so-em-uso --marcas-vivas $MARCAS --tipos $O/globais --donos $D/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
                 > $D/memdiff.txt
             echo "memdiff saiu com ${PIPESTATUS[0]}" >> $D/memdiff.txt
         fi
@@ -416,8 +423,15 @@ for n in "${NOMES[@]}"; do
                 fi
                 rm -f $M/memdiff.txt
                 if [ -s $M/hq.txt.dump ] && [ -s $M/hm.txt.dump ]; then
+                    MARCAS=$D/marcas
+                    if [ -n "${HIBRIDO:-}" ]; then
+                        MARCAS=$M/marcas-hibridas
+                        python3 port/x360/tools/hibrido_memoria.py "$D/marcas" "$HIBRIDO" "$D/cargas.tsv" "$VT" "$MARCAS" || {
+                            falhou "referências híbridas da tela $t inválidas"; continue;
+                        }
+                    fi
                     python3 port/x360/tools/memdiff.py $M/hm.txt.dump $M/hq.txt.dump $B/x86/bt3_x86 $B/ppc/bt3_ppc \
-                        --so-em-uso --marcas-vivas $D/marcas --tipos $O/globais --donos $M/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
+                        --so-em-uso --marcas-vivas $MARCAS --tipos $O/globais --donos $M/donos --max 400 | sed 's/  x86 [0-9a-f]\{8\} .*ppc [0-9a-f ]*$//' \
                         > $M/memdiff.txt
                     echo "memdiff saiu com ${PIPESTATUS[0]}" >> $M/memdiff.txt
                 fi

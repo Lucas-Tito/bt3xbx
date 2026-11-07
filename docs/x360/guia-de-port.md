@@ -3967,3 +3967,14 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - O nome lógico game:\\bt3-x360.iso também representa as partes dos ambientes:
   somente se o arquivo único estiver ausente, o leitor tenta bt3-x360.idx.
   Arquivo único presente e inválido continua recusado, sem outra tentativa.
+- A memória do piloto não tem o fluxo BPE recomprimido da ISO legada: o
+  contêiner CRU_LE conserva os bytes comprimidos da origem. Usar seu `.convertido`
+  legado acusou milhões de bytes diferentes, mesmo com 11/11 imagens iguais.
+  `hibrido_memoria.py` gera uma referência exata por ponto, somente para os
+  contêineres crus autenticados: índice nativo e cabeçalhos já consumidos nativos,
+  restante idêntico à origem. A sequência de cargas/BPE vem da x86r com
+  `BT3_CARGAS`, inclusive geração e vblank, sem consultar bytes PPC. Recarga
+  reinicia os cabeçalhos; BPE futuro não se antecipa. Conteúdos expandidos e
+  LEGADO_BE continuam com as marcas anteriores. O memdiff não foi relaxado.
+  `teste_hibrido_memoria.py` vê índice cru, cabeçalho não convertido, fluxo
+  adulterado e conversão prematura reprovarem, além dos insumos corrompidos.

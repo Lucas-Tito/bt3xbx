@@ -96,3 +96,11 @@ Ela fornece extract_bt4.py e o caminho nativo PC, não uma receita de ISO BT4 pa
 a ele. A opção conservadora é conferir a importação nativa dessa referência e manter
 BT4 fora do manifesto BT3. Não se declara suporte BT4 no leitor BT3 do console.
 Esse limite precisa constar do aceite.
+
+A primeira rodada oficial parou na referência legada dos contêineres BPE,
+com 11/11 imagens iguais. A referência de memória híbrida agora é gerada pela
+sequência independente x86r de cargas e BPE até o vblank de cada ponto. Exige
+índice e cabeçalhos consumidos nativos, fluxo original exato e cabeçalhos futuros
+crus. Recarga invalida o conjunto anterior. As referências dos conteúdos expandidos
+e dos arquivos LEGADO_BE não mudam; o memdiff conserva seus critérios. Os controles
+negativos estão em teste_hibrido_memoria.py. A nova rodada recompila o commit final.
