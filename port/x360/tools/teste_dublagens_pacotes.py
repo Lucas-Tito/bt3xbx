@@ -118,7 +118,9 @@ def main():
                    f'conversão/cobertura: {rc}, {msg.value!r}')
         return buf.raw
 
-    comandos = [('x86', ['gcc', '-m32'], [])]
+    # A avaliação de câmera exige arredondamento float de 32 bits, como
+    # nas demais sondas; a precisão intermediária x87 muda a interpolação.
+    comandos = [('x86', ['gcc', '-m32', '-msse2', '-mfpmath=sse'], [])]
     if args.ppc:
         comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
                                   '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))

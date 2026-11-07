@@ -1755,3 +1755,39 @@ C: com 63 GiB livres antes/depois. R4/r6, referências e última rodada
 preservadas. Continuam pendentes as conversões integrais positivas,
 Latino real única/partes, alcance automático dos campos ausentes e
 bloqueios r4/r6. Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+
+## Dublagens: r22 interrompida e sondas PPC conformes (7/11/2026)
+
+A r22, commit c19ea083, terminou em 7/11 às 01:47:15 -03:00 com
+resultado 1 na primeira prova PPC preliminar. Não começou a rodada
+integral: não há tabela, cinco builds novas, censo final ou roteiros
+r22. A última rodada integral aprovada continua sendo a r21.
+
+O teste de pacotes compilava a avaliação x86 com precisão intermediária
+x87. Das 905 linhas de BR 02632, 69 diferiam da PPC. Com somente as
+opções `-msse2 -mfpmath=sse` adicionadas, as 905 linhas ficam idênticas.
+O teste conserva comparação exata e `-ffp-contract=off`, como as outras
+sondas de câmeras. Nenhum byte convertido ou código do jogo mudou.
+O aprendizado está no guia, no mesmo commit da correção.
+
+| Prova específica r23, antes da rodada integral | Resultado |
+|---|---|
+| Pacotes x86/PPC | dez arquivos, tabelas/caudas/gerenciadores; BR 02632 com seleção e avaliação idênticas e chave adulterada detectada |
+| Limites de câmeras x86/PPC | onze arquivos, doze câmeras, arquivo inteiro/mapas/seleção/avaliação; guardas acusam valor ausente nas duas arquiteturas |
+| Verificadores inteiros | cópias BR 02632 com palavra 12 zerada e BR 02002 com início ativo fora dos bytes presentes recusadas, retorno 1 |
+
+As dez recusas resolvidas pela mudança anterior agora têm suas provas
+específicas PPC aprovadas. O censo não foi refeito nesta correção de
+compilação do teste: continua o nativo r22, Latino **3.349/17** e BR
+**3.333/33**, aceitas/recusadas. Restam **50 recusas**, com 33 campos
+ausentes em uso dirigido e 17 sem causa provada. Os bloqueios r4/r6 e
+o alcance automático dos campos ausentes permanecem abertos.
+
+A r23 repetirá os critérios no commit final em **42 etapas**, cinco
+builds, 252 saídas nativo/PPC, USA integral, censo, instaladores, quatro
+cruas, cinco roteiros e save_mc.sh. A rodada leva mais de 20 minutos e
+será armada como serviço com marcador. Não há conversão integral positiva
+das dublagens nem prova da Latino real única/partes pelo iso360.c.
+O C: tem 63 GiB livres; nenhuma saída foi apagada nesta retomada.
+Nenhum texto inglês mudou. Sem XDK, console ou FTP.

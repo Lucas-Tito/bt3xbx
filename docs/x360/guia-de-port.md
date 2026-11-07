@@ -3860,3 +3860,20 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - A limpeza autorizada de final-r1 removeu 29,226 GiB lógicos de saídas
   antigas e preservou logs/tabelas/fontes. O C: ficou com 63 GiB livres
   antes e depois: apagar na ext4 não implica encolher o arquivo virtual.
+
+### Dublagens: a sonda de câmera também precisa de SSE (7/11/2026, r23)
+
+- A r22 parou antes da rodada integral: a avaliação de BR 02632 no teste
+  de pacotes diferiu em 69 das 905 linhas entre x86 e PPC. A compilação
+  x86 dessa sonda tinha apenas `-m32`, usando intermediários x87. Recompilar
+  somente a sonda com `-msse2 -mfpmath=sse`, mantendo os mesmos bytes e o
+  leitor real, deu as 905 linhas idênticas à PPC. As demais sondas de
+  câmera já usavam essas opções e todas conservam `-ffp-contract=off`.
+  Manter a comparação exata; não introduzir tolerância nem mudar dados
+  ou conversor para compensar a precisão intermediária do teste.
+- Depois do ajuste, as provas específicas PPC passaram: dez pacotes,
+  incluindo seleção e avaliação de BR 02632, e onze arquivos com doze
+  câmeras nos limites físicos. Os dois verificadores inteiros recusaram
+  novamente cópias de origem sabotadas, com retorno 1. A r22 não tem tabela
+  integral nem as cinco builds da rodada: não lhe atribuir etapas que
+  não começaram.
