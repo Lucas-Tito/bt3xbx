@@ -3741,3 +3741,26 @@ Nesta retomada, partes comprovadas por SHA256 como cópias do rastreio foram
 removidas e os demais rastreios antigos comprimidos sem perda, mas df /mnt/c
 continuou abaixo de 40 GiB. Uma nova rodada grande deve esperar o mínimo
 real de C:, em serviço e com marcador, sem modificar o VHD ou outras tarefas.
+
+### O GDB pode sair com sucesso quando o roteiro falhou (F9, etapa 2)
+
+A rodada boot-043a0617 aprovou oito builds, objetos e saves BT3, mas as
+duas execuções BT4 pararam em boot.txt:19: desbloqueia exige
+BT3_DESBLOQUEIO=1. O controlador não exportava essa chave. O GDB saiu com
+0 apesar do inferior sair com 2, e comparar as duas telas truncadas também
+deu igualdade. Nenhum desses resultados prova chegada ao menu principal.
+
+bt4_boot.sh concentra a preparação: cartão vazio por arquitetura, ambiente
+de teste explícito, GDB com --return-child-result e receita somente depois
+da execução completa da x86. O aceite exige saída 0, ausência de FALHA,
+confirmação da tela 4 e o fim do f9_bt4_menu.txt nas duas arquiteturas.
+Só depois compara as telas. A lista dos arquivos convertidos deve ser
+idêntica à receita inteira, não apenas ter a mesma quantidade de linhas.
+As builds precisam ter o carimbo do HEAD limpo. Sem mapa na PPC.
+
+teste_bt4_boot.py usa um log completo preservado e os dois logs reprovados.
+Recusa ambos, inclusive o GDB com saída 0, além de fim ausente, menu ausente,
+erro antes do fim, saída 2 com fim, fim de outro roteiro e log vazio.
+A cópia restaurada passa. Dois processos mínimos sob o GDB demonstram
+também a propagação real das saídas 0 e 2, sem executar o jogo.
+Essa prova do controlador não substitui repetir o boot com a chave correta.

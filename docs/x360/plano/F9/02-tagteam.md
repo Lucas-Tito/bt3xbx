@@ -298,3 +298,22 @@ O próximo serviço deve esperar esse mínimo antes de compilar e disputar
 uma das quatro vagas de vez.sh. Continuam pendentes combate BT4/PPC,
 seleção pelo menu, imagens/HUD de equipes, diferenças nominais contra a base,
 complemento de save BT4 e dados compartilhados. Sem aceite da etapa inteira.
+
+## Julgamento do boot 043a0617 e preparo reproduzível
+
+O serviço terminou em 06/11 às 23:22:43 com resultado.rc=1. As oito builds,
+objetos, .text x86 e estáticos passaram. SHA1 da .text:
+1f98052a7f822d06f32fc38eae7904438de3e099. Saves BT3 aprovados por save_mc,
+confere_save_mc e save_entre, este com `== tudo certo`.
+
+O BT4 passou pela criação do cartão nas duas arquiteturas, mas parou no
+desbloqueia de boot.txt:19 porque o controlador não exportava
+BT3_DESBLOQUEIO=1. O rc=0 do GDB e as 26 linhas de telas iguais escondiam
+uma execução incompleta. Não há aceite de menu nessa rodada.
+
+bt4_boot.sh registra agora esse fluxo no repositório, exporta a chave,
+propaga o código do inferior no GDB e exige tela 4 e fim nas duas execuções
+antes de comparar as telas. Os oito negativos do aceite foram recusados
+em cópias dos logs reais e o positivo restaurado passou. O GDB também foi
+visto propagando saídas 0 e 2 de processos mínimos. Nenhum fonte compilado
+do jogo mudou nesta correção; falta a nova execução com builds do HEAD.
