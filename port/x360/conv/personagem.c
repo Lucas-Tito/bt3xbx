@@ -304,6 +304,12 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_U64(c, t + 0x18);
         }
         if (!c->erro) Conv_Bytes(c, fimregs, s - fimregs);
+        /* Costura vazia com os quatro campos zero: Draw ainda lê os TEX0
+           em modelo+0x10/0x18, sobre os u32 do cabeçalho já convertidos.
+           O leitor big-endian recompõe esses dois valores por palavras.
+           Nenhum vértice, triângulo ou byte da cauda é percorrido. */
+        if (!c->erro && nv == 0 && nt == 0 && ov == 0 && ot == 0)
+            Conv_RestoBytes(c, fimregs, b);
     } else {
         /* sem costura: os 0x40 bytes depois do último registro têm palavras não nulas que ninguém lê */
         Conv_RestoBytes(c, fimregs, b);

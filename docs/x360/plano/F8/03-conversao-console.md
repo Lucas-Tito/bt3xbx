@@ -1853,3 +1853,82 @@ r20/r21 já superadas, com logs, tabelas, mapas, carimbos e conversores de
 referência preservados. A r23 e suas cinco builds, r4/r6 e referências
 aprovadas continuam guardadas. C: com 63 GiB livres antes/depois.
 Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+
+## Dublagens: r24 julgada e costuras vazias da Latino (7/11/2026)
+
+A r24, commit 7250c195, terminou às 07:31:08 -03:00: serviço success,
+ExecMainStatus=0, resultado=0, **43 etapas aprovadas**. Cinco builds
+preservadas antes de recompilar; cinco carimbos limpos conferidos.
+O julgador aprovou ordem, códigos, arquivos, dez pares de câmeras cruas
+e três falhas dirigidas; recusou a tabela com slots adulterado para
+saída 1. Os **66 pares de imagens** foram novamente comparados por cmp.
+
+| Prova oficial r24 | Resultado e limite |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos e .text x86 | 399 por objcopy --strip-debug/cmp; só diagnóstico permitido diferente; SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659; cópia adulterada recusada |
+| Conversores nativo/PPC | 252 saídas iguais por byte: 111 Latino e 141 BR |
+| Câmeras cruas | dez pares reais x86/visão PPC, controles e três falhas dirigidas nos endereços esperados; alcance automático não provado |
+| Outras famílias | câmeras, emissores, malhas, boca, texturas, lábios, mapas e negativos conformes |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo | Latino 3.349/17; BR 3.333/33, aceitas/recusadas de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+A aprovação das etapas não é aceite integral das dublagens: permanecem
+as recusas e os bloqueios r4/r6. Os roteiros convertem os arquivos lidos;
+não produzem ISOs completas nem a prova Latino única/partes pelo leitor.
+
+A investigação seguinte resolveu a recusa dos modelos Latino **01996 e
+02000**. A costura em 0x4A4B0 tem seus quatro campos zero. ObjSeam_Draw
+continua lendo os dois TEX0, em modelo+0x10 e +0x18, antes dos laços.
+Esses bytes pertencem ao cabeçalho convertido por u32, incluindo campos
+float. Portanto não podem ser trocados novamente como u64. Sob
+PORT_BIG_ENDIAN, o leitor recompõe os dois valores pelas palavras baixa
+e alta, somente nessa forma de costura. As linhas originais ficam no
+#else. Nenhum campo é reparado e o DMA vazio continua sendo emitido.
+
+O conversor mantém os quatro zeros como u32 e preserva os bytes livres
+da cauda apenas nessa forma. Costura não vazia, deslocamentos diferentes,
+lacunas anteriores e limites físicos continuam sob as regras anteriores.
+
+O novo teste teste_dublagens_costuras_vazias.py usa ObjSeam_Draw real:
+dois controles USA com triângulos e os dois modelos Latino intactos.
+Compara o arquivo inteiro com a receita anterior sobre uma cópia privada
+com seamOfs zero, conferindo separadamente a palavra restaurada, os mapas,
+a cauda e o DMA. O destino registra as palavras, sem GPU ou luta.
+Os quatro DMAs x86/PPC são iguais; nos dois vazios o DMA de 128 bytes
+também bate com o esperado calculado dos u64 crus. Retirar toda a cauda
+após o cabeçalho da costura mantém o mesmo DMA.
+
+O verificador falhou antes da correção. A versão final passou com --ppc
+pela vez; uma cópia Latino com triCount adulterado fez o verificador
+inteiro retornar 1. O leitor PPC anterior, sem recompor as palavras,
+foi recusado pelo comparador de DMA. Cópias com TEX0, seamOfs e cauda
+alterados também foram recusadas. Com triOfs apontando 16 bytes antes
+do fim, a guarda acusa TEX0 ausente mesmo com zero triângulos, nas duas
+arquiteturas; gdb confirma a leitura rawBase em ObjSeam_Draw na x86.
+Nenhuma dessas sondas prova o alcance automático numa luta.
+
+| Censo nativo preliminar r25 | Aceitas | Recusadas | Mudança desde r24 |
+|---|---:|---:|---|
+| Latino | 3.351 | 15 | 01996 e 02000 resolvidas; nenhuma recusa nova |
+| BR BETA2 | 3.333 | 33 | sem mudança |
+
+Restam **48 recusas**, 35 entradas com falha dirigida demonstrada e
+**13 sem causa definitiva**, além do alcance automático e dos bloqueios
+r4/r6. A r25 repetirá os critérios no commit final, em **44 etapas** e
+**254 saídas nativo/PPC**, com o novo teste, USA integral, instaladores,
+cinco roteiros, quatro cruas e save_mc.sh. Resultado pendente até julgar.
+Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+O C: tinha 57 GiB livres na limpeza. Removidos 1,728 GiB lógicos de
+saídas pesadas próprias r23 já superadas, incluindo suas builds; logs,
+tabelas, mapas, carimbos e conversores ficaram. A última integral r24,
+suas cinco builds, r4/r6 e referências aprovadas permanecem. Lista por
+arquivo em ~/convmods/dublagens-r25/limpeza-lista.tsv. O C: continuou
+com 57 GiB; a remoção permite reuso de blocos ext4, sem prometer redução
+do arquivo virtual do WSL.

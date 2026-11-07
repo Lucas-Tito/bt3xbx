@@ -3901,3 +3901,27 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   não repara a origem nem passa pelo conversor. Conservar a recusa até
   resolver esse uso. O teste inteiro também deve recusar um controle
   USA sabotado, além dos registros de diagnóstico adulterados.
+
+
+### Dublagens: costura vazia ainda lê TEX0 sobre o cabeçalho (7/11/2026, r25)
+
+- Latino 01996/02000 têm seamOfs não nulo e os quatro campos da costura
+  zero. ObjSeam_Draw ainda lê os dois TEX0 de triOfs+0x10/+0x18 antes
+  dos laços. Como triOfs=0, os bytes são os u32/float do cabeçalho do
+  modelo, não uma segunda área livre para converter por u64. Recompor
+  baixa/alta no leitor big-endian somente nessa forma preserva ambos
+  os usos e todos os 128 bytes do DMA vazio; não basta ignorar o desenho.
+- A cauda após essa costura não tem leitor nos laços vazios. A sonda
+  conserva a origem crua na x86 e testa a conversão na PPC com toda a
+  cauda retirada e guarda logo após os 16 bytes da costura. O DMA fica
+  igual. Outra guarda demonstra que a leitura TEX0 existe mesmo com
+  triCount zero; gdb confirma rawBase em ObjSeam_Draw. Não generalizar
+  para costuras com outros campos ou para alcance automático em luta.
+- Conv_RestoBytes precisa vir depois da marcação da lacuna anterior:
+  a primeira tentativa marcou a lacuna como opaca e tentou marcá-la
+  novamente. A cobertura recusou a conversão por marca duplicada. Não
+  relaxar esse verificador; ordenar a marcação e repetir a prova inteira.
+- O censo salva resultados em resultados/nome/codigo, não em erros.
+  Uma comparação local usou a chave errada depois de salvar o censo
+  Latino. Conferir o JSON já salvo e calcular só o BR que faltava evita
+  repetir extração e 3.366 conversões sem mudar fonte nem hipótese.
