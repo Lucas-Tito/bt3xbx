@@ -108,9 +108,10 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
 }
 
 /* §4.2.1: pacote DMA/VIF (etiqueta ret, fluxo, etiqueta end de 16 Conv_BytesEntrada): toda palavra u32. Devolve o fim. */
-conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
+static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int malha) {
     conv_u32 tag = Conv_Ler32(c, ofs), qwc;
     conv_ofs fimpac;
+    int end = 0;
     if (c->erro) {
         return ofs;
     }
@@ -120,12 +121,32 @@ conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
         return ofs;
     }
     fimpac = ofs + 16 + (conv_ofs)qwc * 16;
-    if (fimpac + 16 > fim || Conv_Ler32(c, fimpac) != 0x70000000u) {
+    if (fimpac + 16 <= fim) {
+        end = Conv_Ler32(c, fimpac) == 0x70000000u;
+        /* Nas malhas, o rebase procura uma palavra end, sem exigir que
+           seja a primeira do quadword após ret/QWC. NOP e MSCNT podem
+           precedê-la; o fim do registro e o QWC continuam os mesmos. */
+        if (!end && malha) {
+            conv_u32 k, achou = 0;
+            end = 1;
+            for (k = 0; k < 4; k++) {
+                conv_u32 v = Conv_Ler32(c, fimpac + k * 4);
+                if (!achou && v == 0x70000000u) achou = 1;
+                else if (v != 0 && (achou || v != 0x17000000u)) end = 0;
+            }
+            if (!achou) end = 0;
+        }
+    }
+    if (!end) {
         Conv_Erro(c, "pacote VIF em 0x%lX: sem a etiqueta end em 0x%lX", (unsigned long)ofs, (unsigned long)fimpac);
         return ofs;
     }
     Conv_U32s(c, ofs, (fimpac + 16 - ofs) / 4);
     return fimpac + 16;
+}
+
+conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
+    return pacote_vif(c, ofs, fim, 0);
 }
 
 /* §4.4: pacote de pixels ou de paleta: cabeçalho de 0x60 e fim de 0x20 em palavras u32 (os valores de 64 bits
@@ -238,7 +259,7 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
         Conv_U32s(c, r + 0x10, 12);
         if (ligado) {
             Conv_U32s(c, r + 0x40, 8);
-            if (Conv_PacoteVif(c, r + 0x60, b) != r + prox) {
+            if (pacote_vif(c, r + 0x60, b, 1) != r + prox) {
                 Conv_Erro(c, "malha em 0x%lX: next 0x%lX não fecha com o pacote", (unsigned long)r, (unsigned long)prox);
             }
         } else if (prox != 0x40 && !ultimo) {

@@ -132,10 +132,10 @@ br-beta2	pzs3us1/01635.bin	Conv_Tabela: entrada 253 em 0xA7260 fora de ordem ou 
 br-beta2	pzs3us1/01639.bin	Conv_Tabela: entrada 253 em 0xA50E0 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/01763.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/01764.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/01765.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
+br-beta2	pzs3us1/01765.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	convertido no censo nativo r21; arquivo inteiro, mapas e rebase real x86; PPC e aceite integral pendentes	convertido
 br-beta2	pzs3us1/01767.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/01768.bin	costura em +0x555A0, mas os registros terminam em +0x55570 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/01769.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
+br-beta2	pzs3us1/01769.bin	Conv_Tabela: entrada 253 em 0xAF4E0 fora de ordem ou do arquivo	convertido no censo nativo r21; arquivo inteiro, mapas e rebase real x86; PPC e aceite integral pendentes	convertido
 br-beta2	pzs3us1/01772.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	convertido no censo r13; três pares, gerenciadores, avaliação/guarda x86/PPC e negativos conferidos	convertido
 br-beta2	pzs3us1/01773.bin	animação: byte 0x999C0 não reconhecido (não é enchimento) [entrada 33]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/01774.bin	animação: byte 0x9A4F0 não reconhecido (não é enchimento) [entrada 33]	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
@@ -192,10 +192,10 @@ br-beta2	pzs3us1/02309.bin	cauda depois da tabela: byte 0xB1670 não reconhecido
 br-beta2	pzs3us1/02412.bin	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]	recusado no censo nativo; consumidor e prova PPC pendentes	Conv_Tabela: entrada 9 em 0x37D00 fora de ordem ou do arquivo [entrada 6]
 br-beta2	pzs3us1/02413.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02414.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/02415.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
+br-beta2	pzs3us1/02415.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	convertido no censo nativo r21; arquivo inteiro, mapas e rebase real x86; PPC e aceite integral pendentes	convertido
 br-beta2	pzs3us1/02417.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
 br-beta2	pzs3us1/02418.bin	costura em +0x4F690, mas os registros terminam em +0x4F660 [entrada 3]	convertido no censo nativo; deslocamentos e caudas conferidos; PPC pendente	convertido
-br-beta2	pzs3us1/02419.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	recusado no censo nativo; consumidor e prova PPC pendentes	pacote VIF em 0x65B0: sem a etiqueta end em 0x8A30 [entrada 3]
+br-beta2	pzs3us1/02419.bin	Conv_Tabela: entrada 253 em 0xA9950 fora de ordem ou do arquivo	convertido no censo nativo r21; arquivo inteiro, mapas e rebase real x86; PPC e aceite integral pendentes	convertido
 br-beta2	pzs3us1/02422.bin	Conv_Tabela: entrada 10 em 0x0 fora de ordem ou do arquivo [entrada 6]	convertido no censo r13; três pares, gerenciadores, avaliação/guarda x86/PPC e negativos conferidos	convertido
 br-beta2	pzs3us1/02446.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido
 br-beta2	pzs3us1/02450.bin	Conv_Tabela: entrada 253 em 0xC6370 fora de ordem ou do arquivo	conversão nativa/PPC igual por byte na r11; aceite integral pendente	convertido

@@ -1631,3 +1631,61 @@ antes de julgar tabela, logs e arquivos. A r19 incompleta não aprova os
 critérios posteriores a fins. Continuam pendentes as conversões integrais
 positivas e Latino real única/partes, o alcance automático dos 33 campos
 ausentes e os bloqueios r4/r6. Nenhum texto inglês mudou. Sem XDK ou console.
+
+
+## Dublagens: r20 julgada e sentinelas das malhas BR (6/11/2026)
+
+A r20 terminou às 21:42:59 -03:00, commit 142dca58, resultado 0,
+árvore limpa e **40 etapas aprovadas**. O julgamento conferiu ordem,
+códigos, carimbos e arquivos; uma cópia da tabela com slots alterado
+para saída 1 foi recusada. As cinco builds foram preservadas em r20/builds.
+As **66 imagens** dos cinco roteiros foram novamente comparadas por cmp.
+
+| Prova oficial r20 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 sem depuração por objcopy/cmp, só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659; cópia adulterada recusada |
+| Conversores nativo/PPC | 238 saídas iguais por byte, 110 Latino e 128 BR, reconferidas no julgamento |
+| Boca/texturas | 22 cadeias e 20 recursos x86/PPC iguais, com guardas, mutantes e fins corrigido |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo final | Latino 3.348/18; BR 3.320/46, aceitas/recusadas de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+As **64 recusas** da r20 e os bloqueios r4/r6 impedem o aceite integral.
+Os roteiros convertem só os recursos lidos, sem instalar as ISOs inteiras.
+
+Nesta retomada, BR 01765/01769/02415/02419 passaram nativamente após
+seguir a posição do sentinela por palavra nas malhas. São **22 sentinelas**
+na segunda ou terceira palavra do quadword final, com NOP/MSCNT antes
+e zeros depois. Ret/QWC, next, tamanhos e dados permanecem originais.
+Boca e cenário mantêm a regra anterior. Ver o
+[formato](../../formatos/personagem.md#4211-sentinela-na-segunda-ou-terceira-palavra-6112026-r21).
+
+A prova nativa compara seis arquivos inteiros, mapas bytes/bits, recursos
+anteriores contra r20 normalizada e rebase real das malhas com guarda.
+Comparadores recusam palavras adulteradas; retirar o sentinela faz o
+leitor real atingir a guarda. O verificador inteiro falhou numa cópia
+BR 01765 sem sentinela. Fins passou exigindo aceitação dos quatro modelos.
+PPC dessa mudança ainda pendente. A sonda não executa GPU ou luta.
+
+O censo nativo r21 reconferiu as extrações contra as duas ISOs:
+**Latino 3.348/18; BR 3.324/42**, quatro recusas resolvidas e nenhuma
+nova. Restam **60 recusas**: 33 campos ausentes demonstrados em uso
+dirigido e **27 sem causa provada**. Não classificar as demais como
+corrupção pela recusa do conversor.
+
+A r21 preparada repetirá os critérios no commit final, em **41 etapas**,
+com a nova família, **242 saídas previstas** (110 Latino e 132 BR),
+USA integral, censo, instaladores, cinco roteiros e save_mc.sh. Antes da
+rodada grande exige 40 GiB livres no C:. Havia 33 GiB na retomada; a
+remoção de 8,0 GiB de partes intermediárias das r16/r18 já julgadas não
+reduziu imediatamente a ocupação do arquivo virtual no Windows. O
+serviço faz primeiro a prova PPC pequena e aguarda o espaço sem ocupar
+vaga do emulador. Estado efetivo e instruções no relatório externo.
+
+Continuam pendentes as conversões integrais positivas, Latino real
+única/partes, alcance automático dos campos ausentes e bloqueios r4/r6.
+Nenhum texto inglês mudou. Sem XDK, console ou FTP.

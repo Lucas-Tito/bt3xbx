@@ -387,6 +387,30 @@ V2-32/S-32 são palavras de 32 bits, V4-16/V3-16/V2-16/S-16 são u16, V4-8/V3-8/
 O jogo grava no pacote: `MdlTex_RebaseChain` (chamado por `BtlObjMdl_BindFiles` na primeira ligação)
 muda TBP0/CBP das palavras 5, 6, 9 e 10 de cada lote. A conversão tem de vir antes.
 
+#### 4.2.1.1 Sentinela na segunda ou terceira palavra (6/11/2026, r21)
+
+BR 01765/01769/02415/02419 têm 22 quadwords finais em que a palavra
+0x70000000 vem depois de NOP ou MSCNT (0x17000000), com zeros depois.
+O ret e seu QWC ainda terminam antes desse quadword; next ainda aponta
+para o registro imediatamente posterior. Não deslocar ou completar bytes.
+
+MdlTex_RebaseChain(0), em gfxm_e_c.c, procura o sentinela por palavra u32
+nas duas passagens de cada malha habilitada. A posição dentro do quadword
+não participa desse percurso. Vu1Pkt_CallProg0/1/2 chamam o ret com o QWC
+original. A conversão troca todas as palavras, incluindo esse quadword,
+sem mudar o fluxo enviado por ret. Só a lista de malhas usa a nova forma:
+boca e cenário conservam a exigência anterior. Valores diferentes de
+NOP/MSCNT antes do sentinela ou não nulos depois continuam recusados.
+
+A prova nativa de seis arquivos, incluindo controles USA/Latino 01473,
+compara o arquivo inteiro à receita r20 sobre cópia privada com sentinelas
+canônicos, restaurando apenas as palavras do quadword original em ordem
+big-endian. Confere cobertura, mapas bytes/bits, todos os registros e a
+saída do rebase real, com página inacessível após last. O verificador
+inteiro recusou uma cópia BR 01765 sem o sentinela, saída 1. O teste fins
+agora exige aceitação dos quatro modelos. PPC e rodada integral ainda
+pendentes na preparação da r21; a sonda não executa VU, DMA ou luta.
+
 #### 4.2.2 Seção de costura (entrada 3 + seamOfs)
 
 Não existe na demo (seamOfs = 0 nos dois modelos), mas existe em 73 file[0] do disco (por exemplo 01454,

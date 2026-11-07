@@ -3809,3 +3809,25 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   lidos pelos scripts. A r19 não tinha novas-entradas.json, exigido por
   ppc-entradas.py; teria parado mais adiante. Gerar a lista da referência
   preservada e acrescentar as oito novas entradas BR sem duplicatas.
+
+
+### Dublagens: sentinela por palavra nas malhas (6/11/2026, r21)
+
+- Não confundir o sentinela do rebase com uma etiqueta DMA executada.
+  Nas quatro malhas BR 01765/01769/02415/02419, ret/QWC termina antes
+  do quadword final. MdlTex_RebaseChain(0) procura a palavra 0x70000000,
+  que aparece na segunda ou terceira posição, após NOP/MSCNT. Preservar
+  QWC, next e as palavras; não mover o sentinela para imitar a USA.
+- Normalizar só a primeira ocorrência revelou outras cinco no mesmo
+  modelo. Conferir todos os registros e o arquivo inteiro antes de
+  contar uma recusa resolvida. As 22 variantes dos quatro arquivos
+  passaram nativamente com mapas e rebase real; PPC fica para a rodada.
+  A referência r20 normalizada só fornece os recursos que não mudaram.
+- Manter a exceção na lista de malhas: boca e cenário têm outros
+  chamadores e não foram demonstrados com essa variante. O teste inclui
+  boca adulterada, palavras desconhecidas, sentinela retirado, QWC e next
+  ruins. A cópia sem sentinela fez o verificador inteiro falhar, saída 1.
+  Fins agora exige aceitação dos quatro modelos, em vez da recusa antiga.
+- Apagar ensaios na ext4 do WSL libera blocos internos, mas pode não
+  diminuir o arquivo virtual no C:. Conferir também o df de /mnt/c antes
+  da rodada grande, sem inferir seus 40 GiB livres pelo df de /home.
