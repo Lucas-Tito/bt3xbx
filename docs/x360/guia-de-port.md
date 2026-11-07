@@ -3806,3 +3806,31 @@ Inspecionar também o HUD em cada quadrante: os pixels iguais dessa coleta
 mostram várias câmeras, mas apenas um painel no topo da imagem. Imagem
 idêntica entre arquiteturas não demonstra que todos os jogadores recebem
 seus indicadores ou que a ponte GS substitui todo o HUD do fork nativo.
+
+### Símbolo antigo de controle e triagem dos mixers (F9, etapa 2)
+
+A rodada 6bf8b888 confirmou as seis equipes BT3 com fila legada, telas e
+13 pares de imagens iguais. Essa prova não resolve as diferenças nominais
+contra a bt4-base. Antes de repetir os 19, examinar as coletas existentes.
+Em oito mixers, os blocos comuns são exatos e os ausentes eram ADX com
+100% de falta e FNV de silêncio: BtlSeqIntroTalk_Update agora chama
+Voice_Stop quando acaba cada fala. Não ignorar outros blocos ou normalizar
+os comparadores: História nova ainda tem PCM realmente diferente.
+
+Uma mudança de símbolo por header não alcança declarações parciais que não
+o incluem. sys/pad.h redireciona gPad para gNativePad, mas loading.c declara
+LoadPad gPad[2] sozinho. nm -u dos objetos x86 e PPC identifica sys_loading.o
+como o único leitor restante do símbolo antigo. A captura distinta de Sim
+Dragon é a pose do sprite da carga; testar a relação com a entrada antes de
+corrigir. Copiar gamePressed no depurador pode isolar essa causa, mas não
+substitui uma build corrigida nem os critérios oficiais.
+
+bt4_diagnostico.py delimita a coleta por vblank e distingue o corte do
+diagnóstico do fim do roteiro. O GDB não tinha tipo associado ao símbolo
+gPad do esqueleto; o cast para struct LoadPad usa o tipo real do leitor,
+sem inventar deslocamentos. A janela também verifica o limite dentro do
+stop Python, em vez de depender só da condição do breakpoint. Testar isso
+num programa mínimo antes de gastar um ciclo do jogo: três casos nativos
+passaram e 17 negativos foram recusados, inclusive corte ausente, pilha
+ausente, estado do gerador adulterado, intervenção errada e programa que
+termina antes da janela. A interpretação das pilhas continua sendo manual.

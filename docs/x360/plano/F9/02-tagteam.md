@@ -381,3 +381,52 @@ Há anúncio central de início durante as ações iniciais, e a captura posteri
 já mostra o combate. Não aprovar HUD completo, seleção pelo menu ou D3D9
 pela igualdade de pixels. Continuam pendentes combate BT4/PPC, formatos e
 metadados, saves BT4, dados compartilhados e deltas nominais contra a base.
+
+## Equipes 6bf8b888 aprovadas como sondas e diagnóstico dos deltas
+
+O serviço equipes-estavel terminou em 07/11 às 02:48:57, resultado.rc=0.
+Oito builds e todos os objetos sem depuração passaram, mudando apenas os
+64 bytes validados do carimbo. A .text x86 mantém SHA1
+1f98052a7f822d06f32fc38eae7904438de3e099. Com a fila legada, as seis
+execuções BT3 de um, dois e quatro humanos completaram portas, atores,
+ações individuais e fim, com telas, quadros/vblanks e 13 pares de imagens
+iguais. A inspeção confirma as três disposições e os quatro lutadores.
+
+O aceite cobre as sondas de carga direta e o controle de cada humano.
+O HUD continua com um painel único no topo; a ponte local adicional só
+desenha barras sobre outros atores e o marcador de alvo. Não equivale ao
+HUD completo do fork. Seleção pelo menu e backend D3D9 continuam pendentes.
+O boot BT4 com três pares de imagens da f062a882 permanece aplicável pela
+igualdade dos objetos; combate BT4/PPC ainda não foi provado.
+
+A triagem dos 19 mixers preservados da d5c36476 contra a bt4-base encontrou
+nove iguais e oito que diferem somente por blocos ADX inteiramente em falta
+na base, com hash FNV de silêncio conferido. Os blocos comuns, incluindo
+PCM, ganho, faltas e vozes, são exatos e conservam a ordem. Quantidades
+ausentes no fork: duelo 380, duelo_time 380, f5_duelo 1.172, missão 2.846,
+sobrevivência 2.386, Sim Dragon 1.174, Disc Fusion 4.792 e torneio 1.186.
+O novo BtlSeqIntroTalk_Update chama Voice_Stop ao terminar cada fala,
+destruindo o fluxo que a base mantinha ligado depois de acabar o PCM.
+Isso explica os blocos silenciosos, sem dispensar os demais deltas do
+rastro de som. História nova tem 1.843 blocos comuns diferentes; a
+Referência antiga estava incompleta e não vale para esse julgamento.
+Nenhuma referência nem comparador oficial foi alterado.
+
+A captura divergente de Sim Dragon mostra outra pose do sprite animado
+da carga, no mesmo momento. O único objeto do jogo que ainda referencia
+gPad é sys_loading.o: loading.c declara LoadPad gPad[2] e não inclui
+sys/pad.h, onde o fork redireciona gPad para gNativePad. As builds x86 e
+PPC apresentam essa referência antiga. É uma hipótese concreta a provar,
+sem tratar uma intervenção do depurador como correção entregue.
+
+bt4_diagnostico.py coleta as pilhas e os estados de Port_Rand na primeira
+janela divergente de História nova. Na carga, registra os dois controles
+antigos e nativos, a pose e os contadores. A intervenção opcional copia
+somente gamePressed das duas portas antes de Load_ReadInput. A comparação
+dirigida usa executáveis preservados, sem build ou mudança do jogo, e
+corta explicitamente no vblank indicado. O conferente aprova apenas a
+integridade dessa coleta, nunca o fim de um roteiro. Três processos mínimos
+no GDB passaram; 17 negativos, incluindo fim prematuro real, foram recusados
+e restaurados. A próxima rodada coleta a base e o fork no sorteio e o fork
+com e sem a intervenção na carga. Depois será necessário julgar a causa,
+corrigir sob a guarda do port e executar os critérios afetados.
