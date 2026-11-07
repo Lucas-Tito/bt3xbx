@@ -1689,3 +1689,69 @@ vaga do emulador. Estado efetivo e instruções no relatório externo.
 Continuam pendentes as conversões integrais positivas, Latino real
 única/partes, alcance automático dos campos ausentes e bloqueios r4/r6.
 Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+
+## Dublagens: r21 julgada e dez recusas resolvidas nativamente (7/11/2026)
+
+A r21 terminou em 7/11 às 01:30:12 -03:00, commit 6bedee89, resultado 0,
+**41 etapas aprovadas**, árvore limpa. O julgamento conferiu códigos,
+ordem, cinco carimbos e todos os arquivos; recusou uma tabela com slots
+alterado para saída 1. As cinco builds ficaram em r21/builds. Os 66 pares
+de imagens foram novamente comparados por cmp.
+
+| Prova oficial r21 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 por objcopy --strip-debug/cmp, só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659; cópia adulterada recusada |
+| Conversores nativo/PPC | 242 saídas iguais por byte, 110 Latino e 132 BR, reconferidas no julgamento |
+| Novas malhas BR | seis pares reais, 22 sentinelas por palavra, guardas e mutantes conformes |
+| Boca/texturas | 22 cadeias e 20 recursos x86/PPC iguais, com guardas e negativos |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo oficial | Latino 3.348/18; BR 3.324/42, de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+A r21 ainda deixa 60 recusas e os bloqueios r4/r6. Os roteiros convertem
+só os arquivos lidos e não instalam uma ISO inteira.
+
+Nesta retomada, os leitores das câmeras demonstraram limites antigos
+sem falta dos campos consumidos. A correção preserva todos os índices,
+contagens e bytes; muda apenas os limites locais da conversão. A palavra
+12 de BR 02632 não é consumida. As três câmeras são escolhidas pelos dois
+gerenciadores reais, com fim na próxima ativa ou nos bytes físicos.
+Conservar o limite original quando ele já contém os campos evita mudar
+a receita antiga de BR 02242. Só a forma com recursos 9..11 desativados
+recebe essa regra. Ver [formato](../../formatos/personagem.md#7121-limites-antigos-e-câmeras-presentes-no-fim-físico-7112026-r22).
+
+Prova nativa nova: onze arquivos, doze câmeras, mapas bytes/bits e
+comparação integral com recursos anteriores da r21 normalizada privada.
+Pacotes inclui BR 02632: dez arquivos, oito recusas antigas e câmera
+real adicional. As provas ampliadas falharam antes da correção e depois
+passaram; cada verificador inteiro também recusou uma cópia de entrada
+sabotada. Retirar a última palavra lida causou SIGSEGV no avaliador real,
+confirmado por gdb em DemoCam_EvalAnim. A regressão nativa de pacotes,
+índices, conjuntos, câmeras e fins passou com os tipos de port_compat.h.
+Os controles Latino 02222 e BR 02032 agora exigem aceitação; os negativos
+sabem distinguir limite desativado de início ativo fora da origem.
+
+| Censo nativo r22 | Aceitas | Recusadas | Delta contra r21 |
+|---|---:|---:|---|
+| Latino | 3.349 | 17 | 02222 resolvida; nenhuma recusa nova |
+| BR BETA2 | 3.333 | 33 | 02002/02022/02032/02152/02182/02212/02412/02632/02682 resolvidas; nenhuma recusa nova |
+
+As extrações foram novamente conferidas contra as origens. Restam
+**50 recusas**, 33 campos ausentes em uso dirigido e **17 sem causa
+provada**, no [censo individual](dublagens-recusas.tsv). Não atribuir as
+outras recusas a corrupção, nem dispensar a segunda língua.
+
+A r22 preparada repetirá a prova PPC nova antes da rodada integral,
+que terá **42 etapas e 252 saídas** (111 Latino e 141 BR), cinco builds,
+USA integral, censo, instaladores, quatro cruas, cinco roteiros e save.
+Não lhe atribuir resultados antes do julgamento. Foram removidos 29,226
+GiB de saídas pesadas da antiga final-r1, preservando registros e fontes;
+C: com 63 GiB livres antes/depois. R4/r6, referências e última rodada
+preservadas. Continuam pendentes as conversões integrais positivas,
+Latino real única/partes, alcance automático dos campos ausentes e
+bloqueios r4/r6. Nenhum texto inglês mudou. Sem XDK, console ou FTP.

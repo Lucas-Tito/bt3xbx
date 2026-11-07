@@ -72,9 +72,9 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
     }
     fim = Conv_Ler32(c, base + (n + 1) * 4);
     /* No modelo completo, o sentinela só distingue o último lábio de NULL.
-       Ele pode incluir enchimento ausente, mas nenhum início pode sair do
-       arquivo e todos os campos lidos serão conferidos nos bytes presentes. */
-    if ((fim > tam && (max != 0xFC || n != 0xFC)) || fim < (n + 2) * 4) {
+       No file[2], pode conservar o fim antigo das câmeras. Nenhum início
+       pode sair do arquivo; todos os campos lidos serão conferidos. */
+    if ((fim > tam && !((max == 0xFC && n == 0xFC) || (max == 6 && n == 6))) || fim < (n + 2) * 4) {
         Conv_Erro(c, "slot: fim fora do arquivo");
         return 0;
     }
@@ -101,6 +101,10 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
     if (!c->erro && ent[n] > tam) {
         Conv_Erro(c, "slot: início fora do arquivo");
     }
+    /* No file[2], o último limite pode ser antigo. Todos os inícios
+       anteriores cabem; só o pacote final recebe o fim físico local.
+       A palavra original já foi convertida e continua preservada. */
+    if (!c->erro && max == 6 && fim > tam) ent[n + 1] = (conv_u32)tam;
     /* O file[2] pode ter a última câmera nos bytes após o fim declarado.
        Seu chamador marca a cauda depois de seguir os campos consumidos. */
     if (!c->erro && fim < tam && max != 6) Conv_Bytes(c, base + fim, tam - fim);
@@ -1131,8 +1135,8 @@ static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §7.5: pacote do personagem (entrada 6 do topo) */
-static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent) {
-    conv_u32 n = Conv_Ler32(c, a), ini = Conv_Ler32(c, a + 4), i, bits;
+static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim, conv_u32 *ent) {
+    conv_u32 n = Conv_Ler32(c, a), ini = Conv_Ler32(c, a + 4), i, bits, sentinela;
     /* GetCharPackEntry/GetPackEntry usam somente o início. Em alguns mods,
        9..11 estão desativadas pelos bits do próprio pacote e não há sentinela.
        Aceitar só essa variante delimitada: oito recursos em ordem, índices
@@ -1140,12 +1144,16 @@ static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, co
        de bits precisa apontar para si mesmo, como TestCharPackBit o lê. */
     if (!c->erro && n == 11 && (ini == 0x30 || ini == 0x40) && b - a >= ini) {
         for (i = 1; i <= 11; i++) ent[i] = Conv_Ler32(c, a + i * 4);
+        sentinela = ini == 0x40 ? Conv_Ler32(c, a + 48) : 0;
         if (!c->erro && ent[1] + 8 <= ent[2] && ent[2] <= b - a) {
             bits = Conv_Ler32(c, a + ent[1]);
-            if (Conv_Ler32(c, a + ent[1] + 4) == 0 && !(bits & 0x380) && ent[9] <= b - a &&
+            if (Conv_Ler32(c, a + ent[1] + 4) == 0 && !(bits & 0x380) && ent[8] <= fim - a &&
                 ((ent[10] == 0 && ent[11] == 0 && ini == 0x30) ||
                  (ent[10] == ent[9] && ent[11] == ent[9] && ini == 0x40 &&
-                  Conv_Ler32(c, a + 48) == ent[9]))) {
+                  sentinela >= ent[8] && sentinela <= ent[9] && !(sentinela & 3)))) {
+                /* A palavra 12 pode conservar um fim antigo dentro da
+                   câmera. Com 9..11 desativadas, nenhum consumidor a
+                   consulta; o limite usado nunca ultrapassa o arquivo. */
                 for (i = 2; i <= 9; i++) {
                     if (ent[i] < ent[i - 1]) {
                         Conv_Erro(c, "efeitos do personagem: início fora de ordem");
@@ -1153,6 +1161,9 @@ static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, co
                     }
                 }
                 Conv_U32s(c, a, ini / 4);
+                /* Só as três câmeras são lidas no último recurso. Um fim
+                   antigo além da origem não fornece bytes adicionais. */
+                if (ent[9] > fim - a) ent[9] = (conv_u32)(fim - a);
                 return c->erro ? 0 : 8;
             }
         }
@@ -1199,6 +1210,10 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
         for (j = 1; j <= 5; j++) {
             if (sub[j] > y - x || (j > 1 && sub[j] < sub[j - 1])) estrita = 0;
         }
+        for (j = 1; j <= 3 && estrita; j++) {
+            if (sub[j] != sub[j + 1] &&
+                !camera_cabe(c, x + sub[j], x + sub[j + 1])) estrita = 0;
+        }
         if (!c->erro && !estrita) {
             /* Conferir todos os inícios antes de trocar a tabela. O quarto
                índice só distingue a terceira câmera de NULL; o quinto não
@@ -1225,6 +1240,11 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
                         break;
                     }
                 }
+                /* O limite original tem precedência quando já contém os
+                   campos lidos. Evita ampliar chaves curtas antigas só
+                   porque há mais bytes físicos depois delas. */
+                if (sub[j + 1] > inicio[j] && sub[j + 1] <= limite - x &&
+                    camera_cabe(c, x + inicio[j], x + sub[j + 1])) limite = x + sub[j + 1];
                 Conv_Camera(c, x + inicio[j], limite);
             }
             if (!c->erro) Conv_RestoBytes(c, x + 0x40, fim);
@@ -1239,7 +1259,7 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
 
 static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) {
     conv_u32 ent[16], sub[16], n, i, m, j;
-    n = tabela_efeitos_personagem(c, a, b, ent);
+    n = tabela_efeitos_personagem(c, a, b, fim, ent);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs x = a + ent[i], y = a + ent[i + 1];
         if (x == y) {
@@ -1281,15 +1301,7 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) 
             }
             break;
         case 8: { /* câmeras das técnicas */
-            conv_ofs limite = b;
-            /* A extensão física só vale para esta forma de câmera única.
-               Os casos anteriores conservam o limite externo original. */
-            if (n == 8 && fim > b && y - x >= 0x40 &&
-                Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40 &&
-                Conv_Ler32(c, x + 8) == 0x40 && Conv_Ler32(c, x + 12) == y - x &&
-                Conv_Ler32(c, x + 16) == y - x && Conv_Ler32(c, x + 20) == y - x &&
-                !camera_cabe(c, x + 0x40, y)) limite = fim;
-            cameras_personagem(c, x, y, limite, n == 8);
+            cameras_personagem(c, x, y, n == 8 ? fim : b, n == 8);
             break;
         }
         default:

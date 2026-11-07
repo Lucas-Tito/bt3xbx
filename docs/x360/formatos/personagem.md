@@ -1722,6 +1722,45 @@ partículas e listas de tarefas. Não demonstram as técnicas numa luta.
 BR 02032 continua sem chaves suficientes; Latino 02222/02642 têm início
 ativo fora. Os três permanecem recusados, sem diagnóstico de corrupção.
 
+### 7.12.1 Limites antigos e câmeras presentes no fim físico (7/11/2026, r22)
+
+Na forma de oito recursos, os bits 7..9 desligados desativam 9..11;
+GetCharPackEntry usa somente o início pedido. A palavra 12 não participa
+nem da escolha das câmeras nem dos três pares de EftShotTechMgr_Init e
+EftRushShotMgr_Init. Em BR 02632 ela conserva 0x353C0, dentro da câmera,
+antes do limite 0x374C0. A conversão preserva essa palavra como u32;
+exige sua forma delimitada, alinhada e entre o início e o fim da câmera.
+
+Os mesmos consumidores não leem o limite final de file[2] nem os fins
+antigos depois do recurso 8. BR 02002/02022/02152/02412/02682 conservam
+fins internos maiores que a origem. BR 02182 também tem o limite externo
+maior. BR 02032 e Latino 02222 têm campos presentes depois do fim antigo;
+BR 02212 tem duas câmeras e três bytes finais de alinhamento ausentes.
+Só os limites locais do conversor mudam: nenhum índice ou byte é reparado.
+
+Todos os inícios anteriores ficam em ordem e dentro da origem. As três
+câmeras ativas precisam ter inícios distintos, em ordem, depois da tabela
+de 0x40, e antes do fim físico. Cada uma termina antes da próxima ativa
+ou no fim físico. Se seu limite original já contém todos os campos lidos,
+conservar esse limite e a receita antiga, inclusive as chaves curtas de
+BR 02242. Caso contrário, conferir cada canal, pose e flags/time/value
+até esse limite físico. A cauda só fica opaca depois dessa validação.
+BR 02152 tem os três pares vazios, sem animação para avaliar. Latino
+02642 e BR 02192 ainda têm inícios ativos fora da origem e são recusados.
+
+Provas nativas: teste_dublagens_pacotes.py inclui BR 02632, com arquivo
+inteiro, mapas e seleção/avaliação reais. Trocar somente a palavra 12
+numa cópia não muda a seleção dos dois gerenciadores; alterar um valor
+lido muda a avaliação. teste_dublagens_limites_cameras.py confere 11
+arquivos e 12 câmeras, incluindo USA 01482 e BR 02242. Referências dos
+recursos anteriores vêm da r21 sobre cópias privadas sem câmeras; os
+índices, a cauda e os campos das câmeras são interpretados separadamente.
+A sonda alinhada deixa até três bytes finais sem campos fora de seu
+buffer; a comparação integral continua incluindo esses bytes. Campo
+retirado atinge a guarda no avaliador real. Os dois verificadores foram
+vistos falhando em cópias sabotadas. PPC e rodada integral r22 pendentes.
+Não executa técnicas numa luta nem aprova todas as falas ou a ISO inteira.
+
 ### 7.13 Escritas no file[2] na carga
 
 `Res_RelocateOffsets` (TexFile +0x10, TexEntry +0x38 e +0x3C), `EftSprPack_Bind` (camada +0x14),

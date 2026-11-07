@@ -94,12 +94,14 @@ def main():
     if args.ppc:
         comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
                                   '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))
+    (p/'malloc_sonda.h').write_text('#undef malloc\n')
     for alvo, cc, _ in comandos:
         for sonda, fontes in [('indices', ['teste_indices_cameras.c', 'eft_k.c', 'btl_scene.c']),
                               ('camera', ['teste_cameras_dublagens.c', 'btl_demo_cam.c'])]:
             arquivos = [str(RAIZ/'port/x360/headless'/fontes[0])]+[str(RAIZ/'src/battle'/f) for f in fontes[1:]]
             subprocess.run([*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffp-contract=off',
                             '-ffunction-sections', '-fdata-sections', '-I', str(RAIZ/'include'),
+                            '-include', str(RAIZ/'port/include/port_compat.h'), '-include', str(p/'malloc_sonda.h'),
                             '-Wl,--gc-sections', '-o', str(p/(sonda+'-'+alvo)), *arquivos], check=True)
     origem, ref = p/'origem', p/'referencia'
     (origem/'pzs3us1').mkdir(parents=True); ref.mkdir()
@@ -184,7 +186,7 @@ def main():
             print(f'{iso}/{i}: arquivo inteiro, três pares e avaliação real conformes', flush=True)
     b = (args.dados_br/'pzs3us1/01772.bin').read_bytes()
     a, x, fim, t, trechos = limites(b)
-    for pos, valor, motivo in [(x+8, fim-x+4, 'início ativo'), (x+8, 0, 'início ativo'),
+    for pos, valor, motivo in [(x+8, len(b)-x+4, 'início ativo'), (x+8, 0, 'início ativo'),
                                (x+64+12, 65, 'canais'), (x+64+8, 0xffffffff, 'canais'),
                                (x+64+24, 0xffffffff, 'canais')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
@@ -203,9 +205,11 @@ def main():
         r = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(cru if alvo == 'x86' else conv)], capture_output=True)
         exigir(r.returncode in (-11, 139), 'guarda não acusou campo ausente')
         print(alvo+': guarda acusou chave ausente', flush=True)
-    for dados, ids, motivo in [(args.dados_latino, [2222, 2642], 'início ativo'),
-                               (args.dados_br, [2032], 'chaves')]:
-        for i in ids: converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
+    for dados, i in [(args.dados_latino, 2222), (args.dados_br, 2032)]:
+        b = (dados/f'pzs3us1/{i:05d}.bin').read_bytes()
+        exigir(converter(b) == converter(b, bits=True), 'mapas das câmeras finais diferentes')
+        print(f'{i:05d}: câmera final presente aceita; prova integral no teste dos limites', flush=True)
+    converter((args.dados_latino/'pzs3us1/02642.bin').read_bytes(), motivo='início ativo')
     print(f'Índices de câmeras: oito arquivos, {total} câmeras, seis recusas antigas; tudo certo', flush=True)
 
 

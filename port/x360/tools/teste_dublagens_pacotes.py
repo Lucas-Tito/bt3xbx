@@ -12,10 +12,11 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from teste_dublagens_cameras import esperado, cameras
 
 
 AMOSTRAS = {'latino': [2012, 2022, 2212, 2242, 2532, 2922],
-            'br-beta2': [2142]}
+            'br-beta2': [2142, 2632]}
 
 
 def u32(b, p):
@@ -31,7 +32,8 @@ def limites(b):
     exigir(not u32(b, a+t[1]) & 0x380, 'bits dos recursos ausentes ligados')
     exigir(u32(b, a+t[1]+4) == 0, 'bits indiretos fora do escopo')
     exigir((t[1] == 48 and t[10:] == (0, 0)) or
-           (t[1] == 64 and t[10:] == (t[9], t[9]) and u32(b, a+48) == t[9]),
+           (t[1] == 64 and t[10:] == (t[9], t[9]) and
+            t[8] <= u32(b, a+48) <= t[9] and not u32(b, a+48) % 4),
            'índices finais diferentes')
     return a, z, t
 
@@ -120,11 +122,24 @@ def main():
     if args.ppc:
         comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
                                   '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))
+    (p/'malloc_sonda.h').write_text('#undef malloc\n')
     for alvo, cc, _ in comandos:
         subprocess.run([*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffunction-sections',
-                        '-fdata-sections', '-I', str(RAIZ/'include'), '-Wl,--gc-sections',
+                        '-fdata-sections', '-I', str(RAIZ/'include'),
+                        '-include', str(RAIZ/'port/include/port_compat.h'), '-include', str(p/'malloc_sonda.h'),
+                        '-Wl,--gc-sections',
                         '-o', str(p/alvo), str(RAIZ/'port/x360/headless/teste_pacote_personagem.c'),
                         str(RAIZ/'src/battle/btl_scene.c'), str(RAIZ/'src/battle/eft_q.c')], check=True)
+    # O sentinela antigo da BR 02632 fica dentro da câmera final, sem
+    # participar da seleção. Conferir também seleção e avaliação reais.
+    for alvo, cc, _ in comandos:
+        for sonda, fs in [('indices', ['teste_indices_cameras.c', 'eft_k.c', 'btl_scene.c']),
+                           ('camera', ['teste_cameras_dublagens.c', 'btl_demo_cam.c'])]:
+            fontes_sonda = [str(RAIZ/'port/x360/headless'/fs[0])]+[str(RAIZ/'src/battle'/f) for f in fs[1:]]
+            subprocess.run([*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffp-contract=off',
+                            '-ffunction-sections', '-fdata-sections', '-I', str(RAIZ/'include'),
+                            '-include', str(RAIZ/'port/include/port_compat.h'), '-include', str(p/'malloc_sonda.h'),
+                            '-Wl,--gc-sections', '-o', str(p/(sonda+'-'+alvo)), *fontes_sonda], check=True)
     origem, ref = p/'origem', p/'referencia'
     (origem/'pzs3us1').mkdir(parents=True); ref.mkdir()
     total = 0
@@ -155,6 +170,47 @@ def main():
                 conferir_leitor(b, y)
                 exigir(x == y, f'{iso}/{i}: leitor diferente')
                 (p/f'{iso}-{i}-{alvo}.txt').write_bytes(y)
+            if iso == 'br-beta2' and i == 2632:
+                for alvo, _, prefixo in comandos:
+                    dados_cam = b if alvo == 'x86' else saida
+                    cru.write_bytes(dados_cam[a:z])
+                    selecao = subprocess.run([*prefixo, str(p/('indices-'+alvo)), str(cru)],
+                                             check=True, capture_output=True).stdout
+                    trechos = cameras(b)
+                    exigir(len(trechos) == 1, 'câmera final diferente')
+                    ini, fim = trechos[0]
+                    pacote_cam = a+t[8]
+                    esperados = []
+                    for j in range(1, 4):
+                        de, ate = u32(b, pacote_cam+j*4), u32(b, pacote_cam+(j+1)*4)
+                        ofs = pacote_cam+(de & ~3)-a if de != ate else -1
+                        esperados.append(f'camera {j} {ofs} {ofs}')
+                    exigir(selecao.decode().splitlines() == esperados, 'seleção diferente')
+                    exigir(saida[ini:fim] == esperado(b[ini:fim]), 'câmera inteira diferente')
+                    cru.write_bytes(dados_cam[ini:fim])
+                    leitura = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(cru)],
+                                             check=True, capture_output=True).stdout
+                    if alvo == 'x86':
+                        camera_x86 = leitura
+                    exigir(leitura == camera_x86, 'avaliação real diferente')
+                    (p/f'br-2632-{alvo}-camera.txt').write_bytes(leitura)
+                    # O leitor não consulta a palavra 12. Alterá-la na cópia
+                    # não muda os ponteiros devolvidos pelos dois gerenciadores.
+                    ruim = bytearray(dados_cam[a:z])
+                    struct.pack_into('<I' if alvo == 'x86' else '>I', ruim, 48, 0xffffffff)
+                    cru.write_bytes(ruim)
+                    outra = subprocess.run([*prefixo, str(p/('indices-'+alvo)), str(cru)],
+                                           check=True, capture_output=True).stdout
+                    exigir(outra == selecao, 'gerentes consumiram sentinela')
+                    # Campo lido alterado precisa ser visto pelo comparador.
+                    canal = u32(b, ini+8)
+                    chave = u32(b, ini+canal+4)
+                    ruim = bytearray(dados_cam[ini:fim]); ruim[chave+8] ^= 1
+                    cru.write_bytes(ruim)
+                    outra = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(cru)],
+                                           check=True, capture_output=True).stdout
+                    exigir(outra != leitura, 'avaliação aceitou chave adulterada')
+                print('BR 02632: sentinela conservado, seleção e câmera reais conformes; chave adulterada recusada', flush=True)
             for pos in [a+4, a+t[1], a+t[9]-1]+([z-1] if z>a+t[9] else []):
                 ruim = bytearray(saida); ruim[pos] ^= 1
                 try:
@@ -168,7 +224,7 @@ def main():
 
     b = (args.dados_latino/'pzs3us1/02012.bin').read_bytes()
     a, z, t = limites(b)
-    for pos, valor, motivo in [(a+8, 47, 'fora de ordem'), (a+36, z-a+1, 'fora de ordem'),
+    for pos, valor, motivo in [(a+8, 47, 'fora de ordem'), (a+36, t[8]-4, 'fora de ordem'),
                                (a+40, 4, 'fora de ordem'), (a+44, 4, 'fora de ordem'),
                                (a+t[1]+4, 4, 'fora de ordem'),
                                (a+t[1], u32(b, a+t[1]) | 0x80, 'fora de ordem'),
@@ -211,13 +267,20 @@ def main():
             print('comparador recusou cauda opaca adulterada', flush=True)
         else:
             raise ValueError('comparador aceitou cauda alterada')
+    b = (args.dados_br/'pzs3us1/02632.bin').read_bytes()
+    a, z, t = limites(b)
+    for valor in [t[8]-4, t[9]+4, t[8]+1]:
+        ruim = bytearray(b); struct.pack_into('<I', ruim, a+48, valor)
+        converter(ruim, motivo='fora de ordem')
     # Uma mudança de diagnóstico não aprova arquivos com outra recusa.
     for dados, ids, motivo in [(args.dados_latino, [2132], 'fora de ordem'),
                                (args.dados_br, [2132], 'fora de ordem')]:
         for i in ids:
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
-    converter((args.dados_latino/'pzs3us1/02222.bin').read_bytes(), motivo='início ativo')
-    print(f'Pacotes: {total} arquivos, sete recusas antigas, leitores e negativos; tudo certo', flush=True)
+    b = (args.dados_latino/'pzs3us1/02222.bin').read_bytes()
+    exigir(converter(b) == converter(b, bits=True), 'mapas da câmera final diferentes')
+    converter((args.dados_latino/'pzs3us1/02642.bin').read_bytes(), motivo='início ativo')
+    print(f'Pacotes: {total} arquivos, oito recusas antigas, leitores e negativos; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

@@ -3831,3 +3831,32 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Apagar ensaios na ext4 do WSL libera blocos internos, mas pode não
   diminuir o arquivo virtual no C:. Conferir também o df de /mnt/c antes
   da rodada grande, sem inferir seus 40 GiB livres pelo df de /home.
+
+
+### Dublagens: limites antigos das câmeras e negativos ativos (7/11/2026, r22)
+
+- Um fim interno maior que a origem não prova chave ausente. Nos nove
+  novos casos de câmeras, os três pares selecionam campos presentes,
+  ou nenhum recurso em BR 02152. Seguir GetCharPackEntry e os dois
+  gerenciadores; preservar os índices e limitar só a visão local aos
+  bytes físicos. BR 02632 tem ainda a palavra 12 antiga dentro da câmera,
+  sem consumidor. Não ampliar os demais pacotes por essa observação.
+- Manter a precedência do limite antigo quando os campos já cabem.
+  O controle BR 02242 continua igual por byte à receita anterior; a
+  cauda física maior não autoriza converter mais campos da chave curta.
+- Não presumir o espaço da câmera pela aparência dos índices. A primeira
+  sonda de BR 02632 esperou o segundo espaço; os dois gerenciadores reais
+  devolvem o terceiro. Derivar e conferir os três pares da origem.
+- O negativo que muda apenas o fim desativado deixou de ser negativo.
+  O primeiro teste de pacotes parou por esperar recusa do índice 9 maior
+  que o arquivo. Agora sabota a ordem ou um início ativo além do fim
+  físico; os controles Latino 02222 e BR 02032 exigem aceitação e mapas
+  iguais, com a prova inteira no teste novo. Latino 02642 e BR 02192
+  conservam as recusas por início ativo fora dos bytes presentes.
+- Usar port_compat.h também nas sondas de seleção e avaliação. Desfazer
+  malloc só no header privado da sonda. O tipo u64 de types.h sozinho
+  tem largura errada nessas builds de 32 bits. A regressão nativa foi
+  refeita com os tipos do port em pacotes, índices e limites de câmeras.
+- A limpeza autorizada de final-r1 removeu 29,226 GiB lógicos de saídas
+  antigas e preservou logs/tabelas/fontes. O C: ficou com 63 GiB livres
+  antes e depois: apagar na ext4 não implica encolher o arquivo virtual.
