@@ -485,3 +485,59 @@ com/sem equipe. Confere também outras classes e tarefas nulas. Passaram BE,
 x86 com ponte, BE com espelho e PC original; seis mutantes foram recusados.
 C89 preparou 359 fontes sem falhas. Faltam as oito builds limpas, objetos,
 novo SHA1 e critérios oficiais afetados. Não antecipar aceite do jogo.
+
+
+## Conferência 37b83aa9 aprovada e banco da arena 34 corrigido
+
+O serviço compat terminou em 07/11 às 07:42:22, resultado.rc=0. Oito builds
+limpas, objetos sem depuração, estáticos e negativos passaram. Na x86,
+todos os objetos originais ficaram iguais; entrou apenas a ponte de teste.
+Na PPC mudaram loading.c e eft_z.c sob guarda, além do carimbo e da ponte.
+A nova .text x86 tem SHA1 9dd8c746a2b31e3f6b0bf07bfab146c3a2bd98f6.
+
+História nova e Sim Dragon passaram oficialmente com SEMMAPA=1 IMG=1 SOM=1
+GUARDA_SOM=1 TP=7200, memória completa e 14 pares de imagens por roteiro.
+Telas, imagens e luta também ficaram iguais à bt4-base. O mixer de História
+nova tem 52.710 blocos exatos, eliminando o desvio do gerador. Sim Dragon
+não precisou de intervenção: seus 30.569 blocos comuns são exatos; os 1.174
+exclusivos da base são silêncio completo após o fim das falas.
+
+Save_mc, confere_save_mc e save_entre passaram. As seis equipes BT3
+completaram portas, ações e fim, com 13 pares de imagens e momentos iguais.
+O BT4 completou boot, cartão e menu nas duas arquiteturas, com 30 linhas
+de telas e três pares de imagens idênticos. Permanecem os limites anteriores
+do HUD, seleção pelo menu, combate BT4/PPC e console.
+
+bt4_audio_deltas.py registra as classes nominais do áudio separadamente de
+som.py. Confere canais extras parados, criação, pausa/parada sem reprodução,
+máscara inicial, banco por índice, deslocamento de origem DMA, ordem de
+BtlScript_StopVoices e Voice_Stop somente após leitura de estado 5 na base.
+O mixer exige todos os blocos comuns exatos, na mesma ordem, sem blocos
+novos, admitindo como diagnóstico só a ausência de silêncio completo com
+FNV correto. Os dois roteiros corrigidos passam sem resíduo. O positivo
+real de Sim Dragon foi restaurado e 22 cópias estragadas foram recusadas.
+Nada foi alterado no comparador oficial ou nas referências aprovadas.
+
+A triagem dos outros casos preservados deixou três rastros para julgamento:
+Duelo tem estado 5/0 após Voice_Stop; Torneio consulta também o estado da
+música em Bracket_Update; Sobrevivência troca realmente o banco da arena.
+O diagnóstico conserva rc=1 nesses casos, sem transformar explicação em
+exceção genérica. As coletas antigas não substituem a regressão final.
+
+O último caso revelou o erro de limite do fork: 0x14e + arena é id do jogo,
+mas PortGame_FileIndex subtrai 1. A arena 34 usa 00367, banco de três seções
+com corpo de 68.032 bytes/CRC 8d7eed62; o fallback 00333 tem 79.232 bytes/CRC
+fdd025cf. Os dois valores são os registrados em vblank 4173. Só a arena 35
+chega a 00368, modelo de 25 seções. O ramo BE conserva agora o banco válido
+da arena 34 e o fallback a partir de 35; BT4 não muda e o original PC está
+no #else. Não alterar o tamanho do banco ou o CRC no comparador para aceitá-lo.
+
+compat_stage_bank.c fornece a referência x86 somente no teste. A cabeça da
+fila, a função do trabalho e seu estado identificam os três pedidos reais
+de banco: carga inicial, recarga e troca de cenário. Só BT3/arena 34/id de
+fallback são remapeados. Pedidos de outros trabalhos, estados, arenas,
+perfis e ids permanecem intactos. O teste usa os headers e a macro reais,
+prova três caminhos e recusa seis mutantes. A rodada seguinte precisa
+comparar todos os objetos, registrar o novo SHA1 e executar os 19 critérios,
+antes de aceitar a regressão completa. Não há novo aceite de produto só
+pelo teste nativo ou pelo diagnóstico de áudio.

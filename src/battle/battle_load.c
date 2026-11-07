@@ -22,9 +22,15 @@
    files. Found 2026-10-08 while listing the file ids for added characters.) */
 #define PORT_ADDED_STAGE_FILE(stage) (0xD48 + 70000 + ((stage) - 0x24))
 #define BTL_STAGE_MODEL(stage) (PortGame_IsBT4() ? 1523+(stage) : (stage) >= 0x24 ? PORT_ADDED_STAGE_FILE(stage) : (stage) + BTL_FILE_STAGE)
+#ifdef PORT_BIG_ENDIAN
+/* O id do jogo começa em 1: a arena 34 usa 00367, ainda um banco válido.
+   Só a arena 35 chega a 00368, que já contém um modelo. */
+#define BTL_STAGE_BANK(stage) (PortGame_IsBT4()?1424+(stage):((stage)>=0x23?0:(stage))+BTL_FILE_SND_STAGE)
+#else
 /* The final two native stage packages also have no matching sound bank:
    0x14E+34/35 are already model files, not SND containers. */
 #define BTL_STAGE_BANK(stage) (PortGame_IsBT4()?1424+(stage):((stage)>=0x22?0:(stage))+BTL_FILE_SND_STAGE)
+#endif
 #else
 #define BTL_STAGE_MODEL(stage) ((stage) + BTL_FILE_STAGE)
 #define BTL_STAGE_BANK(stage) ((stage) + BTL_FILE_SND_STAGE)

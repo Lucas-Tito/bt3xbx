@@ -3884,3 +3884,42 @@ para comparar essa memória no mesmo estado. O produto não leva essa ponte.
 Testar separadamente o leitor BE sem o espelho e a ponte x86, inclusive
 portas 0/1, saturação da contagem, liberação do botão, outros perfis/classes
 e tarefas nulas; não tomar a intervenção GDB como prova do binário final.
+
+
+### Id do jogo e índice do arquivo no banco de arena (F9, etapa 2)
+
+O Tag Team aplica fallback de som a partir da arena 34, mas o id
+0x14e+34 vira arquivo 00367: FileIndex subtrai 1. Esse arquivo ainda é
+banco válido; só 00368, da arena 35, já é modelo. Na Sobrevivência, o rastro
+mostra 68.032 bytes/CRC 8d7eed62 na base contra 79.232/fdd025cf no fork,
+exatamente os corpos de 00367 e 00333. Mixer igual nos sons exercitados não
+prova que todo o banco permaneceu igual. Corrigir o limite sob a guarda BE,
+com o PC original no #else, e testar a fronteira dos dois perfis.
+
+A referência x86 não pode alterar o objeto original. compat_stage_bank.c
+intercepta File_Request apenas nas builds de teste e consulta a cabeça da
+fila e os três leitores/estados reais; não remapeia um número de arquivo
+em qualquer contexto. teste_bt3_banco_arena.py confere a macro real, todos
+os estados desses leitores e pedidos de outras origens. Seis mutantes
+foram recusados; a prova oficial posterior continua necessária.
+
+### Explicar o rastro nominal sem afrouxar o comparador do som (F9, etapa 2)
+
+A conferência 37b83aa9 aprovou História nova e Sim Dragon, incluindo 14 pares
+de imagens por roteiro. O mixer do primeiro voltou a ser exato contra a
+base; no segundo só faltam 1.174 blocos de silêncio completo. Os rastros
+ainda diferem por representação de bancos, 16 canais extras, alocações,
+ordem de parada por ator e Voice_Stop após fim da fala. bt4_audio_deltas.py
+faz esse diagnóstico à parte, sem modificar som.py nem as referências.
+Exige igualdade exata de todos os campos dos blocos comuns e sua ordem;
+confere FNV, falta total e ausência de dados/vozes nos silêncios retirados.
+Recusa cauda, truncamento, duplicação e canais adicionais ativos.
+
+Os canais p6..p21 só são explicados se nunca reproduzem, e cada consulta
+extra deve listar os 16 parados. As filas RPC acima de 32 ficam explicitamente
+fora desta prova: som.c ainda limita a coleta a 32 comandos, embora o jogo
+possa enfileirar mais. Não usar este diagnóstico para atestar filas cheias,
+BT4 ou dez lutadores. O teste real de Sim Dragon recusou 22 estragos e
+restaurou o positivo. Estados de voz 5/0, consultas novas de música e trocas
+de banco não somem por normalização genérica: ficam como resíduos até o
+julgamento causal ou a correção, mantendo o rc original de som.py.
