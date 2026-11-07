@@ -37,6 +37,8 @@ typedef struct IsoConvIO {
     conv_u32 (*relogio)(void);
     int (*espaco)(void *); /* tamanho da origem mais 1 MiB de margem, além da origem */
     int (*iniciar)(void *);
+    int (*dimensionar)(void *, conv_u64); /* só o caminho híbrido, antes de iniciar */
+    void (*aviso_hibrido)(void *, const char *);
     int (*reabrir)(void *);
     int (*conferir_indices)(void *, conv_u64 *);
     int (*publicar)(void *);

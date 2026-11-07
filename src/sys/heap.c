@@ -202,6 +202,12 @@ void Heap_FreeBlock(HeapBlock *block) {
     HeapBlock *next;
     s32 merge = 0;
 
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbInvalidar(void *, unsigned);
+        Port_HbInvalidar((void *)block->data,(unsigned)block->dataSize);
+    }
+#endif
     Heap_InitFreeBlock(block, block->size);
     prev = Heap_PrevBlock(block);
     next = Heap_NextBlock(block);
@@ -251,6 +257,12 @@ void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
 
 void Heap_Free(void *ptr) {
     HeapBlock *block;
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbInvalidar(void *,unsigned);
+        Port_HbInvalidar(ptr,1);
+    }
+#endif
 
 #ifdef PORT
     {

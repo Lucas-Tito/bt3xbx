@@ -9,6 +9,7 @@ typedef struct ImEntrada {
     conv_u64 pos;
     conv_u32 tam;
     char nome[32];
+    unsigned semantica; /* índice no manifesto híbrido; não serializado */
 } ImEntrada;
 typedef struct IsoImagem {
     void *ctx;
@@ -17,9 +18,13 @@ typedef struct IsoImagem {
     ImEntrada *entradas;
     unsigned n;
     int convertida; /* só o leitor: a área da marca já está ocupada pelo selo */
+    int todos; /* inventário híbrido, inclusive arquivos opacos */
     int original; /* chamador autentica a USA exata antes de pedir a receita v4 */
 } IsoImagem;
 int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg);
 /* SHA256 e tamanho da entrada da USA; só números gerados da ISO fornecida. */
 int IsoImagem_Igual(const char *nome, const conv_u8 *b, unsigned n);
+int IsoConv_Entrada(const ImEntrada *e, conv_u8 *buf, conv_u8 *feito, char *msg);
+int IsoImagem_HashIgual(const char *nome, unsigned n, const conv_u8 h[32]);
+void IsoImagem_HashCatalogo(conv_u8 h[32]);
 #endif

@@ -135,10 +135,11 @@ int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg) {
             if (a>tam || t>tam-a || t>0x7fffffffU) goto fim;
             v[i+2].pos=a;v[i+2].tam=t;
             sprintf(nome,"pzs3us%d/%05u.bin",p,(unsigned)i);
-            if (Conv_FormatoDe(nome)) {
+            if (Conv_FormatoDe(nome) || im->todos) {
                 ImEntrada *e;
-                if (t>8U*1024U*1024U || !t || im->n>=IM_MAX_ENTRADAS-1) goto fim;
-                e=im->entradas+im->n++;
+                if ((!im->todos && (t>8U*1024U*1024U || !t)) ||
+                    im->n>=(im->todos?70000U:IM_MAX_ENTRADAS-1)) goto fim;
+                e=im->entradas+im->n; e->semantica=im->n++;
                 e->pos=ini+a;e->tam=t;strcpy(e->nome,nome);
             }
         }
@@ -159,7 +160,7 @@ int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg) {
     if (!im->original && !im->convertida) for (i=0;i<2048;i++) if (b[i]) {
         msg="ISO: área de sistema ocupada, sem lugar seguro para a marca";goto fim;
     }
-    if (im->n!=3366) goto fim;
+    if (!im->todos && im->n!=3366) goto fim;
     ok=1;msg="tudo certo";
 fim:
     free(tab);free(v);
@@ -170,13 +171,25 @@ typedef struct Original { unsigned id,tam; conv_u8 sha[32]; } Original;
 static const Original originais[]={
 #include "iso_originais.h"
 };
-int IsoImagem_Igual(const char *nome, const conv_u8 *b, unsigned n) {
+int IsoImagem_HashIgual(const char *nome, unsigned n, const conv_u8 h[32]) {
     unsigned id,lo=0,hi=sizeof(originais)/sizeof(originais[0]);
-    IsoSha s;
-    conv_u8 h[32];
     if (strncmp(nome,"pzs3us1/",8) || sscanf(nome+8,"%u.bin",&id)!=1) return 0;
     while (lo<hi) {unsigned m=lo+(hi-lo)/2;if (originais[m].id<id)lo=m+1;else hi=m;}
     if (lo==sizeof(originais)/sizeof(originais[0]) || originais[lo].id!=id || originais[lo].tam!=n) return 0;
-    IsoSha_Iniciar(&s);IsoSha_Atualizar(&s,b,n);IsoSha_Final(&s,h);
     return !memcmp(h,originais[lo].sha,32);
+}
+int IsoImagem_Igual(const char *nome, const conv_u8 *b, unsigned n) {
+    IsoSha s;conv_u8 h[32];
+    IsoSha_Iniciar(&s);IsoSha_Atualizar(&s,b,n);IsoSha_Final(&s,h);
+    return IsoImagem_HashIgual(nome,n,h);
+}
+void IsoImagem_HashCatalogo(conv_u8 h[32]) {
+    /* Serialização canônica, sem padding nem dependência da ordem do host. */
+    IsoSha s;unsigned i,j;conv_u8 b[8];
+    IsoSha_Iniciar(&s);
+    for(i=0;i<sizeof(originais)/sizeof(originais[0]);i++) {
+        for(j=0;j<4;j++) {b[j]=(conv_u8)(originais[i].id>>(j*8));b[4+j]=(conv_u8)(originais[i].tam>>(j*8));}
+        IsoSha_Atualizar(&s,b,8);IsoSha_Atualizar(&s,originais[i].sha,32);
+    }
+    IsoSha_Final(&s,h);
 }

@@ -105,6 +105,23 @@ if [ ${#ORIGEM[@]} -gt 0 ]; then
         exit 1
     fi
 fi
+# Só a PPC recebe os dados híbridos. A x86, o rastreio e as marcas conservam
+# os arquivos crus como referência independente da conversão.
+if [ -n "${HIBRIDO:-}" ]; then
+    [ "${SEMMAPA:-}" = 1 ] && [ -z "${PPC:-}" ] && [ -s "$HIBRIDO" ] && [ -d "${DADOS_HIBRIDO:-}" ] || {
+        echo "híbrido: exige SEMMAPA=1, manifesto e pasta conferida"; exit 1;
+    }
+fi
+# timeout/time executam um programa, portanto a variável só entra no processo PPC
+# por um invólucro de shell gerado na própria saída da rodada.
+cat > "$O/ppc-hibrido.sh" <<'HB'
+#!/usr/bin/env bash
+if [ -n "${HIBRIDO:-}" ]; then export BT3_HIBRIDO_LISTA="$HIBRIDO"; fi
+exec qemu-ppc "$@"
+HB
+chmod +x "$O/ppc-hibrido.sh"
+export HIBRIDO
+
 # Relógio de parede optativo por rede, sem mudar as execuções ou seus julgamentos.
 mede() { [ -z "${MEDIDAS:-}" ] || printf '%s\t%s\t%s\n' "$n" "$1" "$EPOCHREALTIME" >> "$MEDIDAS"; }
 LOGS=()
@@ -235,8 +252,8 @@ for n in "${NOMES[@]}"; do
         # (o cartão de cada rodada começa vazio: com REUSA=x86 a pasta do roteiro não se apaga, e o save da rodada
         # anterior faria o boot carregá-lo, com outro rastro)
         roda_ppc && rm -rf $D/sp
-        roda_ppc && BT3_MAPA=$D/mapa.tsv BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt \
-            BT3_GUARDA=anota BT3_ROTEIRO=$R BT3_SAVES=$D/sp BT3_HASH=$D/hp.txt timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc \
+        roda_ppc && BT3_MAPA=$D/mapa.tsv BT3_DATA=${DADOS_HIBRIDO:-$D/dados} BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt \
+            BT3_GUARDA=anota BT3_ROTEIRO=$R BT3_SAVES=$D/sp BT3_HASH=$D/hp.txt timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
             > $D/ppc.txt 2>&1
         echo "   ppc com mapa: $(grep -a '^roteiro: .* fim \|FALHA\|abort' $D/ppc.txt | head -1)"
         python3 port/x360/tools/roteiros.py telas $D/ppc.txt > $D/telas_p.txt
@@ -287,9 +304,9 @@ for n in "${NOMES[@]}"; do
             rm -rf $D/hm.txt* $D/hq.txt* $D/sq $D/sm
             [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_ppc.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_ppc.txt)
             [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/ppc/lista.txt)
-            env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_LEU=1 \
+            env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_DATA=${DADOS_HIBRIDO:-$D/dados} BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_LEU=1 \
                 BT3_ROTEIRO=$R BT3_SAVES=$D/sq BT3_HASH=$D/hq.txt BT3_HASH_AT=$V \
-                /usr/bin/time -a -o "$D/tempos.tsv" -f 'ppcsm\t%e' timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc \
+                /usr/bin/time -a -o "$D/tempos.tsv" -f 'ppcsm\t%e' timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
                 > $D/ppcsm.txt 2>&1
             mede memoria
             COLETA=()
@@ -339,9 +356,9 @@ for n in "${NOMES[@]}"; do
             # (rede 4) a ppca com o gravador, nos mesmos arquivos convertidos, contra a x86a
             if roda_ppc; then
                 rm -rf $D/sqa
-                BT3_SOUND=1 BT3_GRAVADOR=$D/grav_p.bin BT3_SOM=$D/som_pa.txt BT3_DATA=$D/dados \
+                BT3_SOUND=1 BT3_GRAVADOR=$D/grav_p.bin BT3_SOM=$D/som_pa.txt BT3_DATA=${DADOS_HIBRIDO:-$D/dados} \
                     BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$D/sqa BT3_HASH=$D/hqa.txt \
-                    timeout ${TP:-3600} qemu-ppc $B/ppca/bt3_ppca > $D/ppca.txt 2>&1
+                    timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppca/bt3_ppca > $D/ppca.txt 2>&1
             fi
             echo "   ppca (gravador): $(grep -a '^roteiro: .* fim \|FALHA\|guarda' $D/ppca.txt | head -1 | cut -c1-80)"
             cmp -s $D/som_p.txt $D/som_pa.txt || falhou "som: a PPC com o gravador com outro rastro de som"
@@ -386,8 +403,8 @@ for n in "${NOMES[@]}"; do
                 M=$D/mem_$t
                 if [ "$JUNTA" != 1 ] && roda_ppc; then
                     rm -rf $M; mkdir -p $M
-                    BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$M/sq \
-                        BT3_HASH=$M/hq.txt BT3_HASH_AT=$VT BT3_MEMORIA_SAIR=1 timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc > $M/ppc.txt 2>&1 \
+                    BT3_DATA=${DADOS_HIBRIDO:-$D/dados} BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$M/sq \
+                        BT3_HASH=$M/hq.txt BT3_HASH_AT=$VT BT3_MEMORIA_SAIR=1 timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc > $M/ppc.txt 2>&1 \
                         < /dev/null
                     BT3_ROTEIRO=$R BT3_SAVES=$M/sm BT3_HASH=$M/hm.txt BT3_HASH_AT=$VT BT3_MEMORIA_SAIR=1 timeout 900 $B/x86/bt3_x86 \
                         > /dev/null 2>&1 < /dev/null
@@ -434,9 +451,9 @@ for n in "${NOMES[@]}"; do
                     env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_ROTEIRO=$R BT3_SAVES=$I/$b/s /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-x86\t%e' timeout 900 \
                         $B/x86/bt3_x86 > $I/$b/output.txt 2>&1 < /dev/null
                 else
-                    env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_DATA=$D/dados \
+                    env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_DATA=${DADOS_HIBRIDO:-$D/dados} \
                         BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$I/$b/s \
-                        /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-ppc\t%e' timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc > $I/$b/output.txt 2>&1 < /dev/null
+                        /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-ppc\t%e' timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc > $I/$b/output.txt 2>&1 < /dev/null
                 fi
             fi
             python3 port/x360/tools/roteiros.py telas $I/$b/output.txt > $I/$b/telas.txt

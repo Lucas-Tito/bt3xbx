@@ -75,7 +75,7 @@ def compilar(raiz, pasta, fonte=None, teste=None):
                     str(fonte or raiz / "port/x360/src/iso360.c"),
                     *([] if teste is False else [str(teste or raiz / "port/x360/src/teste_iso/teste_iso.c")]),
                     *(str(raiz / "port/x360/conv" / f) for f in
-                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c")), "-lpthread", "-o", str(exe)], check=True)
+                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c", "hibrido.c", "hibrido_ler.c")), "-lpthread", "-o", str(exe)], check=True)
     return exe
 
 
@@ -222,6 +222,7 @@ int main(void) {
         wcscmp(ISO_CONV_FALHA_TITULO, L"Conversion failed") ||
         wcscmp(ISO_CONV_FALHA, L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.") ||
         wcscmp(ISO_CONV_DESTINO, L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.") ||
+        wcscmp(ISO_CONV_HIBRIDO, L"Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. They will be loaded through the experimental compatibility path.") ||
         strcmp(ISO_CONV_AGUARDE, "Please wait. Do not turn off the console.") ||
         sizeof(ISO_CONV_PROGRESSO) / sizeof(ISO_CONV_PROGRESSO[0]) != 5) return 1;
     for (i = 0; i < 5; i++)
@@ -257,6 +258,7 @@ int main(void) {
     for j, (de, para) in enumerate([("root of the game folder", "ambiente.txt"),
                                   ("root of the game folder", "environment.txt"),
                                   ("No ISO in the game folder.", "No ISO found."),
+                                  ("Unsupported ISO detected.", "Modified ISO detected."),
                                   ("next to default.xex.\";", "next to default.xex as bt3-x360.iso.\";"),
                                   ("unreadable, incomplete or damaged.", "damaged. Copy bt3-x360.iso again."),
                                   ("ISO conversion required", "Unsupported converted ISO version"),

@@ -3,6 +3,7 @@
 #define X360_ISO_AVISOS_H
 #include <wchar.h>
 #include "iso360.h"
+static const wchar_t *const ISO_CONV_HIBRIDO = L"Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. They will be loaded through the experimental compatibility path.";
 #define ISO_LARGO_(s) L##s
 #define ISO_LARGO(s) ISO_LARGO_(s)
 /* Textos anteriores aprovados em 29/10/2026. Pergunta, espaço, falha, destino e prazo

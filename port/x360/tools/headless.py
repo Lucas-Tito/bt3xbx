@@ -281,6 +281,14 @@ def construir(alvo):
                            [f"port/x360/headless/{nome}.c", "-o", o]))
     # big-endian: a conversão por formato (port/x360/conv), que o jogo chama em tempo de jogo (Port_ConvertAnim)
     if alvo.be:
+        apoio = ROOT / "port/x360/headless/hibrido_teste.c"
+        o = alvo.obj / "x360_hibrido_teste.o"
+        junta(apoio, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                     "-Iport/x360/conv"] + alvo.hard + [apoio, "-o", o]))
+        hb = ROOT / "port/x360/src/hibrido_carga.c"
+        o = alvo.obj / "x360_hibrido_carga.o"
+        junta(hb, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                  "-Iport/x360/conv"] + alvo.hard + [hb, "-o", o]))
         for f in sorted((ROOT / "port/x360/conv").glob("*.c")):
             if f.stem == "conv_tool":
                 continue

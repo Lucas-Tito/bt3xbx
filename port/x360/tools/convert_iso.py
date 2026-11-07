@@ -278,6 +278,13 @@ def executar(args):
         entradas = inventario(origem)
         tamanho = os.fstat(origem.fileno()).st_size
         modificada = tamanho != TAMANHO or antes[1] != SHA256
+        if modificada:
+            # A família e os índices já foram autenticados por original().
+            # A USA exata sai pelo corpo legado, antes de importar o piloto.
+            from hibrido_piloto import converter_iso_hibrida
+            converter_iso_hibrida(args)
+            print("all done", flush=True)
+            return
         marca_pos = 80 if modificada else MARCA_POS
         if modificada:
             exigir(ler(origem, 0, SETOR) == bytes(SETOR), "área de sistema ocupada")

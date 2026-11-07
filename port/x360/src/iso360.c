@@ -34,6 +34,8 @@
 #include "iso360.h"
 #include "conv.h"
 #include "iso_imagem.h"
+#include "hibrido.h"
+#include "hibrido_carga.h"
 #define ISO_ARQUIVOS_SOMENTE_LEITURA
 #include "iso_arquivos360.h"
 #include "f2/blocos.h"
@@ -48,6 +50,7 @@ int Filme360_BlocoKb(void); /* f2/filme360.c: BT3_FILME e BT3_FILME_BLOCO_KB */
 
 typedef struct IsoArq {
     int usado;
+    const conv_u8 *semantica;
     __int64 ini;            /* posição na ISO */
     long tam, pos;
     unsigned char *dados;   /* convertido (lido inteiro), ou NULL: lido da ISO a cada fread */
@@ -124,6 +127,9 @@ static void hexa(const unsigned char *p, unsigned n, char *s) {
     s[n * 2] = '\0';
 }
 
+static HbManifesto sHibrido;
+static int imagem_ler(void *,int,conv_u64,void *,unsigned);
+
 /* USA: selo v4 histórico no AFS0. Modificada: selo v5 no setor de sistema, offset 80.
    Ambos têm tamanho de 64 bits e procedência; versões e posições não se confundem. */
 static int tem_marca(const char *caminho) {
@@ -140,6 +146,11 @@ static int tem_marca(const char *caminho) {
         marca_pos=IM_MARCA_MOD;
         if(!ler(marca_pos,m,MARCA_TAM))return -1;
         if(memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+    {
+        int hb=Hb_Carregar(NULL,imagem_ler,(conv_u64)sIsoTam,&sHibrido);
+        if(hb<0) {Diario_Escrever("iso: manifesto híbrido ou conjunto corrompido");return -1;}
+        if(hb>0) {Diario_Escrever("iso: manifesto híbrido v1 autenticado, %u arquivos",sHibrido.n);return 1;}
+    }
             for(i=0;i<MARCA_TAM;i++)zeros+=m[i]==0;
             if (zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)) {
                 Diario_Escrever("iso: %s: sem marca de conversão, região zerada como na original", caminho);
@@ -298,6 +309,7 @@ static int identificar(void) {
 static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
+    free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
     ia_iniciar(&sArquivos,NULL);
     if (!IsoConjunto_Abrir(&sConjunto,&sArquivos,caminho)) {
         erro = GetLastError();
@@ -359,6 +371,10 @@ void Iso_Iniciar(void) {
         }
         caminho[sizeof(caminho) - 1] = '\0';
         motivo = tentar(caminho);
+        if(pedida && motivo==ISO_AUSENTE && !_stricmp(caminho,"game:\\" ISO_NOME)) {
+            motivo=tentar("game:\\" IP_MANIFESTO);
+            strcpy(caminho,"game:\\" IP_MANIFESTO);
+        }
         if (motivo == ISO_OK || sRecusada == ISO_OK || sRecusada == ISO_AUSENTE || motivo == ISO_ORIGINAL) {
             sRecusada = motivo;
             strncpy(sNomeIso, caminho, sizeof(sNomeIso) - 1);
@@ -374,7 +390,8 @@ void Iso_Iniciar(void) {
         return;
     }
 carregar:
-    Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
+    if(sHibrido.b)Diario_Escrever("iso: %s; carga pelo manifesto híbrido",sNomeIso);
+    else Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
     /* (F6) as três tabelas aqui, antes das threads: a do PZS3US2.AFS (65.201 entradas, 509 KiB) era lida no primeiro
        ADX da partição 2, dentro do afs(), na thread do jogo e com a trava comum */
     QueryPerformanceCounter(&t0);
@@ -578,6 +595,7 @@ static IsoArq *novo(__int64 ini, long tam) {
         Diario_Escrever("iso: mais de %d arquivos abertos", MAX_ABERTOS);
         return NULL;
     }
+    r->semantica = NULL;
     r->ini = ini;
     r->tam = tam;
     r->pos = 0;
@@ -656,6 +674,13 @@ void *Iso_Abrir(const char *rel) {
     if (r == NULL) {
         return NULL;
     }
+    if(sHibrido.b && strncmp(rel,"disc/",5)) {
+        r->semantica=Hb_Entrada(&sHibrido,(unsigned)part,(unsigned)ent);
+        if(!r->semantica || Hb_Ler64(r->semantica+8)!=(conv_u64)ini || Hb_Ler32(r->semantica+16)!=tam) {
+            Diario_Escrever("iso: arquivo fora do contrato híbrido: %s",rel);Port_Abortar();
+        }
+        strncpy(r->nome,rel,sizeof(r->nome)-1);r->nome[sizeof(r->nome)-1]=0;
+    }
     if (Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
@@ -663,6 +688,9 @@ void *Iso_Abrir(const char *rel) {
         if (r->dados == NULL || !ler(ini, r->dados, (unsigned long)tam)) {
             Diario_Escrever("iso: %s (%ld bytes): sem memória ou leitura falhou", rel, tam);
             Port_Abortar();
+        }
+        if(r->semantica && !Hb_ConferirEntrada(r->semantica,r->dados,tam)) {
+            Diario_Escrever("iso: hash do arquivo híbrido mudou: %s",rel);Port_Abortar();
         }
         Diario_Escrever("iso: %s, %ld bytes: leitura %.1f ms (da ISO convertida, sem conversão)", rel, tam,
                         ms_desde(t0));
@@ -730,6 +758,12 @@ size_t Iso_Ler(void *buf, size_t tam, size_t n, void *f) {
         quer = (size_t)g - (size_t)g % tam;
     } else if (quer > 0 && !ler(r->ini + r->pos, buf, (unsigned long)quer)) {
         return 0;
+    }
+    if(r->semantica && r->dados && quer) {
+        if(r->pos || quer!=(size_t)r->tam) {
+            Diario_Escrever("iso: carga parcial fora do piloto: %s",r->nome);Port_Abortar();
+        }
+        Port_HbCarga(r->nome,buf,(unsigned)quer,Hb_Ler32(r->semantica+20));
     }
     r->pos += (long)quer;
     return quer / tam;

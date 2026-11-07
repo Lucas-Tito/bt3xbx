@@ -133,6 +133,8 @@ static int iniciar(void *ctx) {
     Pc *p=(Pc *)ctx;IsoSha_Iniciar(&p->sha);
     return IsoConjunto_Criar(&p->saida,&p->arquivos,p->total,p->limite,1);
 }
+static int dimensionar(void *ctx,conv_u64 n) {((Pc *)ctx)->total=n;return 1;}
+static void aviso_hibrido(void *ctx,const char *msg) {(void)ctx;puts(msg);fflush(stdout);}
 static int reabrir(void *ctx) {return IsoConjunto_Reabrir(&((Pc *)ctx)->saida);}
 static int indices(void *ctx,conv_u64 *n) {(void)ctx;(void)n;return 1;}
 static int publicar(void *ctx) {return IsoConjunto_Publicar(&((Pc *)ctx)->saida);}
@@ -174,6 +176,7 @@ int main(int argc,char **argv) {
     io.ctx=&p;io.tamanho=io_tamanho;io.ler=io_ler;io.antecipar=io_ler;
     io.esperar_leitura=io.esperar_gravacao=io_esperar;io.enviar=io_enviar;io.hash_saida=io_hash;
     io.alocar=alocar;io.liberar=liberar;io.relogio=relogio;io.espaco=espaco;io.iniciar=iniciar;
+    io.dimensionar=dimensionar;io.aviso_hibrido=aviso_hibrido;
     io.reabrir=reabrir;io.conferir_indices=indices;io.publicar=publicar;io.descartar=descartar;io.progresso=progresso;
     r=IsoConv_Executar(&io,sIsoSelo,erro,sizeof(erro));fclose(p.origem);
     printf("resultado %d: %s; entradas iguais %u, modificadas %u\n",r,erro,io.originais,io.modificadas);

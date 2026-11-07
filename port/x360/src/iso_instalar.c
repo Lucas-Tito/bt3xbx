@@ -41,7 +41,8 @@ typedef struct Instalar {
     int fluxo;
     Operacao leitora, escritora;
 } Instalar;
-static volatile LONG sFase, sPorcento;
+static volatile LONG sFase, sPorcento, sHibrido;
+int IsoInstalar_Hibrido(void) {return (int)InterlockedCompareExchange(&sHibrido,0,0);}
 static char sRecusado[32];
 const char *IsoInstalar_Recusado(void) {return sRecusado;}
 /* Contagem por categoria para a tela, publicada campo a campo com Interlocked (a tela só lê). */
@@ -224,6 +225,14 @@ static int iniciar(void *ctx) {
     if(!IsoConjunto_Criar(&c->saida,&c->arquivos,c->total,limite,c->total>limite))return 0;
     c->fluxo=1;return 1;
 }
+static int dimensionar(void *ctx,conv_u64 n) {
+    Instalar *c=(Instalar *)ctx;c->total=n;return 1;
+}
+static void aviso_hibrido(void *ctx,const char *msg) {
+    (void)ctx;Diario_Escrever("%s",msg);
+    /* A tela já apresenta as mensagens do processo de instalação. */
+    InterlockedExchange(&sHibrido,1);
+}
 static int reabrir(void *ctx) {return IsoConjunto_Reabrir(&((Instalar *)ctx)->saida);}
 /* Compara literalmente todos os índices antecipados, inclusive a tabela de
    65.201 entradas do AFS2, mesmo onde a amostragem de lacunas não passa. */
@@ -343,7 +352,7 @@ int IsoInstalar_Executar(const char *origem) {
     char erro[240], hash[65];
     DWORD inicio = GetTickCount();
     sEtapa = -1;
-    sRecusado[0]=0;
+    sRecusado[0]=0;InterlockedExchange(&sHibrido,0);
     memset(&c, 0, sizeof(c));
     c.origem = CreateFile(origem, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (c.origem == INVALID_HANDLE_VALUE)
@@ -362,6 +371,8 @@ int IsoInstalar_Executar(const char *origem) {
     io.liberar = liberar;
     io.espaco = espaco;
     io.iniciar = iniciar;
+    io.dimensionar = dimensionar;
+    io.aviso_hibrido = aviso_hibrido;
     io.reabrir = reabrir;
     io.conferir_indices = conferir_indices;
     io.publicar = publicar;

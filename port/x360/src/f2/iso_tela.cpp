@@ -110,6 +110,8 @@ static int trabalhar(D3DDevice *dev, LPTHREAD_START_ROUTINE fn) {
     ResumeThread(h);
     while (WaitForSingleObject(h, 0) == WAIT_TIMEOUT)
         tela(dev);
+    if (fn == converter && IsoInstalar_Hibrido())
+        caixa(dev, "hibrido", ISO_CONV_TITULO, ISO_CONV_HIBRIDO, false);
     GetExitCodeThread(h, &codigo);
     CloseHandle(h);
     return (int)codigo;

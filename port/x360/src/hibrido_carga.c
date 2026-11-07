@@ -1,0 +1,231 @@
+/* Piloto: materialização tipada uma vez por carga. Descritores têm geração,
+   intervalo e representação. Nenhum despacho é inserido no laço de desenho. */
+#include "hibrido_carga.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _XBOX
+#include <xtl.h>
+void Diario_Escrever(const char *,...);
+void Port_Abortar(void);
+#else
+#include <time.h>
+#endif
+#define HB_DESCRITORES 1024
+typedef struct HbBuffer {
+    conv_u8 *b;
+    unsigned n,geracao,estado,nativo,relocado;
+} HbBuffer;
+static HbBuffer sBuf[HB_DESCRITORES];
+typedef struct HbCabBpe {
+    void *p;
+    unsigned geracao,bruto,comp;
+} HbCabBpe;
+static HbCabBpe sCab[HB_DESCRITORES];
+static unsigned sGeracao;
+static conv_u8 *sBits;
+static int sMedir=-1;
+static conv_u64 sBytes,sRecursos,sBpe,sAcertos;
+
+static conv_u64 agora(void) {
+#ifdef _XBOX
+    LARGE_INTEGER q;QueryPerformanceCounter(&q);return (conv_u64)q.QuadPart;
+#else
+    struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
+    return (conv_u64)t.tv_sec*1000000000U+t.tv_nsec;
+#endif
+}
+static void erro(const char *msg) {
+#ifdef _XBOX
+    Diario_Escrever("híbrido: %s",msg);Port_Abortar();
+#else
+    fprintf(stderr,"híbrido: %s\n",msg);abort();
+#endif
+}
+static int medir(void) {
+    if(sMedir<0) {
+        const char *p=getenv("BT3_HIBRIDO_MEDIR");sMedir=p && !strcmp(p,"1");
+#ifdef _XBOX
+        if(sMedir) {
+            LARGE_INTEGER f;QueryPerformanceFrequency(&f);
+            Diario_Escrever("hibrido_relogio: frequencia=%I64u",(conv_u64)f.QuadPart);
+        }
+#endif
+    }
+    return sMedir;
+}
+static void conta(const char *tipo,unsigned n,conv_u64 inicio) {
+    if(medir()) {
+        conv_u64 dt=agora()-inicio;
+        if(strcmp(tipo,"bpe"))sBytes+=n;
+        sRecursos++;
+#ifdef _XBOX
+        Diario_Escrever("hibrido_carga: %s bytes=%u recursos=1 ticks=%I64u",tipo,n,dt);
+#else
+        fprintf(stderr,"hibrido_carga: %s bytes=%u recursos=1 ns=%llu\n",tipo,n,dt);
+#endif
+    }
+}
+static HbBuffer *achar(void *buf,unsigned n) {
+    unsigned i;size_t p=(size_t)buf;
+    for(i=0;i<HB_DESCRITORES;i++) {
+        HbBuffer *b=sBuf+i;size_t a=(size_t)b->b;
+        if(b->geracao && p>=a && p-a<=b->n && n<=b->n-(p-a))return b;
+    }
+    return NULL;
+}
+void Port_HbInvalidar(void *buf,unsigned n) {
+    unsigned i;size_t a=(size_t)buf;
+    if(!sGeracao)return;
+    for(i=0;i<HB_DESCRITORES;i++) {
+        HbBuffer *b=sBuf+i;size_t p=(size_t)b->b;
+        if(b->geracao && a<p+b->n && p<a+n)b->geracao=0;
+    }
+}
+static HbBuffer *registrar(void *buf,unsigned n,unsigned estado) {
+    unsigned i;
+    Port_HbInvalidar(buf,n);
+    /* Uma nova carga no mesmo intervalo substitui também a lápide anterior. */
+    for(i=0;i<HB_DESCRITORES;i++) {
+        size_t a=(size_t)sBuf[i].b,p=(size_t)buf;
+        if(!sBuf[i].geracao && a<p+n && p<a+sBuf[i].n)sBuf[i].estado=0;
+    }
+    if(++sGeracao==0)erro("geração esgotada");
+    for(i=0;i<HB_DESCRITORES;i++)if(!sBuf[i].geracao) {
+        HbBuffer *b=sBuf+i;memset(b,0,sizeof(*b));
+        b->b=(conv_u8 *)buf;b->n=n;b->estado=estado;b->geracao=sGeracao;return b;
+    }
+    erro("sem descritor livre na carga");return NULL;
+}
+unsigned Port_HbGeracao(void *buf) {HbBuffer *b=achar(buf,0);return b?b->geracao:0;}
+int Port_HbExigirGeracao(void *buf,unsigned g) {return g && Port_HbGeracao(buf)==g;}
+
+static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
+    char msg[240];ConvMedidas medidas;conv_u64 inicio=medir()?agora():0;
+    if(b->nativo) {if(medir())sAcertos++;return;}
+    if(b->n>CONV_JOGO_MAX)erro("recurso acima da reserva de conversão");
+    if(!sBits) {sBits=(conv_u8 *)malloc(CONV_JOGO_MAX/8);if(!sBits)erro("sem mapa da conversão");}
+    memset(sBits,0,(b->n+7)/8);
+    if(Conv_FormatoMedido(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),medir()?&medidas:NULL)!=1)erro(msg);
+    b->nativo=1;
+    conta(tipo,medir()?medidas.u16+medidas.u32+medidas.u64:0,inicio);
+}
+void Port_HbCarga(const char *nome,void *buf,unsigned n,unsigned estado) {
+    HbBuffer *b;
+    const char *tipo;
+    unsigned i,inicio;
+    conv_u64 t=0;
+    if(estado<HB_LEGADO_BE || estado>HB_OPACO)erro("estado inválido antes da carga");
+    b=registrar(buf,n,estado);
+    if(estado!=HB_CRU_LE) {b->nativo=1;return;}
+    t=medir()?agora():0;
+    tipo=Conv_FormatoDe(nome);if(!tipo)erro("arquivo cru sem contrato");
+    if(!strcmp(tipo,"menu_pacote")) {
+        /* MPACK_AT não usa a contagem declarada. A primeira entrada limita
+           a tabela física, que conserva palavras extras e entradas vazias.
+           Os BPE permanecem LE e só serão decodificados quando solicitados. */
+        if(n<8 || (inicio=Hb_Ler32((conv_u8 *)buf+4))<8 || inicio>n || inicio%4)
+            erro("índice externo de menu inválido");
+        for(i=0;i<inicio;i+=4) {
+            conv_u32 v=Hb_Ler32((conv_u8 *)buf+i);
+            if(i && v && (v<inicio || v>n))erro("entrada externa de menu fora do arquivo");
+            ((conv_u32 *)buf)[i/4]=v;
+        }
+        conta("indice_menu",inicio,t);
+        return;
+    }
+    if(!strcmp(tipo,"menu_bpe") || !strcmp(tipo,"folha_bpe"))return;
+    /* Infraestrutura residente alcançada pelo boot e pelas telas do piloto.
+       As receitas tipadas já existentes são comuns aos dois caminhos. */
+    if(!strncmp(tipo,"comum",5) || !strcmp(tipo,"hud") || !strcmp(tipo,"som") ||
+       !strcmp(tipo,"rosto") || !strcmp(tipo,"textos_luta") || !strcmp(tipo,"personagem")) {
+        materializar(b,tipo,nome);return;
+    }
+    erro("família crua fora do piloto");
+}
+int Port_HbBpeValidar(void *src) {
+    HbBuffer *b=achar(src,8);
+    unsigned n,pack,resto,i,livre=HB_DESCRITORES;
+    conv_u64 t=0;
+    if(!b) {
+        unsigned i;size_t p=(size_t)src;
+        for(i=0;i<HB_DESCRITORES;i++)if(sBuf[i].estado==HB_CRU_LE && !sBuf[i].geracao &&
+            p>=(size_t)sBuf[i].b && p-(size_t)sBuf[i].b<sBuf[i].n)
+            erro("geração do buffer inválida antes do BPE");
+        return 0;
+    }
+    if(b->estado!=HB_CRU_LE)return 0;
+    if(b->nativo)erro("BPE sobre recurso já materializado");
+    for(i=0;i<HB_DESCRITORES;i++) {
+        HbCabBpe *c=sCab+i;
+        if(c->p==src && c->geracao==b->geracao) {
+            if(((conv_u32 *)src)[0]!=c->bruto || ((conv_u32 *)src)[1]!=c->comp)
+                erro("cabeçalho BPE mudou depois da validação");
+            if(medir())sAcertos++;
+            return 1;
+        }
+        if(livre==HB_DESCRITORES && (!c->p ||
+           !Port_HbExigirGeracao(c->p,c->geracao)))livre=i;
+    }
+    if(livre==HB_DESCRITORES)erro("sem descritor de cabeçalho BPE");
+    t=medir()?agora():0;
+    resto=b->n-(unsigned)((conv_u8 *)src-b->b);
+    n=Hb_Ler32((conv_u8 *)src);pack=Hb_Ler32((conv_u8 *)src+4);
+    if(!n || n>CONV_JOGO_MAX || pack>resto-8 || !Conv_BpeFecha((conv_u8 *)src+8,pack))
+        erro("cabeçalho BPE cru inválido antes do consumo");
+    if((size_t)src%4)erro("cabeçalho BPE desalinhado");
+    /* O chamador também lê pack[0] depois de Sprite_Unpack. Só o cabeçalho
+       se torna nativo; o fluxo e a saída continuam com contratos separados. */
+    ((conv_u32 *)src)[0]=n;((conv_u32 *)src)[1]=pack;
+    sCab[livre].p=src;sCab[livre].geracao=b->geracao;
+    sCab[livre].bruto=n;sCab[livre].comp=pack;
+    conta("cabecalho_bpe",8,t);
+    return 1;
+}
+int Port_HbBpe(void *src,void *dst,int *n,void **saida) {
+    unsigned tam,pack,geracao;
+    conv_u64 inicio;
+    if(!Port_HbBpeValidar(src))return 0;
+    geracao=Port_HbGeracao(src);
+    tam=((conv_u32 *)src)[0];pack=((conv_u32 *)src)[1];
+    inicio=medir()?agora():0;
+    if(!dst) {
+        extern void *Heap_Alloc(int,unsigned,int,int);
+        dst=Heap_Alloc((int)tam,0x20,0,2);
+    }
+    if(!Port_HbExigirGeracao(src,geracao))erro("geração mudou durante o BPE");
+    if(!dst || !Conv_BpeAbrir((conv_u8 *)src+8,pack,(conv_u8 *)dst,tam))
+        erro("expansão BPE crua inválida antes do consumidor");
+    registrar(dst,tam,HB_CRU_LE);if(n)*n=(int)tam;*saida=dst;
+    if(medir())sBpe++;
+    conta("bpe",tam,inicio);return 1;
+}
+int Port_HbConteudo(void *buf,int n,const char *tipo) {
+    HbBuffer *b=achar(buf,0);
+    if(!b || b->estado!=HB_CRU_LE)return 0;
+    if(!tipo && !n)n=(int)b->n;
+    if(n<=0 || b->b!=buf || b->n!=(unsigned)n)erro("conteúdo ou geração incompatível");
+    if(tipo)materializar(b,tipo,"conteúdo BPE cru");else b->nativo=1;
+    return 1;
+}
+void Port_HbRelocar(void *buf) {
+    HbBuffer *b=achar(buf,1);
+    if(b && b->estado==HB_CRU_LE) {
+        if(!b->nativo)erro("relocação antes da materialização");
+        if(b->relocado && medir())sAcertos++;
+        b->relocado=1;
+    }
+}
+void Port_HbRegiao(const char *nome,int inicio) {
+    static conv_u64 t,bytes,recursos,bpe,acertos;
+    if(!medir())return;
+    if(inicio) {t=agora();bytes=sBytes;recursos=sRecursos;bpe=sBpe;acertos=sAcertos;}
+    else {
+#ifdef _XBOX
+        Diario_Escrever("hibrido_regiao: %s bytes=%I64u recursos=%I64u bpe=%I64u acertos=%I64u ticks=%I64u",
+#else
+        fprintf(stderr,"hibrido_regiao: %s bytes=%llu recursos=%llu bpe=%llu acertos=%llu ns=%llu\n",
+#endif
+            nome,sBytes-bytes,sRecursos-recursos,sBpe-bpe,sAcertos-acertos,agora()-t);
+    }
+}

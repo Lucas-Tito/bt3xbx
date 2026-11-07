@@ -3949,3 +3949,21 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   igualdade do rastreio. Não afrouxar o verificador para obter reuso: recalcular o mapa contra a build nova e
   conservar a recusa como diagnóstico. A tabela de investigação mantém separada a saída bruta 1 da História,
   pelas duas larguras já documentadas de itens, da conclusão dos roteiros.
+
+### Piloto híbrido: BPE, gerações e sondas (7/11/2026)
+
+- BootCard_Init passa pack[0] ao gancho mesmo com rawSize=NULL. Deixar o cabeçalho
+  LE permite expandir corretamente e entregar tamanho invertido ao gancho. A primeira
+  PPC caiu em Res_RelocateOffsets de Dialog_Init. Materializar somente o cabeçalho
+  uma vez, com geração e limites, atende os dois leitores e conserva o fluxo.
+- Na sonda de modelo, nem toda textura tem CLUT. A leitura incondicional caiu no
+  resumo da sonda. Ponteiros ausentes devem ser normalizados como zero: subtrair
+  a base de NULL fazia o hash depender do mmap e inventou divergência x86/PPC.
+  Com isso corrigido, duas cargas e duas ligações por carga coincidiram para 01473
+  das duas dublagens, sem reconversão na ligação. Não era falha do conversor.
+- O BPE sintético precisa de alinhamento u32. O vetor local de 15 chars ficou
+  desalinhado e a guarda nova o recusou. Usar armazenamento de u32 com 15 bytes
+  úteis; não retirar a guarda para acomodar o teste.
+- O nome lógico game:\\bt3-x360.iso também representa as partes dos ambientes:
+  somente se o arquivo único estiver ausente, o leitor tenta bt3-x360.idx.
+  Arquivo único presente e inválido continua recusado, sem outra tentativa.

@@ -1,6 +1,7 @@
 /* Conversão sequencial: autentica a passagem única e relê a saída inteira antes de publicar. */
 #include "iso_conv.h"
 #include "iso_imagem.h"
+#include "hibrido.h"
 #include "icones360_arte.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,7 @@ static int ordem(const void *a, const void *b) {
     conv_u64 x=((const Entrada *)a)->pos,y=((const Entrada *)b)->pos;
     return x<y?-1:x>y;
 }
-static int converter(const Entrada *e, conv_u8 *buf, conv_u8 *feito, char *msg) {
+int IsoConv_Entrada(const Entrada *e, conv_u8 *buf, conv_u8 *feito, char *msg) {
     conv_u32 i;
     memset(feito, 0, e->tam + 1);
     if (Conv_Arquivo(e->nome, buf, e->tam, feito, msg, 240) != 1)
@@ -179,6 +180,15 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     memset(&im,0,sizeof(im)); im.ctx=io->ctx; im.ler=io->ler;
     im.tamanho=tamanho; im.entradas=e;im.original=original;
     if (!IsoImagem_Inventariar(&im,detalhe,sizeof(detalhe))) {msg=detalhe;goto fim;}
+    if (!original) {
+        /* A família e os índices já foram autenticados. A USA exata não
+           constrói manifesto, descritores ou qualquer estado híbrido. */
+        if(io->aviso_hibrido)io->aviso_hibrido(io->ctx,HB_AVISO);
+        r=Hb_Instalar(io,hash_antes,tamanho,erro,nmsg);
+        for(i=0;i<3;i++)if(buf[i])io->liberar(buf[i]);
+        free(feito);free(e);free(v);free(l);
+        return r;
+    }
     n=im.n;
     im.original=original; im.marca=original?IC_MARCA_POS:IM_MARCA_MOD;
     if (!original) {
@@ -269,7 +279,7 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
                     if (IsoImagem_Igual(entrada->nome,trecho,entrada->tam)) io->originais++;
                     else io->modificadas++;
                     erro_conv[0]=0;
-                    if (!converter(entrada, trecho, feito, erro_conv)) {
+                    if (!IsoConv_Entrada(entrada, trecho, feito, erro_conv)) {
                         r = IC_FORMATO;
                         sprintf(detalhe,"%s: %s",entrada->nome,erro_conv[0]?erro_conv:"cobertura incompleta");
                         msg=detalhe;

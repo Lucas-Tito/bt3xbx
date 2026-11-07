@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "conv.h"
+#include "../src/hibrido_carga.h"
 
 #ifdef _XBOX /* o 360 compila este arquivo com a CRT do XDK, fora do shim: a falha vai ao log e à tela vermelha */
 void Diario_Escrever(const char *formato, ...);
@@ -127,6 +128,7 @@ void Port_UnpackBefore(void *src, void *chamador) {
     char s[160];
     long bruto, comp;
     Port_UnpackCheck("Sprite_Unpack seguinte");
+    if(Port_HbBpeValidar(src))return;
     bruto = (long)((int *)src)[0];
     comp = (long)((int *)src)[1];
     if (bruto < 0 || bruto > 0x1000000L || comp < 0 || comp > 0x1000000L ||
@@ -157,6 +159,7 @@ static void convertido(void *buf, const char *formato) {
 /* A marca de "sem números": o conteúdo descomprimido só tem bytes (o chamador diz por quê no comentário do
    gancho). Fica em #ifdef PORT_BIG_ENDIAN logo depois do Sprite_Unpack, como os ganchos. */
 void Port_UnpackSemNumeros(void *buf) {
+    Port_HbConteudo(buf, 0, NULL);
     convertido(buf, "sem números");
 }
 
@@ -212,6 +215,7 @@ void Port_ConvertLoadSheet(void *buf, int size) {
     if (size <= 0) {
         return;
     }
+    if(Port_HbConteudo(buf,size,"folha"))return;
     r = Conv_FormatoBits("folha", "folha da tela de carregamento", (conv_u8 *)buf, (conv_ofs)size,
                          mapa_de("folha", size), msg, sizeof(msg));
     if (r < 0) {
@@ -224,6 +228,7 @@ void Port_ConvertLoadSheet(void *buf, int size) {
    ao abrir. O gancho apenas confirma o Sprite_Unpack e mantém a guarda ativa.
    A folha de carregamento e as animações conservam seus ganchos de conversão. */
 void Port_ConvertMenuPack(void *buf, int size, const char *formato) {
+    Port_HbConteudo(buf,size,formato);
     convertido(buf, formato);
     if (size <= 0) {
         falha("conv: %s com 0x%X bytes descomprimidos", formato, (unsigned)size);
