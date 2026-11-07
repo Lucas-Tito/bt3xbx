@@ -3952,6 +3952,13 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 
 ### Piloto híbrido: BPE, gerações e sondas (7/11/2026)
 
+- O inventário de `roteiros.py` também depende das linhas do fonte. A r4
+  aprovou memória, rastro e 9/9 imagens do Duelo USA, mas `confere` terminou
+  com `KeyError: loading.c:178`: CONTEUDO e ESSENCIAL ainda usavam a linha 166.
+  Atualizar ambas e conferir todas as chaves contra `unpacks.levantar()` antes
+  de cruzar a rodada. `teste_roteiros_inventario.py` recusa cópias com linha
+  antiga, essencial antigo e folha sem conversão. Não dispensar a folha nem
+  alterar o consumidor para fazer o inventário passar.
 - BootCard_Init passa pack[0] ao gancho mesmo com rawSize=NULL. Deixar o cabeçalho
   LE permite expandir corretamente e entregar tamanho invertido ao gancho. A primeira
   PPC caiu em Res_RelocateOffsets de Dialog_Init. Materializar somente o cabeçalho

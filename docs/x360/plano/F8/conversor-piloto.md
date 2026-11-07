@@ -111,3 +111,11 @@ esperavam os pixels PS2. O preparador agora reproduz a receita independente
 com `--icones360` e exige o hash armazenado no manifesto. CRU_LE conserva
 a arte original. O produto não mudou. Os dumps BR do fim e de Opções passaram
 no rejulgamento; a r3 recompila o commit final e repete as redes oficiais.
+
+A r4 aprovou as duas dublagens, com memória e 11/11 imagens iguais em cada
+uma. No Duelo USA, memória, rastro, 122 hashes de combate e 9/9 imagens
+coincidiram, mas o inventário tinha a linha antiga de Load_InitScreen e
+terminou com KeyError. CONTEUDO e ESSENCIAL agora usam a linha atual; uma
+conferência prévia recusa tabelas desatualizadas. Os negativos incluem a
+linha antiga e a folha sem conversão. A rodada seguinte recompila o commit
+final e repete as redes, o save e a sabotagem de pixels antes da entrega.

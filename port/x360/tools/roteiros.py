@@ -102,7 +102,7 @@ CONTEUDO = {
     "menu_y_b.c:957": "retrato", "menu_y_b.c:1008": "459 s2", "menu_y_b.c:1020": "retrato",
     "menu_z_c.c:211": "459 s1", "menu_z_d.c:535": "retrato", "menu_z_d.c:958": "459 s3",
     "menu_za_d.c:254": "459 s4", "late_a.c:555": "472 s2", "late_a_c.c:52": "472 s2",
-    "loading.c:166": "folha", "mcflow_a.c:2636": "mcflow",
+    "loading.c:178": "folha", "mcflow_a.c:2636": "mcflow",
 }
 
 # arquivos inteiros (um contêiner BPE no deslocamento 0), por índice na partição 1 (menus-modos.md 1)
@@ -167,7 +167,7 @@ NOTAS_CONV = []  # (conv(): as posições de LARGURA_CONHECIDA achadas, para o c
 ESSENCIAL = {"menu_a.c:55", "menu_c_e.c:226", "menu_c_e.c:300", "menu_c_e.c:400", "menu_c_e.c:409", "menu_c_e.c:746",
              "menu_c_e.c:759", "menu_e_b.c:290", "menu_e_b.c:367", "menu_e_b.c:469", "menu_e_b.c:771",
              "menu_e_b.c:784", "menu_g_c.c:195", "menu_h_d.c:650", "menu_h_d.c:1221", "menu_x_c.c:39",
-             "menu_a_c.c:56", "menu_i_b.c:24", "menu_i_c.c:173", "loading.c:166", "mcflow_a.c:2636"}
+             "menu_a_c.c:56", "menu_i_b.c:24", "menu_i_c.c:173", "loading.c:178", "mcflow_a.c:2636"}
 
 
 def chave(onde):
@@ -180,6 +180,18 @@ def lista_unpacks():
     """{chave: (situação, função)} das 82 chamadas (unpacks.py)"""
     res, _, _ = unpacks.levantar()
     return {chave(onde): (s, onde.split()[1]) for s, onde, _ in res if s != "bpe-direto"}
+
+
+def inventario_coerente(todas):
+    """Recusa tabelas desatualizadas antes de cruzar as chamadas da rodada."""
+    erros = []
+    for nomes, motivo in ((todas.keys() - CONTEUDO.keys(), "sem conteúdo cadastrado"),
+                          (CONTEUDO.keys() - todas.keys(), "conteúdo sem chamada no fonte"),
+                          (ESSENCIAL - todas.keys(), "essencial sem chamada no fonte")):
+        erros.extend(f"  DIFERENÇA: inventário: {k}: {motivo}" for k in sorted(nomes))
+    for erro in erros:
+        print(erro)
+    return not erros
 
 
 def linhas_de_chamada():
@@ -1465,6 +1477,8 @@ def main():
         return 0
 
     todas = lista_unpacks()
+    if a.acao in ("confere", "soma") and not inventario_coerente(todas):
+        return 1
     if a.acao == "chamadas":
         ev = chamadas(a.arqs[0], a.prog)
         cont = collections.Counter(k for _, _, k in ev)
