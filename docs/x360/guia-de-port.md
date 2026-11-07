@@ -3852,7 +3852,8 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   que o arquivo. Agora sabota a ordem ou um início ativo além do fim
   físico; os controles Latino 02222 e BR 02032 exigem aceitação e mapas
   iguais, com a prova inteira no teste novo. Latino 02642 e BR 02192
-  conservam as recusas por início ativo fora dos bytes presentes.
+  conservam as recusas por início ativo fora do pacote. O diagnóstico
+  dirigido r24 abaixo distingue os dois casos nos bytes da origem.
 - Usar port_compat.h também nas sondas de seleção e avaliação. Desfazer
   malloc só no header privado da sonda. O tipo u64 de types.h sozinho
   tem largura errada nessas builds de 32 bits. A regressão nativa foi
@@ -3877,3 +3878,26 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   novamente cópias de origem sabotadas, com retorno 1. A r22 não tem tabela
   integral nem as cinco builds da rodada: não lhe atribuir etapas que
   não começaram.
+
+### Dublagens: ponteiro anterior não é falta de bytes na origem (7/11/2026, r24)
+
+- Latino 02642 tem o terceiro índice de câmera 0xFFFFEE80. A soma real
+  de 32 bits de BtlScene_GetPackEntry volta de 0xC7F40 para 0xC6DC0,
+  dentro do arquivo. A recusa por sair do pacote não prova falta física.
+  A chamada dirigida pelos gerenciadores reais seleciona esses bytes;
+  needsFixup e defaults são zero. DemoCam_SetAnim não reloca e o avaliador
+  cai ao copiar a pose padrão nula. A segunda câmera do mesmo arquivo
+  é válida e avalia igualmente na x86 e na visão PPC.
+- BR 02192 é outro caso: as câmeras 2/3 começam em 0x99BC0/0x9EB00,
+  com arquivo de 0x99BC0 bytes. DemoCam_FixupAnim cai ao ler needsFixup,
+  quatro bytes após cada início. A guarda deve cobrir também o salto
+  maior, pois uma única página pode deixar outro mapeamento ser lido.
+- A sonda registra o endereço da falha com sigaction/write e o compara
+  nas duas arquiteturas; a x86 também exige a expressão real pelo gdb.
+  Calcular a posição dos dígitos por sizeof do prefixo: um índice manual
+  errado no primeiro registro ocultou o espaço, sem mudar a falha real.
+- Nenhuma dessas chamadas dirigidas prova o uso automático numa luta.
+  A visão PPC troca somente tabelas e campos presentes que serão lidos;
+  não repara a origem nem passa pelo conversor. Conservar a recusa até
+  resolver esse uso. O teste inteiro também deve recusar um controle
+  USA sabotado, além dos registros de diagnóstico adulterados.

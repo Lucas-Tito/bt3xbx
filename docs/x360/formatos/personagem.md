@@ -1746,7 +1746,8 @@ conservar esse limite e a receita antiga, inclusive as chaves curtas de
 BR 02242. Caso contrário, conferir cada canal, pose e flags/time/value
 até esse limite físico. A cauda só fica opaca depois dessa validação.
 BR 02152 tem os três pares vazios, sem animação para avaliar. Latino
-02642 e BR 02192 ainda têm inícios ativos fora da origem e são recusados.
+02642 e BR 02192 continuam recusados; a seção 7.12.2 distingue
+o início anterior ao pacote dos inícios fora dos bytes da origem.
 
 Provas nativas: teste_dublagens_pacotes.py inclui BR 02632, com arquivo
 inteiro, mapas e seleção/avaliação reais. Trocar somente a palavra 12
@@ -1760,6 +1761,34 @@ buffer; a comparação integral continua incluindo esses bytes. Campo
 retirado atinge a guarda no avaliador real. Os dois verificadores foram
 vistos falhando em cópias sabotadas. PPC e rodada integral r22 pendentes.
 Não executa técnicas numa luta nem aprova todas as falas ou a ISO inteira.
+
+### 7.12.2 Câmeras recusadas pelo uso dirigido da origem (7/11/2026, r24)
+
+Em Latino 02642, o pacote de câmeras começa em 0xC7F40. Seus índices
+1..4 são 0x40, 0x40, 0xFFFFEE80 e 0x27C0. Os dois gerenciadores
+EftShotTechMgr_Init/EftRushShotMgr_Init desativam a primeira e escolhem
+as outras duas. BtlScene_GetPackEntry soma deslocamentos em 32 bits:
+a terceira volta a 0xC6DC0, dentro da origem de 0xCA800 bytes. Portanto
+sair do pacote não implica sair do arquivo. Esses bytes têm needsFixup
+zero e defaults nulo. DemoCam_SetAnim conserva o ponteiro nulo e
+DemoCam_EvalAnim cai ao copiar a pose padrão. A segunda câmera, em
+0xC7F80, é válida e serve de controle da própria origem.
+
+Em BR 02192, o pacote começa em 0x99B80, com índices 0x40, 0x40,
+0x4F80 e 0x7BC0. As câmeras 2/3 escolhidas começam em 0x99BC0/0x9EB00,
+mas a origem termina em 0x99BC0. As duas caem ao ler needsFixup em +4
+em DemoCam_FixupAnim. A sonda protege 0x20000 bytes após a origem para
+que o salto da terceira não escape da guarda de uma única página.
+
+teste_dublagens_cameras_cruas.py chama a seleção e SetAnim/EvalAnim
+reais, pelos dois gerenciadores separadamente. A x86 recebe a origem
+intacta; a visão PPC troca só as tabelas e os campos presentes lidos,
+sem chamar o conversor, completar bytes ou restaurar recursos. Dois
+controles avaliam poses iguais nas duas arquiteturas. As três falhas
+têm os mesmos endereços; gdb confirma a expressão real na x86. O
+julgador recusa registros adulterados e o teste inteiro recusa um
+controle USA sabotado. Nenhum desses usos dirigidos prova a chamada
+automática da técnica numa luta. As duas entradas continuam recusadas.
 
 ### 7.13 Escritas no file[2] na carga
 

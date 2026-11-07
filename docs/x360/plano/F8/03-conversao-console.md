@@ -1548,7 +1548,6 @@ pelo iso360.c; os roteiros aprovados só convertem os arquivos lidos.
 Os bloqueios r4/r6 permanecem, sem repetir sem hipótese ou correção nova.
 Nenhum texto inglês mudou. Sem XDK, console ou FTP.
 
-
 ## Dublagens: r17 julgada e caudas das bocas BR (6/11/2026)
 
 A r17 terminou às 13:54:24 -03:00, commit `3c0f4fda`, resultado 0,
@@ -1790,4 +1789,67 @@ cruas, cinco roteiros e save_mc.sh. A rodada leva mais de 20 minutos e
 será armada como serviço com marcador. Não há conversão integral positiva
 das dublagens nem prova da Latino real única/partes pelo iso360.c.
 O C: tem 63 GiB livres; nenhuma saída foi apagada nesta retomada.
+Nenhum texto inglês mudou. Sem XDK, console ou FTP.
+
+
+## Dublagens: r23 julgada e duas origens de câmera recusadas (7/11/2026)
+
+A r23, commit 651b8ee5, terminou às 04:17:37 -03:00, resultado 0,
+**42 etapas aprovadas**, cinco builds preservadas e árvore limpa.
+O julgador conferiu ordem, códigos, carimbos e arquivos e recusou a
+tabela com slots adulterado. Os 66 pares de imagens foram novamente
+comparados por cmp. Esta é a última rodada integral julgada.
+
+| Prova oficial r23 | Resultado |
+|---|---|
+| USA integral | manifesto e ISO lógica iguais por cmp à receita histórica; iso360.c: 68.611 iguais, zero diferentes/faltando |
+| Objetos x86 | 399 por objcopy --strip-debug/cmp; só diagnóstico permitido diferente; .text igual, SHA1 94fe2737c0b9f6663ca659685be77a7cd1d36659; cópia adulterada recusada |
+| Conversores nativo/PPC | 252 saídas iguais por byte, 111 Latino e 141 BR, reconferidas no julgamento |
+| Câmeras e demais famílias | onze seleções e doze avaliações reais nos limites físicos; BR 02632 e todas as famílias anteriores conformes, guardas e mutantes recusados |
+| Duelo nas duas | 39 linhas, 122 quadros, memória/retratos, som/mixer/save; 9/9 imagens por ISO |
+| Opções nas duas | 63 linhas, memória/som/mixer/save; 11/11 imagens por ISO |
+| Disc Fusion BR | 71 linhas, oito telas de memória, som/mixer/save; 26/26 imagens |
+| Censo oficial | Latino 3.349/17; BR 3.333/33, aceitas/recusadas de 3.366 por ISO |
+| Instaladores | PC recusa Latino 01514 e BR 01490; PPC recusa Latino por FATX e BR em 01490; quatro destinos vazios |
+| Cruas e save | quatro roteiros x86 com fim/saída normal; save_mc.sh com 35 casos por arquitetura |
+
+As 50 recusas impedem conversão integral positiva. Os roteiros aprovados
+convertem os recursos lidos, sem instalar as ISOs inteiras. Não comprovam
+Latino real em arquivo único/partes pelo iso360.c.
+
+Nesta retomada, a prova nova teste_dublagens_cameras_cruas.py usa os dois
+gerenciadores reais e DemoCam_SetAnim/EvalAnim sobre a origem x86 intacta.
+A visão PPC troca só os campos presentes consumidos. Não passa pelo
+conversor, não completa bytes e conserva os mesmos índices e tamanhos.
+
+| Origem recusada | Seleção e falha dirigida, x86 crua/visão PPC |
+|---|---|
+| Latino 02642, câmera 3 | soma de 32 bits volta a 0xC6DC0, dentro do arquivo; needsFixup=0 e defaults=NULL; SIGSEGV em DemoCam_EvalAnim ao copiar a pose padrão |
+| BR 02192, câmera 2 | início 0x99BC0, igual ao tamanho do arquivo; leitura de needsFixup em +4 atinge a guarda em DemoCam_FixupAnim |
+| BR 02192, câmera 3 | início 0x9EB00, depois do arquivo; a mesma leitura em +4 atinge a guarda |
+
+Dois controles, USA 01482 e câmera 2 da própria Latino 02642, avaliam
+poses iguais nas duas arquiteturas, pelos dois gerenciadores. Os
+endereços de falha são iguais; o gdb x86 confirma a expressão real.
+Registros com sinal, função, expressão ou seleção adulterados são
+recusados. O verificador inteiro foi visto falhando numa cópia USA com
+defaults nulo e needsFixup zero. O novo teste passou com --ppc pela vez.
+Não foi demonstrado o alcance automático dessas técnicas em luta.
+
+Restam **50 recusas**, agora **35 entradas com falha dirigida provada**
+(33 de lábios e duas de câmera), e **15 sem causa definitivamente provada**.
+Nenhuma recusa ou byte convertido mudou. O próximo passo das outras 15
+continua sendo seguir seus consumidores reais. As duas 02132 ainda têm
+o caso do grupo 18 além do conjunto; a cauda da costura 01996/02000 não
+pode ser declarada toda opaca porque Draw lê TEX0 antes dos laços.
+Os bloqueios r4/r6 permanecem sem nova hipótese de execução.
+
+A r24 repetirá os critérios no commit final em **43 etapas**, incluindo
+esse diagnóstico dirigido, cinco builds, 252 saídas, USA integral,
+censo, instaladores, quatro cruas, cinco roteiros e save_mc.sh. A regra
+da espera longa exige serviço e marcador; não lhe atribuir resultados
+antes do julgamento. Foram removidos 4,113 GiB lógicos de saídas pesadas
+r20/r21 já superadas, com logs, tabelas, mapas, carimbos e conversores de
+referência preservados. A r23 e suas cinco builds, r4/r6 e referências
+aprovadas continuam guardadas. C: com 63 GiB livres antes/depois.
 Nenhum texto inglês mudou. Sem XDK, console ou FTP.
