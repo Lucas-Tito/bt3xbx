@@ -351,3 +351,33 @@ ao menos uma tabela de lábio não é monotônica no último deslocamento.
 Não foi relaxado o validador nem executado combate PPC sobre esses dados.
 Permanecem os deltas dos 19 contra a base, combate BT4/PPC, seleção pelo
 menu, complemento de save BT4, cobertura das tabelas e dados compartilhados.
+
+## Capturas f062a882 julgadas e fila determinística no ensaio
+
+O serviço terminou em 07/11 às 01:20:57, resultado.rc=1. Oito builds e
+comparações integrais dos objetos sem depuração passaram, variando só os
+64 bytes validados do carimbo. A .text x86 conserva SHA1
+1f98052a7f822d06f32fc38eae7904438de3e099. Boot BT4 completo, 30 linhas de
+telas e três pares de imagens passaram. A inspeção confirma título B14,
+pergunta do cartão e menu principal, sem demonstrar combate BT4.
+
+As seis execuções de equipes BT3 saíram com 0 e passaram portas, atores,
+ações e fim. Os 13 pares de pixels são idênticos, mas telas e momentos
+reprovaram. A entrada na luta variou -9/+3/+3 quadros na PPC para 1/2/4
+humanos; seq 3, ações e fim conservaram exatamente esse deslocamento.
+O aceite das equipes permanece reprovado. As referências foram preservadas.
+
+File_UpdateRequests usa até 32 passos ou 2 ms do relógio do host quando
+Port_FastFileQueue está ativo. BT3_TAG_TEAM o ativa; o controlador não
+selecionava a opção existente BT3_TAG_LEGACY_LOADING. O ensaio passa a
+exportar essa opção, que devolve um passo por atualização. As comparações
+estritas de telas, quadros, vblanks, âncoras e pixels são mantidas. A nova
+rodada precisa demonstrar o resultado com builds do commit limpo.
+
+A inspeção das 13 imagens confirma cenário e lutadores nas vistas única,
+dupla vertical e quatro quadrantes. O HUD continua como painel único no
+topo da imagem; falta demonstrar os indicadores por jogador da ponte local.
+Há anúncio central de início durante as ações iniciais, e a captura posterior
+já mostra o combate. Não aprovar HUD completo, seleção pelo menu ou D3D9
+pela igualdade de pixels. Continuam pendentes combate BT4/PPC, formatos e
+metadados, saves BT4, dados compartilhados e deltas nominais contra a base.

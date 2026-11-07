@@ -3784,3 +3784,25 @@ ausentes, portas, vistas, atores, ações, roteiro, ordem e log vazio.
 As capturas de equipes continuam sondas de carga direta. Mesmo iguais
 entre arquiteturas, exigem inspeção de cada vista/HUD e não provam seleção
 pelo menu, desenho D3D9 nem desempenho no Xenon.
+
+### Fila rápida do Tag Team usa tempo do host (F9, etapa 2)
+
+Na coleta capturas-f062a882, as seis equipes BT3 terminaram sem erro e os
+13 pares de imagens foram idênticos, mas a conferência de telas e momentos
+reprovou: a PPC entrou na luta -9/+3/+3 quadros depois da x86 nos casos de
+1/2/4 humanos. O mesmo deslocamento chegou às ações, capturas e fim.
+
+src/sys/file.c, File_UpdateRequests, processa até 32 passos ou 2 ms medidos
+por Port_LoadTimeUs, que usa SDL_GetTicksNS. Port_FastFileQueue ativa esse
+caminho com BT3_TAG_TEAM. O orçamento real de 2 ms varia entre a x86 e o
+qemu, inclusive com GDB, caches e custo de conversão diferentes. Para uma
+prova de quadros absolutos, f9_equipes_imagens.sh agora exporta a opção
+existente BT3_TAG_LEGACY_LOADING=1 nas duas arquiteturas: a fila avança um
+passo por atualização. Registrar a opção e exigir a nova rodada completa;
+não normalizar o rastro nem dispensar a igualdade dos momentos para aprovar
+a coleta antiga. Essa escolha de ensaio não mede desempenho do carregador.
+
+Inspecionar também o HUD em cada quadrante: os pixels iguais dessa coleta
+mostram várias câmeras, mas apenas um painel no topo da imagem. Imagem
+idêntica entre arquiteturas não demonstra que todos os jogadores recebem
+seus indicadores ou que a ponte GS substitui todo o HUD do fork nativo.

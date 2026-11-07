@@ -19,6 +19,10 @@ done < <(compgen -e)
 export DEBUGINFOD_URLS= BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=8
 export BT3_NOMOVIE=1 BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_WIDE=1 BT3_SEM_DOBRA=1
 export BT3_DEMO=1 BT3_TAG_TEAM=1 BT3_TAG_ROSTER=2,2 BT3_TAG_INPUT_TRACE=1 BT3_TAG_TRACE=1
+# A fila rápida usa 2 ms do host por atualização, variáveis entre x86 e qemu.
+# O passo legado permite comparar também os quadros absolutos das âncoras.
+export BT3_TAG_LEGACY_LOADING=1
+printf 'Carregamento das equipes: legado, um passo da fila por atualização\n' | tee "$saida/resumo.txt"
 test -z "$(git status --porcelain)"
 carimbo="$(git rev-parse --short HEAD) diff:da39a3ee5e"
 for alvo in x86 ppc; do test "$(cat "port/build/$alvo/CARIMBO")" = "$carimbo"; done
