@@ -454,3 +454,34 @@ inicializado. A nova coleta registra as vagas livres antes dos sorteios
 para confirmar, sem atribuir a causa ao HUD pela ordem numérica do estado.
 Nenhum fonte compilado ou referência oficial foi alterado; permanecem as
 provas e pendências registradas acima. A próxima execução é diagnóstica.
+
+
+## Duas regressões BT3 confirmadas pela coleta c256ccdc
+
+A coleta deltas2 terminou em 07/11 às 03:17:18, resultado.rc=0. Os quatro
+processos chegaram ao corte e passaram na integridade. Em vblank 7255, a
+base tem zero tarefas livres da poeira durante os últimos 13 sorteios; o
+fork tem 16 e depois 15 quando inicializa mais uma emissão. A capacidade
+ampliada explica o primeiro desvio do gerador, sem atribuí-lo ao HUD.
+
+Em Sim Dragon, no vblank 11279, gNativePad recebe 512 e o gPad antigo fica
+zero. A cópia só desse campo no GDB faz a captura alcançar a base no quadro
+11267, vblank 11335: zero pixels diferentes. Sem intervenção, 2.343 pixels
+diferem na pose do personagem da carga. As duas imagens foram inspecionadas.
+Isso confirma causalidade, mas a intervenção não constitui correção entregue.
+
+O ramo BE de loading.c passa a ler as duas portas de gNativePad diretamente.
+EftGndDustMgr_Init conserva as 16 tarefas originais apenas no BT3 sem Tag
+Team. BT4 e equipes mantêm a capacidade ampliada; não se fez corte da etapa 5.
+Os originais do PC permanecem no #else. compat_bt3.c, só nos testes, fornece
+a referência x86 por --wrap: espelha gamePressed após Pad_Update e pede 16
+tarefas somente para a classe do gerente de poeira, BT3 e equipe inativa.
+O espelho também roda no ensaio PPC para que o símbolo obsoleto compare no
+mesmo estado na memória, embora o leitor BE corrigido já use o nativo.
+
+O teste nativo de 32 bits executa Load_ReadInput e EftGndDustMgr_Init reais,
+com os headers reais, nas quatro combinações de botões e nos dois perfis,
+com/sem equipe. Confere também outras classes e tarefas nulas. Passaram BE,
+x86 com ponte, BE com espelho e PC original; seis mutantes foram recusados.
+C89 preparou 359 fontes sem falhas. Faltam as oito builds limpas, objetos,
+novo SHA1 e critérios oficiais afetados. Não antecipar aceite do jogo.

@@ -3862,3 +3862,25 @@ não chama o inicializador quando a lista está cheia. É hipótese de causa,
 a confirmar contando a lista livre antes de cada sorteio, sem mudar a luta
 ou aceitar o delta por ser visual. O coletor oferece BT4_DIAG_POEIRA=1,
 com limite de 128 nós e recusa de ciclos; isso continua sendo diagnóstico.
+
+
+### Capacidade de efeitos também altera a luta (F9, etapa 2)
+
+Na coleta c256ccdc, o segundo efeito de poeira em vblank 7255 só entrou no
+fork porque sua lista tinha vagas: 16 antes e 15 após a alocação, contra
+zero na base. Seu inicializador gastou 13 sorteios adicionais. Aumentar
+capacidade de uma lista visual pode mudar o gerador e depois áudio e jogo.
+Para preservar o BT3 comum, o port BE mantém as 16 tarefas originais quando
+TagTeam_Active e PortGame_IsBT4 são falsos. BT4 e equipes mantêm o limite
+ampliado. Não limitar todos os perfis só para fazer uma regressão passar.
+
+O símbolo parcial de loading.c foi confirmado: o botão 512 chega ao nativo,
+mas não ao antigo, no vblank 11279. Copiar só gamePressed no GDB fez os
+2.343 pixels divergentes desaparecerem no mesmo momento da captura. A
+correção de produto lê gNativePad no ramo BE, com o original no #else.
+A referência x86 fica em headless/compat_bt3.c por --wrap, conservando os
+objetos do jogo para cmp. O ensaio PPC também espelha o símbolo obsoleto,
+para comparar essa memória no mesmo estado. O produto não leva essa ponte.
+Testar separadamente o leitor BE sem o espelho e a ponte x86, inclusive
+portas 0/1, saturação da contagem, liberação do botão, outros perfis/classes
+e tarefas nulas; não tomar a intervenção GDB como prova do binário final.

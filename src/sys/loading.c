@@ -41,7 +41,11 @@ typedef struct LoadPad {
     /* 0x190 */ u8 unk190[0x30];
 } LoadPad; /* 0x1C0 */
 
+#ifdef PORT_BIG_ENDIAN
+extern LoadPad gNativePad[];
+#else
 extern LoadPad gPad[2];
+#endif
 extern void Pad_Update(void);
 
 #define SPRITE(p, f, X0, Y0, X1, Y1, U0, V0, U1, V1, T, R, G, B, A) \
@@ -278,14 +282,22 @@ void Load_ReadInput(void) {
     if (gLoadScreen.flags & LOAD_FLAG_PRESSED) {
         gLoadScreen.flags &= ~LOAD_FLAG_PRESSED;
     }
+#ifdef PORT_BIG_ENDIAN
+    if (gNativePad[0].gamePressed & LOAD_BUTTON) {
+#else
     if (gPad[0].gamePressed & LOAD_BUTTON) {
+#endif
         gLoadScreen.presses--;
         gLoadScreen.flags |= LOAD_FLAG_PRESSED;
         if (gLoadScreen.presses < 0) {
             gLoadScreen.presses = 0;
         }
     }
+#ifdef PORT_BIG_ENDIAN
+    if (gNativePad[1].gamePressed & LOAD_BUTTON) {
+#else
     if (gPad[1].gamePressed & LOAD_BUTTON) {
+#endif
         gLoadScreen.presses--;
         gLoadScreen.flags |= LOAD_FLAG_PRESSED;
         if (gLoadScreen.presses < 0) {
