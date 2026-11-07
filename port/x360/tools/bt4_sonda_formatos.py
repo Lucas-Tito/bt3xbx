@@ -16,6 +16,15 @@ FORMATOS = {'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som',
             'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
             'menu_bpe', 'folha_bpe'}
 
+# Os leitores são os mesmos do BT3: BootCard_Init/FirstRun_Main,
+# Title_Init/MainMenu_Init e McFlow_Init. Cada receita inclui o conteúdo BPE.
+# O menu principal B14 tem formato próprio; nenhuma seleção automática muda.
+MENUS = {
+    'pzs4us1/00473.bin': ('menu_pacote', 3, 'bt4_menu_boot'),
+    'pzs4us1/00449.bin': ('menu_pacote', 2, 'bt4_menu_inicio'),
+    'pzs4us1/00477.bin': ('menu_bpe', 0, 'bt4_menu_cartao'),
+}
+
 
 def sem_cauda(dados, formato=None):
     if len(dados) < 12 or len(dados) % 2048:
@@ -48,12 +57,20 @@ def converter(dados, formato, ferramenta, destino, rel):
             'pzs4us0', 'pzs4us1', 'pzs4us2', 'pzs4us3'} or nome.suffix != '.bin':
         raise ValueError('caminho de recurso inválido')
     corpo, cauda = sem_cauda(dados, formato)
+    opcoes = ['--formato', formato]
+    if formato in {'menu_pacote', 'menu_bpe'}:
+        receita = MENUS.get(rel)
+        if receita is None or receita[0] != formato:
+            raise ValueError('menu sem receita explícita de conteúdo: '+rel)
+        if receita[1] and struct.unpack_from('<I', corpo)[0] != receita[1]:
+            raise ValueError('contagem incompatível com os leitores do menu')
+        opcoes = ['--formato', receita[2]]
     with tempfile.TemporaryDirectory(prefix='bt4-formato-', dir=Path.home()) as temp:
         pasta = Path(temp)
         entrada = pasta/rel
         entrada.parent.mkdir(parents=True)
         entrada.write_bytes(corpo)
-        r = subprocess.run([str(Path(ferramenta).resolve()), '--formato', formato, '--saida', str(pasta/'mods'),
+        r = subprocess.run([str(Path(ferramenta).resolve()), *opcoes, '--saida', str(pasta/'mods'),
                             str(pasta), rel], capture_output=True, text=True)
         print(r.stdout+r.stderr, end='')
         if r.returncode:

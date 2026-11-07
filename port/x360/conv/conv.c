@@ -206,6 +206,11 @@ void Conv_MenuLogos(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuMcFlow(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuPrincipalBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuMcFlowBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBootBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCartaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -280,6 +285,11 @@ static const Formato sFormatos[] = {
     {"menu_mcflow", Conv_MenuMcFlow},          /* 5.3: recursos do cartão (McFlow_Init) */
     {"menu_titulo", Conv_MenuTitulo},          /* 5.4: tela de título (Title_Init) */
     {"menu_principal", Conv_MenuPrincipal},    /* menus-pecas.md 6: menu principal (MainMenu_Init) */
+    {"bt4_menu_principal", Conv_MenuPrincipalBT4}, /* B14: três pares de bancos de imagens */
+    {"bt4_menu_mcflow", Conv_MenuMcFlowBT4},   /* B14: ícones PS2 substituídos, sem leitor numérico */
+    {"bt4_menu_boot", Conv_MenuBootBT4},       /* 00473 completo, inclusive conteúdo BPE */
+    {"bt4_menu_inicio", Conv_MenuInicioBT4},   /* 00449 completo, título e menu principal */
+    {"bt4_menu_cartao", Conv_MenuCartaoBT4},   /* 00477 completo, recursos do cartão */
     /* menus-telas.md: o resto do caminho essencial (F4, etapa 5b) */
     {"menu_duelo", Conv_MenuDuelo},            /* 2: submenu do Duelo (DuelMenu_Init) */
     {"menu_selecao", Conv_MenuSelecao},        /* 3: CharSel e TeamSel (CharSel_Init, TeamSel_Init) */

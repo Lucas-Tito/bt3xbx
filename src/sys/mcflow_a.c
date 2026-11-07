@@ -158,13 +158,24 @@ void McFlow_CopySlotInfo(s32 kind, s32 slot) {
 void McFlow_SetupRequest(s32 kind, s32 slot) {
     if (kind == 0) {
         gMcFlow->req.icon = (u8 *)gMcFlow->res + (gMcFlow->res[1] / 4 * 4);
+#ifdef PORT_BIG_ENDIAN
+        /* Os ícones B14 têm o tamanho da seção, menor que o ícone BT3. */
+        gMcFlow->req.iconSize = PortGame_IsBT4() ?
+            (gMcFlow->res[2] & ~3u) - (gMcFlow->res[1] & ~3u) : 0x9C9A;
+#else
         gMcFlow->req.iconSize = 0x9C9A;
+#endif
         strcpy((char *)&gMcFlow->req.title, MCFLOW_TITLE_SAVE);
         gMcFlow->req.titleBreak = 0x18;
         McCardFile_SetNames(&gMcFlow->req, "DBZT3", -1, -1, 0);
     } else {
         gMcFlow->req.icon = (u8 *)gMcFlow->res + (gMcFlow->res[2] / 4 * 4);
+#ifdef PORT_BIG_ENDIAN
+        gMcFlow->req.iconSize = PortGame_IsBT4() ?
+            (gMcFlow->res[3] & ~3u) - (gMcFlow->res[2] & ~3u) : 0xBE8A;
+#else
         gMcFlow->req.iconSize = 0xBE8A;
+#endif
         strcpy((char *)&gMcFlow->req.title, MCFLOW_TITLE_REPLAY);
         gMcFlow->req.titleBreak = 0x1E;
         gMcFlow->req.title.text[0x2D] += slot + 1;

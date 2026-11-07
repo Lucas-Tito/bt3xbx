@@ -263,3 +263,38 @@ A sonda de setores também distingue contêineres BPE inteiros das tabelas:
 00961 passou como folha_bpe, com tamanho lógico 8 + packSize. O conjunto
 agora tem nove recursos restaurados e 39 negativos recusados. O boot real
 BT4/PPC ainda precisa ser executado com a receita dos arquivos coletados.
+
+## Conferência 0d6a650c e correção do boot B14
+
+Serviço encerrado em 06/11 às 21:53:42 com resultado.rc=1. Oito builds e
+objetos aprovados: x86 comum idêntica salvo carimbo validado, PPC muda só
+os três conversores previstos e o carimbo. .text x86 permanece
+1f98052a7f822d06f32fc38eae7904438de3e099. Referência e f5_duelo passaram
+oficialmente com SEMMAPA=1 IMG=1 SOM=1 GUARDA_SOM=1 TP=7200: memória igual,
+9 e 13 imagens idênticas, inclusive o retorno. Os sete testes sobre memórias
+reais recusaram 6109 estragos. O ponto de retorno tem zero alocações desse
+teste, sem fingir cobertura negativa ali.
+
+O único bloqueio dessa rodada foi o boot BT4/PPC, rc=139 em
+Res_RelocateOffsets/Dialog_Init/BootCard_Init; a comparação de telas falhou
+como consequência. A sonda convertia o invólucro BPE por --formato e não
+as telas. Receitas completas explícitas agora convertem e recomprimem
+00473, 00449 e 00477, sem acrescentar pzs4 à seleção automática do 360.
+O menu B14 tem 34 seções, com bancos 29..34 usados por MainMenu_Init e
+14/26 vazias. O cartão B14 tem dois ícones opacos menores. O ramo BE de
+McFlow_SetupRequest limita o pedido à seção BT4; o original fica no #else.
+A receita BT3 permanece com 28 seções e seus tamanhos originais de ícones.
+
+Provas locais: seis conteúdos descomprimidos conformes à conversão direta,
+21 estragos recusados e restauração aprovada, inclusive as receitas antigas;
+nove recursos comuns/folha/bancos com 39 negativos; três menus BT3 com
+saídas byte a byte idênticas; função real dos pedidos em C89 aprovada e
+retirada da correção recusada. A próxima rodada precisa conferir objetos,
+.text, estáticos e boot PPC do commit final, além dos saves BT3 afetados
+pelo fonte. Não repetir os 19 antes de julgar os deltas contra a base.
+
+C: abaixo dos 40 GiB exigidos, mesmo após reduzir saídas antigas no WSL.
+O próximo serviço deve esperar esse mínimo antes de compilar e disputar
+uma das quatro vagas de vez.sh. Continuam pendentes combate BT4/PPC,
+seleção pelo menu, imagens/HUD de equipes, diferenças nominais contra a base,
+complemento de save BT4 e dados compartilhados. Sem aceite da etapa inteira.

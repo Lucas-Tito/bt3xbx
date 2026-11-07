@@ -296,3 +296,48 @@ int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int n
     }
     return 1;
 }
+
+/* Receita explícita da sonda B14: a seleção automática de arquivos BT3 e
+   o leitor do console continuam sem reconhecer os volumes pzs4. */
+void Conv_MenuPacote(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBpe(ConvCtx *c, conv_ofs base, conv_ofs tam);
+
+static void menu_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam,
+                     const char *const *formatos, unsigned n) {
+    unsigned i;
+    char msg[256];
+    if (n) Conv_MenuPacote(c, base, tam);
+    else Conv_MenuBpe(c, base, tam);
+    if (c->erro) return;
+    if (n && be32(c->buf + base) != n) {
+        Conv_Erro(c, "menu BT4: contagem incompatível com os leitores");
+        return;
+    }
+    for (i = 0; i < (n ? n : 1); i++) {
+        conv_ofs a = n ? be32(c->buf + base + (i + 1) * 4) : 0;
+        conv_ofs b = n ? be32(c->buf + base + (i + 2) * 4) : tam;
+        if (a >= b || b > tam) {
+            Conv_Erro(c, "menu BT4: seção ausente ou fora do arquivo");
+            return;
+        }
+        if (conteudo(formatos[i], c->buf + base + a, b - a, msg, sizeof(msg)) < 0) {
+            Conv_Erro(c, "menu BT4 seção %u: %s", i + 1, msg);
+            return;
+        }
+    }
+}
+
+void Conv_MenuBootBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_inativo", "menu_cartao", "menu_logos"};
+    menu_bt4(c, base, tam, formatos, 3);
+}
+
+void Conv_MenuInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_titulo", "bt4_menu_principal"};
+    menu_bt4(c, base, tam, formatos, 2);
+}
+
+void Conv_MenuCartaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_menu_mcflow"};
+    menu_bt4(c, base, tam, formatos, 0);
+}

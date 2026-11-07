@@ -461,6 +461,22 @@ void Conv_MenuMcFlow(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Vazia(c, ent, 3);
 }
 
+/* No port os ícones PS2 são bytes opacos. B14 substitui os dois arquivos;
+   os tamanhos BT3 de McFlow_SetupRequest não descrevem estes recursos. */
+void Conv_MenuMcFlowBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const conv_ofs tamanhos[2] = {0x6640, 0x66B0};
+    conv_u32 ent[6], i;
+    if (!Conv_Secoes(c, base, tam, ent, 3, "recursos do cartão BT4")) return;
+    for (i = 1; i <= 2 && !c->erro; i++) {
+        if (ent[i + 1] - ent[i] != tamanhos[i - 1]) {
+            Conv_Erro(c, "ícone BT4 %lu: tamanho diferente do B14 Rev2", (unsigned long)i);
+            return;
+        }
+        Conv_Bytes(c, base + ent[i], tamanhos[i - 1]);
+    }
+    Conv_Vazia(c, ent, 3);
+}
+
 /* §5.4: título (Title_Init, seção 1 de 00449): 1..3, 5..10 e 14 relocadas por Title_Init, 4 sem leitor (TexFile pela
    forma), 11 o filme, 12 o diálogo */
 void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -482,12 +498,18 @@ void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* menus-pecas.md 6: menu principal (MainMenu_Init, src/menu/menu_a.c:45, seção 2 de 00449): 1..19 e 23..26 TexFile
    relocadas por MainMenu_Init (MM_RES; a 23 são os ícones da janela de ícone), 20 o filme, 21 a janela de mensagem,
    22 a de ícone, 27 as legendas com a boca, 28 os textos da janela de mensagem */
-void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[30], i;
-    if (!Conv_Secoes(c, base, tam, ent, 28, "menu principal")) {
+static void menu_principal(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
+    conv_u32 ent[36], i, n = bt4 ? 34 : 28;
+    if (!Conv_Secoes(c, base, tam, ent, n, "menu principal")) {
         return;
     }
-    for (i = 1; i <= 28 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
+        /* MainMenu_Init usa os bancos 29/31/33 e 30/32/34 no B14.
+           As antigas imagens 14 e 26 ficam vazias nesse perfil. */
+        if (bt4 && (i == 14 || i == 26)) {
+            Conv_Vazia(c, ent, i);
+            continue;
+        }
         switch (i) {
         case 20: Conv_Flash(c, ENT(20)); break;
         case 21: Conv_JanelaMsg(c, ENT(21)); break;
@@ -498,6 +520,14 @@ void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu do menu principal", (unsigned long)i);
     }
+}
+
+void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_principal(c, base, tam, 0);
+}
+
+void Conv_MenuPrincipalBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_principal(c, base, tam, 1);
 }
 
 /* ================================================================== as telas do resto do caminho essencial (F4, 5b)

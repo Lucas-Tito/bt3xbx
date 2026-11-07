@@ -3701,3 +3701,43 @@ seções. O tamanho lógico vem de 8 + packSize; o limite de rawSize, o setor
 final e a cauda zero são exigidos antes do conversor. A mesma separação
 serve ao menu_bpe. A prova ampliada passou nove recursos e 39 negativos,
 incluindo tamanho comprimido errado, sem interpretar rawSize como contagem.
+
+### Cabeçalho BPE convertido não prova conteúdo de menu convertido (F9, etapa 2)
+
+A conferência 0d6a650c passou oficialmente Referência e f5_duelo com memória,
+som e 22 imagens idênticas, incluindo o retorno. O boot BT4/PPC caiu em
+Res_RelocateOffsets, chamado por Dialog_Init/BootCard_Init. A sonda usava
+conv_tool --formato menu_pacote: isso passa somente por Conv_Formato, sem
+Conv_MenusISO, e troca a tabela e os cabeçalhos BPE sem trocar as telas.
+Port_ConvertMenuPack apenas confirma a guarda desde a ISO v4; não converte
+mais o conteúdo depois do Sprite_Unpack. Cobertura de 100% do invólucro não
+aprova os números do conteúdo comprimido.
+
+A sonda usa agora receitas completas explícitas para 00473, 00449 e 00477,
+com conversão tipada, cobertura total, recompressão que cabe na entrada e
+prova de descompressão. Os nomes pzs4 continuam fora da seleção automática.
+00473 usa menu_inativo, menu_cartao e menu_logos; 00449 usa menu_titulo e
+bt4_menu_principal; 00477 usa bt4_menu_mcflow. A receita BT3 não basta para
+00449: MainMenu_Init usa três pares de bancos, seções 29..34, e deixa 14/26
+vazias. O formato BT4 exige 34 seções; o BT3 continua exigindo 28.
+
+Os ícones PS2 do B14 são bytes opacos em duas seções de 0x6640 e 0x66b0,
+com a terceira vazia. McFlow_SetupRequest ainda pedia 0x9c9a/0xbe8a, tamanhos
+BT3: a escrita do ícone de replay ultrapassaria o pacote descomprimido.
+No ramo PORT_BIG_ENDIAN, o pedido BT4 passa a usar os limites da própria
+seção validada. O #else conserva o código original; BT3 mantém os tamanhos
+anteriores. O PC original do fork ainda precisa dessa correção de limites.
+
+O teste de menus compara os seis conteúdos descomprimidos com a conversão
+tipada direta, recusa as três receitas antigas e estragos no BPE, contagem,
+seis bancos de imagens, tamanhos de ícones, formato e caminho. As cópias
+restauradas voltam a passar. O teste de pedidos compila a função real em C89,
+confere save/replay e BT3, e recusa a retirada da correção BE. Três arquivos
+de menu BT3 mantiveram bytes convertidos idênticos aos da ferramenta anterior.
+A execução do boot PPC com as builds finais ainda exige nova rodada.
+
+Apagar ou comprimir saídas no ext4 não garante espaço livre imediato em C:.
+Nesta retomada, partes comprovadas por SHA256 como cópias do rastreio foram
+removidas e os demais rastreios antigos comprimidos sem perda, mas df /mnt/c
+continuou abaixo de 40 GiB. Uma nova rodada grande deve esperar o mínimo
+real de C:, em serviço e com marcador, sem modificar o VHD ou outras tarefas.
