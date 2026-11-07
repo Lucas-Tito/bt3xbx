@@ -356,7 +356,9 @@ NAO_RASTREAR static void neutro(uint32_t dst, size_t n) {
    A escrita ainda não aconteceu quando o callback roda; a conferência do valor fica para o callback
    seguinte (pendente). Valor diferente: era uma conta, e a leitura é uso de verdade. */
 #define ANEL 32
-static struct { uint32_t addr, size, pc; int vivo, sus; Visao v; } sAnel[ANEL];
+/* A origem do uso pertence ao instante da leitura. O anel pode sobreviver à reutilização da pilha por
+   memcpy/memset: consultar origem(addr) só ao retirar a entrada atribuiria a leitura antiga ao dado novo. */
+static struct { uint32_t addr, size, pc; uint64_t origem; int vivo, sus; Visao v; } sAnel[ANEL];
 static int sAnelPos;
 static struct { uint32_t dst, size, pc; int vivo; } sPend;
 
@@ -381,8 +383,7 @@ static void anotar_pc(Uso *u, uint32_t pc) {
     anotar_em(u->pcs, pc);
 }
 
-static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc) {
-    uint64_t o = origem(addr);
+static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc, uint64_t o) {
     Uso *u;
     if (o == 0) {
         return;
@@ -479,7 +480,7 @@ NAO_RASTREAR static void ler(uint32_t addr, uint32_t size, uint32_t pc) {
     /* a leitura mais velha do anel que não virou cópia é uso de verdade */
     i = sAnelPos;
     if (sAnel[i].vivo) {
-        anotar_uso(sAnel[i].addr, sAnel[i].size, sAnel[i].pc);
+        anotar_uso(sAnel[i].addr, sAnel[i].size, sAnel[i].pc, sAnel[i].origem);
         if (sAnel[i].sus) {
             anotar_visao(&sAnel[i].v);
         }
@@ -487,6 +488,7 @@ NAO_RASTREAR static void ler(uint32_t addr, uint32_t size, uint32_t pc) {
     sAnel[i].addr = addr;
     sAnel[i].size = size;
     sAnel[i].pc = pc;
+    sAnel[i].origem = origem(addr);
     sAnel[i].vivo = 1;
     sAnel[i].sus = sus;
     sAnel[i].v = v;
@@ -501,16 +503,19 @@ NAO_RASTREAR static void gravar(uint32_t addr, uint32_t size, uint32_t pc) {
     if (!sAtivo && !sVisoes) {
         return;
     }
-    /* no mesmo lugar: o jogo reescrevendo o campo (deslocamento do arquivo virando ponteiro) */
+    /* No mesmo lugar e com a mesma origem: reescrita do campo (deslocamento virando ponteiro).
+       Se a pilha recebeu outro dado, a leitura antiga continua sendo uso, mas não prova reescrita. */
     for (k = 0; k < ANEL; k++) {
         if (sAnel[k].vivo && sAnel[k].addr == addr) {
-            anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc);
+            anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc, sAnel[k].origem);
             if (sAnel[k].sus) {
                 anotar_visao(&sAnel[k].v);
             }
             sAnel[k].vivo = 0;
-            anotar_escrita(addr, size, pc);
-            return;
+            if (sAnel[k].origem == origem(addr)) {
+                anotar_escrita(addr, size, pc);
+                return;
+            }
         }
     }
     /* candidata a cópia: decide no próximo callback, quando o valor gravado já está na memória (resolver) */
@@ -588,11 +593,32 @@ NAO_RASTREAR void *__asan_memmove(void *d, const void *s, size_t n) { return __w
 NAO_RASTREAR void *__asan_memset(void *d, int c, size_t n) { return __wrap_memset(d, c, n); }
 
 extern size_t __real_Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes);
+/* Sonda da pesquisa 05, desligada sem BT3_CARGAS. Conta cada carga, inclusive
+   repetições, sem converter ou alterar os dados. Não mede desempenho da x86. */
+NAO_RASTREAR static void carga(const char *tipo, const char *nome, long ofs, size_t n) {
+    static FILE *fp;
+    static int iniciou;
+    extern unsigned int gPortVBlanks;
+    if (!iniciou) {
+        const char *p = getenv("BT3_CARGAS");
+        iniciou = 1;
+        if (p != NULL) {
+            fp = fopen(p, "w");
+            if (fp == NULL) { perror(p); exit(1); }
+            setvbuf(fp, NULL, _IOLBF, 0);
+        }
+    }
+    if (fp != NULL) {
+        fprintf(fp, "%s\t%u\t%s\t%ld\t%lu\n", tipo, gPortVBlanks, nome, ofs, (unsigned long)n);
+    }
+}
+
 NAO_RASTREAR size_t __wrap_Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes) {
     size_t got, i;
     uint64_t f;
     resolver();
     got = __real_Port_FileReadAt(rel, offset, buf, bytes);
+    carga("arquivo", rel, offset, got);
     neutro((uint32_t)(uintptr_t)buf, got);
     if (sAtivo && got > 0) {
         f = (uint64_t)arquivo(rel) << 40;
@@ -620,6 +646,7 @@ NAO_RASTREAR void *__wrap_Bpe_Decode(void *src, void *dst, int32_t *rawSize) {
         uint64_t f;
         int32_t i;
         snprintf(nome, sizeof(nome), "%s@0x%llX#bpe", sNome[o >> 40], (unsigned long long)(o & 0xFFFFFFFFFFull));
+        carga("bpe", nome, 0, (size_t)*rawSize);
         f = (uint64_t)arquivo(nome) << 40;
         for (i = 0; i < *rawSize; i++) {
             marcar((uint32_t)(uintptr_t)out + (uint32_t)i, f | (uint64_t)i);
@@ -635,16 +662,18 @@ NAO_RASTREAR static void despejar(void) {
     FILE *fp;
     uint32_t i;
     int k;
-    if (caminho == NULL || sTab == NULL) {
+    if (caminho == NULL) {
         return;
     }
     resolver();
     sAtivo = 0;
     for (k = 0; k < ANEL; k++) {
         if (sAnel[k].vivo) {
-            anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc);
+            anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc, sAnel[k].origem);
         }
     }
+    /* Uma sonda curta pode terminar antes de o anel produzir o primeiro uso. */
+    if (sTab == NULL) return;
     fp = fopen(caminho, "w");
     if (fp == NULL) {
         return;
