@@ -3834,3 +3834,31 @@ num programa mínimo antes de gastar um ciclo do jogo: três casos nativos
 passaram e 17 negativos foram recusados, inclusive corte ausente, pilha
 ausente, estado do gerador adulterado, intervenção errada e programa que
 termina antes da janela. A interpretação das pilhas continua sendo manual.
+
+
+### Tipos do esqueleto e corte depois da captura (F9, etapa 2)
+
+O diagnóstico 29863477 coletou o gerador, mas as duas cargas pararam no
+primeiro desenho: gLoadScreen também é símbolo sem tipo no GDB. Usar
+((union LoadScreen *)&gLoadScreen)->campo, com a união real do DWARF.
+O mesmo vale para gEftGndDustList, lido por endereço como ponteiro para
+BtlTaskList. O teste mínimo precisa reproduzir os símbolos sem DWARF;
+um global C com tipo completo escondia a falha. O ensaio usa os headers
+reais e renomeia só os símbolos ELF do leitor, preservando os tipos no
+DWARF. A versão anterior foi vista falhando nesse ensaio antes da correção.
+
+A captura de carga +60 em Sim Dragon é relativa ao quadro do jogo, não a
+60 vblanks: quadro 11267, vblank 11335 nas coletas oficiais. O corte 11282
+não a alcançaria mesmo sem o erro de tipo. A nova janela termina em 11340,
+sem mover ou normalizar o momento da imagem. Conferir o corte contra o
+momento real de imagem antes de gastar outra rodada.
+
+Na janela 7250..7262 de História nova, base/fork fizeram 499/508 sorteios.
+A primeira pilha diferente é a de índice 232 em vblank 7255: o fork ainda
+inicializa EftGndDustImpact, enquanto a base já atualiza HudGauge. São
+13 sorteios de poeira na base e 26 no fork nesse vblank. A lista de tarefas
+passou de 16 para 2 * EFT_FIGHTER_CAPACITY + 12 = 32 vagas; BtlTask_AddAfter
+não chama o inicializador quando a lista está cheia. É hipótese de causa,
+a confirmar contando a lista livre antes de cada sorteio, sem mudar a luta
+ou aceitar o delta por ser visual. O coletor oferece BT4_DIAG_POEIRA=1,
+com limite de 128 nós e recusa de ciclos; isso continua sendo diagnóstico.

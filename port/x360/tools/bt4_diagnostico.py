@@ -3,6 +3,7 @@
 
 O GDB carrega este arquivo por source, com BT4_DIAG_TIPO=rnd|carga,
 BT4_DIAG_INICIO, BT4_DIAG_FIM e BT4_DIAG_ESPELHA=0|1 no ambiente.
+BT4_DIAG_POEIRA=1 registra também as vagas livres da lista de poeira.
 A intervenção opcional copia somente gamePressed das portas 0 e 1 de
 gNativePad para gPad antes de Load_ReadInput. Serve para testar a hipótese
 da referência antiga na carga; nunca constitui uma build corrigida.
@@ -53,8 +54,16 @@ def confere(tipo, espelha, texto, rc):
                 raise ValueError('amostra inválida do gerador')
             if not e['pilha'].startswith('#0') or 'Port_Rand' not in e['pilha'] or '#1' not in e['pilha']:
                 raise ValueError('pilha do gerador ausente')
+            if ini.get('poeira', 0) and (type(e.get('poeira_vagas')) is not int or
+                                        not 0 <= e['poeira_vagas'] <= 128):
+                raise ValueError('vagas da poeira ausentes ou inválidas')
         elif tipo != 'carga':
             raise ValueError('evento de outro caso')
+        elif evento == 'desenho':
+            estado = e.get('estado', {})
+            if set(estado) != {'type', 'frame', 'timer', 'presses', 'count', 'flags'} or any(
+                    type(v) is not int for v in estado.values()):
+                raise ValueError('estado da carga ausente ou inválido')
         elif evento == 'leitura':
             if len(e['antigo']) != 2 or len(e['nativo']) != 2 or len(e['lido']) != 2:
                 raise ValueError('portas incompletas')
@@ -72,8 +81,10 @@ def confere(tipo, espelha, texto, rc):
 def coleta(gdb):
     tipo = os.environ['BT4_DIAG_TIPO']
     espelha = int(os.environ.get('BT4_DIAG_ESPELHA', '0'))
+    poeira = int(os.environ.get('BT4_DIAG_POEIRA', '0'))
     inicio, fim = (int(os.environ[k]) for k in ('BT4_DIAG_INICIO', 'BT4_DIAG_FIM'))
-    if tipo not in ('rnd', 'carga') or espelha not in (0, 1) or not 0 <= inicio < fim or (tipo == 'rnd' and espelha):
+    if (tipo not in ('rnd', 'carga') or espelha not in (0, 1) or not 0 <= inicio < fim or
+            (tipo == 'rnd' and espelha) or poeira not in (0, 1) or (tipo != 'rnd' and poeira)):
         raise ValueError('configuração inválida')
     contagens = {'rnd': 0, 'leitura': 0, 'desenho': 0}
     terminou = False
@@ -87,8 +98,21 @@ def coleta(gdb):
     class Sorteio(gdb.Breakpoint):
         def stop(self):
             antes = numero('gPortRandNext')
+            campos = {}
+            if poeira:
+                lista = gdb.parse_and_eval('*(struct BtlTaskList **)&gEftGndDustList')
+                if not int(lista):
+                    raise ValueError('lista da poeira ausente')
+                livre = lista['free']
+                vistos = set()
+                while int(livre):
+                    if int(livre) in vistos or len(vistos) >= 128:
+                        raise ValueError('lista livre da poeira cíclica ou fora do limite')
+                    vistos.add(int(livre))
+                    livre = livre['nextFree']
+                campos['poeira_vagas'] = len(vistos)
             registra('rnd', antes=antes, depois=(antes*6364136223846793005+1) & ((1 << 64)-1),
-                     pilha=gdb.execute('bt 10', to_string=True))
+                     pilha=gdb.execute('bt 10', to_string=True), **campos)
             contagens['rnd'] += 1
             return False
 
@@ -106,7 +130,7 @@ def coleta(gdb):
 
     class Desenho(gdb.Breakpoint):
         def stop(self):
-            registra('desenho', estado={k: numero('gLoadScreen.'+k) for k in
+            registra('desenho', estado={k: numero('((union LoadScreen *)&gLoadScreen)->'+k) for k in
                                       ('type', 'frame', 'timer', 'presses', 'count', 'flags')})
             contagens['desenho'] += 1
             return False
@@ -128,7 +152,7 @@ def coleta(gdb):
                     campos = {'pad_antigo': numero('&gPad'), 'pad_nativo': numero('&gNativePad[0]')}
                     if campos['pad_antigo'] == campos['pad_nativo']:
                         raise ValueError('os dois símbolos já apontam ao mesmo controle')
-                registra('inicio', tipo=tipo, espelha=espelha, de=inicio, ate=fim, **campos)
+                registra('inicio', tipo=tipo, espelha=espelha, poeira=poeira, de=inicio, ate=fim, **campos)
                 self.aberta = True
                 for ponto in amostras:
                     ponto.enabled = True

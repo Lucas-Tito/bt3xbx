@@ -430,3 +430,27 @@ no GDB passaram; 17 negativos, incluindo fim prematuro real, foram recusados
 e restaurados. A próxima rodada coleta a base e o fork no sorteio e o fork
 com e sem a intervenção na carga. Depois será necessário julgar a causa,
 corrigir sob a guarda do port e executar os critérios afetados.
+
+
+## Diagnóstico 29863477 julgado e coleta corrigida
+
+resultado.rc=1: os dois processos do gerador chegaram ao corte e passaram
+na integridade; os dois de Sim Dragon falharam no primeiro desenho por
+gLoadScreen sem tipo no GDB. Não houve imagens; rc=1 da comparação não
+significa pixels distintos. Corrigido o cast para union LoadScreen do
+DWARF. O teste agora reproduz os símbolos sem tipo do esqueleto com os
+headers reais e foi visto falhando antes da correção. Quatro processos
+mínimos passaram, com 22 negativos recusados e restaurações conformes.
+
+O corte de Sim Dragon também precisa ir de 11282 para 11340: a imagem
+carga +60 acontece em vblank 11335, quadro 11267. Não alterar o comparador
+nem os momentos exigidos. Ainda falta confirmar a hipótese de gPad antigo.
+
+História nova fez 499/508 sorteios na base/fork entre 7250 e 7262. A primeira
+pilha distinta, índice 232 em vblank 7255, é EftGndDustImpact_Init no fork
+contra HudGauge_UpdateAura na base. Nesse vblank a poeira usa 13/26 sorteios.
+A lista cresceu de 16 para 32 tarefas, provável motivo para mais um efeito
+inicializado. A nova coleta registra as vagas livres antes dos sorteios
+para confirmar, sem atribuir a causa ao HUD pela ordem numérica do estado.
+Nenhum fonte compilado ou referência oficial foi alterado; permanecem as
+provas e pendências registradas acima. A próxima execução é diagnóstica.
