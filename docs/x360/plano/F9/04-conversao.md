@@ -192,3 +192,42 @@ Os diagnósticos ficam fora do git em
 `port/build/bt4-etapas34/costura-investigacao/` e
 `costura-piloto-pc/`. O censo é `censo-costura/`. Nenhuma imagem parcial
 publicada. Banco completo, imagem, ambientes e parte B seguem pendentes.
+
+
+## Roteiros e bocas de evento B14, continuação de 08/11/2026
+
+As receitas explícitas agora cobrem os 67 roteiros GSCF e as 134 bocas de
+evento presentes. Os outros recursos dessas faixas continuam classificados
+como vazio ou ADX pelo censo. O interpretador Gsc_* B14 é igual ao BT3
+em 0x257870..0x258D20 (5.296 bytes). Inteiro e float partilham largura
+u32; valores sem operando ficam preservados. Cadeias continuam exclusivas,
+limitadas pelo NUL e sem outra referência dentro delas.
+
+O GSDT de 00525 tem quatro palavras além do tamanho declarado, ainda dentro
+do GSCF; ambos os EOFC físicos são exigidos. 00537/00543/00561/00568 têm
+setores nulos adicionais depois do GSCF. O leitor não usa essas caudas.
+As tabelas curtas de boca (41, 94 e 200 entradas) usam o mesmo leitor de
+índice; LIPS/count limita o trecho vivo, como nas vozes dos personagens.
+Não se alteraram as receitas nem as faixas automáticas da USA.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Roteiros | 67 recursos; bytes/marcas por região e bits idênticos; 40 recusas USA mantidas |
+| Bocas | 134 recursos, incluindo nove variantes antes recusadas; 67 textos continuam conformes |
+| Negativos dos roteiros | nove entradas inválidas e 72.402 provas adulteradas recusadas; restauração |
+| Negativos das nove bocas | 63 recusas e 12.386 provas adulteradas; restauração |
+| USA | 150 recursos com bytes e marcas exatos à biblioteca de 182d7e7b; sem executar o jogo |
+
+Testes: teste_roteiro_b14.py, teste_falas_b14.py e teste_bocas_b14.py.
+Saídas e MIPS fora do git em port/build/bt4-etapas34/falas-investigacao,
+roteiros-novos-pc-ppc e falas-novas-pc-ppc. Esta conferência de receita
+não prova índices dos roteiros nas tabelas curtas, combate, imagem final
+nem o banco completo. Builds finais e .text ficam para o fechamento,
+conforme a nota de ritmo da tarefa. As partes A e B continuam abertas.
+
+As ferramentas C89 PC/PPC conferiram os 67 roteiros e recusaram as nove
+entradas estragadas, com restauração. Nas falas, quinze amostras incluem
+todas as nove bocas antes recusadas; os 54 estragos de boca foram recusados
+também diretamente pelas duas ferramentas e restaurados. O censo completo
+cai de 472 para **423 pendências**: 293 sem receita, 53 modelos, 27 efeitos,
+40 cenários e dez metadados. Sem imagem parcial publicada.

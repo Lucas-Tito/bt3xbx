@@ -72,11 +72,11 @@ def receita(volume, indice, fim_modelos):
         if 3355 <= indice < 3399:
             return 'bt4_personagem'
         # Falas da luta (BtlScriptCmd_LoadText e LoadFile8, SLUS 0x25AA38..): os textos usam só 0x26F (0x231 e
-        # 0x263 no BT3) e as bocas 0x2DE e 0x34E (0x295 e 0x2C7), até 0x3BD; as receitas são as da USA.
+        # 0x263 no BT3) e as bocas 0x2DE e 0x34E (0x295 e 0x2C7), até 0x3BD; a boca B14 admite tabelas curtas.
         if 622 <= indice < 733:
             return 'textos_luta'
         if 733 <= indice < 957:
-            return 'labio_luta'
+            return 'bt4_labio_luta'
         # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
         if 1720 <= indice < 1819:
             return 'bt4_menu_fundo'
@@ -139,7 +139,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

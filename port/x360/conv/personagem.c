@@ -1235,7 +1235,7 @@ void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* BObjFace_SetMouth lê count em +8 e apenas count pares u16 em +0x10.
    O B14 conserva chaves antigas fora dessa faixa, inclusive entre falas;
    elas não pertencem à trilha viva. A receita USA continua exigindo zeros. */
-static void labio_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+void Conv_LabioBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 n;
     if (b - a < 16 || Conv_Ler32(c, a) != 0x5350494Cu) {
         Conv_Erro(c, "lábio B14: cabeçalho LIPS ausente ou incompleto");
@@ -1276,7 +1276,7 @@ void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     for (i = 1; i <= 100 && !c->erro; i++) {
         fim = i < 100 ? ent[i + 1] :
               ent[101] >= ent[100] && ent[101] <= tam ? ent[101] : tam;
-        if (ent[i] != fim) labio_bt4(c, base + ent[i], base + fim);
+        if (ent[i] != fim) Conv_LabioBT4(c, base + ent[i], base + fim);
     }
     if (!c->erro && fim < tam) Conv_Bytes(c, base + fim, tam - fim);
 }

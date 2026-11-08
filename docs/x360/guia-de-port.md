@@ -4116,3 +4116,38 @@ variantes e veem a falha, restauram o positivo e também exigem a recusa
 da rodada completa quando só há três builds. Isso permite rejulgar os
 dumps existentes com builds novas sem recompilar cinco variantes que
 o roteiro não usa, mantendo os carimbos originais dos logs.
+
+
+### GSCF e bocas curtas do B14 (F9, etapa 4)
+
+O pool GSDT do B14 deduplica constantes usadas como inteiro e float.
+Gsc_GetInt (SLUS 0x2585C8) e Gsc_GetFloat (0x2585F0) fazem a mesma
+leitura de quatro bytes; GscTask_PeekOperand (0x258A60..0x258A94) só usa
+word >> 8 e o nibble de operando. O interpretador inteiro
+0x257870..0x258D20 é igual byte a byte ao BT3. A receita B14 aceita
+compartilhamento entre os dois tipos numéricos, conserva o conflito com
+cadeias e preserva somente os valores que nenhum operando referencia.
+A receita USA mantém as recusas anteriores.
+
+00525 guarda quatro palavras além do dataSize declarado do GSDT.
+Gsc_LoadFile, 0x257E24..0x257E60, chega ao GSDT pelos tamanhos dos blocos
+anteriores e não usa aquele tamanho para indexar os valores. A receita
+B14 exige os dois EOFC finais no limite do GSCF e admite só essa diferença
+de 0x10. O cabeçalho declarado não é corrigido. Quatro outros arquivos
+conservam mais de um setor nulo depois do GSCF: a receita recebe os setores
+inteiros e exige zero depois do fim, sem exigir o último setor.
+
+As bocas de evento 00751/00863 têm 41 entradas, 00764 tem 94 e
+00798/00910 têm 200. BtlScript_GetFile8Entry usa apenas file[n+1],
+como no BT3. A receita própria admite até 300 entradas e reutiliza os
+limites LIPS/count da voz B14. As outras quatro variantes antes recusadas
+têm chaves antigas depois de count, que o rosto não lê. Não ampliar a
+receita USA nem trocar os bytes dessas chaves antigas como números.
+A receita não prova que todo roteiro usa índices dentro da tabela curta;
+essa prova continua sendo do combate e da História pela imagem final.
+
+Os testes conferem as regiões numéricas e preservadas por bytes e bits,
+veem falhar cópias com byte/marca trocados e entradas com limites, etiquetas,
+índices, tipos, alinhamento e count inválidos. Conservar as saídas das
+ferramentas PC/PPC e testar os estragos também na ferramenta PPC, onde
+unsigned long tem 32 bits: conferir limites por subtração antes de somar.

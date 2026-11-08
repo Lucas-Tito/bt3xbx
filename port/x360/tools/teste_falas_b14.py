@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confere os textos (pzs4us1 622..732) e as bocas (733..956) das falas da luta B14 pelas receitas da USA.
+"""Confere os textos e as bocas da luta B14; tabelas curtas e caudas de chaves têm receita própria.
 
 Uso: teste_falas_b14.py DADOS [--ppc PASTA]
 """
@@ -12,7 +12,7 @@ import tempfile
 from bt4_censo_formatos import Conversor, construir, receita
 from bt4_sonda_formatos import sem_cauda
 
-FAIXAS = ((range(622, 733), 'textos_luta'), (range(733, 957), 'labio_luta'))
+FAIXAS = ((range(622, 733), 'textos_luta'), (range(733, 957), 'bt4_labio_luta'))
 
 
 def main():
@@ -38,21 +38,21 @@ def main():
                     positivos[rel] = (formato, conv.converter(bruto, formato, rel)[0])
                 except ValueError as e:
                     recusados[rel] = str(e)
-        for fora, formato in ((621, 'textos_luta'), (733, 'textos_luta'), (732, 'labio_luta'), (957, 'labio_luta')):
+        for fora, formato in ((621, 'textos_luta'), (733, 'textos_luta'), (732, 'bt4_labio_luta'), (957, 'bt4_labio_luta')):
             assert receita(1, fora, 0) != formato, fora
         for rel, motivo in sorted(recusados.items()):
             print('RECUSADO pela receita USA', rel, ':', motivo, flush=True)
         textos = sum(f == 'textos_luta' for f, _ in positivos.values())
         print(f'CONFORME {textos} textos e {len(positivos) - textos} bocas; {len(recusados)} recusados; {outros} vazios ou ADX',
               flush=True)
-        assert (textos, len(positivos) - textos, len(recusados)) == (67, 125, 9)
+        assert (textos, len(positivos) - textos, len(recusados)) == (67, 134, 0)
         recusas = 0
-        for formato in ('textos_luta', 'labio_luta'):
+        for formato in ('textos_luta', 'bt4_labio_luta'):
             rel = next(r for r, (f, _) in sorted(positivos.items()) if f == formato)
             bom = (a.dados/rel).read_bytes()
             estragos = []
             r = bytearray(bom); r[-1] = 1; estragos.append(('cauda de setor', r))
-            r = bytearray(bom); struct.pack_into('<I', r, 0, 299); estragos.append(('contagem 299', r))
+            r = bytearray(bom); struct.pack_into('<I', r, 0, 301); estragos.append(('contagem excessiva', r))
             r = bytearray(bom); struct.pack_into('<I', r, 8, 0xFFFFFF); estragos.append(('segunda entrada fora', r))
             for nome, ruim in estragos:
                 try:
@@ -63,7 +63,7 @@ def main():
                 else:
                     raise AssertionError('aceitou ' + formato + ' ' + nome)
                 assert conv.converter(bom, formato, rel)[0] == positivos[rel][1]
-            outro = 'labio_luta' if formato == 'textos_luta' else 'textos_luta'
+            outro = 'bt4_labio_luta' if formato == 'textos_luta' else 'textos_luta'
             try:
                 conv.converter(bom, outro, rel)
             except ValueError as e:
@@ -77,7 +77,7 @@ def main():
             fontes = [str(f) for f in sorted((raiz/'port/x360/conv').glob('*.c')) if f.stem != 'conv_jogo']
             for v, cc in (('pc', ['gcc']), ('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char'])):
                 subprocess.run(cc + ['-std=c89', '-O2', '-Wall', '-o', str(saida/('conv_'+v))] + fontes, check=True)
-            for rel in sorted(positivos)[::40]:
+            for rel in sorted(set(sorted(positivos)[::40]) | {f'pzs4us1/{i:05}.bin' for i in (751, 764, 798, 849, 863, 869, 878, 879, 910)}):
                 formato, esperado = positivos[rel]
                 corpo, cauda = sem_cauda((a.dados/rel).read_bytes(), formato)
                 e = saida/'entrada'/rel
