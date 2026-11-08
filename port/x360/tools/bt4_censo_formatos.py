@@ -61,6 +61,10 @@ def receita(volume, indice, fim_modelos):
         rel = f'pzs4us1/{indice:05d}.bin'
         if rel in MENUS:
             return MENUS[rel][2]
+        # Roteiros de evento (GSCF): a base 0x1FF é a mesma do BT3 em todos os leitores; os textos que
+        # vinham depois mudaram para 0x26F (SLUS 0x25AA78), então a faixa vai até 621.
+        if 510 <= indice < 622:
+            return 'bt4_roteiro_luta'
         # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
         if 1720 <= indice < 1819:
             return 'bt4_menu_fundo'

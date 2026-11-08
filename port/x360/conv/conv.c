@@ -294,6 +294,7 @@ static const Formato sFormatos[] = {
     {"cenario", Conv_Cenario},                 /* cenario.md: pacote de 25 entradas do cenário da luta */
     /* historia-luta.md: os arquivos da luta de um episódio da História (F4, etapa 9a) */
     {"roteiro_luta", Conv_RoteiroLuta},        /* 2: o roteiro de evento (GSCF, Gsc_LoadFile) */
+    {"bt4_roteiro_luta", Conv_RoteiroLuta},    /* B14 1F..: o mesmo GSCF; a cauda do setor sai antes (sem_cauda) */
     {"textos_luta", Conv_TextosLuta},          /* 3: os textos das falas (BtlScript_GetText) */
     {"labio_luta", Conv_LabioLuta},            /* 4: as faixas de boca das falas (BtlScript_GetFile8Entry) */
     {"menu_pacote", Conv_MenuPacote},          /* menus.md 2: arquivo de menu (tabela de seções em BPE) */

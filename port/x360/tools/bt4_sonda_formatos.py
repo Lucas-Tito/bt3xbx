@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-FORMATOS = {'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
+FORMATOS = {'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
             'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
             'menu_bpe', 'folha_bpe'}
 
@@ -31,7 +31,12 @@ def sem_cauda(dados, formato=None):
         raise ValueError('recurso sem tamanho inteiro em setores')
     if formato in {'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe'}:
         return dados, b''
-    if formato in {'menu_bpe', 'folha_bpe'}:
+    if formato == 'bt4_roteiro_luta':
+        # GSCF: cabeçalho de 0x10, dsf bytes e o EOFC final de 0x10 (Conv_RoteiroLuta); o resto do setor é zero.
+        if dados[:4] != b'GSCF':
+            raise ValueError('roteiro B14 sem GSCF')
+        fim = 0x20 + struct.unpack_from('<I', dados, 8)[0]
+    elif formato in {'menu_bpe', 'folha_bpe'}:
         bruto, comprimido = struct.unpack_from('<II', dados)
         if not 0 < bruto <= 16*1024*1024 or not comprimido:
             raise ValueError('cabeçalho BPE inválido')
