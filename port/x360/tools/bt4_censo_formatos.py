@@ -101,6 +101,10 @@ def receita(volume, indice, fim_modelos):
             return 'bt4_som'
         if 1522 <= indice < 1621:
             return 'cenario'
+        # Variantes dos cenários: o carregador (SLUS 0x127354 e 0x127FA8) escolhe estágio + 0x656 ou + 0x5F3
+        # (0x198 e 0x171 no BT3, só os imediatos trocados); 99 posições, mesma receita.
+        if 1621 <= indice < 1720:
+            return 'cenario'
     if volume == 2:
         if 0 <= indice < 500:
             return 'rosto'
