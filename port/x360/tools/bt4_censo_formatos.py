@@ -90,6 +90,11 @@ def receita(volume, indice, fim_modelos):
         # devolve 0x1BB + um byte de tipo (no BT3, 0x1BF fixo); seis filmes, 442..447, receita da USA.
         if 442 <= indice < 448:
             return 'transicao'
+        # 479..509: 31 pacotes de três seções vazias, byte a byte iguais ao 462 (e aos 64 bytes do 462 da USA, que a
+        # receita USA trata como menu_pacote). Nenhum leitor achado no SLUS nem no DBZP (baseFile + 0x1F..0x3D não é
+        # pedido); a receita só troca a tabela, como a USA faz com os mesmos bytes.
+        if 479 <= indice < 510:
+            return 'menu_pacote'
         # Sagas da História: baseFile 0x1C1 + 0x10 + saga, cargas iguais ao BT3 (DBZP 0x338380, 0x33AED8, 0x340E08).
         if 464 <= indice < 472:
             return 'bt4_menu_saga'

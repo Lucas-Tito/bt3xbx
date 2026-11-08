@@ -18,6 +18,7 @@ IMAGENS = [(i, 'bt4_menu_imagem') for i in list(range(973, 1021)) + list(range(1
 FUNDOS = [(i, 'bt4_menu_fundo') for i in range(1720, 1819)]
 TORNEIO = [(i, 'bt4_menu_imagem') for i in range(963, 968)] + [(i, 'bt4_menu_tourbg') for i in range(968, 973)]
 IGUAIS_USA = [(331, 'bt4_som'), (332, 'bt4_som'), (462, 'menu_pacote')]
+VAZIOS = [(i, 'menu_pacote') for i in range(479, 510)]
 TRANSICOES = [(i, 'transicao') for i in range(442, 448)]
 SAGAS = [(i, 'bt4_menu_saga') for i in range(464, 472)]
 
@@ -34,7 +35,7 @@ def main():
         conv = Conversor(lib)
         positivos = {}
         adx = 0
-        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA + TRANSICOES + SAGAS:
+        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA + TRANSICOES + SAGAS + VAZIOS:
             assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
@@ -118,6 +119,9 @@ def main():
             print('RECUSOU retrato como saga :', e, flush=True)
         else:
             raise AssertionError('retrato aceito como saga')
+        # Os 31 pacotes vazios são o mesmo arquivo que o 462.
+        vazio = (a.dados/'pzs4us1/00462.bin').read_bytes()
+        assert all((a.dados/f'pzs4us1/{i:05d}.bin').read_bytes() == vazio for i in range(479, 510))
         # Os arquivos iguais aos da USA continuam iguais (só a cauda de setor a mais, nula).
         for i in (331, 332, 462, 963, 964, 965, 966, 968, 969, 970, 971):
             usa = Path('/srv/bt3/dados/gamedata/pzs3us1')/f'{i:05d}.bin'
