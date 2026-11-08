@@ -55,7 +55,7 @@ def receita(volume, indice, fim_modelos):
     if volume == 1:
         comuns = {1: 'bt4_comum1', 2: 'comum2', 3: 'comum3', 4: 'comum4',
                   5: 'hud', 6: 'hud', 329: 'bt4_som', 330: 'bt4_som',
-                  960: 'folha_bpe', 961: 'folha_bpe', 962: 'folha_bpe'}
+                  960: 'bt4_folha_bpe', 961: 'bt4_folha_bpe', 962: 'bt4_folha_bpe'}
         if indice in comuns:
             return comuns[indice]
         rel = f'pzs4us1/{indice:05d}.bin'
@@ -96,7 +96,7 @@ class Conversor:
         bruto = bytes(bruto)
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

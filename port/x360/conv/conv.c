@@ -181,6 +181,7 @@ void Conv_Zeros(ConvCtx *c, conv_ofs ini, conv_ofs fim, const char *oque) {
 
 /* os formatos (um arquivo .c cada) */
 void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_FolhaBpeBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_VazioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_BancoSomBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -265,6 +266,7 @@ static const Formato sFormatos[] = {
     {"menu_charref", Conv_MenuCharRef},         /* menus-ref.md, modo 60 */
     {"menu_shenlong", Conv_MenuShenlong},       /* modos 70 e 71 */
     {"bt4_adx", Conv_AdxBT4},
+    {"bt4_folha_bpe", Conv_FolhaBpeBT4},
     {"bt4_vazio", Conv_VazioBT4},
     {"bt4_metadados", Conv_MetadataBT4},
     {"bt4_labios", Conv_LabiosBT4},

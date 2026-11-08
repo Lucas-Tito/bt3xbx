@@ -76,3 +76,44 @@ Isso não substitui a compilação no XDK pela revisão.
    arquiteturas; cinco controles BT3 pelo leitor; save complementar BT4.
 6. Preparar os ambientes com saves inéditos e tamanhos de envio, fechar o
    relatório, empurrar a parte A e só então iniciar a parte B.
+
+## Coleta dirigida julgada em 08/11/2026
+
+Evolution Z passou oficialmente nas builds limpas 2b89c716, com os dumps
+preservados: memória conforme e 17/17 imagens iguais. O serviço seguinte
+terminou com rc=1 porque uma das 159 cargas x86r foi recusada. Três grupos
+passaram; no segundo, 39 de 40 casos passaram. Ao todo, 158 casos íntegros
+registraram leituras numéricas em 159 recursos. O piloto anterior acrescenta
+um cenário. Esses rastros orientam receitas; não provam conversão nem PPC.
+
+A carga recusada foi `estagio 38`, que caiu em `SndHd_GetVagInfo` ao tratar
+`pzs4us1/01461.bin`, um ADX, como banco. Não é falha de conversão do modelo
+01560: a sonda estava na x86 com originais. O 38 não consta na grade do
+Duelo e o seletor MIPS o recusa.
+
+| Evidência do catálogo | Resultado e limite |
+|---|---|
+| `00448`, seção BPE 2, seção interna 39 | 66 posições, 65 arenas e sorteio 35; não é união de todos os modos |
+| SLUS 0x127340..0x127384 | modelo normal `1523 + id`, dividido `1622 + id`, banco `1424 + id` |
+| SLUS 0x25F38C e DBZP 0x3BEC3C..0x3BEC58 | seletor aceita IDs abaixo de 36 ou a partir de 39; recusa 36..38 |
+| DBZP 0x3489E0..0x348A38 e 0x3BEDF8..0x3BEE18 | 35 é sorteio resolvido pela grade, não uma carga de arena |
+| Banco externo atual | pede o modelo normal mesmo no caso dividido BT4; falta provar o caminho dividido real |
+
+O denominador 99 da tarefa permanece pendente de conciliação com o catálogo
+real. Não declarar arenas extras disponíveis só porque há um arquivo na faixa.
+Os diagnósticos, ELF temporário do DBZP e tabela completa estão fora do git,
+em `~/bt4-etapas34-*` e `port/build/bt4-etapas34/catalogo-cenarios-retomada/`.
+
+Duas folhas antes recusadas pela cauda agora têm receita `bt4_folha_bpe`:
+valida a descompressão e o TexFile, preserva fluxo e cauda e troca somente
+o cabeçalho, como a receita USA. Ainda não é conteúdo pré-convertido de uma
+imagem final. O banco de voz 50398 agora passa pelo início 0x30, comprovado
+pelo leitor `Snd_LoadBank`; a receita USA continua recusando esse início.
+Os quatro recursos passaram com marcas por byte e por bit iguais e 32
+estragos recusados, sempre restaurando o positivo.
+
+O censo foi repetido nos quatro volumes: 116.678 entradas, os mesmos
+5.691.449.344 bytes e **1.642 pendentes** (1.465 sem receita, 177 recusadas).
+Saída 1 preservada em `censo-fluxos-retomada`, sem publicar imagem parcial.
+As provas das builds finais desta correção e o controle BT3 localizado
+ficam no serviço da retomada, sem antecipar seu resultado.

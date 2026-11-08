@@ -4018,6 +4018,32 @@ Nove metadados de posições indisponíveis têm parâmetros vazios, mas seu
 primeiro bloco também não passa como TexFile. Não aceitar esses blocos
 como rosto só por serem de posições indisponíveis no elenco.
 
+A cauda de setor também depende do formato. As folhas 00961 e 00962 têm
+bytes não nulos depois de `8 + packSize`, que `Load_InitScreen` não entrega
+ao BPE. Cortá-las com `sem_cauda` recusava duas entradas que a receita USA
+já preserva inteiras. A receita explícita `bt4_folha_bpe` recebe os setores
+inteiros, valida a descompressão exata e o TexFile e preserva fluxo e cauda.
+Só troca o cabeçalho, como a folha USA: não alegar conversão do conteúdo
+para uma imagem BT4 final. `teste_fluxos_b14.py` recusa fluxo incompleto,
+tamanho descomprimido errado e TexFile impossível; bytes e bits coincidem.
+
+O banco `pzs4us0/50398.bin` tem amostras em 0x30, hd em 0x81DF0 e Vagi
+válido. `Snd_LoadBank` usa os deslocamentos da tabela, sem exigir 0x20 ou
+0x40; a receita B14 agora admite também 0x30, sem ampliar a receita USA.
+Início dentro da tabela ou não reconhecido, Vagi fora do hd e maxNumber
+excessivo continuam recusados, com restauração positiva.
+
+Não confundir a faixa de 99 imagens de cenário com 99 arenas selecionadas.
+Na B14 inglesa, a seção 39 da seleção do Duelo contém 66 posições: 65 IDs
+de arena e o 35 de sorteio. A seleção rejeita 36..38 pelo desvio MIPS de
+0x25F38C para 0x3BEC3C; a confirmação resolve 35 antes da luta em
+0x3489E0..0x348A38 e 0x3BEDF8. Esses desvios estão no DBZP.BIN, carregado
+em 0x334C00, e não na seção .text do SLUS. A sonda direta do banco não
+percorre o seletor: forçar o 38 caiu em `SndHd_GetVagInfo` sobre um ADX
+usado como banco. Preservar a falha, sem a atribuir ao conversor do modelo
+e sem inventar um banco substituto. O catálogo completo ainda deve unir
+as grades dos outros modos e distinguir modelos normais e divididos.
+
 ### Globais sem DWARF ainda precisam das tabelas geradas (F9, etapa 4)
 
 As builds atuais ligam `port/data` nas duas arquiteturas e podem executar

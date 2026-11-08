@@ -1,6 +1,7 @@
 /* Fluxos opacos do B14: snd_adx.c lê o cabeçalho byte a byte em big-endian.
    Esta receita valida o conteúdo antes de preservar os bytes, sem trocá-los. */
 #include "conv.h"
+#include <stdlib.h>
 #include <string.h>
 
 static conv_u32 be32(const conv_u8 *p) {
@@ -38,4 +39,42 @@ void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 void Conv_VazioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Zeros(c, base, base + tam, "entrada vazia B14");
+}
+
+/* Load_InitScreen usa somente packSize bytes do fluxo. Duas folhas B14
+   têm cauda não nula depois dele. Validar a descompressão e o TexFile,
+   sem confundir essa cauda com parte do fluxo nem a exigir zerada.
+   Como na receita USA, aqui só o cabeçalho muda; a folha descomprimida
+   ainda depende da receita folha. Não é uma imagem BT4 pronta. */
+void Conv_FolhaBpeBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 bruto, pack;
+    conv_u8 *aberto, *bits;
+    char msg[240];
+    int rc;
+    if (tam < 8 || !Conv_Cabe(c, base, tam, "folha BPE B14")) {
+        Conv_Erro(c, "folha BPE B14: cabeçalho incompleto");
+        return;
+    }
+    bruto = Conv_Ler32(c, base);
+    pack = Conv_Ler32(c, base + 4);
+    if (bruto == 0 || bruto > CONV_JOGO_MAX || pack == 0 || pack > tam - 8) {
+        Conv_Erro(c, "folha BPE B14: tamanho fora do limite");
+        return;
+    }
+    aberto = (conv_u8 *)malloc(bruto);
+    bits = (conv_u8 *)calloc((bruto + 7) / 8, 1);
+    if (aberto == NULL || bits == NULL) {
+        Conv_Erro(c, "folha BPE B14: sem memória para validar");
+    } else if (!Conv_BpeAbrir(c->buf + base + 8, pack, aberto, bruto)) {
+        Conv_Erro(c, "folha BPE B14: fluxo inválido ou tamanho descomprimido diferente");
+    } else {
+        rc = Conv_FormatoBits("folha", "folha B14 descomprimida", aberto, bruto, bits, msg, sizeof(msg));
+        if (rc != 1) Conv_Erro(c, "folha BPE B14: %s", msg);
+    }
+    free(bits);
+    free(aberto);
+    if (!c->erro) {
+        Conv_U32s(c, base, 2);
+        Conv_Bytes(c, base + 8, tam - 8);
+    }
 }

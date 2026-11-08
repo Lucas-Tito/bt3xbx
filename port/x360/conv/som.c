@@ -12,7 +12,8 @@ static void banco_som(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 inicio) 
     conv_u32 ent[8], n, vagi, max;
     conv_ofs hd, sq;
     n = Conv_Tabela(c, base, tam, ent, 3);
-    if (c->erro || n != 3 || (ent[1] != inicio && !(inicio == 0 && (ent[1] == 0x20 || ent[1] == 0x40)))) {
+    if (c->erro || n != 3 || (ent[1] != inicio &&
+        !(inicio == 0 && (ent[1] == 0x20 || ent[1] == 0x30 || ent[1] == 0x40)))) {
         Conv_Erro(c, "banco de som: tabela de %lu entradas, amostras em 0x%lX", (unsigned long)n, (unsigned long)ent[1]);
         return;
     }
