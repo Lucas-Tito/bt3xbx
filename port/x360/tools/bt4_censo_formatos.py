@@ -175,9 +175,33 @@ class Conversor:
         return buf.raw[:len(corpo)]+cauda, marcas.raw[:len(corpo)]+bytes([1])*len(cauda)
 
 
+# Sem leitor no SLUS nem no DBZP do BT3 e do B14 (levantamento de 08/11): copiados crus, como a USA faz com o
+# arquivo 0 e com o roteiro do modo online (decisão do Lucas, 08/11). Cada um conferido pelo SHA-256, para que outro
+# conteúdo no mesmo índice volte a ser pendência.
+SEM_LEITOR = {
+    'pzs4us0/00000.bin': 'arquivo 0 do AFS, igual ao da USA',
+    'pzs4us1/00000.bin': 'arquivo 0 do AFS, igual ao da USA',
+    'pzs4us0/35251.bin': 'corpo ADX com cabeçalho zerado',
+    'pzs4us0/35358.bin': 'corpo ADX com cabeçalho zerado',
+    'pzs4us1/00478.bin': 'roteiro do modo online, sem leitor também na USA',
+}
+SEM_LEITOR_SHA256 = {
+    'pzs4us0/00000.bin': '771d3d76632fa8287aee0a54b8e27855b0300fb860325cc44374c087ba3337f4',
+    'pzs4us1/00000.bin': '771d3d76632fa8287aee0a54b8e27855b0300fb860325cc44374c087ba3337f4',
+    'pzs4us0/35251.bin': 'dd3d3fd8f1c97b9f50593e6c1b489f978b9f5a908b1e2b49e830fe6bf35bd3c2',
+    'pzs4us0/35358.bin': '573f2c76e165f0ec296fe0adb1188b0b30c177a1a3909b20181804b59bbfef93',
+    'pzs4us1/00478.bin': '7e45773ff77ce6ce711ea0b464f0037601da9a051812b1eef2b24d71b3ef780b',
+}
+
+
 def conferir_recurso(bruto, formato, rel, conversor):
     if not bruto:
         return 'vazio', 'vazio', ''
+    if rel in SEM_LEITOR:
+        esperado = SEM_LEITOR_SHA256.get(rel)
+        if hashlib.sha256(bruto).hexdigest() != esperado:
+            return '-', 'sem_receita', 'conteúdo diferente do copiado cru sem leitor'
+        return 'bt4_cru', 'cru', SEM_LEITOR[rel]
     if not any(bruto):
         formato = 'bt4_vazio'
     elif bruto[:2] == b'\x80\x00':
