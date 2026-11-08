@@ -783,3 +783,26 @@ Evidências em habilidade-vazia-pc-ppc, habilidade-vazia-controle e
 censo-habilidade-vazia sob port/build/bt4-etapas34, logs em ~/.
 Restam quatro versões dos cenários 11/46, pose 00738 e efeitos 02209.
 A imagem completa e a parte A continuam sem aceite; parte B não iniciada.
+
+## Pose com duas vistas preservadas, 08/11/2026
+
+bt4_pose_vistas separa a trilha 0 da pose 00738 na cauda nula do mesmo
+recurso. Não apaga evento nem trilha: mantém todos os valores lidos e
+4.096 bytes, alterando só a posição da cópia e seu offset. A receita
+normal continua recusando o original; o censo tenta a explícita após ela.
+
+| Prova localizada | Resultado |
+|---|---|
+| Controle separado | receita normal e partição independente exatas em bytes/marcas; mapa de bits igual |
+| Leitores reais | 21.230 amostras PC/PPC, eventos e cursores iguais; passos de meio quadro nos dois sentidos |
+| Negativos | sete casos de evento, offsets, tamanhos, volume, cauda e ausência de espaço recusados nas duas ferramentas; restaurações |
+| Verificadores | onze provas adulteradas recusadas, incluindo chave passada ao amostrador real |
+| C89 | personagem.c com pedantic-errors, Wall/Wextra/Werror e declarações após comandos proibidas |
+| Censo | 116.678 entradas e 5.691.449.344 bytes; cinco pendências, saída 1 |
+
+Evidências em pose-vistas-pc-ppc e censo-pose-vistas sob
+port/build/bt4-etapas34; logs ~/bt4-etapas34-pose-vistas-final.log e
+~/bt4-etapas34-censo-pose-vistas.log. Não é prova de menu, banco completo
+ou imagem. Restam os quatro cenários 11/46 e o efeito 02209. A auditoria
+das animações ainda recusa o volume sobre evento de 01896, entrada 261,
+após o filtro atual; é pendência adicional ao censo dos arquivos externos.

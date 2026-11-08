@@ -4591,3 +4591,29 @@ independente separa os pacotes e projeta bytes e marcas de volta.
 O seletor contextual também recusa tipos fora de -1 e 0..9, os valores
 da tabela MIPS, antes de concluir que uma câmera não tem consumidor.
 Testar só a máscara 2/9 deixaria um tipo desconhecido passar por inativo.
+
+### Separar a trilha de uma pose preserva suas duas leituras
+
+00738 não tem volume vivo: sua abertura nunca é fechada. O conflito real
+é a trilha 0, de 148 a 222, sobre o evento de 148 a 164. SampleRot lê
+sete quaternions e sete quadros; UpdateEvents lê o evento com outra
+largura. Os dados são válidos nas duas vistas. A receita explícita
+bt4_pose_vistas duplica a trilha em 0xA94, depois da última trilha viva,
+e ajusta somente seus offsets. O arquivo conserva 4.096 bytes, todos os
+campos do evento e todos os valores das 56 trilhas. Não é o filtro nativo
+que zera a trilha sobre o cabeçalho; esse filtro continua como estava.
+
+Antes da cópia, conferir a cauda inteira nula, espaço, eventos, volumes
+e todas as outras trilhas. A cópia privada passa pela receita normal
+antes de publicar a normalização. O controle independente compara todos
+os bytes/marcas e os bits. A prova compila os corpos atuais de SampleRot,
+SamplePosRot, Quat_Unpack/Slerp e Mathf_Acos sem alterar suas operações.
+Na PC, o original e a pose separada produzem as mesmas 21.230 amostras;
+na PPC, a separada BE dá os mesmos eventos, cursores e componentes com
+tolerância de 2e-6 para libm, em ambos os sentidos e passos de meio quadro.
+Adulterar uma chave na cópia LE faz o comparador de amostras recusar.
+
+Não aplicar esta receita à cópia BPE só por ter a mesma pose: ela tem
+2.708 bytes e não tem a cauda exigida. O caminho atual já a filtra antes
+da conversão. A outra recusa após esse filtro é 01896, entrada 261:
+o volume vivo começa no último evento, em 0xC4. Esse caso é distinto.

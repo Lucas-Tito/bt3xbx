@@ -205,6 +205,7 @@ void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PoseVistasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_RoteiroLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_LabioLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -341,6 +342,7 @@ static const Formato sFormatos[] = {
     {"bt4_metadados", Conv_MetadataBT4},
     {"bt4_labios", Conv_LabiosBT4},
     {"bt4_pose", Conv_PoseBT4},
+    {"bt4_pose_vistas", Conv_PoseVistasBT4},
     {"bt4_reserva_metadados", Conv_ReservaMetadataBT4},
     {"bt4_selecao", Conv_MenuSelecaoBT4},
     {"bt4_menu_duelo", Conv_MenuDueloBT4},

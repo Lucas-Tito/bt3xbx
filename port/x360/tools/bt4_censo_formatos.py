@@ -162,7 +162,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_metadados', 'bt4_menu_bracket', 'bt4_menu_sim_dia', 'bt4_menu_ranking', 'bt4_menu_cursos', 'bt4_menu_fundo_historia'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_pose_vistas', 'bt4_personagem', 'bt4_metadados', 'bt4_menu_bracket', 'bt4_menu_sim_dia', 'bt4_menu_ranking', 'bt4_menu_cursos', 'bt4_menu_fundo_historia'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.
@@ -295,8 +295,9 @@ def executar(dados, saida, conversor):
                     formato, estado, motivo = conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor)
                 else:
                     formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
-                    if formato == 'bt4_cenario' and estado == 'recusado':
-                        normal = conferir_recurso(bruto, 'bt4_cenario_rebase', rel, conversor)
+                    if formato in {'bt4_cenario', 'bt4_pose'} and estado == 'recusado':
+                        alternativa = 'bt4_cenario_rebase' if formato == 'bt4_cenario' else 'bt4_pose_vistas'
+                        normal = conferir_recurso(bruto, alternativa, rel, conversor)
                         if normal[1] == 'convertido':
                             formato, estado, motivo = normal
                 if motivo:

@@ -1725,6 +1725,91 @@ void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     animacao_bt4(c, base, base + tam);
 }
 
+/* Uma pose sem BPE pode ter a primeira trilha sobre os eventos (00738).
+   Os dois leitores usam larguras diferentes: separar a trilha numa cauda
+   nula conserva todos os campos, sem apagar evento nem perder o osso.
+   Só esta receita explícita muda o offset da trilha; o tamanho é fixo. */
+void Conv_PoseVistasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_ofs origem = 0x94, fim, trilha, destino, i;
+    conv_u32 eventos, flags, chaves;
+    conv_u8 volumes[256], *dados, *marcas;
+    ConvCtx copia;
+    if (tam < 0xA4 || tam > 0x10000 || !Conv_Cabe(c, base, tam, "pose com duas vistas")) {
+        Conv_Erro(c, "pose B14: limites para separar as vistas");
+        return;
+    }
+    eventos = c->buf[base + 1];
+    if (!eventos || eventos > (tam - 0x94) / 16 || Conv_Ler16(c, base + 6) * 4 != origem) {
+        Conv_Erro(c, "pose B14: primeira trilha sobre os eventos esperada");
+        return;
+    }
+    flags = Conv_Ler16(c, base + origem);
+    chaves = Conv_Ler16(c, base + origem + 2);
+    trilha = 4 + (conv_ofs)chaves * (flags & 1 ? 8 : 24) +
+             ((flags & 1) && chaves > 1 ? (conv_ofs)chaves * 2 : 0);
+    if (!chaves || trilha > tam - origem) {
+        Conv_Erro(c, "pose B14: trilha compartilhada fora do arquivo");
+        return;
+    }
+    fim = origem + eventos * 16;
+    if (fim < origem + trilha) fim = origem + trilha;
+    anim_volumes_bt4(c, base, base + tam, volumes);
+    for (i = 0; i < eventos && !c->erro; i++) if (volumes[i]) {
+        conv_ofs v = (conv_ofs)Conv_Ler16(c, base + origem + i * 16 + 10) * 4;
+        if (v > tam || 32 > tam - v) Conv_Erro(c, "pose B14: volume fora do arquivo");
+        else if (fim < v + 32) fim = v + 32;
+    }
+    for (i = 0; i < 71 && !c->erro; i++) {
+        conv_ofs t = (conv_ofs)Conv_Ler16(c, base + 6 + i * 2) * 4, bytes;
+        conv_u32 fl, n;
+        if (!t || t == origem) continue;
+        if (t < origem + eventos * 16 || t > tam || 4 > tam - t) {
+            Conv_Erro(c, "pose B14: outra trilha sobre os eventos ou fora do arquivo");
+            break;
+        }
+        fl = Conv_Ler16(c, base + t);
+        n = Conv_Ler16(c, base + t + 2);
+        bytes = 4 + (conv_ofs)n * (fl & 1 ? 8 : 24) + ((fl & 1) && n > 1 ? (conv_ofs)n * 2 : 0);
+        if (!n || bytes > tam - t) Conv_Erro(c, "pose B14: outra trilha fora do arquivo");
+        else if (fim < t + bytes) fim = t + bytes;
+    }
+    destino = (fim + 3) & ~(conv_ofs)3;
+    if (!c->erro && (destino > tam || trilha > tam - destino)) {
+        Conv_Erro(c, "pose B14: sem cauda para separar as vistas");
+    }
+    for (i = destino; i < tam && !c->erro; i++) if (c->buf[base + i]) {
+        Conv_Erro(c, "pose B14: cauda para as vistas não é nula");
+    }
+    if (c->erro) return;
+    dados = (conv_u8 *)malloc(tam);
+    marcas = (conv_u8 *)calloc(tam, 1);
+    if (!dados || !marcas) {
+        free(dados); free(marcas);
+        Conv_Erro(c, "pose B14: memória para separar as vistas");
+        return;
+    }
+    memcpy(dados, c->buf + base, tam);
+    memcpy(dados + destino, dados + origem, trilha);
+    for (i = 0; i < 71; i++) if (Conv_Ler16(c, base + 6 + i * 2) * 4 == origem) {
+        dados[6 + i * 2] = (conv_u8)(destino / 4);
+        dados[7 + i * 2] = (conv_u8)(destino / 1024);
+    }
+    Conv_Iniciar(&copia, c->nome, dados, tam, marcas);
+    animacao_bt4(&copia, 0, tam);
+    if (copia.erro) Conv_Erro(c, "pose B14: vistas separadas: %s", copia.msg);
+    if (!c->erro) {
+        /* Refazer a separação little-endian, depois aplicar a receita comum
+           no contexto original para produzir também o mapa de bits. */
+        memcpy(c->buf + base + destino, c->buf + base + origem, trilha);
+        for (i = 0; i < 71; i++) if (Conv_Ler16(c, base + 6 + i * 2) * 4 == origem) {
+            c->buf[base + 6 + i * 2] = (conv_u8)(destino / 4);
+            c->buf[base + 7 + i * 2] = (conv_u8)(destino / 1024);
+        }
+        animacao_bt4(c, base, base + tam);
+    }
+    free(dados); free(marcas);
+}
+
 /* Metadados separados do B14: BtlObj_BindTables usa estes deslocamentos
    na segunda seção. Nenhuma tabela BT3 passa por esta receita. */
 typedef struct CameraIntervaloBT4 {
