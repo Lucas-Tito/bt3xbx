@@ -200,6 +200,7 @@ void Conv_Comum3(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Comum4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Hud(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_RoteiroLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_LabioLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -277,6 +278,7 @@ static const Formato sFormatos[] = {
     {"bt4_vazio", Conv_VazioBT4},
     {"bt4_metadados", Conv_MetadataBT4},
     {"bt4_labios", Conv_LabiosBT4},
+    {"bt4_pose", Conv_PoseBT4},
     {"bt4_texto", Conv_TextoBT4},
     {"bt4_personagem", Conv_PersonagemBT4},
     {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},

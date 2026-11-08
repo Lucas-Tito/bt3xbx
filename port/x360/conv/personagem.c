@@ -1199,6 +1199,13 @@ void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     animacao(c, base, base + tam);
 }
 
+/* A pose do visor é carregada sem BPE por SLUS B14 0x26BF0C:
+   arquivo 0xF3C + personagem, instalado em obj+0x754 antes de PlayModel.
+   Os números têm o formato das animações B14 já descrito pelos leitores. */
+void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    animacao_bt4(c, base, base + tam);
+}
+
 /* Metadados separados do B14: BtlObj_BindTables usa estes deslocamentos
    na segunda seção. Nenhuma tabela BT3 passa por esta receita. */
 void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {

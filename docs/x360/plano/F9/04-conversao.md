@@ -231,3 +231,27 @@ todas as nove bocas antes recusadas; os 54 estragos de boca foram recusados
 também diretamente pelas duas ferramentas e restaurados. O censo completo
 cai de 472 para **423 pendências**: 293 sem receita, 53 modelos, 27 efeitos,
 40 cenários e dez metadados. Sem imagem parcial publicada.
+
+## Poses do visor B14, 08/11/2026
+
+O leitor SLUS 0x26BF0C..0x26BF60 carrega 0xF3C + personagem e instala
+a animação sem BPE em obj+0x754. Isso identifica a faixa pzs4us2/00500..00749.
+Receita explícita bt4_pose, com os limites de animação B14 existentes,
+sem seleção automática de arquivos da USA alterada.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Poses | 233 recursos conformes; 16 posições ADX/vazias; 00738 recusada por volume fora da seção |
+| Larguras | todas as regiões vivas e preservadas; bytes/marcas por região e bits iguais |
+| Negativos | cinco entradas estragadas e 84.028 provas adulteradas recusadas, com restauração |
+| Ferramentas C89 PC/PPC | 233 pares exatos; cinco estragos e 00738 recusados; positivo restaurado |
+| Censo completo | 116.678 entradas; 5.691.449.344 bytes; 190 pendências, saída 1 |
+
+Restam 59 entradas sem receita, 53 modelos, 27 efeitos, 40 cenários,
+dez metadados e uma pose recusados. Nenhuma imagem parcial publicada.
+A receita da pose não substitui o ajuste futuro do leitor do visor: o
+port atual usa um fallback da animação zero, sem a prova da pose do MIPS.
+A 00738 permanece pendente; não apagar seus eventos para fazê-la passar.
+Testes em teste_pose_b14.py; logs e saídas em ~/bt4-etapas34-poses-pc-ppc.log
+e port/build/bt4-etapas34/poses-pc-ppc. Builds/.text e banco completo
+continuam reservados ao fechamento da parte A.

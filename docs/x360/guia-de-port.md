@@ -4151,3 +4151,18 @@ veem falhar cópias com byte/marca trocados e entradas com limites, etiquetas,
 índices, tipos, alinhamento e count inválidos. Conservar as saídas das
 ferramentas PC/PPC e testar os estragos também na ferramenta PPC, onde
 unsigned long tem 32 bits: conferir limites por subtração antes de somar.
+
+### A pose do visor B14 é um arquivo sem BPE (F9, etapa 4)
+
+O SLUS B14 0x26BF0C..0x26BF60 carrega 0xF3C + personagem com
+File_LoadSync e instala o resultado em obj+0x754 antes de PlayModel.
+É pzs4us2/00500..00749, com BobjAnim direto, e não uma tabela externa.
+Aplicar sem_cauda por contagem u32 transformava seus primeiros campos
+numa contagem sem sentido. A receita bt4_pose recebe os setores inteiros
+e usa as mesmas trilhas/eventos/volumes validados das animações B14.
+
+233 poses conformes não autorizam ignorar a 00738: eventCount=1 e um
+volume fora da seção colidem com as trilhas. Ela continua recusada até
+provar o que o caminho original alcança. Das 250 posições, outras 16
+são ADX ou vazios. O fallback atual do port para a animação zero não é
+prova de equivalência da pose própria carregada pelo MIPS.
