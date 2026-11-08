@@ -108,9 +108,10 @@ def main():
         contexto = t/'contexto'
         (contexto/'pzs4us2').mkdir(parents=True)
         for off, v, nome in ((u32(meta, 8)+0x29d0+0x13a, 2, 'terceira câmera oferecida'),
+                              (u32(meta, 8)+0x29d0+0x13a, 10, 'classe desconhecida'),
                               (8, len(meta), 'parâmetros fora')):
             ruim = bytearray(meta)
-            if v == 2:ruim[off] = v
+            if off == u32(meta, 8)+0x29d0+0x13a:ruim[off] = v
             else:struct.pack_into('<I', ruim, off, v)
             (contexto/META).write_bytes(ruim)
             assert conferir_efeitos_contextuais(contexto, 2033, d, REL, conv)[1] == 'recusado', nome

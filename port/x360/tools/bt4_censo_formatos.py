@@ -219,8 +219,8 @@ def conferir_recurso(bruto, formato, rel, conversor):
     return formato, 'convertido', ''
 
 
-def mascara_cameras(dados, indice):
-    """EftShot_BuildParam e a tabela de classes: só tipos 2/9 leem pack 8.
+def parametros_contexto_efeitos(dados, indice):
+    """Parâmetros que EftShot_BuildParam usa para escolher as classes de efeitos.
 
     O índice é o do arquivo de efeitos (2000 + personagem). A tabela de
     metadados é validada pela sua receita antes de servir de contexto.
@@ -233,7 +233,16 @@ def mascara_cameras(dados, indice):
     ini, fim = struct.unpack_from('<II', meta, 8)
     if fim < ini or fim - ini != 0x30d0 or fim > len(meta):
         raise ValueError('metadados de contexto sem parâmetros completos')
-    tipos = meta[ini+0x29d0+0x138:ini+0x29d0+0x13b]
+    parametros = meta[ini:fim]
+    tipos = parametros[0x29d0+0x138:0x29d0+0x13b] + parametros[0x2c50+0x60:0x2c50+0x62]
+    if any(tipo not in (*range(10), 255) for tipo in tipos):
+        raise ValueError('tipo de efeito fora da tabela de classes MIPS')
+    return parametros
+
+
+def mascara_cameras(dados, indice):
+    p = parametros_contexto_efeitos(dados, indice)
+    tipos = p[0x29d0+0x138:0x29d0+0x13b]
     return sum(1 << i for i, tipo in enumerate(tipos) if tipo in (2, 9))
 
 
@@ -245,9 +254,16 @@ def conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor):
         if mascara_cameras(dados, indice) == 2:
             meta_rel = f'pzs4us2/{750 + indice - 2000:05}.bin'
             conversor.converter((dados/meta_rel).read_bytes(), 'bt4_metadados', meta_rel)
-            return conferir_recurso(bruto, 'bt4_efeitos_camera2', rel, conversor)
+            contextual = conferir_recurso(bruto, 'bt4_efeitos_camera2', rel, conversor)
+            if contextual[1] == 'convertido':
+                return contextual
+        parametros = parametros_contexto_efeitos(dados, indice)
+        if parametros[0x2c50+0x61] == 255:
+            meta_rel = f'pzs4us2/{750 + indice - 2000:05}.bin'
+            conversor.converter((dados/meta_rel).read_bytes(), 'bt4_metadados', meta_rel)
+            return conferir_recurso(bruto, 'bt4_efeitos_habilidade2_vazia', rel, conversor)
     except (OSError, ValueError) as erro:
-        return resultado[0], 'recusado', 'contexto das câmeras: '+str(erro)
+        return resultado[0], 'recusado', 'metadados de contexto: '+str(erro)
     return resultado
 
 

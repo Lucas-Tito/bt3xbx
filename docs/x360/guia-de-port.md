@@ -4571,3 +4571,23 @@ reparo PPC sobre essa saída não altera byte algum. A receita normal e
 a USA continuam com bytes/marcas iguais. Conferir limites antes de
 multiplicar offsets por quatro, especialmente no conv_ofs de 32 bits
 na PPC. Isso ainda não resolve a lista da célula dos cenários 11/46.
+
+### Habilidade sem efeito pode emprestar a palavra zero ao parâmetro anterior
+
+02157 acaba o último parâmetro da habilidade 1 com 0x80 bytes. O leitor
+EftLine_SetKey ainda lê scroll[2] em +0x80; essa palavra é zero e já é
+o começo do pacote de dezesseis bytes da habilidade 2. A segunda tem
+classe -1 nos parâmetros de 00907. EftShotNull_Init só guarda o slot;
+Update encerra a instância sem interpretar pacote. Não corrigir o fim
+publicado nem inventar um efeito para consumir o cabeçalho restante.
+
+A receita explícita bt4_efeitos_habilidade2_vazia exige esse contexto
+validado e a forma [0,16,0,0] no pacote seguinte. Valida a primeira
+habilidade numa cópia com o fim estendido quatro bytes, aplica as larguras
+no original e conserva os valores de todos os offsets. Só a palavra zero
+compartilhada é numérica; os outros doze bytes não têm leitor. O controle
+independente separa os pacotes e projeta bytes e marcas de volta.
+
+O seletor contextual também recusa tipos fora de -1 e 0..9, os valores
+da tabela MIPS, antes de concluir que uma câmera não tem consumidor.
+Testar só a máscara 2/9 deixaria um tipo desconhecido passar por inativo.

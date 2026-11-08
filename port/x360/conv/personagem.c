@@ -1358,10 +1358,31 @@ static conv_u32 tabela_tecnica_compartilhada_bt4(ConvCtx *c, conv_ofs a, conv_of
     return c->erro ? 0 : n;
 }
 
+/* Aplica no original as larguras validadas em uma cópia privada,
+   conservando todos os valores originais, inclusive offsets do pai. */
+static void aplicar_larguras_privadas_bt4(ConvCtx *c, conv_ofs a, conv_ofs tam,
+                                         const conv_u8 *marcas, conv_ofs p) {
+    while (p < tam && !c->erro) {
+        conv_u8 w = marcas[p];
+        if (w == 1) {
+            conv_ofs inicio = p++;
+            while (p < tam && marcas[p] == 1) ++p;
+            Conv_Bytes(c, a + inicio, p - inicio);
+        } else if (w == 2 || w == 4 || w == 8) {
+            if (w == 2) Conv_U16(c, a + p);
+            else if (w == 4) Conv_U32(c, a + p);
+            else Conv_U64(c, a + p);
+            p += w;
+        } else {
+            Conv_Erro(c, "prova privada B14: cobertura inválida");
+        }
+    }
+}
+
 static void modelo_compartilhado_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     ConvCtx copia;
     conv_u8 *dados, *marcas;
-    conv_ofs p = 4, tam = b - a;
+    conv_ofs tam = b - a;
     dados = (conv_u8 *)malloc(tam);
     marcas = (conv_u8 *)calloc(tam, 1);
     if (dados == NULL || marcas == NULL) {
@@ -1378,21 +1399,7 @@ static void modelo_compartilhado_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     if (copia.erro) Conv_Erro(c, "modelo compartilhado B14: %s", copia.msg);
     /* A prova por byte da cópia guia só as operações de troca originais.
        Nenhum dado nem offset da cópia privada é publicado no arquivo. */
-    while (p < tam && !c->erro) {
-        conv_u8 w = marcas[p];
-        if (w == 1) {
-            conv_ofs inicio = p++;
-            while (p < tam && marcas[p] == 1) ++p;
-            Conv_Bytes(c, a + inicio, p - inicio);
-        } else if (w == 2 || w == 4 || w == 8) {
-            if (w == 2) Conv_U16(c, a + p);
-            else if (w == 4) Conv_U32(c, a + p);
-            else Conv_U64(c, a + p);
-            p += w;
-        } else {
-            Conv_Erro(c, "modelo compartilhado B14: cobertura privada inválida");
-        }
-    }
+    aplicar_larguras_privadas_bt4(c, a, tam, marcas, 4);
     free(dados);
     free(marcas);
 }
@@ -1437,6 +1444,43 @@ static void pacote_tecnica_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
                   (unsigned long)n);
     }
     if (bt4 && !c->erro) Conv_RestoBytes(c, a + ent[n + 1], b);
+}
+
+/* Última palavra do parâmetro 16b alcança o cabeçalho nulo da
+   habilidade seguinte. EftLine_SetKey lê scroll[2], 0x195130..0x195220.
+   A cópia privada estende só o limite, não os offsets publicados. */
+static void tecnica_palavra_seguinte_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    ConvCtx copia;
+    conv_u8 *dados, *marcas;
+    conv_u32 n = Conv_Ler32(c, a), i;
+    conv_ofs tam = b - a + 4;
+    if (b < a || b > c->tam || c->tam - b < 4 || !n || n > 256 ||
+        b - a < (n + 2) * 4 || Conv_Ler32(c, a + (n + 1) * 4) != b - a ||
+        Conv_Ler32(c, a + n * 4) > b - a || b - a - Conv_Ler32(c, a + n * 4) != 0x80 ||
+        Conv_Ler32(c, b) != 0) {
+        Conv_Erro(c, "habilidade B14: palavra compartilhada fora da forma reconhecida");
+        return;
+    }
+    dados = (conv_u8 *)malloc(tam);
+    marcas = (conv_u8 *)calloc(tam, 1);
+    if (!dados || !marcas) {
+        free(dados);
+        free(marcas);
+        Conv_Erro(c, "habilidade B14: memória para a prova privada");
+        return;
+    }
+    memcpy(dados, c->buf + a, tam);
+    for (i = 0; i < 4; i++) dados[(n + 1) * 4 + i] = (conv_u8)(tam >> (i * 8));
+    Conv_Iniciar(&copia, c->nome, dados, tam, marcas);
+    pacote_tecnica_versao(&copia, 0, tam, 1);
+    if (copia.erro) Conv_Erro(c, "habilidade B14: %s", copia.msg);
+    if (!c->erro && (marcas[tam - 4] != 4 || marcas[tam - 3] != CONV_CONT ||
+                     marcas[tam - 2] != CONV_CONT || marcas[tam - 1] != CONV_CONT)) {
+        Conv_Erro(c, "habilidade B14: a extensão não é uma palavra u32 viva");
+    }
+    if (!c->erro) aplicar_larguras_privadas_bt4(c, a, tam, marcas, 0);
+    free(dados);
+    free(marcas);
 }
 
 static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -1592,7 +1636,7 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta
    uma sétima vazia ou com dezesseis bytes nulos (02051). O MIPS
    0x24FC7C..0x24FCB4 só instala as cinco técnicas e o pacote 6. */
-static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int so_camera2) {
+static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int contexto) {
     conv_u32 ent[9], n, i;
     if (Conv_Ler32(c, base) == 6) {
         n = Conv_Tabela(c, base, tam, ent, 6);
@@ -1603,9 +1647,22 @@ static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int 
         }
         if (!c->erro) Conv_Zeros(c, base + ent[7], base + ent[8], "reserva dos efeitos B14");
     }
+    if (!c->erro && (contexto & 2) && ent[1] == ent[2]) {
+        Conv_Erro(c, "habilidade B14: primeira habilidade vazia não compartilha palavra");
+    }
     for (i = 1; i <= 6 && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            if (i == 6 && so_camera2) {
+            if ((contexto & 2) && i == 1) {
+                conv_ofs x = base + ent[2];
+                if (ent[3] - ent[2] != 16 || Conv_Ler32(c, x) != 0 ||
+                    Conv_Ler32(c, x + 4) != 16 || Conv_Ler32(c, x + 8) || Conv_Ler32(c, x + 12)) {
+                    Conv_Erro(c, "habilidade B14: segunda habilidade não é o pacote nulo");
+                } else {
+                    tecnica_palavra_seguinte_bt4(c, base + ent[1], x);
+                }
+            } else if ((contexto & 2) && i == 2) {
+                Conv_Bytes(c, base + ent[2] + 4, 12); /* a palavra 0 pertence também a scroll[2] */
+            } else if (i == 6 && (contexto & 1)) {
                 pacote_personagem_versao(c, base + ent[i], base + ent[i + 1], 1, 1);
             } else {
                 (i == 6 ? pacote_personagem_bt4 : pacote_tecnica_bt4)(c, base + ent[i], base + ent[i + 1]);
@@ -1623,6 +1680,12 @@ void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    permitem consultar a câmera 2. Não usar só por uma CMAn ser inválida. */
 void Conv_EfeitosCamera2BT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     personagem_efeitos_bt4(c, base, tam, 1);
+}
+
+/* Contrato adicional: a segunda habilidade (slot 1) tem tipo -1 nos metadados e
+   não interpreta seu pacote. O censo valida essa condição primeiro. */
+void Conv_EfeitosHabilidade2VaziaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    personagem_efeitos_bt4(c, base, tam, 2);
 }
 
 /* ------------------------------------------------------------------ file[1] */

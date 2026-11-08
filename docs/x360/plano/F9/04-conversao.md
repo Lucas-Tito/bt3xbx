@@ -760,3 +760,26 @@ logs correspondentes em ~/. Sem imagem parcial ou banco final. Restam
 02157/02209. O transporte FATX está preparado, mas a identificação e o
 leitor B14, os metadados pela imagem, os ambientes e as provas oficiais
 continuam pendentes. A parte B não começou.
+
+## Palavra de habilidade compartilhada, 08/11/2026
+
+02157 converte pela receita bt4_efeitos_habilidade2_vazia. A primeira
+habilidade empresta scroll[2] do cabeçalho zero da segunda, cuja classe
+-1 não lê o pacote. O censo valida os metadados completos e os cinco
+tipos antes de usar o contrato contextual. Offsets e tamanhos originais
+são conservados; o complemento sem consumidor permanece em bytes.
+
+| Prova localizada | Resultado |
+|---|---|
+| Recurso e controle com pacotes separados | PC/PPC, bytes/marcas exatos e bits iguais |
+| Negativos | seis entradas, contexto habilitando a habilidade e duas receitas sem contexto recusados; restaurações |
+| Verificador | seis provas adulteradas recusadas |
+| Dependências alteradas | tabela compartilhada: oito recusas e quatorze provas; câmeras: doze recusas e seis provas; PC/PPC conformes |
+| Compatibilidade | 238 efeitos B14 e 161 USA exatos; três recusas normais mantidas |
+| C89 | personagem.c com pedantic-errors, Wall/Wextra/Werror e declarações após comandos proibidas |
+| Censo | 116.678 entradas, 5.691.449.344 bytes; seis pendências, saída 1 |
+
+Evidências em habilidade-vazia-pc-ppc, habilidade-vazia-controle e
+censo-habilidade-vazia sob port/build/bt4-etapas34, logs em ~/.
+Restam quatro versões dos cenários 11/46, pose 00738 e efeitos 02209.
+A imagem completa e a parte A continuam sem aceite; parte B não iniciada.

@@ -192,6 +192,7 @@ void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_EfeitosCamera2BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_EfeitosHabilidade2VaziaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -352,6 +353,7 @@ static const Formato sFormatos[] = {
     {"bt4_personagem", Conv_PersonagemBT4},
     {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},
     {"bt4_efeitos_camera2", Conv_EfeitosCamera2BT4},
+    {"bt4_efeitos_habilidade2_vazia", Conv_EfeitosHabilidade2VaziaBT4},
     {"personagem", Conv_Personagem},           /* file[0] do slot: modelo, texturas, parâmetros, lábio */
     {"personagem_anim", Conv_PersonagemAnim},  /* file[1]: animações em BPE (só a tabela e os cabeçalhos) */
     {"personagem_efeitos", Conv_PersonagemEfeitos}, /* file[2]: pacote de efeitos */
