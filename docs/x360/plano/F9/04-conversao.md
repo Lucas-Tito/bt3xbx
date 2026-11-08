@@ -279,3 +279,26 @@ port/build/bt4-etapas34/vif-pc-ppc; MIPS em falas-investigacao.
 Restam 59 entradas sem receita, 41 modelos, 27 efeitos, 40 cenários,
 dez metadados e uma pose recusados. Sem imagem parcial, sem banco completo
 nem aceite de combate. Builds, objetos e .text finais ficam para o fechamento.
+
+## Metadados de reserva, 08/11/2026
+
+Os nove metadados indisponíveis não são rostos: guardam um ADX na primeira
+seção, parâmetros e câmeras vazios. A receita explícita
+bt4_reserva_metadados se aplica só a 00911..00914 (marcadores 161..164)
+e 00981..00985 (231..235, sem traje). O perfil exclui esses nove casos.
+Não se liberou a receita bt4_metadados para aceitar esse ADX como TexFile.
+O índice vizinho 00962 continua recusado na câmera.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Reservas | nove recursos com cabeçalho u32, ADX e cauda preservados; bytes e bits iguais |
+| Negativos | quinze recusas: nove cruzamentos com metadado vivo, cinco estragos e um vivo como reserva; 36 provas adulteradas |
+| Ferramentas C89 PC/PPC | nove pares exatos; tabela, ADX, amostras e metadado vivo recusados; restauração |
+| Censo completo | 116.678 entradas e 5.691.449.344 bytes; 169 pendências, saída 1 |
+
+A prova classifica a reserva do perfil, sem inventar rosto, liberar
+personagem ou provar a união dos seletores MIPS. Teste em
+teste_reserva_metadados_b14.py; ferramentas em
+port/build/bt4-etapas34/reservas-metadados-final. Restam 59 entradas
+sem receita, 41 modelos, 27 efeitos, 40 cenários, uma câmera de metadados
+e uma pose recusados. Imagem completa e partes A/B continuam pendentes.

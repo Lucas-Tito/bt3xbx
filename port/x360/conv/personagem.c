@@ -1325,3 +1325,15 @@ void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     Conv_Texto(c, base, base + tam);
 }
+
+/* Nove posições sem lutador no perfil B14 guardam uma tabela de três
+   seções: ADX de reserva, parâmetros vazios e câmeras vazias. Não é rosto
+   nem metadado de um lutador. A receita tem seleção explícita no censo. */
+void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[5], n;
+    n = Conv_Tabela(c, base, tam, ent, 3);
+    if (!c->erro && (n != 3 || ent[1] == ent[2] || ent[2] != ent[3] || ent[3] != ent[4])) {
+        Conv_Erro(c, "reserva B14: ADX, parâmetros vazios e câmeras vazias esperados");
+    }
+    if (!c->erro) Conv_AdxBT4(c, base + ent[1], ent[2] - ent[1]);
+}

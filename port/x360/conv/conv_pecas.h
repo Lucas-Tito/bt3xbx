@@ -30,6 +30,7 @@ conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 
 /* §7.14: malha de efeito (EftMeshData) */
 void Conv_MalhaEfeito(ConvCtx *c, conv_ofs a, conv_ofs b);
 
+void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_LabioBT4(ConvCtx *c, conv_ofs a, conv_ofs b);
 
 #endif

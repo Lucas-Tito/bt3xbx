@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-FORMATOS = {'bt4_pose', 'bt4_labio_luta', 'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
+FORMATOS = {'bt4_reserva_metadados', 'bt4_pose', 'bt4_labio_luta', 'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
             'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
             'menu_bpe', 'folha_bpe'}
 

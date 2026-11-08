@@ -18,6 +18,7 @@ from bt4_sonda_formatos import MENUS, sem_cauda
 
 RAIZ = Path(__file__).resolve().parents[3]
 CONTAGENS = (50503, 3400, 32775, 30000)
+RESERVAS_METADATA = frozenset((911, 912, 913, 914, 981, 982, 983, 984, 985))
 IDENTIDADE = {
     'disc/SLUS_219.78': '6c38c69f17e852ce9146b0576afbcd45ebe13208921c06e088b712c01dd84d3a',
     'disc/BIN/DBZP.BIN': '0562c337d27adbb141030ddd616326118b181cee381a512351bc4421b8a35707',
@@ -115,6 +116,10 @@ def receita(volume, indice, fim_modelos):
         # File_LoadSync e instalação em obj+0x754, sem BPE.
         if 500 <= indice < 750:
             return 'bt4_pose'
+        if indice in RESERVAS_METADATA:
+            # Quatro marcadores 161..164 e cinco posições 231..235 sem
+            # traje no perfil. O ADX de reserva não vira rosto de lutador.
+            return 'bt4_reserva_metadados'
         if 750 <= indice < 1000:
             return 'bt4_metadados'
         if 1000 <= indice < 1250:

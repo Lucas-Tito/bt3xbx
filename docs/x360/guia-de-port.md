@@ -4183,3 +4183,16 @@ Essa seção não contém outros ponteiros: a DMA termina no RET e o rebase
 na END. Depois de validar ambos os limites, só o complemento fica em bytes.
 A receita USA ainda exige sua END na primeira palavra e sua cauda nula.
 Os doze mapas x86r preservados passaram sem outra execução do jogo.
+
+### Reserva dos metadados não é TexFile (F9, etapa 4)
+
+Os metadados 00911..00914 e 00981..00985 têm três seções, mas somente a
+primeira está presente: um ADX de reserva, com parâmetros e câmeras vazios.
+Correspondem aos quatro marcadores 161..164 e às cinco posições 231..235
+sem traje. O perfil IsCharacter exclui esses casos. Não aceitar o ADX
+como rosto nem ampliar a receita dos metadados de um lutador. A receita
+explícita bt4_reserva_metadados confere a tabela, os dois blocos vazios
+e o ADX inteiro; conserva o fluxo como bytes. Sua seleção no censo é só
+para esses nove índices, conferidos contra o perfil inglês identificado.
+Isso classifica recursos indisponíveis, sem criar personagem ou provar
+que outro modo nunca os pede no executável original.
