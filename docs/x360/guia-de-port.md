@@ -4221,3 +4221,33 @@ com rc=0 sem o roteiro chegar a fim. Retirar BT3_DEMO/BT3_REPLAY, exigir o
 fim real do roteiro e guardar a saída descartada. O primeiro Duelo B14
 correto desta coleta chegou à seleção (39), mas o roteiro BT3 não completou
 a seleção B14; seu rc=2 e os rastros continuam diagnóstico, sem aceite.
+
+### Seleção B14, limite do preparo e Flash sem a tag final (F9, etapa 4)
+
+A seleção B14 tem 16.008.304 bytes descomprimidos, acima dos 9 MiB do
+mapa do gancho da USA. Uma recusa genérica de BPE pode vir desse teto,
+mesmo quando o fluxo inteiro fecha e o tamanho descomprimido é exato.
+CONV_BT4_MENU_MAX limita apenas o preparo explícito no PC a 16 MiB;
+CONV_JOGO_MAX, as faixas da USA e o conversor global não foram ampliados.
+A imagem final precisa levar o conteúdo pronto, sem esse preparo no console.
+
+O MIPS da seleção reloca 250 fichas (DBZP 0x343C1C/0x34B1F0) e 99
+ícones de estágio (0x343C84/0x34B260). O pacote tem 57 seções, e a nova
+57 é instalada pelo acesso em 0x345060. Ela contém 249 tabelas de oito
+textos u16 de traje; não ampliar para 250 nem inventar a linha ausente.
+Os grupos continuam com até sete formas e cabem na grade de 165 células;
+IDs e formas numéricos alcançam 249. O ID do grupo com formCount>0 é
+substituído pelas formas ao montar a grade: um negativo desse limite
+precisa estragar uma forma ou o ID de uma célula simples, não aquele
+campo sem efeito.
+
+O Flash 32 da seleção termina depois da raiz e de um byte zero, sem os
+oito bytes da tag 0. Os leitores baixos 0x10A6E0..0x10AD58 são idênticos
+ao BT3 e só procuram as listas conhecidas. A receita B14 admite esse fim
+apenas depois de todas as tags 2/3/4/6/7, com a raiz por último e menos de
+oito bytes restantes, todos zero. A receita USA ainda exige a tag final.
+
+Os cinco BPE 00007..00011 não são fontes: são fundos da História com
+dois registros TexFile. HistResult em 0x340E98 troca a base 0x3FE por 8;
+o helper B14 0x3BE8A4 consulta a tabela de oito sagas em 0x3BE7D8, com
+valores até 4, e a derrota usa 3. A faixa inteira fica assim demonstrada.

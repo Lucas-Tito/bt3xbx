@@ -300,10 +300,10 @@ static conv_u32 cabecalho(ConvCtx *c, conv_ofs o, conv_ofs fim, conv_u32 *cont) 
 }
 
 /* §7: filme Flash ("FOD" 0x11 "LIT") em [a, b) */
-void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void flash_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     static const conv_u8 magia[8] = {'F', 'O', 'D', 0x11, 'L', 'I', 'T', 0};
     conv_ofs o, r, fimtag;
-    conv_u32 cod, cont, tam, i, rcont, rtam;
+    conv_u32 cod, cont, tam, i, rcont, rtam, vistas = 0, ultima = 0;
     if (!Conv_Cabe(c, a, 8, "Flash") || b - a < 16) {
         Conv_Erro(c, "Flash em 0x%lX: seção curta", (unsigned long)a);
         return;
@@ -317,6 +317,13 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Bytes(c, a, 8);
     for (o = a + 8; !c->erro; o = fimtag) {
         if (o + 8 > b) {
+            /* Flash_FindTag só procura 2,3,4,6,7. A seleção B14 tem um
+               filme que termina após a raiz, sem os oito bytes da tag 0.
+               Exigir todas as listas, raiz por último e só zeros de sobra. */
+            if (bt4 && vistas == 0xDCu && ultima == 7) {
+                Conv_Zeros(c, o, b, "Flash B14 depois da raiz");
+                break;
+            }
             Conv_Erro(c, "Flash em 0x%lX: sem a tag de fim", (unsigned long)a);
             break;
         }
@@ -386,7 +393,19 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_Erro(c, "Flash em 0x%lX: registros da tag %lu terminam em 0x%lX, a tag em 0x%lX", (unsigned long)a,
                       (unsigned long)cod, (unsigned long)r, (unsigned long)fimtag);
         }
+        if (!c->erro) {
+            vistas |= 1u << cod;
+            ultima = cod;
+        }
     }
+}
+
+void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    flash_versao(c, a, b, 0);
+}
+
+void Conv_FlashBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    flash_versao(c, a, b, 1);
 }
 
 /* ------------------------------------------------------------------ diálogo (§6) */
@@ -566,36 +585,72 @@ void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    lista de estágios, 42 células, 43 e 44 textos de nomes, 45 fichas, 46 ícones de estágio, 51 ItemHelp, 53
    ItemPanel, 54 janela de ícone, 56 lista de músicas. 40, 41 e 52 sem leitor (menus-telas.md 3.3): a 41 tem a forma
    de células e se converte como tal; a 40 e a 52 não têm a forma de nenhuma peça e ficam em bytes */
-void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* MIPS B14 0x269778, pelo bloco de nomes instalado da seção 57:
+   tabela por personagem, depois tabela de oito textos u16 por traje.
+   O arquivo tem 249 entradas. Não inventar a ausente nem estender a tabela. */
+static void nomes_trajes_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_u32 ent[251], i;
+    if (!Conv_Secoes(c, a, b - a, ent, 249, "nomes de traje B14")) return;
+    for (i = 1; i <= 249 && !c->erro; i++) {
+        conv_ofs x = a + ent[i], y = a + ent[i + 1];
+        if (x == y || Conv_Ler32(c, x) != 8) {
+            Conv_Erro(c, "nomes de traje B14: oito textos por personagem esperados");
+            return;
+        }
+        Conv_Textos(c, x, y);
+    }
+}
+
+static void menu_selecao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[57] = {
         0, 2, 2, 1, 1, 2, 1, 1, 5, 2, 1, 4, 2, 2, 2, 0, 3, 2, 2, 5, 5, 1, 1, 2, 0, 0, 2, 2, 2, 2, 2, 2, 0, 0,
         1, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1, 0, 0, 0, 0, 1, 0};
-    conv_u32 ent[58], i;
-    if (!Conv_Secoes(c, base, tam, ent, 56, "seleção")) {
+    conv_u32 ent[59], i, n = bt4 ? 57 : 56;
+    if (!Conv_Secoes(c, base, tam, ent, n, "seleção")) {
         return;
     }
-    for (i = 1; i <= 56 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         switch (i) {
         case 15: case 24: case 25: case 32: case 33: case 37: case 38:
-            Conv_Flash(c, ENT(i));
+            if (bt4) Conv_FlashBT4(c, ENT(i));
+            else Conv_Flash(c, ENT(i));
             break;
-        case 39: Conv_ListaEstagios(c, ENT(39)); break;
+        case 39: if (bt4) Conv_ListaIdsFaixa(c, ENT(39), 36, 98);
+                 else Conv_ListaEstagios(c, ENT(39));
+            break;
         case 40: case 52: /* sem leitor e sem forma conhecida (menus-telas.md 3.3): ficam em bytes */
             Conv_RestoBytes(c, ENT(i));
             break;
         case 41: /* sem leitor, com a forma de células (menus-telas.md 3.3) */
-        case 42: Conv_Celulas(c, ENT(i)); break;
+        case 42: if (bt4) Conv_CelulasBT4(c, ENT(i));
+                 else Conv_Celulas(c, ENT(i));
+            break;
         case 43: case 44: Conv_Textos(c, ENT(i)); break;
-        case 45: Conv_FichasPersonagem(c, ENT(45)); break;
-        case 46: Conv_IconesEstagio(c, ENT(46)); break;
+        case 45: if (bt4) Conv_SubpacoteTexN(c, ENT(45), 250);
+                 else Conv_FichasPersonagem(c, ENT(45));
+            break;
+        case 46: if (bt4) Conv_SubpacoteTexN(c, ENT(46), 99);
+                 else Conv_IconesEstagio(c, ENT(46));
+            break;
         case 51: Conv_ItemHelp(c, ENT(51)); break;
         case 53: Conv_ItemPanel(c, ENT(53)); break;
         case 54: Conv_JanelaIcone(c, ENT(54)); break;
-        case 56: Conv_ListaMusicas(c, ENT(56)); break;
+        case 56: if (bt4) Conv_ListaIdsFaixa(c, ENT(56), 5, 255);
+                 else Conv_ListaMusicas(c, ENT(56));
+            break;
+        case 57: nomes_trajes_bt4(c, ENT(57)); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu da seleção", (unsigned long)i);
     }
+}
+
+void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_selecao(c, base, tam, 0);
+}
+
+void Conv_MenuSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_selecao(c, base, tam, 1);
 }
 
 /* §6: uma imagem única (o arquivo inteiro é um contêiner BPE, e o conteúdo, um TexFile): retratos (0x2F9 +
@@ -685,7 +740,7 @@ void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    18 os ícones da janela de ícone), 8 o filme, 31 a janela de mensagem, 32 a de ícone, 33 os textos dela, 35 o
    diálogo do cartão (McFlow), 36 as legendas com a boca, 37 a lista de músicas do teste de som, 38 os textos do
    diálogo; 7 sem leitor e sem forma conhecida (menus-telas.md 5.3) */
-void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void menu_opcoes(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[35] = {0, 2, 1, 2, 1, 1, 3, 0, 0, 1, 3, 2, 1, 2, 3, 3, 3, 3, 1, 10, 1, 4, 1, 4, 1, 1, 1,
                                        2, 1, 1, 8, 0, 0, 0, 2};
     conv_u32 ent[40], i;
@@ -701,11 +756,26 @@ void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 33: case 38: Conv_Textos(c, ENT(i)); break;
         case 35: Conv_Dialogo(c, ENT(35)); break;
         case 36: Conv_LipPack(c, ENT(36)); break;
-        case 37: Conv_ListaMusicasOpcoes(c, ENT(37)); break;
+        case 37:
+            if (bt4) Conv_ListaIdsFaixa(c, ENT(37), 11, 255);
+            else Conv_ListaMusicasOpcoes(c, ENT(37));
+            break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu das Opções", (unsigned long)i);
     }
+}
+
+void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_opcoes(c, base, tam, 0);
+}
+
+void Conv_MenuOpcoesBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_opcoes(c, base, tam, 1);
+}
+
+void Conv_MenuFundoHistoriaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    Conv_TexFileMin(c, base, base + tam, 2);
 }
 
 /* ================================================================== a História (F4, etapa 9a)

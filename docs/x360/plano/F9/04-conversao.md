@@ -333,3 +333,40 @@ começar a luta, rc=2. Seus 7.327.134 registros de 104 arquivos localizam
 leituras dos menus, sem provar conversão nem equivalência. Saída em
 menus-dirigidos/duelo. A tentativa em modo demo foi separada em duelo-demo;
 a anterior sem .dat foi separada em duelo-sem-dat. Nenhuma delas é aceite.
+
+## Menus essenciais e fundos da História B14, 08/11/2026
+
+Receitas próprias para 00448 (Duelo e seleção), 00453 (Opções), 00461
+(Treino e seleção), incluindo o conteúdo BPE convertido e recomprimido.
+O preparo B14 no PC tem teto de 16 MiB, necessário para os 16.008.304
+bytes da seleção. O mapa de 9 MiB do gancho da USA e sua conversão global
+continuam com o teto anterior. Não preparar essas telas no console.
+
+| Campo B14 | Leitor e limite |
+|---|---|
+| 250 fichas | DBZP 0x343C1C e 0x34B1F0, imediato 165 -> 250 nos laços |
+| 99 ícones de estágio | 0x343C84 e 0x34B260, imediato 38 -> 99 |
+| 57 seções | nova tabela de nomes instalada por lw em 0x345060; oito textos u16 por traje, 249 tabelas |
+| Células | até sete formas e 165 células; IDs/formas até 249, mesma largura u32 |
+| Listas | estágios abaixo de 99; músicas cabem nas 256 posições do perfil atual |
+| Flash 32 | todas as tags 2/3/4/6/7 presentes, raiz por último, um byte nulo e sem tag 0; leitores MIPS baixos idênticos à USA |
+| Fundos da História | 00007..00011: 0x340E98 soma 8 ao fundo, helper 0x3BE8A4 escolhe pela saga, até 4; derrota 3 |
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Arquivos inteiros | oito conformes, todos os conteúdos descomprimidos iguais à receita por tela; bits e bytes |
+| Novas regiões | cabeçalhos, listas, células, fichas/ícones e textos dos trajes com larguras conferidas; 1.034 provas adulteradas recusadas |
+| Negativos | dezenove recusas, incluindo receita antiga que só troca o invólucro; restauração |
+| Ferramentas C89 PC/PPC | oito arquivos exatos; doze estragos de seleção recusados diretamente e restaurados |
+| Mapa novo da seleção | 19.456 posições iguais, zero com outra largura e zero não trocadas, sobre o rastro x86r preservado da tela 39 |
+| USA | Duelo, Opções e Treino convertidos e recomprimidos byte a byte iguais à biblioteca 79411175 |
+| C89 estrito | cinco fontes alterados sem avisos, -Wextra -Werror -Wdeclaration-after-statement |
+| Censo completo | 116.678 entradas e 5.691.449.344 bytes; 151 pendências, saída 1 |
+
+Teste teste_menus_selecao_b14.py. Ferramentas, saídas e mapa em
+port/build/bt4-etapas34/menus-selecao-pc-ppc; MIPS em menus-investigacao.
+Restam 51 sem receita, 31 modelos, 27 efeitos, 40 cenários, uma câmera
+de metadados e uma pose recusados. Nenhuma imagem parcial publicada.
+A tabela de 249 nomes não prova uso seguro para todos os 250 índices,
+nem corrige a seleção do jogo: banco, leitor e percursos finais ainda
+precisam passar. A parte B permanece sem início.

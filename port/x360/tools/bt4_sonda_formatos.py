@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-FORMATOS = {'bt4_reserva_metadados', 'bt4_pose', 'bt4_labio_luta', 'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
+FORMATOS = {'bt4_menu_duelo', 'bt4_menu_opcoes', 'bt4_menu_treino_telas', 'bt4_menu_fundo_historia', 'bt4_reserva_metadados', 'bt4_pose', 'bt4_labio_luta', 'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
             'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
             'menu_bpe', 'folha_bpe'}
 
@@ -29,7 +29,7 @@ MENUS = {
 def sem_cauda(dados, formato=None):
     if len(dados) < 12 or len(dados) % 2048:
         raise ValueError('recurso sem tamanho inteiro em setores')
-    if formato in {'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem'}:
+    if formato in {'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_menu_fundo_historia'}:
         return dados, b''
     if formato in {'menu_bpe', 'folha_bpe'}:
         bruto, comprimido = struct.unpack_from('<II', dados)

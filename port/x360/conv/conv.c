@@ -229,6 +229,13 @@ void Conv_MenuFundoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTourBgBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuSagaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuOpcoesBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuOpcoesArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTreinoTelasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoHistoriaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDueloBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -281,6 +288,13 @@ static const Formato sFormatos[] = {
     {"bt4_labios", Conv_LabiosBT4},
     {"bt4_pose", Conv_PoseBT4},
     {"bt4_reserva_metadados", Conv_ReservaMetadataBT4},
+    {"bt4_selecao", Conv_MenuSelecaoBT4},
+    {"bt4_menu_duelo", Conv_MenuDueloBT4},
+    {"bt4_opcoes", Conv_MenuOpcoesBT4},
+    {"bt4_menu_opcoes", Conv_MenuOpcoesArquivoBT4},
+    {"bt4_menu_treino_telas", Conv_MenuTreinoTelasBT4},
+    {"bt4_fundo_historia_tela", Conv_MenuFundoHistoriaBT4},
+    {"bt4_menu_fundo_historia", Conv_MenuFundoHistoriaArquivoBT4},
     {"bt4_texto", Conv_TextoBT4},
     {"bt4_personagem", Conv_PersonagemBT4},
     {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},

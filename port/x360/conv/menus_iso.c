@@ -235,7 +235,7 @@ erro:
     return 0;
 }
 
-static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, int nmsg) {
+static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, int nmsg, conv_ofs limite) {
     conv_ofs tam, pack, novo = 0;
     conv_u8 *raw = NULL, *bits = NULL, *fluxo = NULL, *prova = NULL;
     int r = -1;
@@ -244,7 +244,7 @@ static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, in
     if (nmsg) msg[0] = 0;
     if (cap < 8) goto fim;
     tam = be32(p); pack = be32(p + 4);
-    if (!tam || tam > CONV_JOGO_MAX || pack > cap - 8) goto fim;
+    if (!tam || tam > limite || pack > cap - 8) goto fim;
     raw = (conv_u8 *)malloc(tam); bits = (conv_u8 *)calloc((tam + 7) / 8, 1);
     fluxo = (conv_u8 *)malloc(cap - 8); prova = (conv_u8 *)malloc(tam);
     if (!raw || !bits || !fluxo || !prova) goto fim;
@@ -277,7 +277,7 @@ int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int n
     if (!arquivo) return 0;
     if (!strcmp(arquivo, "menu_bpe")) {
         f = Conv_FormatoSecao(nome, 0);
-        return f ? conteudo(f, buf, tam, msg, nmsg) : 0;
+        return f ? conteudo(f, buf, tam, msg, nmsg, CONV_JOGO_MAX) : 0;
     }
     if (strcmp(arquivo, "menu_pacote")) return 0;
     if (tam < 8) return -1;
@@ -292,7 +292,7 @@ int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int n
             if (nmsg) { strncpy(msg, "menu ISO: seção sem formato", nmsg - 1); msg[nmsg - 1] = 0; }
             return -1;
         }
-        if (conteudo(f, buf + a, b - a, msg, nmsg) < 0) return -1;
+        if (conteudo(f, buf + a, b - a, msg, nmsg, CONV_JOGO_MAX) < 0) return -1;
     }
     return 1;
 }
@@ -320,7 +320,7 @@ static void menu_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam,
             Conv_Erro(c, "menu BT4: seção ausente ou fora do arquivo");
             return;
         }
-        if (conteudo(formatos[i], c->buf + base + a, b - a, msg, sizeof(msg)) < 0) {
+        if (conteudo(formatos[i], c->buf + base + a, b - a, msg, sizeof(msg), CONV_BT4_MENU_MAX) < 0) {
             Conv_Erro(c, "menu BT4 seção %u: %s", i + 1, msg);
             return;
         }
@@ -378,5 +378,32 @@ void Conv_MenuSagaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 void Conv_MenuTourBgBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"menu_tourbg"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
+
+/* DuelMenu e CharSel/TeamSel usam as mesmas seções do pacote 0x1C1.
+   A seleção B14 acrescenta a seção 57, amplia fichas/ícones e listas.
+   O limite de 16 MiB vale só para o preparo B14 no PC, nunca para o
+   conversor global nem para a reserva do gancho de carga da USA. */
+void Conv_MenuDueloBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_duelo", "bt4_selecao"};
+    menu_bt4(c, base, tam, formatos, 2);
+}
+
+void Conv_MenuOpcoesArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_opcoes"};
+    menu_bt4(c, base, tam, formatos, 1);
+}
+
+void Conv_MenuTreinoTelasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_treino", "bt4_selecao"};
+    menu_bt4(c, base, tam, formatos, 2);
+}
+
+/* HistResult, DBZP B14 0x340E98: base 0x3FE virou 8. O novo helper
+   0x3BE8A4 lê a tabela de oito sagas em 0x3BE7D8, valores 0,1,0,0,4,2,0,0;
+   a derrota usa 3. Assim são cinco fundos, arquivos 00007..00011. */
+void Conv_MenuFundoHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_fundo_historia_tela"};
     menu_bt4(c, base, tam, formatos, 0);
 }

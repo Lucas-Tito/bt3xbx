@@ -9,6 +9,7 @@
 int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 n, const char *oque);
 /* a seção n de uma tabela já lida tem de ser vazia (sem leitor) */
 void Conv_Vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n);
+void Conv_FlashBT4(ConvCtx *c, conv_ofs a, conv_ofs b);
 void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b);   /* menus.md 7: filme Flash ("FOD" 0x11 "LIT") */
 void Conv_Textos(ConvCtx *c, conv_ofs a, conv_ofs b);  /* menus.md 6.1: tabela de textos u16 */
 void Conv_Dialogo(ConvCtx *c, conv_ofs a, conv_ofs b); /* menus.md 6: arquivo de diálogo (Dialog_Init) */
@@ -28,6 +29,7 @@ void Conv_ListaIds(ConvCtx *c, conv_ofs a, conv_ofs b);            /* sem limite
 void Conv_ListaEstagios(ConvCtx *c, conv_ofs a, conv_ofs b);       /* seleção 39 */
 void Conv_ListaMusicas(ConvCtx *c, conv_ofs a, conv_ofs b);        /* seleção 56 */
 void Conv_ListaMusicasOpcoes(ConvCtx *c, conv_ofs a, conv_ofs b);  /* Opções 37 */
+void Conv_CelulasBT4(ConvCtx *c, conv_ofs a, conv_ofs b);
 void Conv_Celulas(ConvCtx *c, conv_ofs a, conv_ofs b);     /* 5.4: ChrGrid_Build */
 /* 5.5: subpacote de TexFile; esperado = N exato (0: qualquer) */
 void Conv_SubpacoteTexN(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 esperado);

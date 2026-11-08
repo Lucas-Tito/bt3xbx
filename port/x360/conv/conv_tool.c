@@ -319,7 +319,7 @@ static int um(const char *dados, const char *rel) {
     long tam;
     conv_u8 *buf, *feito, *copia = NULL, *bits = NULL;
     int r;
-    unsigned long k, cobertos = 0, trocados = 0;
+    unsigned long k, cobertos = 0, trocados = 0, limite;
     const char *arroba = strstr(rel, "@0x"), *f = formato;
     int bpe = arroba != NULL && strlen(arroba) > 4 && strcmp(rel + strlen(rel) - 4, "#bpe") == 0;
 
@@ -426,9 +426,10 @@ static int um(const char *dados, const char *rel) {
             sMaiorJogo = tam;
             sprintf(sMaiorJogoNome, "%.95s", rel);
         }
-        if ((unsigned long)tam > CONV_JOGO_MAX) {
+        limite = f && (!strcmp(f, "bt4_selecao") || !strcmp(f, "bt4_opcoes")) ? CONV_BT4_MENU_MAX : CONV_JOGO_MAX;
+        if ((unsigned long)tam > limite) {
             printf("%s: 0x%lX bytes descomprimidos, acima do mapa da conversão em jogo (CONV_JOGO_MAX 0x%lX, conv.h)\n",
-                   rel, (unsigned long)tam, (unsigned long)CONV_JOGO_MAX);
+                   rel, (unsigned long)tam, limite);
             falhas++;
         }
         free(copia);

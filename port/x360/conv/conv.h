@@ -88,6 +88,8 @@ int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_o
    seleção, 448 s2 e 461 s2, com 0x6BF440); o conv_tool --disco falha se algum passar daqui. 9 MB de conteúdo, 1,125 MB
    de mapa */
 #define CONV_JOGO_MAX 0x900000UL
+/* Somente preparo de menus B14 no PC; não amplia o mapa do gancho do jogo. */
+#define CONV_BT4_MENU_MAX 0x1000000UL
 
 /* Uma animação de personagem descomprimida (BobjAnim), em tempo de jogo: chamada por BtlObjAnim_Load logo depois
    de Bpe_Decode, só em host big-endian. Aloca a marcação. 1: convertida; -1: erro (msg). */
