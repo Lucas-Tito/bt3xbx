@@ -832,3 +832,14 @@ censo-volume-evento sob port/build/bt4-etapas34; logs correspondentes em
 animações. Falta a prova funcional do corpus inteiro PC/PPC, além do
 banco oficial completo, imagem e demais critérios da parte A. A recusa
 01896/261 da auditoria anterior foi resolvida; as cinco externas não.
+
+## Auditoria funcional do corpus de animações em preparação, 08/11/2026
+
+Ferramenta auditar_amostras_b14.py e leitores isolados em headless/.
+O piloto final 01750 passou PC/PPC: 361 animações, 3.170.274 amostras,
+29.179 passos de eventos, nenhum componente não finito; seis estragos
+recusados pelo novo comparador e restaurados. Fontes, executáveis,
+hashes e resumo em amostras-corpus-piloto-final, log homônimo em ~/.
+A rodada completa será repartida em quatro grupos por ~/vez.sh e terá
+cerca de 731 milhões de amostras. Ainda sem aceite do corpus completo.
+Não foram repetidas builds do jogo nem a conferência final da parte A.

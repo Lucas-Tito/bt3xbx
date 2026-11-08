@@ -17,7 +17,7 @@ REL = 'pzs4us2/00738.bin'
 
 
 def funcao(s, nome):
-    ini = re.search(r'(?m)^(?:static inline )?(?:void|s32|u32|f32|float) '+re.escape(nome), s).start()
+    ini = re.search(r'(?m)^(?:static (?:inline )?)?(?:void|s32|u32|f32|float|int|uint32_t) '+re.escape(nome), s).start()
     abre = s.index('{', ini)
     nivel = 1
     fim = abre+1

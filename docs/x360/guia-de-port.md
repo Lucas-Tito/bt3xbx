@@ -4644,3 +4644,26 @@ procurar a declaração no começo da linha, não a primeira ocorrência do
 nome: a chamada de TestEvent aparece antes de sua definição. O único
 aviso suprimido na prova isolada é a comparação signed/unsigned já
 existente no corpo original; suas operações não são reescritas.
+
+### Corpus funcional de animações sem guardar a saída inteira
+
+auditar_amostras_b14.py prepara cada banco B14 no PC e usa o filtro
+nativo atual nas duas referências. A referência LE anterior roda só no
+PC; a PPC recebe a expansão preparada e convertida. Os corpos reais dos
+amostradores e de UpdateEvents são ligados isoladamente. Cada osso é
+amostrado de -1 até length+1 em meios quadros, nos dois sentidos, e os
+eventos em todos esses passos. O comparador lê dois fluxos binários LE,
+com metadados/cursores exatos e componentes float com tolerância 2e-6.
+Não gravar centenas de milhões de linhas no disco: só os resumos e as
+entradas de falhas ficam, com os erros dos processos e os hashes das fontes.
+
+Conferir também os totais esperados de animações, amostras e passos de
+eventos em cada banco. Igualdade entre fluxos sozinha não detectaria um
+leitor que parasse cedo dos dois lados. NaN compara por classe, é contado
+e não prova finitude; infinitos têm sinal exato. Esse limite aparece no
+resumo. Se um leitor ou comparador falha, encerrar os dois filhos e
+conservar os corpora daquele banco. O comparador foi visto recusando
+seis estragos de cursor/metadado, float, NaN, truncamento e comprimento,
+sempre restaurando o positivo. O piloto final 01750 provou 361 animações,
+3.170.274 amostras e 29.179 passos de eventos, com zero não finitos.
+Não é prova do retarget, da carga completa, do desenho ou da imagem.

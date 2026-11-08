@@ -5,7 +5,9 @@
  * troca a ordem dos bytes de cada número dele, no lugar: nada muda de tamanho nem de posição, então
  * deslocamentos internos continuam valendo. A receita explícita bt4_cenario_rebase antecipa três offsets
  * que o port nativo já normaliza antes da relocação; bt4_pose_vistas duplica uma trilha que compartilha
- * eventos numa cauda nula do mesmo arquivo, ajustando só seus offsets (guia e plano F9/04). O mesmo código roda no instalador
+ * eventos numa cauda nula do mesmo arquivo, ajustando só seus offsets. bt4_personagem_anim separa no PC
+ * um volume de evento dentro da expansão LE e recomprime sem mover entradas (guia e plano F9/04).
+ * O mesmo código roda no instalador
  * do 360 (C89, cl -TC) e na
  * ferramenta de PC (conv_tool.c).
  *
