@@ -29,7 +29,7 @@ MENUS = {
 def sem_cauda(dados, formato=None):
     if len(dados) < 12 or len(dados) % 2048:
         raise ValueError('recurso sem tamanho inteiro em setores')
-    if formato in {'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_menu_fundo_historia'}:
+    if formato in {'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_metadados', 'bt4_menu_fundo_historia'}:
         return dados, b''
     if formato in {'menu_bpe', 'folha_bpe'}:
         bruto, comprimido = struct.unpack_from('<II', dados)

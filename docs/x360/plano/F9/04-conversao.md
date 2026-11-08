@@ -370,3 +370,34 @@ de metadados e uma pose recusados. Nenhuma imagem parcial publicada.
 A tabela de 249 nomes não prova uso seguro para todos os 250 índices,
 nem corrige a seleção do jogo: banco, leitor e percursos finais ainda
 precisam passar. A parte B permanece sem início.
+
+## Grafo das câmeras dos metadados, 08/11/2026
+
+A receita bt4_metadados planeja as três câmeras antes de trocar palavras.
+No 00962, a segunda câmera tem três canais cujas chaves incluem a terceira
+câmera e acabam em 0x7750, depois do fim lógico 0x75D0, dentro dos 0x7800
+bytes físicos. Não se corrige ponteiro nem contagem. File_LoadSyncEx aloca
+sectors * 2048 e lê todos os setores, não só a extensão da tabela interna.
+FixupAnim/EvalAnim, SLUS 0x23D1E8..0x23D3F0, têm os mesmos 520 bytes
+nas duas revisões: usam offsets a partir da câmera sem limitar pela próxima
+subentrada. As palavras compartilhadas se convertem uma vez, depois da
+validação de todos os intervalos, alinhamentos e índices da pose.
+
+A assinatura CMAn não é lida, mas a da terceira câmera também é flags de
+chave da segunda, portanto essa palavra precisa ser u32. As assinaturas sem
+esse alias ficam preservadas. A versão e unk1C são palavras; FixupAnim
+só rebasa/zera unk1C, sem dereferenciar seu bloco, e EvalAnim não o usa.
+Duas câmeras dos demais metadados têm versão 0x20202020 já na origem.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Metadados vivos | 241 recursos; grafo de câmeras conferido por bytes e marcas; mapas de bits exatos |
+| Negativos | quatorze entradas estragadas e 6.740 provas adulteradas recusadas, positivos restaurados |
+| Ferramentas C89 PC/PPC | 241 pares exatos, negativos e restauração do 00962 nas duas |
+| Comparação anterior | os 240 metadados antes aceitos têm bytes e marcas exatos à 412fa7bd |
+| Censo | 116.678 entradas, 5.691.449.344 bytes, 150 pendências; saída 1 |
+
+Teste em teste_cameras_metadados_b14.py, provas em cameras-metadados-pc-ppc
+e censo-cameras-metadados. Nenhum banco nem roteiro final repetido neste
+ciclo. Efeitos com uma suposta câmera sem CMAn e chaves fora do arquivo
+continuam recusados; essa correção não transforma dados truncados em zeros.

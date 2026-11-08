@@ -1256,10 +1256,88 @@ void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 /* Metadados separados do B14: BtlObj_BindTables usa estes deslocamentos
    na segunda seção. Nenhuma tabela BT3 passa por esta receita. */
+typedef struct CameraIntervaloBT4 {
+    conv_ofs ini, fim;
+} CameraIntervaloBT4;
+
+static void camera_intervalo_bt4(ConvCtx *c, CameraIntervaloBT4 *v, conv_u32 *n,
+                                conv_ofs a, conv_ofs b, conv_ofs ini, conv_ofs tam) {
+    if (c->erro) return;
+    if (ini < a || ini > b || tam > b - ini || (ini | tam) & 3 || *n == 201) {
+        Conv_Erro(c, "câmeras B14: referência fora do arquivo, desalinhada ou excessiva");
+        return;
+    }
+    v[*n].ini = ini;
+    v[*n].fim = ini + tam;
+    ++*n;
+}
+
+/* FixupAnim/EvalAnim, SLUS 0x23D1E8..0x23D3F0, são iguais à USA.
+   Os ponteiros partem de cada CMAn, sem consultar o fim da subentrada.
+   Em 00962, chaves da segunda câmera incluem a terceira e a cauda física.
+   Planejar todas antes de trocar evita reler ponteiros já convertidos.
+   Sobreposições de palavras são unificadas; a assinatura não tem leitor,
+   mas vira u32 quando também ocupa uma chave de outra câmera. */
+static void cameras_metadata_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) {
+    CameraIntervaloBT4 v[201];
+    conv_u32 sub[5], n, total = 0, i, j;
+    conv_ofs p;
+    n = Conv_Tabela(c, a, b - a, sub, 3);
+    if (!c->erro && n != 3) Conv_Erro(c, "metadados B14: três câmeras esperadas");
+    for (i = 1; i <= n && !c->erro; i++) {
+        conv_ofs x = a + sub[i], ch, pose;
+        conv_u32 canais;
+        if (sub[i] == sub[i + 1]) continue;
+        if (sub[i + 1] - sub[i] < 0x24 || Conv_Ler32(c, x) != 0x6E414D43u ||
+            !Conv_Ler32(c, x + 4)) {
+            Conv_Erro(c, "câmeras B14: cabeçalho CMAn com rebase esperado");
+            return;
+        }
+        ch = Conv_Ler32(c, x + 8);
+        canais = Conv_Ler32(c, x + 12);
+        pose = Conv_Ler32(c, x + 0x18);
+        if (canais > 64 || ch > fim - x || pose > fim - x) {
+            Conv_Erro(c, "câmeras B14: canais ou pose fora do arquivo");
+            return;
+        }
+        camera_intervalo_bt4(c, v, &total, a, fim, x + 4, 0x20);
+        camera_intervalo_bt4(c, v, &total, a, fim, x + pose, 0x20);
+        camera_intervalo_bt4(c, v, &total, a, fim, x + ch, (conv_ofs)canais * 16);
+        for (j = 0; j < canais && !c->erro; j++) {
+            conv_ofs r = x + ch + j * 16;
+            conv_u32 ofs = Conv_Ler32(c, r + 4), k = Conv_Ler32(c, r + 8);
+            if (Conv_Ler32(c, r) >= 8 || ofs > fim - x || k > 4096) {
+                Conv_Erro(c, "câmeras B14: índice, deslocamento ou contagem de chaves inválidos");
+                return;
+            }
+            camera_intervalo_bt4(c, v, &total, a, fim, x + ofs, (conv_ofs)k * 32);
+        }
+    }
+    /* Nenhuma referência pode atingir a tabela ou outro dado já convertido. */
+    for (i = 0; i < total && !c->erro; i++) {
+        for (p = v[i].ini; p < v[i].fim; p++) {
+            if (Conv_Marca(c, p) != CONV_LIVRE) {
+                Conv_Erro(c, "câmeras B14: referência atinge outra seção ou a tabela");
+                return;
+            }
+        }
+    }
+    for (i = 0; i < total && !c->erro; i++) {
+        for (p = v[i].ini; p < v[i].fim; p += 4) {
+            if (Conv_Marca(c, p) == CONV_LIVRE) Conv_U32(c, p);
+        }
+    }
+    Conv_RestoBytes(c, a, fim);
+}
+
 void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[5], sub[5], n, i;
-    conv_ofs a, b;
-    n = Conv_Tabela(c, base, tam, ent, 3);
+    conv_u32 ent[5], n;
+    conv_ofs a, b, logico = Conv_Ler32(c, base + 16);
+    if (tam < 20 || logico > tam || logico < 20) {
+        Conv_Erro(c, "metadados B14: fim lógico fora do arquivo");
+        return;
+    }
+    n = Conv_Tabela(c, base, logico, ent, 3);
     if (!c->erro && (n != 3 || ent[3] - ent[2] != 0x30D0)) {
         Conv_Erro(c, "metadados B14: três seções e parâmetros de 0x30D0 esperados");
     }
@@ -1280,11 +1358,7 @@ void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Cortes(c, a + 0x2F50, a + 0x30D0);
     a = base + ent[3];
     b = base + ent[4];
-    n = Conv_Tabela(c, a, b - a, sub, 3);
-    if (!c->erro && n != 3) Conv_Erro(c, "metadados B14: três câmeras esperadas");
-    for (i = 1; i <= n && !c->erro; i++) {
-        if (sub[i] != sub[i + 1]) Conv_Camera(c, a + sub[i], a + sub[i + 1]);
-    }
+    cameras_metadata_bt4(c, a, b, base + tam);
 }
 
 /* BObjFace_SetMouth lê count em +8 e apenas count pares u16 em +0x10.

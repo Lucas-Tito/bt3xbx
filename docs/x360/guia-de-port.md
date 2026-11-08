@@ -4251,3 +4251,17 @@ Os cinco BPE 00007..00011 não são fontes: são fundos da História com
 dois registros TexFile. HistResult em 0x340E98 troca a base 0x3FE por 8;
 o helper B14 0x3BE8A4 consulta a tabela de oito sagas em 0x3BE7D8, com
 valores até 4, e a derrota usa 3. A faixa inteira fica assim demonstrada.
+
+### Câmeras B14 podem atravessar a próxima subentrada e o fim lógico
+
+No metadado 00962, a segunda câmera alcança a terceira e a cauda física.
+A primeira tentativa de tratá-las separadamente falha no limite interno;
+converter uma e depois ler o cabeçalho da outra também relê dados já BE.
+Leia todo o grafo original, valide contra os setores efetivamente carregados
+por File_LoadSyncEx e só então una as palavras compatíveis. A assinatura
+CMAn não tem leitor, mas pode ocupar flags de chave de outra câmera.
+Só preservá-la como bytes nesse alias muda a interpretação numérica.
+Não presuma versão zero: duas câmeras têm 0x20202020 na origem. No MIPS
+FixupAnim apenas rebasa ou zera unk1C e EvalAnim não o dereferencia.
+Isso não autoriza aceitar cabeçalho inexistente ou chave além do arquivo:
+as câmeras inválidas dos efeitos 02033 e 02209 permanecem recusadas.
