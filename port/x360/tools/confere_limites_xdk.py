@@ -21,12 +21,28 @@ def executar(cmd):
                           env={**os.environ, 'LC_ALL': 'C'})
 
 
+# GCC aceita typeof mesmo em -std=c89. O cl não tem essa extensão.
+# Ignora comentários e literais para que diagnósticos e nomes de arquivo
+# não se tornem falsos positivos. A entrada aqui já está pré-processada.
+LITERAIS = re.compile(r'''/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' ''', re.S | re.X)
+GNU_TIPOS = re.compile(r'\b(?:typeof|__typeof|__typeof__|__auto_type)\b')
+
+
+def extensoes_gnu(texto):
+    return sorted(set(GNU_TIPOS.findall(LITERAIS.sub(' ', texto))))
+
+
 def c89(pasta):
     fontes = sorted(pasta.glob('*.c'))
     if not fontes or not (pasta / 'gs_gs_draw.c').is_file():
         raise ValueError('faltam fontes preparados, incluindo gs_gs_draw.c')
     erros = []
     for f in fontes:
+        extensoes = extensoes_gnu(f.read_text())
+        if extensoes:
+            erros.append(f.name)
+            print(f'{f.name}: extensão GNU sem suporte no cl: {", ".join(extensoes)}')
+            continue
         cmd = ['gcc', '-m32', '-std=c89', '-fsyntax-only', '-fno-builtin',
                '-Werror=declaration-after-statement', '-D__int64=long long',
                '-D__inline=__inline__', '-D__declspec(x)=']

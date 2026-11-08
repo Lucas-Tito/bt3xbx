@@ -208,7 +208,11 @@ void EvoZ_Refresh(UEvoZ *ez) {
             Flash_ClipSetFlags(flash, &ref, 2, 0);
             Flash_FindLabel(flash, name, "mc_list_plate_off", &ref);
             if (i < ez->used || i == 7) {
+#ifdef PORT_BIG_ENDIAN
+                if (SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#else
                 if (SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#endif
                     Flash_ClipSetTex(flash, &ref, 4);
                 } else {
                     Flash_ClipSetTex(flash, &ref, 5);
@@ -217,7 +221,11 @@ void EvoZ_Refresh(UEvoZ *ez) {
                 Flash_ClipSetTex(flash, &ref, 7);
             }
             Flash_FindLabel(flash, name, "mc_list_plate_on", &ref);
+#ifdef PORT_BIG_ENDIAN
+            if (SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#else
             if (SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#endif
                 Flash_ClipSetTex(flash, &ref, 0);
             } else {
                 Flash_ClipSetTex(flash, &ref, 1);
@@ -234,9 +242,21 @@ void EvoZ_Refresh(UEvoZ *ez) {
                 Flash_ClipSetFlags(flash, &ref, 2, 0);
             }
             Flash_FindLabel(flash, name, "mc_icon_item_cost", &ref);
+#ifdef PORT_BIG_ENDIAN
+            if (SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0 && ez->items[SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].slots != 0) {
+#else
             if (SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0 && ez->items[SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].slots != 0) {
+#endif
+#ifdef PORT_BIG_ENDIAN
+                uv.x0 = ez->items[SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].slots * 32 - 32;
+#else
                 uv.x0 = ez->items[SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].slots * 32 - 32;
+#endif
+#ifdef PORT_BIG_ENDIAN
+                uv.y0 = ItemTbl_GetClass(SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1, ez->items) * 42;
+#else
                 uv.y0 = ItemTbl_GetClass(SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1, ez->items) * 42;
+#endif
                 uv.x1 = uv.x0 + 32;
                 uv.y1 = uv.y0 + 42;
                 Flash_ClipSetFlags(flash, &ref, 2, 1);
@@ -245,8 +265,16 @@ void EvoZ_Refresh(UEvoZ *ez) {
                 Flash_ClipSetFlags(flash, &ref, 2, 0);
             }
             Flash_FindLabel(flash, name, "mc_icon_item_potara", &ref);
+#ifdef PORT_BIG_ENDIAN
+            if (SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#else
             if (SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#endif
+#ifdef PORT_BIG_ENDIAN
+                uv.x0 = ez->items[SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].type * 64;
+#else
                 uv.x0 = ez->items[SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1].type * 64;
+#endif
                 uv.y0 = 0;
                 uv.x1 = uv.x0 + 64;
                 uv.y1 = 0x40;
@@ -256,8 +284,16 @@ void EvoZ_Refresh(UEvoZ *ez) {
                 Flash_ClipSetFlags(flash, &ref, 2, 0);
             }
             Flash_FindLabel(flash, name, "mc_dammy_text", &ref);
+#ifdef PORT_BIG_ENDIAN
+            if (SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#else
             if (SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] != 0) {
+#endif
+#ifdef PORT_BIG_ENDIAN
+                TextBox_AttachLine(flash, &ref, 0, 0, SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1, &ez->box[10 + i]);
+#else
                 TextBox_AttachLine(flash, &ref, 0, 0, SAVE_CUSTOM_AT(gSaveData, ez->side->pick.col + ez->side->pick.row * 7).set[ez->set][i] - 1, &ez->box[10 + i]);
+#endif
             } else {
                 TextBox_AttachLine(flash, &ref, 0, 0, -1, &ez->box[10 + i]);
             }

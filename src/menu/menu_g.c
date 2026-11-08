@@ -301,7 +301,11 @@ void ItemPanel_SetChara(s32 side, s32 chara, s32 slot, s32 set, s32 fromRec) {
     if (fromRec) {
         p->item = IP_SAVE->rec[slot].set;
     } else {
+#ifdef PORT_BIG_ENDIAN
+        p->item = ((MItemSet *)PortGame_CustomSlot(IP_SAVE->custom, slot))[set];
+#else
         p->item = SAVE_CUSTOM_AT(IP_SAVE, slot).set[set];
+#endif
     }
     p->chara = chara;
     p->set = set + 1;

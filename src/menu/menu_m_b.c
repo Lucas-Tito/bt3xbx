@@ -962,7 +962,11 @@ void UbTeamSel_Input(s32 *result) {
             if (gUbTeamSel->sel->flags & UBTEAM_SEL_FORM) {
                 UT_CUR.chara = gUbTeamSel->sel->chip[0][UT_CUR.form];
                 if (UT_CUR.plate != 0) {
+#ifdef PORT_BIG_ENDIAN
+                    UT_CUR.items = SAVE_CUSTOM_TYPED(UbSaveCustom, UB_SAVE, UT_CUR.col + UT_CUR.row * UB_COLS).set[UT_CUR.plate - 1];
+#else
                     UT_CUR.items = SAVE_CUSTOM_AT(UB_SAVE, UT_CUR.col + UT_CUR.row * UB_COLS).set[UT_CUR.plate - 1];
+#endif
                 } else {
                     memset(&UT_CUR.items, 0, sizeof(UbItemSet));
                 }
@@ -970,7 +974,11 @@ void UbTeamSel_Input(s32 *result) {
             } else {
                 UT_CUR.chara = gUbTeamSel->sel->chip[0][UT_CUR.col];
                 if (UT_CUR.plate != 0) {
+#ifdef PORT_BIG_ENDIAN
+                    UT_CUR.items = SAVE_CUSTOM_TYPED(UbSaveCustom, UB_SAVE, UT_CUR.col + UT_CUR.row * UB_COLS).set[UT_CUR.plate - 1];
+#else
                     UT_CUR.items = SAVE_CUSTOM_AT(UB_SAVE, UT_CUR.col + UT_CUR.row * UB_COLS).set[UT_CUR.plate - 1];
+#endif
                 } else {
                     memset(&UT_CUR.items, 0, sizeof(UbItemSet));
                 }

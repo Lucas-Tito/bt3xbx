@@ -2112,7 +2112,11 @@ f32 TeamSel_Input(s32 *result) {
                             if (CUR_CELL.id == TS_CUSTOM) {
                                 CUR_ITEMS = TS_SAVE->rec[CUR_MEMBER.customCol + CUR_MEMBER.customRow * TS_COLS].items;
                             } else {
+#ifdef PORT_BIG_ENDIAN
+                                CUR_ITEMS = SAVE_CUSTOM_TYPED(TsSaveCustom, TS_SAVE, CUR_MEMBER.row * TS_COLS + CUR_MEMBER.col).set[CUR_MEMBER.plate - 1];
+#else
                                 CUR_ITEMS = SAVE_CUSTOM_AT(TS_SAVE, CUR_MEMBER.row * TS_COLS + CUR_MEMBER.col).set[CUR_MEMBER.plate - 1];
+#endif
                             }
                         } else {
                             memset(&CUR_ITEMS, 0, sizeof(TsItemSet));
@@ -2148,7 +2152,11 @@ f32 TeamSel_Input(s32 *result) {
                             idx = CUR_MEMBER.col + CUR_MEMBER.row * TS_COLS;
                         }
                         if (CUR_MEMBER.plate != 0) {
+#ifdef PORT_BIG_ENDIAN
+                            CUR_ITEMS = SAVE_CUSTOM_TYPED(TsSaveCustom, TS_SAVE, idx).set[CUR_MEMBER.plate - 1];
+#else
                             CUR_ITEMS = SAVE_CUSTOM_AT(TS_SAVE, idx).set[CUR_MEMBER.plate - 1];
+#endif
                         } else {
                             memset(&CUR_ITEMS, 0, sizeof(TsItemSet));
                         }

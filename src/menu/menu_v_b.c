@@ -46,7 +46,11 @@ void EvoZ_ClipGoto(EvoZ *ez, s32 flash, s32 kind, s32 sub, char *label) {
 }
 
 #define EZ_CELL (ez->side->col + ez->side->row * 7)
+#ifdef PORT_BIG_ENDIAN
+#define EZ_SET (SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set])
+#else
 #define EZ_SET (SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set])
+#endif
 #define EZ_L (ez->list)
 #define EZ_T (ez->list.tab)
 
@@ -175,7 +179,11 @@ void EvoZ_Input(EvoZ *ez, s32 *result) {
             case 1:
                 EvoZ_ClipGoto(ez, 0, EVOZ_CLIP_MENU, 0, "fl_ok");
                 EvoZ_ClipGoto(ez, 0, EVOZ_CLIP_SET, 0, "fl_off_start");
+#ifdef PORT_BIG_ENDIAN
+                PassWin_OpenEx(EZ_SET.id, ez->side->chara, SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).level);
+#else
                 PassWin_OpenEx(EZ_SET.id, ez->side->chara, SAVE_CUSTOM_AT(VSAVE, EZ_CELL).level);
+#endif
                 ez->state = EVOZ_ST_PASSWORD;
                 Snd_PlaySe(1, 1);
                 break;
@@ -386,8 +394,16 @@ void EvoZ_Input(EvoZ *ez, s32 *result) {
     case EVOZ_ST_PAYING:
         if (gPad[0].gamePressed & 0x200) {
             VSAVE->money -= ez->zp;
+#ifdef PORT_BIG_ENDIAN
+            SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).exp += ez->zp;
+#else
             SAVE_CUSTOM_AT(VSAVE, EZ_CELL).exp += ez->zp;
+#endif
+#ifdef PORT_BIG_ENDIAN
+            ez->exp = SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).exp;
+#else
             ez->exp = SAVE_CUSTOM_AT(VSAVE, EZ_CELL).exp;
+#endif
             ez->flags ^= EVOZ_PAYING;
             ez->zp = 0;
             if (ez->exp >= ez->nextExp) {
@@ -705,11 +721,23 @@ void EvoZ_RefreshStatus(EvoZ *ez) {
 
     ez->kind = (((VChrEntry *)MPACK_AT(gCommonRes->data[2], 1))[ez->side->chara].flags ^ 1) & 1;
     ez->capacity = ChrTbl_GetLevel(ez->side->chara, EZ_CELL, 0);
+#ifdef PORT_BIG_ENDIAN
+    ez->fits = ItemSet_Fit(SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id, ez->items, ez->capacity, &ez->rowsUsed);
+#else
     ez->fits = ItemSet_Fit(SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id, ez->items, ez->capacity, &ez->rowsUsed);
+#endif
+#ifdef PORT_BIG_ENDIAN
+    ez->exp = SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).exp;
+#else
     ez->exp = SAVE_CUSTOM_AT(VSAVE, EZ_CELL).exp;
+#endif
     ez->nextExp = ChrTbl_GetExp(ez->side->chara, EZ_CELL);
     ez->expLeft = ChrTbl_GetMaxExp(ez->side->chara) - ez->exp;
+#ifdef PORT_BIG_ENDIAN
+    ItemSet_GetBonus(SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id, ez->items, ez->bonus);
+#else
     ItemSet_GetBonus(SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id, ez->items, ez->bonus);
+#endif
     base = EvoZ_GetLevelExp(ez, ez->side->chara, EZ_CELL);
     ez->expBar = (f32)(ez->exp - base) / (f32)(ez->nextExp - base) * 6.66f;
 }
@@ -803,7 +831,11 @@ s32 EvoZ_CanEquip(EvoZ *ez, s32 item) {
     if (!(u8)(VSAVE->item[item] & 1)) {
         return 0;
     }
+#ifdef PORT_BIG_ENDIAN
+    ids = SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id;
+#else
     ids = SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id;
+#endif
     if (!ItemTbl_CanEquip(item, ez->side->chara, ez->items)) {
         ret = 0;
     } else {
@@ -834,12 +866,24 @@ s32 EvoZ_CanEquip(EvoZ *ez, s32 item) {
 void EvoZ_RemoveItem(EvoZ *ez) {
     s32 i;
 
+#ifdef PORT_BIG_ENDIAN
+    SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id[ez->cur[3]] = 0;
+#else
     SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id[ez->cur[3]] = 0;
+#endif
     if (ez->cur[3] != 7) {
         for (i = ez->cur[3]; i < 6; i++) {
+#ifdef PORT_BIG_ENDIAN
+            SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id[i] = SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id[i + 1];
+#else
             SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id[i] = SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id[i + 1];
+#endif
         }
+#ifdef PORT_BIG_ENDIAN
+        SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id[6] = 0;
+#else
         SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id[6] = 0;
+#endif
     }
 }
 
@@ -848,6 +892,10 @@ void EvoZ_RemoveAllItems(EvoZ *ez) {
     s32 i;
 
     for (i = 0; i < 8; i++) {
+#ifdef PORT_BIG_ENDIAN
+        SAVE_CUSTOM_TYPED(VSaveCustom, VSAVE, EZ_CELL).set[ez->set].id[i] = 0;
+#else
         SAVE_CUSTOM_AT(VSAVE, EZ_CELL).set[ez->set].id[i] = 0;
+#endif
     }
 }

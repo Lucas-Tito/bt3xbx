@@ -3971,3 +3971,22 @@ falham. As builds do HEAD limpo continuam obrigatórias. Nove estragos de
 código x86/PPC, carimbo, preenchimento, executável, origens sujas/incoerentes
 e lista de objetos foram recusados por teste_reusa_origem.py, com restauração.
 Repetir somente o grupo afetado; não reexecutar os lados provados iguais.
+
+### Equipamento BT4 e typeof aceito pelo GCC (F9, etapas 3 e 4)
+
+A preparação dos 359 fontes e o GCC em `-std=c89` aceitaram `__typeof__`
+na macro `SAVE_CUSTOM_AT`, mas o cl do XDK recusou dez fontes. O contrato
+C89 não basta para excluir extensões GNU que o GCC aceita nesse modo.
+`confere_limites_xdk.py c89` agora recusa `typeof`, `__typeof`, `__typeof__`
+e `__auto_type` fora de comentários e literais, antes de chamar o GCC.
+`teste_c89_extensoes.py` vê cada recusa e restaura o caso positivo.
+
+Os menus enxergam os mesmos 56 bytes de equipamento por tipos diferentes:
+`CharSelSaveCustom`, `TsSaveCustom`, `LSaveCustom`, `UbSaveCustom`,
+`USaveCustom` e `VSaveCustom`. Não substituir todos por `SaveCustom`:
+os conjuntos podem ser structs atribuídas inteiras ou vetores de u16.
+A variante `SAVE_CUSTOM_TYPED` deixa o tipo explícito somente no ramo
+`PORT_BIG_ENDIAN`, com as expressões originais no `#else`. O painel de
+itens lê seus três `MItemSet` diretamente na cabeça do registro.
+Conferir os preparados e os objetos x86 sem depuração; a build XDK
+continua sendo prova separada na revisão.

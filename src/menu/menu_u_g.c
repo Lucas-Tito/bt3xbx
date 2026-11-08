@@ -168,12 +168,28 @@ void EvoZ_Update(void) {
         if (gEvoZ->pay > 33) {
             gEvoZ->pay -= 33;
             gSaveData->money -= 33;
+#ifdef PORT_BIG_ENDIAN
+            SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp += 33;
+#else
             SAVE_CUSTOM_AT(gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp += 33;
+#endif
+#ifdef PORT_BIG_ENDIAN
+            gEvoZ->exp = SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp;
+#else
             gEvoZ->exp = SAVE_CUSTOM_AT(gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp;
+#endif
         } else {
             gSaveData->money -= gEvoZ->pay;
+#ifdef PORT_BIG_ENDIAN
+            SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp += gEvoZ->pay;
+#else
             SAVE_CUSTOM_AT(gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp += gEvoZ->pay;
+#endif
+#ifdef PORT_BIG_ENDIAN
+            gEvoZ->exp = SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp;
+#else
             gEvoZ->exp = SAVE_CUSTOM_AT(gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).exp;
+#endif
             gEvoZ->pay = 0;
             gEvoZ->expLeft = ChrTbl_GetMaxExp(gEvoZ->side->chara) - gEvoZ->exp;
             gEvoZ->flags ^= UEVOZ_PAYING;
@@ -184,7 +200,11 @@ void EvoZ_Update(void) {
             Flash_ClipGotoLabel(&gEvoZ->flash[0], &ref, "fl_ability_limit_up_in");
             gEvoZ->flags |= UEVOZ_LIMIT_UP;
             gEvoZ->state = 7;
+#ifdef PORT_BIG_ENDIAN
+            SAVE_CUSTOM_TYPED(USaveCustom, gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).level++;
+#else
             SAVE_CUSTOM_AT(gSaveData, gEvoZ->side->pick.col + gEvoZ->side->pick.row * 7).level++;
+#endif
             EvoZ_RefreshStatus(gEvoZ);
             Snd_PlaySe(2, 0x2F);
         } else {

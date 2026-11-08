@@ -1753,7 +1753,11 @@ void CharSel_Input(s32 *running) {
                         if (CS_CELL.id == MCHR_CUSTOM) {
                             CS_SIDE->items = CSSAVE->rec[CS_SIDE->customCol + CS_SIDE->customRow * 7].items;
                         } else {
+#ifdef PORT_BIG_ENDIAN
+                            CS_SIDE->items = SAVE_CUSTOM_TYPED(CharSelSaveCustom, CSSAVE, CS_SIDE->col + CS_SIDE->row * 7).set[CS_SIDE->customPlate - 1];
+#else
                             CS_SIDE->items = SAVE_CUSTOM_AT(CSSAVE, CS_SIDE->col + CS_SIDE->row * 7).set[CS_SIDE->customPlate - 1];
+#endif
                         }
                     } else {
                         memset(&CS_SIDE->items, 0, 0x10);
@@ -1787,7 +1791,11 @@ void CharSel_Input(s32 *running) {
                         n = CS_SIDE->col + CS_SIDE->row * 7;
                     }
                     if (CS_SIDE->customPlate != 0) {
+#ifdef PORT_BIG_ENDIAN
+                        CS_SIDE->items = SAVE_CUSTOM_TYPED(CharSelSaveCustom, CSSAVE, n).set[CS_SIDE->customPlate - 1];
+#else
                         CS_SIDE->items = SAVE_CUSTOM_AT(CSSAVE, n).set[CS_SIDE->customPlate - 1];
+#endif
                     } else {
                         memset(&CS_SIDE->items, 0, 0x10);
                     }
