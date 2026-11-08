@@ -15,6 +15,7 @@ from bt4_censo_formatos import Conversor, construir, receita
 
 PAGINAS = [(i, 'bt4_menu_treino') for i in range(1025, 1423)]
 IMAGENS = [(i, 'bt4_menu_imagem') for i in list(range(973, 1021)) + list(range(1819, 2069))]
+FUNDOS = [(i, 'bt4_menu_fundo') for i in range(1720, 1819)]
 
 
 def main():
@@ -29,17 +30,17 @@ def main():
         conv = Conversor(lib)
         positivos = {}
         adx = 0
-        for i, formato in PAGINAS + IMAGENS:
+        for i, formato in PAGINAS + IMAGENS + FUNDOS:
             assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
             if bruto[:2] == b'\x80\x00':
-                adx += 1  # marcador ADX de 2 KiB (01981): o censo o trata como bt4_adx antes da receita
+                adx += 1  # marcadores ADX (01981 e 33 estágios sem imagem): o censo os trata como bt4_adx
                 continue
             positivos[rel] = conv.converter(bruto, formato, rel)[0]
-        for fora in (972, 1021, 1024, 1423, 1818, 2069):
-            assert receita(1, fora, 0) not in ('bt4_menu_treino', 'bt4_menu_imagem'), fora
-        print(f'CONFORME {len(positivos)} recursos, cobertura completa; {adx} marcador ADX', flush=True)
+        for fora in (972, 1021, 1024, 1423, 1719, 2069):
+            assert receita(1, fora, 0) not in ('bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo'), fora
+        print(f'CONFORME {len(positivos)} recursos, cobertura completa; {adx} marcadores ADX', flush=True)
         recusas = 0
         rel = 'pzs4us1/01025.bin'
         bom = (a.dados/rel).read_bytes()
@@ -68,6 +69,15 @@ def main():
             print('RECUSOU página como menu do cartão :', e, flush=True)
         else:
             raise AssertionError('página aceita como menu do cartão')
+        # O fundo exige oito registros (Conv_TexFileMin); um retrato de um registro não passa por fundo.
+        retrato = 'pzs4us1/01819.bin'
+        try:
+            conv.converter((a.dados/retrato).read_bytes(), 'bt4_menu_fundo', retrato)
+        except ValueError as e:
+            recusas += 1
+            print('RECUSOU retrato como fundo de estágio :', e, flush=True)
+        else:
+            raise AssertionError('retrato aceito como fundo')
         if a.ppc:
             saida = a.ppc
             saida.mkdir(parents=True, exist_ok=False)
@@ -76,7 +86,7 @@ def main():
                 subprocess.run(cc + ['-std=c89', '-O2', '-Wall', '-o', str(saida/('conv_'+v))] + fontes, check=True)
             amostra = [(f'pzs4us1/{i:05d}.bin', f) for i, f in ((1025, 'bt4_menu_treino'), (1300, 'bt4_menu_treino'),
                        (1422, 'bt4_menu_treino'), (973, 'bt4_menu_imagem'), (1819, 'bt4_menu_imagem'),
-                       (2068, 'bt4_menu_imagem'))]
+                       (2068, 'bt4_menu_imagem'), (1721, 'bt4_menu_fundo'))]
             for rel, formato in amostra:
                 bruto = (a.dados/rel).read_bytes()
                 corpo, cauda = bruto, b''

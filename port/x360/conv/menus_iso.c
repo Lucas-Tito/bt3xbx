@@ -357,3 +357,11 @@ void Conv_MenuImagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"menu_texfile"};
     menu_bt4(c, base, tam, formatos, 0);
 }
+
+/* Imagens de estágio B14 (pzs4us1 1720..1818): os quatro leitores do DBZP.BIN que somavam 0x39D ao estágio
+   (0x342C34, 0x344404, 0x349E74, 0x34BC18) somam 0x6B9 no B14, até os retratos em 0x71C: 99 posições, 66 com
+   imagem e 33 marcadores ADX. Mesma receita da USA (contêiner BPE inteiro com um fundo). */
+void Conv_MenuFundoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_fundo"};
+    menu_bt4(c, base, tam, formatos, 0);
+}

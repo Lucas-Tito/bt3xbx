@@ -221,6 +221,7 @@ void Conv_MenuInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuCartaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTreinoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuImagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -310,6 +311,7 @@ static const Formato sFormatos[] = {
     {"bt4_menu_cartao", Conv_MenuCartaoBT4},   /* 00477 completo, recursos do cartão */
     {"bt4_menu_treino", Conv_MenuTreinoBT4},   /* 01025..01422, páginas do Treino, contêiner e imagem */
     {"bt4_menu_imagem", Conv_MenuImagemBT4},   /* retratos 01819..02068 e História 00973..01020 */
+    {"bt4_menu_fundo", Conv_MenuFundoBT4},     /* imagens de estágio 01720..01818 */
     /* menus-telas.md: o resto do caminho essencial (F4, etapa 5b) */
     {"menu_duelo", Conv_MenuDuelo},            /* 2: submenu do Duelo (DuelMenu_Init) */
     {"menu_selecao", Conv_MenuSelecao},        /* 3: CharSel e TeamSel (CharSel_Init, TeamSel_Init) */

@@ -61,6 +61,9 @@ def receita(volume, indice, fim_modelos):
         rel = f'pzs4us1/{indice:05d}.bin'
         if rel in MENUS:
             return MENUS[rel][2]
+        # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
+        if 1720 <= indice < 1819:
+            return 'bt4_menu_fundo'
         # Retratos: os 26 leitores do DBZP.BIN B14 somam 0x71C ao personagem (0x2F9 no BT3), 250 personagens.
         # História: imageBase de 0x3CE a 0x3FA, igual ao BT3 (0x3388D8). Id começa em 1.
         if 1819 <= indice < 2069 or 973 <= indice < 1021:
@@ -104,7 +107,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.
