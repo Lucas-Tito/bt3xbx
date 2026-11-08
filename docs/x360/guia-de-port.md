@@ -4354,3 +4354,18 @@ metadados, embora o grafo de câmeras validado em b3dc2e9a preserve o
 complemento físico. Corrigida a expectativa da cópia de 00750: o byte
 fora das referências fica em bytes, como já era comprovado pelo teste
 específico de câmeras. A versão antiga falhou antes de ser ajustada.
+
+### A câmera de efeito B14 pode atravessar o fim lógico do pacote pai
+
+Em 02204, a entrada 8 do pacote pessoal termina em 0x91460, mas a
+tabela interna da câmera acaba em 0x91FE0, fim físico do mesmo pacote.
+BtlScene_GetPackEntry usa a base da subtabela e FixupAnim/EvalAnim
+(0x23D1E8..0x23D3F0, mesmos 520 bytes da USA) segue a base de CMAn.
+Não se alteram offsets nem contagens para ajustá-los ao pai. A receita
+B14 exige que a extensão caiba no bloco físico, que nenhuma subentrada
+posterior tenha conteúdo e que a câmera tenha CMAn e referências válidas.
+Os efeitos 02033 e 02209 continuam recusados. A prova de 02204 confere a
+união das palavras vivas, inclusive depois do fim lógico do pai; cinco
+estragos e doze provas adulteradas foram recusados e restaurados nas
+ferramentas PC/PPC. Agrupar palavras consecutivas no verificador evita
+reconferir milhares de trechos para cada byte estragado da mesma região.

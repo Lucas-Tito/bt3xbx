@@ -11,7 +11,7 @@ from bt4_censo_formatos import Conversor, construir
 from bt4_sonda_formatos import sem_cauda
 from teste_malhas_labios_b14 import trecho
 
-CASOS = (2051, 2059, 2064, 2068, 2069, 2139, 2146, 2149, 2158, 2199)
+CASOS = (2051, 2059, 2064, 2068, 2069, 2139, 2146, 2149, 2158, 2199, 2204)
 # Pacote de técnica ou subpacote pessoal, com final lógico menor que o físico.
 PACOTES = {2059: (5, None), 2064: (4, None), 2068: (4, None), 2139: (6, 2), 2199: (6, 2)}
 PARTES = {2064: (5, 13, 0x114), 2068: (4, 48, 0x84), 2069: (3, 48, 0x84),
@@ -68,6 +68,39 @@ def regioes(d, i):
             p = ch + k * 64
             out.extend(((p, p + 48, 4), (p + 48, p + 52, 1), (p + 52, p + 64, 4)))
         out.append((ch + total * 64, y, 1))
+    if i == 2204:
+        pai, _ = entrada(d, 0, 6)
+        a, _ = entrada(d, pai, 8)
+        n = u32(d, a)
+        fim = a + u32(d, a + (n + 1) * 4)
+        palavras = set(range(a, a + u32(d, a + 4), 4))
+        for j in range(1, n + 1):
+            x, y = entrada(d, a, j)
+            if x == y:
+                continue
+            if d[x:x + 4] != b'CMAn':
+                raise ValueError('câmera sem CMAn na prova')
+            palavras.update(range(x + 4, x + 36, 4))
+            pose = x + u32(d, x + 24)
+            palavras.update(range(pose, pose + 32, 4))
+            for k in range(u32(d, x + 12)):
+                ch = x + u32(d, x + 8) + k * 16
+                palavras.update(range(ch, ch + 16, 4))
+                ofs = x + u32(d, ch + 4)
+                palavras.update(range(ofs, ofs + u32(d, ch + 8) * 32, 4))
+        p = a
+        for q in sorted(palavras):
+            if not p <= q < fim or q + 4 > fim:
+                raise ValueError('referência fora na prova da câmera')
+            if p < q:
+                out.append((p, q, 1))
+            if out and out[-1][1] == q and out[-1][2] == 4:
+                out[-1] = (out[-1][0], q + 4, 4)
+            else:
+                out.append((q, q + 4, 4))
+            p = q + 4
+        if p < fim:
+            out.append((p, fim, 1))
     return out
 
 
@@ -80,6 +113,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('dados', type=Path)
     p.add_argument('--ppc', type=Path)
+    p.add_argument('--somente', nargs='+', type=int, choices=CASOS)
     p.add_argument('--grupo', type=int, default=0)
     p.add_argument('--grupos', type=int, default=1)
     a = p.parse_args()
@@ -94,7 +128,7 @@ def main():
         conv = Conversor(lib)
         fn = conv.lib.Conv_FormatoBits
         fn.argtypes, fn.restype = conv.fn.argtypes, ctypes.c_int
-        for i in CASOS[a.grupo::a.grupos]:
+        for i in (a.somente or CASOS)[a.grupo::a.grupos]:
             rel = f'pzs4us2/{i:05}.bin'
             d = (a.dados / rel).read_bytes()
             positivo = conv.converter(d, FORMATO, rel)
@@ -125,8 +159,8 @@ def main():
             casos.append((rel, d, 0, positivo[0]))
             print('CONFORME', rel, '; limites, bytes e bits', flush=True)
 
-        if a.grupo == 0:
-            estragos = []
+        estragos = []
+        if a.grupo == 0 and a.somente != [2204]:
             d = (a.dados / 'pzs4us2/02059.bin').read_bytes()
             pacote, fim = entrada(d, 0, 5)
             for off, v, nome in ((pacote, 1025, 'contagem excessiva'),
@@ -147,18 +181,29 @@ def main():
             d = (a.dados / 'pzs4us2/02051.bin').read_bytes()
             x, y = entrada(d, 0, 7)
             estragos.append((d, x, 1, 'reserva com conteúdo não nulo'))
-            for k, (bom, off, v, nome) in enumerate(estragos):
-                ruim = bytearray(bom)
-                struct.pack_into('<I', ruim, off, v)
-                try:
-                    conv.converter(ruim, FORMATO, 'negativo.bin')
-                except ValueError as erro:
-                    recusas += 1
-                    print('RECUSOU', nome, ':', erro, flush=True)
-                else:
-                    raise AssertionError('aceitou ' + nome)
-                casos.append((f'negativo-{k}.bin', ruim, 1, None))
-                casos.append((f'restaurado-{k}.bin', bom, 0, conv.converter(bom, FORMATO, 'positivo.bin')[0]))
+        if 2204 in (a.somente or CASOS)[a.grupo::a.grupos]:
+            d = (a.dados / 'pzs4us2/02204.bin').read_bytes()
+            pai, _ = entrada(d, 0, 6)
+            tab, fim = entrada(d, pai, 8)
+            cam, _ = entrada(d, tab, 2)
+            for off, v, nome in ((tab + 20, len(d), 'fim da câmera fora do pacote físico'),
+                                 (pai + 36, fim - pai - 16, 'extensão sobre outra subentrada'),
+                                 (cam, 0, 'assinatura CMAn ausente'),
+                                 (cam + 24, len(d), 'pose fora da câmera'),
+                                 (cam + u32(d, cam + 8) + 4, len(d), 'chaves fora da câmera')):
+                estragos.append((d, off, v, nome))
+        for k, (bom, off, v, nome) in enumerate(estragos):
+            ruim = bytearray(bom)
+            struct.pack_into('<I', ruim, off, v)
+            try:
+                conv.converter(ruim, FORMATO, 'negativo.bin')
+            except ValueError as erro:
+                recusas += 1
+                print('RECUSOU', nome, ':', erro, flush=True)
+            else:
+                raise AssertionError('aceitou ' + nome)
+            casos.append((f'negativo-{k}.bin', ruim, 1, None))
+            casos.append((f'restaurado-{k}.bin', bom, 0, conv.converter(bom, FORMATO, 'positivo.bin')[0]))
 
         if a.ppc:
             saida = a.ppc.resolve()

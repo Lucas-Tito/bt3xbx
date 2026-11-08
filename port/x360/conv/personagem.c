@@ -1279,14 +1279,44 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
                 }
             }
             break;
-        case 8: /* câmeras das técnicas */
-            m = pacote(c, x, y, sub, 8);
+        case 8: { /* câmeras das técnicas */
+            conv_ofs fimcam = y;
+            if (bt4) {
+                conv_u32 nc = Conv_Ler32(c, x), fim, k;
+                if (nc && nc <= 8 && y - x >= (nc + 2) * 4) {
+                    fim = Conv_Ler32(c, x + (nc + 1) * 4);
+                    if (fim > y - x) {
+                        /* 02204: a câmera alcança a cauda física do pacote
+                           pessoal. GetPackEntry não limita pelo pai, e
+                           FixupAnim/EvalAnim usam a base da própria câmera
+                           (0x23D1E8..0x23D3F0). Nada posterior pode ocupar
+                           a região que a câmera passa a consumir. */
+                        if (fim > b - x) {
+                            Conv_Erro(c, "câmeras dos efeitos B14: fim fora do pacote físico");
+                            break;
+                        }
+                        for (k = i + 1; k <= n; k++) {
+                            if (ent[k] != ent[k + 1]) {
+                                Conv_Erro(c, "câmeras dos efeitos B14: extensão sobre outra subentrada");
+                                break;
+                            }
+                        }
+                        fimcam = x + fim;
+                    }
+                }
+            }
+            m = pacote(c, x, fimcam, sub, 8);
             for (j = 1; j <= m && !c->erro; j++) {
                 if (sub[j] != sub[j + 1]) {
+                    if (bt4 && Conv_Ler32(c, x + sub[j]) != 0x6E414D43u) {
+                        Conv_Erro(c, "câmeras dos efeitos B14: assinatura CMAn ausente");
+                        break;
+                    }
                     Conv_Camera(c, x + sub[j], x + sub[j + 1]);
                 }
             }
             break;
+        }
         case 10:
             if (bt4) {
                 /* EftBlade_FindDef, SLUS B14 0x19D230..0x19D258,

@@ -512,3 +512,26 @@ caudas-efeitos-pc-ppc, caudas-efeitos-controle e censo-caudas-efeitos,
 logs ~/bt4-etapas34-caudas-efeitos-*.log. A parte A continua aberta:
 quinze modelos, oito cenários, cinco efeitos e uma pose recusados,
 sem imagem parcial, builds finais ou começo da parte B.
+
+## Câmera 02204 na cauda física, 08/11/2026
+
+A tabela da câmera alcança 0x91FE0, além do fim lógico 0x91460 do
+pacote pessoal, ainda no bloco carregado. Os leitores de pacote e
+FixupAnim/EvalAnim usam suas próprias bases; a receita valida a
+extensão física e impede conteúdo posterior sobreposto. Os ponteiros
+e tamanhos originais não são reescritos.
+
+| Prova leve | Resultado |
+|---|---|
+| Câmera completa | palavras do cabeçalho, pose, canais e chaves conferidas até o fim físico; bytes e bits |
+| Negativos | cinco entradas inválidas e doze provas de bytes/marcas adulteradas recusadas; positivos restaurados |
+| PC/PPC | recurso inteiro e cinco restaurações exatos; cinco estragos recusados nas duas |
+| Compatibilidade | 236 efeitos B14 e 161 USA com bytes/marcas exatos à 32447a36; quatro recusas idênticas |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes, 28 pendências; rc=1 |
+
+Teste teste_cauda_efeitos_b14.py --somente 2204; coletas
+camera-efeitos-pc-ppc, camera-efeitos-controle e censo-camera-efeitos,
+logs ~/bt4-etapas34-camera-efeitos-*.log. O piloto não agrupado também
+recusou 5.878 adulterações; a versão final usa regiões adjacentes unidas.
+C89 estrito sem avisos. Quinze modelos, oito cenários, quatro efeitos e
+uma pose continuam recusados; nenhuma imagem parcial ou parte B.
