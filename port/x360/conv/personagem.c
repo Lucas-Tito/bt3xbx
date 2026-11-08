@@ -464,10 +464,83 @@ void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "lábio");
 }
 
+/* No B14 há chaves antigas sem referência entre trilhas e depois delas.
+   Validar todos os intervalos antes de preservar só o complemento. Uma
+   referência repetida pode compartilhar um volume ou uma trilha inteira. */
+typedef struct AnimIntervalo {
+    conv_ofs ini, fim;
+    int tipo;
+} AnimIntervalo;
+
+static void anim_intervalo(ConvCtx *c, AnimIntervalo *v, conv_u32 *n,
+                          conv_ofs a, conv_ofs b, conv_ofs ini, conv_ofs tam, int tipo) {
+    conv_u32 j;
+    if (c->erro) return;
+    if (ini < a || ini > b || tam > b - ini) {
+        Conv_Erro(c, "animação B14: intervalo fora da seção");
+        return;
+    }
+    for (j = 0; j < *n; j++) {
+        if (v[j].ini == ini && v[j].fim == ini + tam && v[j].tipo == tipo) return;
+        if (ini < v[j].fim && v[j].ini < ini + tam) {
+            Conv_Erro(c, "animação B14: intervalos vivos sobrepostos");
+            return;
+        }
+    }
+    /* Um cabeçalho, no máximo 255 volumes e 71 trilhas. */
+    if (*n >= 327) {
+        Conv_Erro(c, "animação B14: intervalos demais");
+        return;
+    }
+    v[*n].ini = ini;
+    v[*n].fim = ini + tam;
+    v[*n].tipo = tipo;
+    ++*n;
+}
+
+static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    AnimIntervalo v[327];
+    conv_u32 n = 0, eventos, i;
+    if (b < a || b - a < 0x94 || !Conv_Cabe(c, a, b - a, "animação B14")) {
+        Conv_Erro(c, "animação B14: menor que o cabeçalho");
+        return;
+    }
+    eventos = c->buf[a + 1];
+    anim_intervalo(c, v, &n, a, b, a, 0x94 + eventos * 16, 0);
+    for (i = 0; i < eventos && !c->erro; i++) {
+        conv_ofs e = a + 0x94 + i * 16;
+        if (Conv_Ler32(c, e) & 1) {
+            conv_ofs volume = a + (conv_ofs)Conv_Ler16(c, e + 10) * 4;
+            anim_intervalo(c, v, &n, a, b, volume, 0x20, 1);
+        }
+    }
+    for (i = 0; i < 71 && !c->erro; i++) {
+        conv_u32 ofs = Conv_Ler16(c, a + 6 + i * 2), fl, chaves;
+        conv_ofs t;
+        if (!ofs) continue;
+        t = a + (conv_ofs)ofs * 4;
+        if (t > b || b - t < 4) {
+            Conv_Erro(c, "animação B14: cabeçalho de trilha fora da seção");
+            return;
+        }
+        fl = Conv_Ler16(c, t);
+        chaves = Conv_Ler16(c, t + 2);
+        if (!chaves) {
+            Conv_Erro(c, "animação B14: trilha sem chaves");
+            return;
+        }
+        anim_intervalo(c, v, &n, a, b, t, 4 + (conv_ofs)chaves * (fl & 1 ? 10 : 24), 2);
+    }
+}
+
 /* §6.3: animação (no arquivo, entradas 29..36, ou descomprimida); deslocamentos em palavras a partir de a */
-static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void animacao_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 eventos, i;
     conv_u16 trilha[71];
+    if (bt4) {
+        anim_limites_bt4(c, a, b);
+        if (c->erro) return;
+    }
     if (b - a < 0x94) {
         Conv_Erro(c, "animação em 0x%lX: menor que o cabeçalho", (unsigned long)a);
         return;
@@ -538,7 +611,21 @@ static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
             }
         }
     }
+    if (bt4 && !c->erro) {
+        /* SLUS B14 0x24C998..0x24CC44: só track[id], id < 71;
+           0x24BF98..0x24C584: chaves até count; 0x24CD28..0x24CFD0:
+           eventos até eventCount e volumes apontados por shape. */
+        Conv_RestoBytes(c, a, b);
+    }
     Conv_Zeros(c, a, b, "animação");
+}
+
+static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    animacao_versao(c, a, b, 0);
+}
+
+static void animacao_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    animacao_versao(c, a, b, 1);
 }
 
 static void malha_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -636,6 +723,7 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         /* B14 separa rosto, parâmetros, câmeras e lábios nos metadados.
            A seção 26 contém TexFile. A 52 pode conservar TexFile ou texto. */
         f = bt4 && i == 3 ? modelo_bt4 :
+            bt4 && i >= 29 && i <= 36 ? animacao_bt4 :
             bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
             bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);
         if (f == 0) {

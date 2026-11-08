@@ -14,7 +14,7 @@ from teste_malhas_labios_b14 import trecho, com_252_entradas
 MODELOS = (2619, 2620, 2626, 2627, 2959, 2963, 3036, 3037, 3041, 3042,
            3564, 3565, 3566, 3567, 3568, 3569, 3570, 3571, 3614, 3615,
            3616, 3617, 3618, 3620)
-ANIMACOES_PENDENTES = (2614, 2615, 2621, 2622)
+MODELOS_ISOLADOS = (2614, 2615, 2621, 2622)
 
 
 def regioes(bruto):
@@ -95,14 +95,12 @@ def main():
             else:
                 raise AssertionError('aceitou estrago: ' + nome)
 
-        for indice in MODELOS + ANIMACOES_PENDENTES:
+        for indice in MODELOS + MODELOS_ISOLADOS:
             rel = f'pzs4us2/{indice:05d}.bin'
             original = (a.dados / rel).read_bytes()
-            bruto = modelo_isolado(original) if indice in ANIMACOES_PENDENTES else original
+            bruto = modelo_isolado(original) if indice in MODELOS_ISOLADOS else original
             positivo = converter(bruto, 'bt4_personagem', rel)
             conferir(bruto, *positivo)
-            if indice in ANIMACOES_PENDENTES:
-                recusar(original, 'bt4_personagem', rel, rel + ' animação pendente', 'animação: byte')
             # Cada tipo de intervalo vivo e cada espaço preservado é provado
             # com byte e marca estragados. O positivo volta após cada recusa.
             for ini, fim, largura in regioes(bruto):
@@ -120,7 +118,7 @@ def main():
                         raise AssertionError('prova adulterada aceita: ' + tipo)
                     conferir(bruto, *positivo)
             assert converter(bruto, 'bt4_personagem', rel) == positivo
-            print('CONFORME e restaurado', rel, 'modelo isolado' if indice in ANIMACOES_PENDENTES else 'recurso inteiro')
+            print('CONFORME e restaurado', rel, 'modelo isolado' if indice in MODELOS_ISOLADOS else 'recurso inteiro')
 
         rel = 'pzs4us2/02619.bin'
         bruto = (a.dados / rel).read_bytes()
