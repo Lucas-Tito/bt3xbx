@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 import math
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -16,8 +17,7 @@ REL = 'pzs4us2/00738.bin'
 
 
 def funcao(s, nome):
-    ini = s.index(nome)
-    ini = s.rfind('\n', 0, ini)+1
+    ini = re.search(r'(?m)^(?:static inline )?(?:void|s32|u32|f32|float) '+re.escape(nome), s).start()
     abre = s.index('{', ini)
     nivel = 1
     fim = abre+1
@@ -37,7 +37,7 @@ def preparar_amostradores(raiz, destino):
     b = (raiz/'src/battle/bobj_a.c').read_text()
     m = (raiz/'src/sys/math3d.c').read_text()
     f = (raiz/'src/sys/mathf.c').read_text()
-    fonte = '#include <math.h>\n#include "battle/bobj_a.h"\n'
+    fonte = '#include <math.h>\n#include <stddef.h>\n#include "battle/bobj_a.h"\n'
     fonte += 'extern Vec4 D_002EC2C0; extern void Vec4_Copy(void *, void *);\n'
     fonte += '#define QUAT64(q) ((u64)(q).lo + ((u64)(q).hi << 32))\n'
     fonte += funcao(f, 'Mathf_Acos(')
@@ -46,6 +46,8 @@ def preparar_amostradores(raiz, destino):
     ini = b.index('void BtlObjAnim_SampleRot(')
     fim = b.index('/* Returns motion', ini)
     fonte += b[ini:fim]
+    for nome in ('BtlObjAnim_UpdateEvents(', 'BtlObjAnim_TestEvent(', 'BtlObjAnim_GetEventArg(', 'BtlObjAnim_MaskToNode('):
+        fonte += funcao(b, nome)
     (destino/'amostradores.c').write_text(fonte)
 
 
@@ -115,7 +117,7 @@ def main():
         fontes = [str(f) for f in sorted((raiz/'port/x360/conv').glob('*.c')) if f.stem != 'conv_jogo']
         for v, cc in variantes:
             subprocess.run(cc+['-std=c89', '-O2', '-Wall', '-o', str(t/('conv_'+v))]+fontes, check=True)
-            subprocess.run(cc+['-std=gnu89', '-O2', '-ffp-contract=off', '-fno-strict-aliasing', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(cc+['-std=gnu89', '-O2', '-ffp-contract=off', '-fno-strict-aliasing', '-Wno-sign-compare', '-Wall', '-Wextra', '-Werror',
                               '-I'+str(raiz/'include'), '-include', str(t/'tipos.h'), str(t/'amostradores.c'),
                               str(raiz/'port/x360/headless/amostra_animacao.c'), '-lm', '-o', str(t/('amostra_'+v))], check=True)
         for nome, bruto, rc in casos:

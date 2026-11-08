@@ -1713,6 +1713,121 @@ void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
+/* 01896, animação 261: o volume vivo começa no último evento. Separar
+   as duas vistas antes de recomprimir mantém eventos, volumes e trilhas;
+   não exige conversão nem reparo adicional na abertura pelo console. */
+static int volume_animacao_separar_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u8 volumes[256], *dados, *marcas;
+    conv_u32 eventos, i, mudar = 0;
+    conv_ofs cab, origem, destino;
+    ConvCtx copia;
+    anim_volumes_bt4(c, base, base + tam, volumes);
+    if (c->erro) return -1;
+    eventos = c->buf[base + 1];
+    cab = 0x94 + eventos * 16;
+    origem = cab - 16;
+    destino = cab;
+    for (i = 0; i < eventos; i++) if (volumes[i]) {
+        conv_ofs v = (conv_ofs)Conv_Ler16(c, base + 0x94 + i * 16 + 10) * 4;
+        if (v < cab) {
+            if (v != origem) {
+                Conv_Erro(c, "animação B14: outra sobreposição de volume com eventos");
+                return -1;
+            }
+            mudar = 1;
+        }
+    }
+    if (!mudar) return 0;
+    if (tam > 0x10000 || destino > tam || 32 > tam - destino) {
+        Conv_Erro(c, "animação B14: sem espaço para separar volume e evento");
+        return -1;
+    }
+    /* A validação privada abaixo exige que nenhum outro leitor ocupe
+       o destino e confere o grafo inteiro já com suas vistas separadas. */
+    dados = (conv_u8 *)malloc(tam);
+    marcas = (conv_u8 *)calloc(tam, 1);
+    if (!dados || !marcas) {
+        free(dados); free(marcas);
+        Conv_Erro(c, "animação B14: memória para separar o volume");
+        return -1;
+    }
+    memcpy(dados, c->buf + base, tam);
+    memmove(dados + destino, dados + origem, 32);
+    for (i = 0; i < eventos; i++) if (volumes[i] &&
+            (conv_ofs)Conv_Ler16(c, base + 0x94 + i * 16 + 10) * 4 == origem) {
+        dados[0x94 + i * 16 + 10] = (conv_u8)(destino / 4);
+        dados[0x94 + i * 16 + 11] = (conv_u8)(destino / 1024);
+    }
+    Conv_Iniciar(&copia, c->nome, dados, tam, marcas);
+    animacao_bt4(&copia, 0, tam);
+    if (copia.erro) Conv_Erro(c, "animação B14: volume separado: %s", copia.msg);
+    if (!c->erro) {
+        memmove(c->buf + base + destino, c->buf + base + origem, 32);
+        for (i = 0; i < eventos; i++) if (volumes[i] &&
+                (conv_ofs)Conv_Ler16(c, base + 0x94 + i * 16 + 10) * 4 == origem) {
+            c->buf[base + 0x94 + i * 16 + 10] = (conv_u8)(destino / 4);
+            c->buf[base + 0x94 + i * 16 + 11] = (conv_u8)(destino / 1024);
+        }
+    }
+    free(dados); free(marcas);
+    return c->erro ? -1 : 1;
+}
+
+/* Mantém o formato do banco e todos os offsets externos. Só o fluxo que
+   precisa separar um volume de evento é preparado e recomprimido no PC. */
+void Conv_AnimacoesBancoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[514], n, i;
+    n = Conv_Tabela(c, base, tam, ent, 512);
+    for (i = 1; i <= n && !c->erro; i++) {
+        conv_ofs a = base + ent[i], b = base + ent[i + 1], novo;
+        conv_u32 raw, pack;
+        conv_u8 *origem, *dados, *fluxo;
+        ConvCtx copia;
+        int mudou;
+        if (a == b) continue;
+        if (b - a < 8) {
+            Conv_Erro(c, "banco B14: cabeçalho BPE curto");
+            break;
+        }
+        raw = Conv_U32(c, a);
+        pack = Conv_U32(c, a + 4);
+        if (c->erro || pack > b - a - 8 || (raw && (raw < 148 || raw > 0x10000))) {
+            Conv_Erro(c, "banco B14: limites do BPE da animação %lu", (unsigned long)i);
+            break;
+        }
+        if (!raw) { Conv_Bytes(c, a + 8, b - a - 8); continue; }
+        origem = (conv_u8 *)malloc(raw);
+        dados = (conv_u8 *)malloc(raw);
+        fluxo = (conv_u8 *)malloc(b - a - 8);
+        if (!origem || !dados || !fluxo) {
+            free(origem); free(dados); free(fluxo);
+            Conv_Erro(c, "banco B14: memória para conferir animação");
+            break;
+        }
+        if (!Conv_BpeAbrir(c->buf + a + 8, pack, origem, raw)) {
+            Conv_Erro(c, "banco B14: fluxo BPE inválido na animação %lu", (unsigned long)i);
+        } else {
+            memcpy(dados, origem, raw);
+            Conv_Iniciar(&copia, c->nome, dados, raw, NULL);
+            mudou = volume_animacao_separar_bt4(&copia, 0, raw);
+            if (mudou < 0) Conv_Erro(c, "banco B14: %s", copia.msg);
+            if (mudou > 0 && !c->erro) {
+                novo = Conv_BpeRegravar(c->buf + a + 8, pack, origem, dados, raw, fluxo, b - a - 8);
+                if (!novo) Conv_Erro(c, "banco B14: animação normalizada não cabe no BPE original");
+                else {
+                    c->buf[a + 4] = (conv_u8)(novo >> 24);
+                    c->buf[a + 5] = (conv_u8)(novo >> 16);
+                    c->buf[a + 6] = (conv_u8)(novo >> 8);
+                    c->buf[a + 7] = (conv_u8)novo;
+                    memcpy(c->buf + a + 8, fluxo, novo);
+                }
+            }
+        }
+        free(origem); free(dados); free(fluxo);
+        if (!c->erro) Conv_Bytes(c, a + 8, b - a - 8);
+    }
+}
+
 /* uma animação descomprimida inteira */
 void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     animacao(c, base, base + tam);

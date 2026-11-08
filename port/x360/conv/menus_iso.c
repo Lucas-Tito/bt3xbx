@@ -235,6 +235,27 @@ erro:
     return 0;
 }
 
+/* Regrava no PC um fluxo BPE após normalizar vistas little-endian.
+   Conserva a disposição anterior quando possível e verifica a expansão. */
+conv_ofs Conv_BpeRegravar(const conv_u8 *anterior, conv_ofs pack,
+                          const conv_u8 *origem, const conv_u8 *dados, conv_ofs tam,
+                          conv_u8 *saida, conv_ofs cap) {
+    static const unsigned limites[] = {10000, 8192, 16384, 4096, 32760};
+    conv_ofs novo;
+    unsigned i;
+    conv_u8 *prova;
+    if (!tam || tam > 0x10000 || !cap) return 0;
+    novo = preservar(anterior, pack, origem, dados, tam, saida, cap);
+    for (i = 0; i < sizeof(limites) / sizeof(limites[0]) && !novo; i++)
+        novo = comprimir(dados, tam, saida, cap, limites[i], 200);
+    if (!novo) return 0;
+    prova = (conv_u8 *)malloc(tam);
+    if (!prova) return 0;
+    if (!Conv_BpeAbrir(saida, novo, prova, tam) || memcmp(dados, prova, tam)) novo = 0;
+    free(prova);
+    return novo;
+}
+
 static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, int nmsg, conv_ofs limite) {
     conv_ofs tam, pack, novo = 0;
     conv_u8 *raw = NULL, *bits = NULL, *fluxo = NULL, *prova = NULL;

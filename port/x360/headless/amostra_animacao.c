@@ -13,8 +13,9 @@ int main(int argc, char **argv) {
     long n;
     BobjAnim *anim;
     unsigned i;
-    if (argc != 2) return 2;
-    f = fopen(argv[1], "rb");
+    int eventos = argc == 3 && !strcmp(argv[1], "--eventos");
+    if (argc != 2 && !eventos) return 2;
+    f = fopen(argv[eventos ? 2 : 1], "rb");
     if (f == NULL || fseek(f, 0, SEEK_END)) return 2;
     n = ftell(f);
     if (n < 148 || n > 65536 || fseek(f, 0, SEEK_SET)) return 2;
@@ -23,7 +24,8 @@ int main(int argc, char **argv) {
     printf("CAB %u %u %u %u\n", anim->unk00, anim->eventCount, anim->length, anim->unk04);
     for (i = 0; i < anim->eventCount; i++) {
         BobjAnimEvent *e = &anim->event[i];
-        printf("EV %u %08x %08x %u %u %08x\n", i, e->attrLo, e->attrHi, e->frame, e->shape, e->arg);
+        if (!eventos) printf("EV %u %08x %08x %u %u %08x\n", i, e->attrLo, e->attrHi, e->frame, e->shape, e->arg);
+        else printf("EV %u %08x %08x %u %08x\n", i, e->attrLo, e->attrHi, e->frame, e->arg);
     }
     for (i = 0; i < BOBJ_NODE_MAX; i++) if (anim->track[i]) {
         BobjTrack *trk = (BobjTrack *)((unsigned char *)anim + anim->track[i] * 4);
@@ -41,6 +43,26 @@ int main(int argc, char **argv) {
                        i, sentido, k, cursor, pos.x, pos.y, pos.z, pos.w, rot.x, rot.y, rot.z, rot.w);
             }
         }
+    }
+    if (eventos) {
+        BobjObj *obj = (BobjObj *)calloc(1, sizeof(BobjObj));
+        int k;
+        if (!obj) return 2;
+        obj->anim.layer[0].data = anim;
+        obj->hit.scale = 1.0f;
+        obj->hit.node = 3;
+        for (k = -2; k <= (int)anim->length * 2 + 2; k++) {
+            BobjHit *h = &obj->hit;
+            obj->anim.frame = (float)k * 0.5f;
+            obj->anim.prevFrame = obj->anim.frame - 0.5f;
+            BtlObjAnim_UpdateEvents(obj);
+            printf("HI %d %d %d %08x %d %d %d %.9g %.9g %.9g %.9g %.9g %.9g\n", k,
+                   h->hitIndex, h->hitCount, h->nodeMask, h->sphere, h->node, h->eventCount,
+                   h->x, h->y, h->z, h->r0, h->r1, h->r2);
+            for (i = 0; i < (unsigned)h->eventCount; i++) printf("HE %d %u %08x %08x %08x\n", k, i,
+                (unsigned)(h->event[i] >> 32), (unsigned)h->event[i], h->eventArg[i]);
+        }
+        free(obj);
     }
     free(anim);
     return ferror(stdout) ? 2 : 0;

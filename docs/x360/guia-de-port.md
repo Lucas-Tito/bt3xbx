@@ -4617,3 +4617,30 @@ Não aplicar esta receita à cópia BPE só por ter a mesma pose: ela tem
 2.708 bytes e não tem a cauda exigida. O caminho atual já a filtra antes
 da conversão. A outra recusa após esse filtro é 01896, entrada 261:
 o volume vivo começa no último evento, em 0xC4. Esse caso é distinto.
+
+### Volume B14 sobre evento precisa ser separado antes de recomprimir
+
+A auditoria após o filtro nativo deixou uma recusa, 01896/261: o volume
+vivo em 0xC4 sobrepõe o último evento. Em 0xCC, o evento lê dois u16 e
+o volume lê um f32. Não basta permitir uma segunda troca u32. Entre o
+fim dos eventos, 0xD4, e a primeira trilha, 0xF4, cabem os 32 bytes do
+volume. A receita bt4_personagem_anim os copia para lá e ajusta os shapes
+que realmente o usam. Uma cópia privada valida o grafo inteiro separado
+antes de publicar qualquer mudança no fluxo.
+
+Esse preparo é no PC: o BPE continua expandindo para little-endian, com
+o mesmo tamanho. O fluxo de 3.113 bytes passa a 3.105, dentro da mesma
+entrada. O console conserva seu filtro e a conversão após descomprimir;
+não faz esse reparo ao abrir arquivo. Os outros 240 bancos são byte a
+byte iguais à receita anterior; apenas essa entrada muda em 01896.
+Depois do preparo, as 85.653 animações passam pela receita com o filtro
+nativo, nas quatro partições independentes da auditoria PC.
+
+A prova funcional inclui os corpos reais de UpdateEvents, TestEvent,
+GetEventArg e MaskToNode, além dos amostradores: a posição das referências
+muda, mas eventos, volume ativo e cursores não. Adulterar três componentes
+do volume faz a comparação recusar. Ao extrair funções para uma prova,
+procurar a declaração no começo da linha, não a primeira ocorrência do
+nome: a chamada de TestEvent aparece antes de sua definição. O único
+aviso suprimido na prova isolada é a comparação signed/unsigned já
+existente no corpo original; suas operações não são reescritas.

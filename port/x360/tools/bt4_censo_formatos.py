@@ -141,7 +141,7 @@ def receita(volume, indice, fim_modelos):
         if 1250 <= indice < 1750:
             return 'bt4_labios'
         if 1750 <= indice < 2000:
-            return 'personagem_anim'
+            return 'bt4_personagem_anim'
         if 2000 <= indice < 2250:
             return 'bt4_personagem_efeitos'
         if 2250 <= indice < fim_modelos:

@@ -806,3 +806,29 @@ port/build/bt4-etapas34; logs ~/bt4-etapas34-pose-vistas-final.log e
 ou imagem. Restam os quatro cenários 11/46 e o efeito 02209. A auditoria
 das animações ainda recusa o volume sobre evento de 01896, entrada 261,
 após o filtro atual; é pendência adicional ao censo dos arquivos externos.
+
+## Volume de animação preparado dentro do BPE, 08/11/2026
+
+bt4_personagem_anim substitui a receita genérica apenas nos bancos B14.
+Examina a expansão e separa o volume de 01896/261 do último evento,
+recomprimindo no PC. O fluxo continua LE e cabe na entrada original;
+tamanhos externos, offsets e o caminho USA permanecem como antes.
+
+| Prova localizada | Resultado |
+|---|---|
+| Banco inteiro e segundo codificador literal | PC/PPC exatos; 3.113 para 3.105 bytes no fluxo real, sem mover entradas |
+| Bytes/marcas/bits | exatos; todos os outros bytes fora da entrada preservados |
+| Amostradores e UpdateEvents reais | 9.180 amostras e 85 passos de eventos PC/PPC, cursores e volumes iguais |
+| Negativos | seis entradas recusadas nas ferramentas PC/PPC; restaurações |
+| Verificadores | sete provas adulteradas recusadas, três delas em componentes do volume realmente amostrado |
+| Dependência | pose com duas vistas repetida PC/PPC: 21.230 amostras, sete recusas e onze provas adulteradas |
+| Corpus PC repartido | 241 bancos, 85.653 BPE; só 01896/261 muda; nenhuma recusa após o filtro nativo |
+| C89 | personagem.c e menus_iso.c estritos com avisos como erros |
+| Censo externo | 116.678 entradas, 5.691.449.344 bytes; cinco pendências, saída 1 |
+
+Evidências em volume-evento-pc-ppc, bancos-animacao-controle e
+censo-volume-evento sob port/build/bt4-etapas34; logs correspondentes em
+~/. A partição PC por bancos foi 61/61/60/59 e 21.585/21.679/21.366/21.023
+animações. Falta a prova funcional do corpus inteiro PC/PPC, além do
+banco oficial completo, imagem e demais critérios da parte A. A recusa
+01896/261 da auditoria anterior foi resolvida; as cinco externas não.

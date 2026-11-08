@@ -134,6 +134,9 @@ int Conv_Icones360(conv_u8 *buf, conv_ofs tam, const ConvIcone360 *arte, unsigne
 
 /* ISO v4: conteúdo dos menus convertido e recomprimido antes da carga. */
 int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int nmsg);
+conv_ofs Conv_BpeRegravar(const conv_u8 *anterior, conv_ofs pack,
+                          const conv_u8 *origem, const conv_u8 *dados, conv_ofs tam,
+                          conv_u8 *saida, conv_ofs cap);
 int Conv_BpeAbrir(const conv_u8 *p, conv_ofs n, conv_u8 *out, conv_ofs tam);
 
 #endif
