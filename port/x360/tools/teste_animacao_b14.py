@@ -18,19 +18,28 @@ def regioes(anim):
     eventos = anim[1]
     partes = [(0, 2, 1), (2, 0x94, 2)]
     volumes = set()
+    abertos = fechados = 0
+    ultimo = None
     for i in range(eventos):
         e = 0x94 + i * 16
         partes.extend(((e, e + 8, 4), (e + 8, e + 12, 2), (e + 12, e + 16, 4)))
-        if struct.unpack_from('<I', anim, e)[0] & 1:
-            volumes.add(struct.unpack_from('<H', anim, e + 10)[0] * 4)
+        attr = struct.unpack_from('<I', anim, e)[0]
+        if attr & 1:
+            abertos += 1
+            ultimo = struct.unpack_from('<H', anim, e + 10)[0] * 4
+        if attr & 2:
+            fechados += 1
+            if abertos and abertos == fechados:
+                volumes.add(ultimo)
     partes.extend((v, v + 32, 4) for v in volumes)
     for t in sorted(set(struct.unpack_from('<71H', anim, 6)) - {0}):
         t *= 4
         fl, n = struct.unpack_from('<HH', anim, t)
         partes.append((t, t + 4, 2))
         if fl & 1:
-            partes.extend(((t + 4, t + 4 + n * 8, 4),
-                           (t + 4 + n * 8, t + 4 + n * 10, 2)))
+            partes.append((t + 4, t + 4 + n * 8, 4))
+            if n > 1:
+                partes.append((t + 4 + n * 8, t + 4 + n * 10, 2))
         else:
             partes.append((t + 4, t + 4 + n * 24, 4))
     fim = 0
@@ -68,7 +77,7 @@ def sintetica():
     anim = bytearray(0x140)
     anim[1] = 1
     struct.pack_into('<HH', anim, 6, 0xD0 // 4, 0x110 // 4)
-    struct.pack_into('<IIHHI', anim, 0x94, 1, 0, 2, 0xB0 // 4, 3)
+    struct.pack_into('<IIHHI', anim, 0x94, 3, 0, 2, 0xB0 // 4, 3)
     struct.pack_into('<HH', anim, 0xD0, 0, 2)
     struct.pack_into('<HH', anim, 0x110, 1, 2)
     # Dados artificiais não nulos também nas regiões que ninguém referencia.
@@ -155,13 +164,13 @@ def main():
         struct.pack_into('<H', copia, 10, 0xD0 // 4)
         struct.pack_into('<H', copia, 8, 0)
         copia[1] = 2
-        struct.pack_into('<IIHHI', copia, 0xA4, 1, 0, 3, 0x120 // 4, 4)
+        struct.pack_into('<IIHHI', copia, 0xA4, 3, 0, 3, 0x120 // 4, 4)
         struct.pack_into('<H', copia, 0x9E, 0x120 // 4)
         compartilhado = converter(recurso(copia))
         conferir(copia, compartilhado[0][224:224 + len(copia)],
                  compartilhado[1][224:224 + len(copia)])
         for off, fmt, valor, nome, mensagem in (
-            (1, 'B', 255, 'eventos fora da seção', 'intervalo fora'),
+            (1, 'B', 255, 'eventos fora da seção', 'eventos fora'),
             (6, 'H', 1, 'trilha no cabeçalho', 'sobrepostos'),
             (6, 'H', 0xFFFF, 'trilha fora da seção', 'cabeçalho de trilha fora'),
             (0xD2, 'H', 0, 'trilha completa vazia', 'sem chaves'),

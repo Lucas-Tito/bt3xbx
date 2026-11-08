@@ -718,7 +718,7 @@ int Conv_BpeFecha(const conv_u8 *p, conv_ofs comp) {
 }
 
 
-int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+static int animacao_formato(const char *formato, conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
     conv_u8 *feito = (conv_u8 *)calloc(tam ? tam : 1, 1);
     int r;
     if (feito == NULL) {
@@ -728,7 +728,15 @@ int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
         }
         return -1;
     }
-    r = Conv_Formato("animacao", "animação", buf, tam, feito, msg, nmsg);
+    r = Conv_Formato(formato, "animação", buf, tam, feito, msg, nmsg);
     free(feito);
     return r;
+}
+
+int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+    return animacao_formato("animacao", buf, tam, msg, nmsg);
+}
+
+int Conv_AnimacaoBT4(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+    return animacao_formato("bt4_pose", buf, tam, msg, nmsg);
 }

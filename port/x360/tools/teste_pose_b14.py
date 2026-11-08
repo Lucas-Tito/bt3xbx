@@ -38,11 +38,11 @@ def main():
                 try:
                     conv.converter(bruto, 'bt4_pose', rel)
                 except ValueError as e:
-                    assert 'intervalo fora' in str(e), e
+                    assert 'intervalos vivos sobrepostos' in str(e), e
                     print('RECUSADO', rel, ':', e, flush=True)
                     recusas += 1
                 else:
-                    raise AssertionError('pose com volume fora da seção aceita')
+                    raise AssertionError('pose com trilha sobre evento aceita')
                 continue
             positivo = conv.converter(bruto, 'bt4_pose', rel)
             conferir(bruto, *positivo)

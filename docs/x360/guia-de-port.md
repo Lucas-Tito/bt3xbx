@@ -4443,3 +4443,29 @@ numéricas do modelo, fim íntegro e mapa conforme, sem PPC sobre originais.
 O segundo ensaio usa os dois mapas e aprova bytes, bits, negativos e
 restaurações PC/PPC. Não trocar uma prova de consumidor por uma suposição
 baseada somente no tipo de arquivo ou na presença da entrada 26.
+
+
+### Trilhas constantes e volumes de eventos B14
+
+SampleRot (SLUS 0x24BFCC..0x24BFF4) retorna o quaternion quando
+count == 1 antes de consultar os quadros. A trilha tem doze bytes vivos,
+não quatorze. Exigir os dois bytes finais recusava dez animações de bancos
+B14; eles podem pertencer à próxima trilha. Na USA conserva-se a receita
+anterior. A ponte Port_ConvertAnim precisa escolher bt4_pose pelo perfil;
+provar só o conv_tool não exercita essa escolha.
+
+UpdateEvents (0x24CD28..0x24CE18) guarda o último HIT_BEGIN e só segue
+shape em HIT_END quando as contagens de aberturas e fechamentos coincidem.
+Uma abertura sem fechamento não aponta um volume vivo. Conservam-se todos
+os campos do evento; só o complemento não lido fica em bytes. Isso não
+libera uma trilha sobre o evento: 00738 e sua cópia BPE continuam recusadas.
+O teste teste_animacao_estatica_b14.py liga a ponte real nas duas
+arquiteturas e substitui somente o perfil e a saída fatal. Os verificadores
+anteriores de animação e pose também precisam desta partição: o sintético
+que quer testar volume vivo deve ter um HIT_END correspondente.
+
+A auditoria dos 85.653 conteúdos BPE encontrou uma recusa restante após
+o filtro atual do port, em 01828/353. O filtro zera ponteiros de trilhas
+inválidas antes da conversão; sua aceitação não prova fidelidade ao MIPS,
+nem conversão completa dos bancos. Nunca usar a auditoria como aceite de
+combate ou como motivo para publicar imagem parcial.

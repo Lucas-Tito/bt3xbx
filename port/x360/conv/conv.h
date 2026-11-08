@@ -94,6 +94,8 @@ int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_o
 /* Uma animação de personagem descomprimida (BobjAnim), em tempo de jogo: chamada por BtlObjAnim_Load logo depois
    de Bpe_Decode, só em host big-endian. Aloca a marcação. 1: convertida; -1: erro (msg). */
 int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg);
+/* Mesmos leitores de BobjAnim, com limites e complemento próprios do B14. */
+int Conv_AnimacaoBT4(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg);
 
 /* Os blocos de um contêiner BPE (src/sys/bpe.c, Bpe_Decode; o mesmo percurso da descompressão da conv_tool), sem
    descomprimir: dados = o que vem depois do cabeçalho de 8 bytes, comp = o packSize dele. 1 se o último bloco termina

@@ -173,11 +173,15 @@ int Port_UnpackPendenteNaQueda(char *linha, int n) {
 
 /* src/battle/bobj_a.c, BtlObjAnim_Load: uma animação de personagem logo depois de Bpe_Decode */
 void Port_ConvertAnim(void *buf, int size) {
+    extern int PortGame_IsBT4(void);
     char msg[240];
+    int r;
     if (size <= 0) {
         return; /* "BPE vazio": nada decodificado */
     }
-    if (Conv_Animacao((conv_u8 *)buf, (conv_ofs)size, msg, sizeof(msg)) < 0) {
+    r = PortGame_IsBT4() ? Conv_AnimacaoBT4((conv_u8 *)buf, (conv_ofs)size, msg, sizeof(msg)) :
+                         Conv_Animacao((conv_u8 *)buf, (conv_ofs)size, msg, sizeof(msg));
+    if (r < 0) {
         falha("conv: animação de 0x%X bytes: %s", (unsigned)size, msg);
     }
 }

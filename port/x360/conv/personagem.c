@@ -571,7 +571,35 @@ static void anim_intervalo(ConvCtx *c, AnimIntervalo *v, conv_u32 *n,
     ++*n;
 }
 
-static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+/* UpdateEvents, SLUS B14 0x24CD28..0x24CE18: shape só é seguido
+   num HIT_END com tantas aberturas quanto fechamentos. Uma abertura
+   sem fechamento conserva os campos do evento, mas não aponta volume. */
+static void anim_volumes_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u8 *usados) {
+    conv_u32 i, abertos = 0, fechados = 0, ultimo = 0, eventos;
+    for (i = 0; i < 256; i++) usados[i] = 0;
+    if (b < a || b - a < 0x94 || !Conv_Cabe(c, a, b - a, "animação B14")) {
+        Conv_Erro(c, "animação B14: menor que o cabeçalho");
+        return;
+    }
+    eventos = c->buf[a + 1];
+    if (eventos > (b - a - 0x94) / 16) {
+        Conv_Erro(c, "animação B14: eventos fora da seção");
+        return;
+    }
+    for (i = 0; i < eventos && !c->erro; i++) {
+        conv_u32 attr = Conv_Ler32(c, a + 0x94 + i * 16);
+        if (attr & 1) {
+            ++abertos;
+            ultimo = i;
+        }
+        if (attr & 2) {
+            ++fechados;
+            if (abertos && abertos == fechados) usados[ultimo] = 1;
+        }
+    }
+}
+
+static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, const conv_u8 *volumes) {
     AnimIntervalo v[327];
     conv_u32 n = 0, eventos, i;
     if (b < a || b - a < 0x94 || !Conv_Cabe(c, a, b - a, "animação B14")) {
@@ -582,7 +610,7 @@ static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     anim_intervalo(c, v, &n, a, b, a, 0x94 + eventos * 16, 0);
     for (i = 0; i < eventos && !c->erro; i++) {
         conv_ofs e = a + 0x94 + i * 16;
-        if (Conv_Ler32(c, e) & 1) {
+        if (volumes[i]) {
             conv_ofs volume = a + (conv_ofs)Conv_Ler16(c, e + 10) * 4;
             anim_intervalo(c, v, &n, a, b, volume, 0x20, 1);
         }
@@ -602,7 +630,11 @@ static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_Erro(c, "animação B14: trilha sem chaves");
             return;
         }
-        anim_intervalo(c, v, &n, a, b, t, 4 + (conv_ofs)chaves * (fl & 1 ? 10 : 24), 2);
+        /* SampleRot, SLUS B14 0x24BFCC..0x24BFF4: count == 1
+           devolve o quaternion antes de consultar a tabela de quadros. */
+        anim_intervalo(c, v, &n, a, b, t,
+                       4 + (conv_ofs)chaves * (fl & 1 ? 8 : 24) +
+                       ((fl & 1) && chaves > 1 ? (conv_ofs)chaves * 2 : 0), 2);
     }
 }
 
@@ -610,8 +642,11 @@ static void anim_limites_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
 static void animacao_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 eventos, i;
     conv_u16 trilha[71];
+    conv_u8 volumes[256];
     if (bt4) {
-        anim_limites_bt4(c, a, b);
+        anim_volumes_bt4(c, a, b, volumes);
+        if (c->erro) return;
+        anim_limites_bt4(c, a, b, volumes);
         if (c->erro) return;
     }
     if (b - a < 0x94) {
@@ -635,7 +670,7 @@ static void animacao_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         Conv_U16(c, e + 8);
         volume = Conv_U16(c, e + 10);
         Conv_U32(c, e + 12);
-        if ((attr & 1) && Conv_Marca(c, a + volume * 4) == CONV_LIVRE) {
+        if ((attr & 1) && (!bt4 || volumes[i]) && Conv_Marca(c, a + volume * 4) == CONV_LIVRE) {
             if (a + volume * 4 + 0x20 > b) {
                 Conv_Erro(c, "animação em 0x%lX: volume em +0x%lX", (unsigned long)a, (unsigned long)(volume * 4));
                 return;
@@ -652,13 +687,15 @@ static void animacao_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         fl = Conv_U16(c, t);
         n = Conv_U16(c, t + 2);
         if (fl & 1) {
-            if (t + 4 + n * 10 > b) {
+            if (t + 4 + n * (bt4 && n == 1 ? 8 : 10) > b) {
                 Conv_Erro(c, "animação em 0x%lX: trilha de rotação em +0x%lX passa do fim", (unsigned long)a,
                           (unsigned long)(t - a));
                 return;
             }
             Conv_U32s(c, t + 4, n * 2);       /* quaternions empacotados: lo, hi */
-            Conv_U16s(c, t + 4 + n * 8, n);   /* quadros */
+            if (!bt4 || n != 1) {
+                Conv_U16s(c, t + 4 + n * 8, n); /* quadros, ausentes na trilha B14 constante */
+            }
         } else {
             if (t + 4 + n * 0x18 > b) {
                 Conv_Erro(c, "animação em 0x%lX: trilha completa em +0x%lX passa do fim", (unsigned long)a,

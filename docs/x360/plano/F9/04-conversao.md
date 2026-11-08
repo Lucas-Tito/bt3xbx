@@ -618,3 +618,32 @@ olhos-ausentes-controle. O piloto falhou por mapa ausente; o final exige
 os dois e passou. Não houve build nova do jogo, reparo dos dados ou
 prova final de combate. Permanecem as treze recusas: oito cenários,
 quatro efeitos e uma pose.
+
+
+## Trilhas constantes e volumes efetivamente lidos, retomada de 08/11/2026
+
+SampleRot B14 não consulta quadros com count == 1. UpdateEvents só segue
+o shape do último HIT_BEGIN quando um HIT_END equilibra as contagens.
+A receita bt4_pose respeita esses percursos e a ponte Port_ConvertAnim
+seleciona essa receita pelo perfil. A receita USA continua anterior.
+Implementação pelos leitores MIPS 0x24BFCC..0x24BFF4 e
+0x24CD28..0x24CE18, sem código dos forks.
+
+| Prova localizada | Resultado |
+|---|---|
+| Dez animações BPE e três sintéticos | treze pares PC/PPC exatos; 322 trilhas constantes; bytes e bits |
+| Ponte real Port_ConvertAnim | originais e sete restaurações exatos PC/PPC; sete estragos recusados; perfil USA preservado |
+| Verificadores | sete entradas inválidas e 182 provas adulteradas recusadas, com restauração |
+| Compatibilidade dos bancos | 85.605 B14 antes aceitos preservados fora dos campos não lidos; oito novos aceites; quarenta recusas mantidas; 85.653 resultados USA idênticos |
+| Dependentes | seis modelos, dezoito recusas e 2.320 provas adulteradas; 233 poses, seis recusas e 84.028 provas adulteradas |
+| Censo | 116.678 entradas e 5.691.449.344 bytes; treze pendências, saída 1 |
+
+Saídas: animacao-efetiva-final/grupo0..3, anima-auditoria e
+censo-animacao-retomada em port/build/bt4-etapas34. A auditoria não é
+aceite do jogo: após o filtro atual, 85.652 conteúdos passam, mas
+01828/353 ainda tem sobreposição viva. Sem o filtro, quarenta conteúdos
+continuam recusados. A pose 00738 agora expõe a trilha sobre o evento,
+não um volume vivo fora do arquivo. Nenhum offset ou evento foi alterado
+para fazê-la passar. As outras doze recusas e os critérios finais da
+parte A permanecem; a parte B não começou. Builds finais, objetos e
+.text ficam para o fechamento, conforme o ritmo autorizado da tarefa.
