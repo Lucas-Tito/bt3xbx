@@ -80,6 +80,10 @@ def receita(volume, indice, fim_modelos):
         # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
         if 1720 <= indice < 1819:
             return 'bt4_menu_fundo'
+        # Filmes de transição de cenário: no B14 o BtlLoad_StepStageChange (SLUS 0x1274A0) chama 0x240940, que
+        # devolve 0x1BB + um byte de tipo (no BT3, 0x1BF fixo); seis filmes, 442..447, receita da USA.
+        if 442 <= indice < 448:
+            return 'transicao'
         # Torneio: imagens 0x3C4 e fundos 0x3C9, leitores iguais ao BT3 (SLUS 0x18CAAC, DBZP 0x35E860...).
         if 963 <= indice < 968:
             return 'bt4_menu_imagem'

@@ -18,6 +18,7 @@ IMAGENS = [(i, 'bt4_menu_imagem') for i in list(range(973, 1021)) + list(range(1
 FUNDOS = [(i, 'bt4_menu_fundo') for i in range(1720, 1819)]
 TORNEIO = [(i, 'bt4_menu_imagem') for i in range(963, 968)] + [(i, 'bt4_menu_tourbg') for i in range(968, 973)]
 IGUAIS_USA = [(331, 'bt4_som'), (332, 'bt4_som'), (462, 'menu_pacote')]
+TRANSICOES = [(i, 'transicao') for i in range(442, 448)]
 
 
 def main():
@@ -32,7 +33,7 @@ def main():
         conv = Conversor(lib)
         positivos = {}
         adx = 0
-        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA:
+        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA + TRANSICOES:
             assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
@@ -40,6 +41,10 @@ def main():
                 adx += 1  # marcadores ADX (01981 e 33 estágios sem imagem): o censo os trata como bt4_adx
                 continue
             positivos[rel] = conv.converter(bruto, formato, rel)[0]
+        for fora in (962, 1021, 1024, 1423, 1719, 2069):
+            assert receita(1, fora, 0) != 'transicao', fora
+        for fora in (441, 448):
+            assert receita(1, fora, 0) != 'transicao', fora
         for fora in (962, 1021, 1024, 1423, 1719, 2069):
             assert receita(1, fora, 0) not in ('bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo'), fora
         print(f'CONFORME {len(positivos)} recursos, cobertura completa; {adx} marcadores ADX', flush=True)
@@ -88,6 +93,21 @@ def main():
             print('RECUSOU fundo do torneio como imagem única :', e, flush=True)
         else:
             raise AssertionError('fundo do torneio aceito como imagem única')
+        ruim = bytearray((a.dados/'pzs4us1/00442.bin').read_bytes()); ruim[-1] = 1
+        try:
+            conv.converter(bytes(ruim), 'transicao', 'pzs4us1/00442.bin')
+        except ValueError as e:
+            recusas += 1
+            print('RECUSOU transição com cauda suja :', e, flush=True)
+        else:
+            raise AssertionError('transição com cauda suja aceita')
+        try:
+            conv.converter((a.dados/'pzs4us1/00442.bin').read_bytes(), 'menu_pacote', 'pzs4us1/00442.bin')
+        except ValueError as e:
+            recusas += 1
+            print('RECUSOU transição como menu_pacote :', e, flush=True)
+        else:
+            print('AVISO transição aceita também como menu_pacote', flush=True)
         # Os arquivos iguais aos da USA continuam iguais (só a cauda de setor a mais, nula).
         for i in (331, 332, 462, 963, 964, 965, 966, 968, 969, 970, 971):
             usa = Path('/srv/bt3/dados/gamedata/pzs3us1')/f'{i:05d}.bin'
@@ -103,10 +123,10 @@ def main():
             amostra = [(f'pzs4us1/{i:05d}.bin', f) for i, f in ((1025, 'bt4_menu_treino'), (1300, 'bt4_menu_treino'),
                        (1422, 'bt4_menu_treino'), (973, 'bt4_menu_imagem'), (1819, 'bt4_menu_imagem'),
                        (2068, 'bt4_menu_imagem'), (1721, 'bt4_menu_fundo'), (963, 'bt4_menu_imagem'), (968, 'bt4_menu_tourbg'),
-                       (331, 'bt4_som'), (462, 'menu_pacote'))]
+                       (331, 'bt4_som'), (462, 'menu_pacote'), (442, 'transicao'), (447, 'transicao'))]
             for rel, formato in amostra:
                 bruto = (a.dados/rel).read_bytes()
-                if formato in ('bt4_som', 'menu_pacote'):
+                if formato in ('bt4_som', 'menu_pacote', 'transicao'):
                     from bt4_sonda_formatos import sem_cauda
                     corpo, cauda = sem_cauda(bruto, formato)
                 else:
