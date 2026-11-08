@@ -214,11 +214,19 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         if (!c->erro && (a + ov + nv * 0x70 > b || a + ot + nt * 0x20 > b)) {
             Conv_Erro(c, "costura em 0x%lX fora do modelo", (unsigned long)s);
         }
+        if (bt4 && nv && nt && ov < ot + nt * 0x20 && ot < ov + nv * 0x70) {
+            Conv_Erro(c, "modelo B14: tabelas da costura sobrepostas");
+            return;
+        }
         for (i = 0; i < nv && !c->erro; i++) {
             Conv_U32s(c, a + ov + i * 0x70, 0x70 / 4); /* f32, s32 e quadwords de 4 x 32 bits */
         }
         for (i = 0; i < nt && !c->erro; i++) {
             conv_ofs t = a + ot + i * 0x20;
+            if (bt4 && (Conv_Ler32(c, t) >= nv || Conv_Ler32(c, t + 4) >= nv || Conv_Ler32(c, t + 8) >= nv)) {
+                Conv_Erro(c, "modelo B14: triângulo da costura aponta fora dos vértices");
+                break;
+            }
             Conv_U32s(c, t, 4);
             Conv_U64(c, t + 0x10); /* TEX0 lido como u64 inteiro aqui (gfxm_d_c.c) */
             Conv_U64(c, t + 0x18);
@@ -228,6 +236,11 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
             /* ObjSeam_Transform, SLUS B14 0x1101F4..0x11020C: a seção
                vem de seamOfs; nenhum leitor percorre o vão após last. */
             Conv_Bytes(c, fimregs, s - fimregs);
+            /* SLUS B14 0x11022C..0x11027C e 0x110450..0x1105B4:
+               percorre nv registros de 0x70 e nt triângulos de 0x20.
+               Os índices acima limitam também as leituras indiretas.
+               Só o complemento dessas tabelas fica como bytes. */
+            Conv_RestoBytes(c, s + 16, b);
         } else if (!c->erro && a + costura != fimregs) {
             Conv_Erro(c, "costura em +0x%lX, mas os registros terminam em +0x%lX", (unsigned long)costura,
                       (unsigned long)(fimregs - a));

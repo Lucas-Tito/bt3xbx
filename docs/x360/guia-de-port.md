@@ -4072,6 +4072,23 @@ também passaram, sem outra rodada do jogo, em 3.475.685 posições. As cópias
 com limite inválido, byte, marca ou largura do mapa adulterados foram
 recusadas e restauradas. Isso ainda não prova o banco PPC pela imagem.
 
+O espaço não lido da costura também pode estar entre as tabelas de
+vértices e triângulos ou depois delas. No SLUS B14,
+`ObjSeam_Transform`, 0x11022C..0x11027C, percorre `nv` registros de 0x70;
+`ObjSeam_Draw`, 0x110450..0x1105B4, percorre `nt` registros de 0x20 e
+endereça os vértices pelos três índices de cada triângulo. Antes de
+preservar o complemento das tabelas como bytes, conferir limites,
+alinhamento, ausência de sobreposição e cada índice menor que `nv`.
+Conferir só as duas contagens não limita as leituras indiretas do desenho.
+
+Essa distinção libera 24 recursos e a seção de modelo de outros quatro,
+que continuam recusados na animação. Os 24 mapas já preservados conferem
+2.692.959 posições, sem outra carga do jogo. Não dispensar os bytes
+desconhecidos das animações para fazer esses quatro passarem. A receita
+USA continua exigindo seu enchimento anterior. `teste_costura_b14.py`
+confere números de 4/8 bytes, espaços preservados, os limites e os índices,
+além de recusar cópias com byte ou marca adulterados.
+
 ### Globais sem DWARF ainda precisam das tabelas geradas (F9, etapa 4)
 
 As builds atuais ligam `port/data` nas duas arquiteturas e podem executar

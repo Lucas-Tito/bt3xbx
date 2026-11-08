@@ -152,5 +152,43 @@ correção de costura revelaram outra recusa; ela foi mantida. Não confundir
 esses números com o catálogo de arenas selecionáveis, ainda pendente.
 O teste é `teste_malhas_labios_b14.py`; os mapas e as saídas das ferramentas
 ficam fora do git em `port/build/bt4-etapas34/malhas-piloto-pc-ppc/`.
-As builds do novo commit e o controle BT3 localizado ficam na conferência
-seguinte. A etapa 4 inteira, a imagem e a etapa 3 continuam sem aceite.
+As builds limpas 473b9e18 foram julgadas na retomada seguinte: serviço com
+rc=0, 36 pares das ferramentas PC/PPC exatos, trinta mapas conformes e
+negativos restaurados. C89 aprovou os 359 fontes; a PPC conferiu 1.980
+estruturas sem diferenças. Os 372 objetos x86 e 373 x86r ficaram iguais à
+coleta 523b540b, salvo o carimbo validado, e a `.text` manteve o SHA1 acima.
+Evolution Z terminou com `== tudo certo`, memória conforme, saves iguais
+e 17/17 imagens idênticas. A etapa 4 inteira, a imagem e a etapa 3 continuam
+sem aceite.
+
+## Espaços entre as tabelas da costura, retomada de 08/11/2026
+
+Vinte e oito modelos tinham bytes não nulos entre os vértices e os
+triângulos da costura ou depois deles. O MIPS do SLUS B14 em
+0x11022C..0x11027C percorre `nv` vértices de 0x70; em
+0x110450..0x1105B4 percorre `nt` triângulos de 0x20 e busca os vértices
+pelos índices. A receita B14 preserva só o complemento dessas tabelas,
+depois de conferir limites, alinhamento, ausência de sobreposição e os
+três índices de cada triângulo menores que `nv`. A receita USA permanece
+exigindo o enchimento anterior. Implementação a partir desses leitores,
+sem código dos forks.
+
+| Prova localizada | Resultado e limite |
+|---|---|
+| Recursos inteiros antes recusados | 24 conformes, números vivos de 4/8 bytes e espaços preservados |
+| Outros quatro modelos | costura conforme em cópias isoladas; os recursos inteiros continuam recusados na animação |
+| Verificadores de costura | 19 recusas de entrada/receita, 1.336 provas adulteradas recusadas e positivos restaurados; bytes e bits iguais |
+| Mapas x86r preservados | 24 mapas, 2.692.959 posições conformes, sem repetir o jogo |
+| Ferramenta C89 PC | 24 saídas exatas contra a biblioteca; índice inválido, saída e mapa adulterados recusados; restauração |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes; 1.582 pendentes, rc=1 esperado |
+| Builds finais e ferramenta PPC | próxima conferência, sem antecipar aceite |
+
+O censo conserva 1.465 entradas sem receita e 117 recusadas: 59 modelos,
+27 efeitos, 21 cenários e dez metadados. O teste
+`teste_costura_b14.py` confere bytes e bits, contagens, limites, índices,
+sobreposição e a recusa das variantes pela receita USA; também vê a
+própria prova de larguras falhar com bytes e marcas adulterados.
+Os diagnósticos ficam fora do git em
+`port/build/bt4-etapas34/costura-investigacao/` e
+`costura-piloto-pc/`. O censo é `censo-costura/`. Nenhuma imagem parcial
+publicada. Banco completo, imagem, ambientes e parte B seguem pendentes.
