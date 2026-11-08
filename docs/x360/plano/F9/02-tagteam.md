@@ -541,3 +541,36 @@ prova três caminhos e recusa seis mutantes. A rodada seguinte precisa
 comparar todos os objetos, registrar o novo SHA1 e executar os 19 critérios,
 antes de aceitar a regressão completa. Não há novo aceite de produto só
 pelo teste nativo ou pelo diagnóstico de áudio.
+
+
+## Julgamento e0cc340c e cauda de retrato do Torneio
+
+A regressão final terminou em 08/11 às 01:20:24 com resultado.rc=1. Os oito
+builds, objetos, estáticos e negativos passaram. Na x86 todos os objetos do
+jogo ficaram idênticos; só entrou a referência de teste do banco da arena.
+Na PPC mudou battle_load.c sob guarda, além do carimbo e da referência.
+SHA1 da .text x86: 82c26f01a6a283ffa5496c665eeb38871f7b21eb.
+
+Os 19 percursos terminaram com rastro, arquivos, som, mixer e saves iguais
+entre x86/PPC. Todos os pares de imagens passaram. A memória passou em 18;
+o Torneio reprovou somente na cauda de 672 bytes após o retrato vivo da
+chave, tela 35. As telas, imagens e estados de luta dos 19 também coincidem
+com a bt4-base. Sobrevivência voltou ao banco 00367, com o mesmo corpo/CRC
+da base. Os deltas nominais do áudio continuam registrados: 17 diagnósticos
+passam; Torneio e f5_duelo ainda devolvem 1 por consultas/estados explicados
+separadamente. Os comparadores oficiais de som e suas referências não mudam.
+Saves isolados, equipes e boot não rodaram nesta coleta, pois o controlador
+parou após a falha oficial. Os resultados aprovados de 37b83aa9 permanecem.
+
+memoria_retratos agora testemunha somente os dois imageRes do Bracket vivo,
+com dono, tela, estado, tamanho, textura e marcas conferidos nas duas ordens.
+O julgador conserva o teto e a classe existentes para a cauda, sem ampliar
+SO_NAS_TELAS. O novo teste recusou 22 cópias estragadas. O memdiff real foi
+refeito sobre os dumps finais e o semmapa passou. Nenhum fonte compilado do
+jogo mudou; falta consolidar os critérios sobre as builds do commit limpo.
+
+A próxima conferência usa REUSA=1 em quatro grupos, sobre cópias das saídas
+preservadas, após recompilar e provar objetos e .text idênticos. Nenhum lado
+já igual precisa de emulação nova. Não refazer os 19 percursos do jogo.
+A etapa inteira continua aberta pelos conversores/combate BT4 na PPC,
+seleção pelo menu, HUD completo, complemento do save e cobertura de receitas.

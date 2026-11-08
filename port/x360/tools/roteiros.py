@@ -719,6 +719,9 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
     linhas = p.read_text(errors="replace").splitlines()
     pacotes_gpu = {m.group(1): int(m.group(2), 16) for l in linhas if
                    (m := re.fullmatch(r'pacote DMA validado: (heap#\d+) capacidade (0x[0-9a-f]+)', l))}
+    retratos_bracket = {m[1]: m[2] for l in linhas if (m := re.fullmatch(
+        r'cauda retrato Bracket validada: (heap#\d+) (pzs3us1_\d{5}\.bin@0x0#bpe\.marcas) '
+        r'\[0x20560,0x20800\)', l))}
     ok = True
     if "contexto vivo: ok" not in linhas:
         print(f"{pre}DIFERENÇA: memória sem contexto vivo validado")
@@ -736,7 +739,8 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
     for l in linhas:
         if l.startswith(("marcas ambíguas", "marcas iguais", "--marcas-vivas", "--marcas-tam", "livres:", "--tipos:",
                          "--donos:", "aliases CharRef:", "não inicializado:", "ponteiros Shen:",
-                         "restos antecipados:", "restos ambíguos:", "restos:", "referências antecipadas:")):
+                         "restos antecipados:", "restos ambíguos:", "restos:", "referências antecipadas:",
+                         "cauda retrato Bracket validada:")):
             print(f"{pre}  {l}")
     if not any(l.startswith("--tipos: ") for l in linhas):
         print(f"{pre}DIFERENÇA: memória: o memdiff sem --tipos (as globais sem o tipo)")
@@ -867,6 +871,13 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
                 t_cl = tela if tela is not None else tela_fim
                 fora_da_tela = chave_r in SO_NAS_TELAS and not (t_cl is not None and str(t_cl).isdigit() and
                                                                   int(t_cl) in SO_NAS_TELAS[chave_r])
+                # Sem ampliar SO_NAS_TELAS: só o retrato apontado pela chave viva,
+                # com todo o conteúdo marcado conforme e o mesmo teto da cauda.
+                if (str(t_cl) == '35' and chave_r == 'heap:0x20800' and c == 'igual-sem-inverter' and
+                        regiao in retratos_bracket and
+                        any(re.fullmatch(r'marcas '+re.escape(regiao+' '+retratos_bracket[regiao])+
+                                         r': conforme [1-9]\d*, fora-do-formato 0', l) for l in linhas)):
+                    fora_da_tela = False
                 if fora_da_tela:
                     teto = None  # (só nas telas de SO_NAS_TELAS)
                 if teto is None or n > teto:

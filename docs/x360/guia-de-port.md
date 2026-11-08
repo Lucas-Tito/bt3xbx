@@ -3923,3 +3923,31 @@ BT4 ou dez lutadores. O teste real de Sim Dragon recusou 22 estragos e
 restaurou o positivo. Estados de voz 5/0, consultas novas de música e trocas
 de banco não somem por normalização genérica: ficam como resíduos até o
 julgamento causal ou a correção, mantendo o rc original de som.py.
+
+
+### A cauda do retrato na volta à chave do Torneio (F9, etapa 2)
+
+A regressão e0cc340c completou os 19 roteiros em 08/11, mas recusou somente
+168 palavras iguais sem inverter no heap#273 da tela 35. O conteúdo vivo
+00842, com 0x20560 bytes, passou integralmente pelas marcas; os 0x2a0 bytes
+restantes do pedido 0x20800 eram uso anterior do heap. Bracket_LoadImages
+volta da luta, descomprime dois retratos e reloca MTexRes, sem limpar a cauda.
+O mesmo limite de retratos já existe nas seleções, mas SO_NAS_TELAS excluía
+a chave. Não incluir a tela inteira nessa lista: isso cobriria outro dono.
+
+memoria_retratos identifica nas duas ordens a tela 35, o Bracket vivo com
+tipo e dono Bracket_Init, os dois imageRes distintos, os pedidos exatos e
+loadState zero. Os texVs[6] e [5] precisam apontar para MTexRes.tex dentro
+do conteúdo. As marcas têm de identificar retratos BT3 de 0x20560 bytes.
+Os deslocamentos vêm do DWARF pareado. Só esse testemunho, com a linha de
+conteúdo conforme, permite o teto existente de 168 palavras na classe
+igual-sem-inverter. Outras classes, conteúdo errado e outros donos não ganham
+permissão. O teste real recusou 22 cópias estragadas e restaurou o positivo.
+
+BRK_IMAGES não testemunha a carga síncrona: Bracket_LoadImages não liga esse
+flag, ao contrário de Bracket_UpdateImages. Usá-lo inicialmente na sonda
+recusou o dump íntegro. Os ponteiros de textura já relocados são a prova
+comum aos dois caminhos. Nenhum fonte do jogo mudou. O memdiff real foi
+refeito sobre os dumps preservados e o semmapa passou sem repetir emulador.
+A conferência completa do commit limpo deve reutilizar ambas as arquiteturas
+por REUSA=1, depois de provar os objetos e a .text, em grupos independentes.

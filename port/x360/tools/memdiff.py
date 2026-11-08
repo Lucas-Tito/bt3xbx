@@ -741,7 +741,12 @@ def main():
     PONTEIROS_PILHA.clear()
     PONTEIROS_PILHA.update(contexto_shen(pares, donos))
     import layout_vivo
-    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos, layout_vivo.pareados(args[2:4]))
+    layout = layout_vivo.pareados(args[2:4])
+    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos, layout)
+    import memoria_retratos
+    for nome, arq in memoria_retratos.caudas(x, p, lx, lp, pares, donos, layout, marcas, nome_marcas,
+                                           ler_endereco).items():
+        print(f'cauda retrato Bracket validada: {nome} {arq} [0x20560,0x20800)')
     for nome, capacidade in contexto_dma(x, p, lx, lp, pares).items():
         print(f'pacote DMA validado: {nome} capacidade {capacidade:#x}')
     import memoria_xfade

@@ -6,6 +6,9 @@ import subprocess
 
 
 CAMPOS = {
+    'Bracket': ('imageRes', 'loadState', 'texVs'),
+    'MTexRes': ('tex',),
+    'ViewProgress': ('mode',),
     'BtlPool': ('slots', 'arenaMem', 'arenaMask'),
     'BtlPoolSlot': ('base', 'cur', 'size', 'used'),
     'BtlObjWork': ('table.objs', 'table.usedObjs.head', 'table.usedObjs.tail', 'table.usedObjs.count'),
