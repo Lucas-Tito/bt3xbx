@@ -55,7 +55,9 @@ def receita(volume, indice, fim_modelos):
     if volume == 1:
         comuns = {1: 'bt4_comum1', 2: 'comum2', 3: 'comum3', 4: 'comum4',
                   5: 'hud', 6: 'hud', 329: 'bt4_som', 330: 'bt4_som',
-                  960: 'bt4_folha_bpe', 961: 'bt4_folha_bpe', 962: 'bt4_folha_bpe'}
+                  960: 'bt4_folha_bpe', 961: 'bt4_folha_bpe', 962: 'bt4_folha_bpe',
+                  # Iguais aos da USA, com leitores iguais: sons 0x14C/0x14D e a tabela de três seções vazias.
+                  331: 'bt4_som', 332: 'bt4_som', 462: 'menu_pacote'}
         if indice in comuns:
             return comuns[indice]
         rel = f'pzs4us1/{indice:05d}.bin'
@@ -78,6 +80,11 @@ def receita(volume, indice, fim_modelos):
         # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
         if 1720 <= indice < 1819:
             return 'bt4_menu_fundo'
+        # Torneio: imagens 0x3C4 e fundos 0x3C9, leitores iguais ao BT3 (SLUS 0x18CAAC, DBZP 0x35E860...).
+        if 963 <= indice < 968:
+            return 'bt4_menu_imagem'
+        if 968 <= indice < 973:
+            return 'bt4_menu_tourbg'
         # Retratos: os 26 leitores do DBZP.BIN B14 somam 0x71C ao personagem (0x2F9 no BT3), 250 personagens.
         # História: imageBase de 0x3CE a 0x3FA, igual ao BT3 (0x3388D8). Id começa em 1.
         if 1819 <= indice < 2069 or 973 <= indice < 1021:
@@ -121,7 +128,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

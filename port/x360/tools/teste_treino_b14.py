@@ -16,6 +16,8 @@ from bt4_censo_formatos import Conversor, construir, receita
 PAGINAS = [(i, 'bt4_menu_treino') for i in range(1025, 1423)]
 IMAGENS = [(i, 'bt4_menu_imagem') for i in list(range(973, 1021)) + list(range(1819, 2069))]
 FUNDOS = [(i, 'bt4_menu_fundo') for i in range(1720, 1819)]
+TORNEIO = [(i, 'bt4_menu_imagem') for i in range(963, 968)] + [(i, 'bt4_menu_tourbg') for i in range(968, 973)]
+IGUAIS_USA = [(331, 'bt4_som'), (332, 'bt4_som'), (462, 'menu_pacote')]
 
 
 def main():
@@ -30,7 +32,7 @@ def main():
         conv = Conversor(lib)
         positivos = {}
         adx = 0
-        for i, formato in PAGINAS + IMAGENS + FUNDOS:
+        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA:
             assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
@@ -38,7 +40,7 @@ def main():
                 adx += 1  # marcadores ADX (01981 e 33 estágios sem imagem): o censo os trata como bt4_adx
                 continue
             positivos[rel] = conv.converter(bruto, formato, rel)[0]
-        for fora in (972, 1021, 1024, 1423, 1719, 2069):
+        for fora in (962, 1021, 1024, 1423, 1719, 2069):
             assert receita(1, fora, 0) not in ('bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo'), fora
         print(f'CONFORME {len(positivos)} recursos, cobertura completa; {adx} marcadores ADX', flush=True)
         recusas = 0
@@ -78,6 +80,20 @@ def main():
             print('RECUSOU retrato como fundo de estágio :', e, flush=True)
         else:
             raise AssertionError('retrato aceito como fundo')
+        # Os fundos do torneio não passam por imagem única (pacote de imagem vazio em 0x400).
+        try:
+            conv.converter((a.dados/'pzs4us1/00968.bin').read_bytes(), 'bt4_menu_imagem', 'pzs4us1/00968.bin')
+        except ValueError as e:
+            recusas += 1
+            print('RECUSOU fundo do torneio como imagem única :', e, flush=True)
+        else:
+            raise AssertionError('fundo do torneio aceito como imagem única')
+        # Os arquivos iguais aos da USA continuam iguais (só a cauda de setor a mais, nula).
+        for i in (331, 332, 462, 963, 964, 965, 966, 968, 969, 970, 971):
+            usa = Path('/srv/bt3/dados/gamedata/pzs3us1')/f'{i:05d}.bin'
+            if usa.exists():
+                u, b = usa.read_bytes(), (a.dados/f'pzs4us1/{i:05d}.bin').read_bytes()
+                assert b[:len(u)] == u and not any(b[len(u):]), i
         if a.ppc:
             saida = a.ppc
             saida.mkdir(parents=True, exist_ok=False)
@@ -86,10 +102,15 @@ def main():
                 subprocess.run(cc + ['-std=c89', '-O2', '-Wall', '-o', str(saida/('conv_'+v))] + fontes, check=True)
             amostra = [(f'pzs4us1/{i:05d}.bin', f) for i, f in ((1025, 'bt4_menu_treino'), (1300, 'bt4_menu_treino'),
                        (1422, 'bt4_menu_treino'), (973, 'bt4_menu_imagem'), (1819, 'bt4_menu_imagem'),
-                       (2068, 'bt4_menu_imagem'), (1721, 'bt4_menu_fundo'))]
+                       (2068, 'bt4_menu_imagem'), (1721, 'bt4_menu_fundo'), (963, 'bt4_menu_imagem'), (968, 'bt4_menu_tourbg'),
+                       (331, 'bt4_som'), (462, 'menu_pacote'))]
             for rel, formato in amostra:
                 bruto = (a.dados/rel).read_bytes()
-                corpo, cauda = bruto, b''
+                if formato in ('bt4_som', 'menu_pacote'):
+                    from bt4_sonda_formatos import sem_cauda
+                    corpo, cauda = sem_cauda(bruto, formato)
+                else:
+                    corpo, cauda = bruto, b''
                 e = saida/'entrada'/rel
                 e.parent.mkdir(parents=True, exist_ok=True)
                 e.write_bytes(corpo)
