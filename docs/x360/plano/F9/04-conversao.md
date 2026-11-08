@@ -734,3 +734,29 @@ censo-cameras-contexto, sob port/build/bt4-etapas34; logs e a conferência
 MIPS em ~/bt4-etapas34-cameras-contexto-*. Não houve jogo PPC sobre dados
 crus, imagem parcial ou build final. Restam oito cenários, 00738 e os
 efeitos 02157/02209. A parte A e toda a parte B continuam sem aceite.
+
+
+## Rebase da colisão antecipado do port nativo, 08/11/2026
+
+A receita bt4_cenario_rebase aplica no PC o caso de três offsets que
+Port_TagStageRepair já faz na build atual. Não é uma nova regra do MIPS
+nem substituição de arena. O parser nativo foi mantido e fica idempotente
+sobre os dados prontos. Crédito do comportamento: Tag Team nativo
+integrado, port/src/gs/stage_scale.cpp, AGPL-3.0.
+
+| Prova localizada | Resultado |
+|---|---|
+| Quatro cenários antes recusados | 01545/01580/01644/01679 exatos contra a conversão do reparo real PC; três offsets por recurso |
+| Ferramentas C89 e parser nativo C++03 | quatro grupos independentes pelo ~/vez.sh; PC/PPC exatos, reparo posterior sem mudanças |
+| Negativos | oito estragos de geometria, limites e cabeçalho curto; seis provas de saída/marcas adulteradas; restaurações |
+| Bits e C89 | cobertura inteira igual; cenario.c com pedantic-errors, Wall/Wextra/Werror e declaração após comando proibida |
+| Compatibilidade | 138 cenários B14 e 78 USA com bytes/marcas exatos; oito recusas da receita normal preservadas |
+| Censo completo | 116.678 entradas e 5.691.449.344 bytes; sete pendências, saída 1 |
+
+Evidências: cenario-rebase-pc-ppc/grupo0-curto e grupos1..3,
+cenario-rebase-controle e censo-cenario-rebase em port/build/bt4-etapas34;
+logs correspondentes em ~/. Sem imagem parcial ou banco final. Restam
+01533/01568/01632/01667 (cenários 11/46), pose 00738 e efeitos
+02157/02209. O transporte FATX está preparado, mas a identificação e o
+leitor B14, os metadados pela imagem, os ambientes e as provas oficiais
+continuam pendentes. A parte B não começou.

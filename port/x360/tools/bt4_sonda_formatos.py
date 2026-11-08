@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-FORMATOS = {'bt4_efeitos_camera2', 'bt4_menu_torneio', 'bt4_menu_ub', 'bt4_menu_historia', 'bt4_menu_ref', 'bt4_menu_desejo',
+FORMATOS = {'bt4_cenario_rebase', 'bt4_efeitos_camera2', 'bt4_menu_torneio', 'bt4_menu_ub', 'bt4_menu_historia', 'bt4_menu_ref', 'bt4_menu_desejo',
             'bt4_menu_sim_dia', 'bt4_menu_ranking', 'bt4_menu_cursos', 'bt4_menu_evolution', 'bt4_menu_bracket', 'bt4_menu_dc', 'bt4_menu_duelo', 'bt4_menu_opcoes', 'bt4_menu_treino_telas', 'bt4_menu_fundo_historia', 'bt4_reserva_metadados', 'bt4_pose', 'bt4_labio_luta', 'bt4_roteiro_luta', 'bt4_adx', 'bt4_vazio', 'bt4_metadados', 'bt4_labios', 'bt4_texto', 'bt4_personagem', 'bt4_personagem_efeitos', 'bt4_comum1', 'comum2', 'comum3', 'comum4', 'hud', 'bt4_som', 'bt4_folha_bpe',
             'bt4_cenario', 'personagem', 'personagem_anim', 'personagem_efeitos', 'cenario', 'menu_pacote',
             'menu_bpe', 'folha_bpe'}

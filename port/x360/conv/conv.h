@@ -3,7 +3,9 @@
  *
  * Os arquivos do disco do PS2 são little-endian. Cada conversor conhece um formato pelas structs da decomp e
  * troca a ordem dos bytes de cada número dele, no lugar: nada muda de tamanho nem de posição, então
- * deslocamentos internos continuam valendo. O mesmo código roda no instalador do 360 (C89, cl -TC) e na
+ * deslocamentos internos continuam valendo. A receita explícita bt4_cenario_rebase antecipa três offsets
+ * que o port nativo já normaliza antes da relocação (guia e plano F9/04). O mesmo código roda no instalador
+ * do 360 (C89, cl -TC) e na
  * ferramenta de PC (conv_tool.c).
  *
  * Disciplina:

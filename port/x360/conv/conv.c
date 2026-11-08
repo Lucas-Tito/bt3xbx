@@ -202,6 +202,7 @@ void Conv_Comum4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Hud(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_RoteiroLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -368,6 +369,7 @@ static const Formato sFormatos[] = {
     {"rosto", Conv_Rosto},                     /* 3: rosto de membro */
     {"cenario", Conv_Cenario},                 /* cenario.md: pacote de 25 entradas do cenário da luta */
     {"bt4_cenario", Conv_CenarioBT4},
+    {"bt4_cenario_rebase", Conv_CenarioRebaseBT4},
     /* historia-luta.md: os arquivos da luta de um episódio da História (F4, etapa 9a) */
     {"roteiro_luta", Conv_RoteiroLuta},        /* 2: o roteiro de evento (GSCF, Gsc_LoadFile) */
     {"bt4_roteiro_luta", Conv_RoteiroLutaBT4}, /* GSCF B14, com pool compartilhado e setores nulos */

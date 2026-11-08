@@ -4545,3 +4545,29 @@ O helper de câmeras dos metadados foi compartilhado para planejar o
 grafo antes de trocar. A receita comum dos efeitos continua anterior;
 241 metadados e os controles de efeitos B14/USA foram conferidos. Isso
 não autoriza cortar chaves de uma câmera viva truncada como a de 02209.
+
+
+### Antecipar o rebase nativo não é liberar colisão sobreposta
+
+Em 01545/01580/01644/01679, o parser Port_TagStageRepair já integrado
+reescreve três offsets da mesma malha antes da relocação. Seus dados são
+autocontidos logo após o cabeçalho; os offsets antigos apontam para outra
+malha e expõem índices negativos. Apenas permitir uma segunda troca u32
+não reproduz esse caminho. A receita explícita bt4_cenario_rebase antecipa
+no PC esse caso do port nativo, conservando a mesma política de jogo.
+
+A decisão vem do código Tag Team atual, em port/src/gs/stage_scale.cpp,
+AGPL-3.0, não de uma hipótese nova sobre o MIPS. Exige o grafo antigo
+inválido por índice negativo, nós = 2*triângulos-1, tamanhos contíguos,
+caixa nova igual à do cabeçalho, índices e filhos válidos e coordenadas
+finitas limitadas, antes de escrever os três offsets little-endian.
+Depois, a receita normal confere e converte todo o recurso. O censo só
+a tenta se a receita normal recusou. Não esvazia colisões removidas nem
+substitui malhas de zonas fora da área jogável.
+
+A prova liga o reparo real, preparado para C++03, nas duas arquiteturas.
+A saída C89 é igual à conversão do original após o reparo nativo PC; o
+reparo PPC sobre essa saída não altera byte algum. A receita normal e
+a USA continuam com bytes/marcas iguais. Conferir limites antes de
+multiplicar offsets por quatro, especialmente no conv_ofs de 32 bits
+na PPC. Isso ainda não resolve a lista da célula dos cenários 11/46.

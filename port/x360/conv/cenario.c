@@ -9,6 +9,7 @@
 #include "conv.h"
 #include "conv_pecas.h"
 #include <stdlib.h>
+#include <string.h>
 
 /* entrada n de uma tabela já lida; b == a quando vazia */
 #define ENT(n) (base + ent[n]), (base + ent[(n) + 1])
@@ -1139,4 +1140,128 @@ void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     c->feito = bits;
     c->bits = 1;
     free(larguras);
+}
+
+
+/* Antecipação no PC de um caso já existente em Port_TagStageRepair
+   (port/src/gs/stage_scale.cpp, Tag Team nativo integrado, AGPL-3.0).
+   Não é um comportamento deduzido do MIPS original: a referência é a
+   normalização que a build x86 atual faz antes de BtlStage_Relocate.
+   Só o caso de malha autocontida com três offsets antigos é aceito;
+   não esvazia polígonos nem substitui malha de zona distante. */
+static int coord_rebase_bt4(ConvCtx *c, conv_ofs p, conv_u32 n) {
+    conv_u32 i;
+    for (i = 0; i < n; i++) {
+        /* Bits IEEE-754 de abs(x) <= 10000000.0f; exclui NaN/Inf. */
+        if ((Conv_Ler32(c, p + i * 4) & 0x7FFFFFFFu) > 0x4B189680u) return 0;
+    }
+    return !c->erro;
+}
+
+static void rebase_gravar32_bt4(ConvCtx *c, conv_ofs p, conv_u32 x) {
+    c->buf[p] = (conv_u8)x;
+    c->buf[p + 1] = (conv_u8)(x >> 8);
+    c->buf[p + 2] = (conv_u8)(x >> 16);
+    c->buf[p + 3] = (conv_u8)(x >> 24);
+}
+
+static int rebase_malha_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ofs) {
+    conv_ofs p, vp, pp, pn, novo_vp, novo_pp, novo_pn, q;
+    conv_u32 nc, nt, nv, i, j, ono, opol, ovtx, negativo = 0;
+    if (ofs > (b - a) / 4 || b - a - (conv_ofs)ofs * 4 < 0x30) return 0;
+    p = a + (conv_ofs)ofs * 4;
+    nc = Conv_Ler32(c, p);
+    nt = Conv_Ler32(c, p + 4);
+    if (!nc || nc >= 100000 || !nt || nt > nc || nc != 2 * nt - 1) return 0;
+    ono = Conv_Ler32(c, p + 12);
+    opol = Conv_Ler32(c, p + 16);
+    ovtx = Conv_Ler32(c, p + 20);
+    if (ono > (b - a) / 4 || opol > (b - a) / 4 || ovtx > (b - a) / 4) return 0;
+    pn = a + (conv_ofs)ono * 4;
+    pp = a + (conv_ofs)opol * 4;
+    vp = a + (conv_ofs)ovtx * 4;
+    if (vp == p + 0x30 || pp <= vp || pp > b || pn > b ||
+        (pp - vp) % 16 || nt > (b - pp) / 32 || pn != pp + (conv_ofs)nt * 32) return 0;
+    /* Um índice negativo basta para o parser nativo recusar a malha
+       antiga. Sem isso, não antecipar seu reparo por aproximação. */
+    for (i = 0; i < nt && !negativo; i++) {
+        for (j = 0; j < 3; j++) {
+            if (Conv_Ler32(c, pp + (conv_ofs)i * 32 + 4 + j * 4) >= 0x80000000u) negativo = 1;
+        }
+    }
+    if (!negativo) return 0;
+    nv = (conv_u32)((pp - vp) / 16);
+    novo_vp = p + 0x30;
+    if (pp - vp > b - novo_vp) return 0;
+    novo_pp = novo_vp + pp - vp;
+    if ((conv_ofs)nt * 32 > b - novo_pp) return 0;
+    novo_pn = novo_pp + (conv_ofs)nt * 32;
+    if (nc > (b - novo_pn) / 32 || memcmp(c->buf + p + 24, c->buf + novo_pn, 24)) return 0;
+    if (!coord_rebase_bt4(c, p + 24, 6)) return 0;
+    for (i = 0; i < nc && !c->erro; i++) {
+        conv_u32 esq, dir;
+        q = novo_pn + (conv_ofs)i * 32;
+        if (!coord_rebase_bt4(c, q, 6)) return 0;
+        esq = Conv_Ler32(c, q + 24);
+        dir = Conv_Ler32(c, q + 28);
+        if (dir == 0xFFFFFFFFu ? esq >= nt : esq >= nc || dir >= nc) return 0;
+    }
+    for (i = 0; i < nt && !c->erro; i++) {
+        q = novo_pp + (conv_ofs)i * 32;
+        for (j = 0; j < 3; j++) {
+            conv_u32 v = Conv_Ler32(c, q + 4 + j * 4);
+            if (v >= nv || !coord_rebase_bt4(c, novo_vp + (conv_ofs)v * 16, 3)) return 0;
+        }
+        if (!coord_rebase_bt4(c, q + 28, 1)) return 0;
+    }
+    if (c->erro) return 0;
+    /* Ainda little-endian e sem marcas. O conversor normal valida e
+       troca o grafo final; os mesmos offsets já são usados na x86. */
+    rebase_gravar32_bt4(c, p + 12, (conv_u32)((novo_pn - a) / 4));
+    rebase_gravar32_bt4(c, p + 16, (conv_u32)((novo_pp - a) / 4));
+    rebase_gravar32_bt4(c, p + 20, (conv_u32)((novo_vp - a) / 4));
+    return 1;
+}
+
+void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_ofs a, b, zonas, z, r;
+    conv_u32 n, nz, i, j, mudancas = 0;
+    if (!Conv_Cabe(c, base, tam, "cenário B14 para rebase")) return;
+    if (tam < 12) {
+        Conv_Erro(c, "rebase B14: cabeçalho ausente");
+        return;
+    }
+    n = Conv_Ler32(c, base);
+    a = base + Conv_Ler32(c, base + 4);
+    b = base + Conv_Ler32(c, base + 8);
+    if ((n != 24 && n != 25) || a < base + (n + 2) * 4 || a > b || b > base + tam || b - a < 0x60) {
+        Conv_Erro(c, "rebase B14: cabeçalho ou primeira seção inválidos");
+        return;
+    }
+    nz = Conv_Ler32(c, a + 56);
+    zonas = Conv_Ler32(c, a + 60);
+    if (zonas > (b - a) / 4 || nz > (b - a - (conv_ofs)zonas * 4) / 64) {
+        Conv_Erro(c, "rebase B14: zonas fora da seção");
+        return;
+    }
+    zonas = a + zonas * 4;
+    for (i = 0; i < nz && !c->erro; i++) {
+        conv_u32 regs, nr, malha;
+        z = zonas + (conv_ofs)i * 64;
+        malha = Conv_Ler32(c, z + 4);
+        if (malha) mudancas += rebase_malha_bt4(c, a, b, malha);
+        nr = Conv_Ler32(c, z + 20);
+        regs = Conv_Ler32(c, z + 24);
+        if (regs > (b - a) / 4 || nr > (b - a - (conv_ofs)regs * 4) / 16) {
+            Conv_Erro(c, "rebase B14: registros fora da seção");
+            return;
+        }
+        for (j = 0; j < nr && !c->erro; j++) {
+            r = a + (conv_ofs)regs * 4 + (conv_ofs)j * 16;
+            malha = Conv_Ler32(c, r + 8);
+            if (malha) mudancas += rebase_malha_bt4(c, a, b, malha);
+        }
+    }
+    if (!mudancas && !c->erro) Conv_Erro(c, "rebase B14: nenhuma malha autocontida com offsets antigos");
+    if (!c->erro) Conv_CenarioBT4(c, base, tam);
 }

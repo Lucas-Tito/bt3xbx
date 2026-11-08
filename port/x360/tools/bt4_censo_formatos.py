@@ -279,6 +279,10 @@ def executar(dados, saida, conversor):
                     formato, estado, motivo = conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor)
                 else:
                     formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
+                    if formato == 'bt4_cenario' and estado == 'recusado':
+                        normal = conferir_recurso(bruto, 'bt4_cenario_rebase', rel, conversor)
+                        if normal[1] == 'convertido':
+                            formato, estado, motivo = normal
                 if motivo:
                     recusados.write(f'{rel}\t{formato}\t{motivo}\n')
                 tabela.write(f'{rel}\t{formato or "-"}\t{len(bruto)}\t{estado}\n')
