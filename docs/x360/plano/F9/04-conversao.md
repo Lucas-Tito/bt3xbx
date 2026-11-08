@@ -458,3 +458,28 @@ Teste teste_malha_vazia_b14.py; coletas malha-vazia-pc-ppc,
 malha-vazia-controle e censo-malha-vazia, com logs ~/bt4-etapas34-malha-vazia-*.log.
 Nenhuma build ou prova de jogo final nesta rodada leve. Imagem completa,
 leitor, banco de fechamento, ambientes e parte B continuam pendentes.
+
+## Rastro de lâmina B14, 08/11/2026
+
+A subentrada 10 do pacote do personagem guarda EftBladeDef, 64 bytes.
+O leitor é EftBlade_FindDef (SLUS 0x19D230..0x19D258), por obj+0x58 e
+BObjFile_GetEntry(10); EftBlade_Update lê base/tip em
+0x19C8E4..0x19C910, o desenho conserva os leitores de cor/camada.
+Receita escrita a partir do MIPS, sem código dos forks. A USA mantém
+a recusa da subentrada. O consumidor atual usa a tabela estática da USA;
+a conversão não antecipa o ajuste da parte B.
+
+| Prova leve | Resultado |
+|---|---|
+| Recursos | quatorze rastros isolados; doze arquivos completos antes recusados; 02149 e 02157 conservam os erros anteriores |
+| Larguras e bits | três Vec4, camada/personagem u32 e oito bytes preservados; bytes e bits exatos |
+| Negativos | quatro entradas estragadas, recusa USA isolada, dois arquivos ainda inválidos; 140 provas adulteradas; restauração |
+| PC/PPC | quatro grupos nas quatro vagas; quatorze isolados, doze arquivos e restauração exatos; sete recusas também nas ferramentas |
+| Compatibilidade | 214 efeitos B14 e 161 USA com bytes/marcas exatos à 9fa51161; quinze recusas idênticas |
+| C89 estrito | personagem.c sem avisos com -pedantic-errors -Wextra -Werror -Wdeclaration-after-statement |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes, 39 pendências; rc=1 |
+
+Teste teste_rastro_b14.py; coletas rastro-pc-ppc, rastro-controle e
+censo-rastro. Logs ~/bt4-etapas34-rastro-*.log. Continuam quinze efeitos,
+quinze modelos, oito cenários e uma pose recusados. A imagem, o leitor,
+as builds finais, o banco e a parte B continuam sem aceite.

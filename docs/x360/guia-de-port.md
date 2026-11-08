@@ -4302,3 +4302,20 @@ uma lista da árvore aponta para uma parte, e em 01545 uma suposta tabela
 de polígonos aponta para nós de colisão. Evitar a segunda troca de u32
 no segundo caso apenas revela índices de vértice negativos no original;
 não é prova de um alias válido. Esses arquivos continuam recusados.
+
+### Rastro de lâmina B14 usa a subentrada 10, sem GetCharPackEntry
+
+O levantamento só das chamadas de BtlScene_GetCharPackEntry não encontra
+o leitor do rastro. EftBlade_FindDef B14 (SLUS 0x19D230..0x19D258) chama
+BtlObj_Get de 0x2499B0, toma obj+0x58 e chama BObjFile_GetEntry com índice
+10. É a definição EftBladeDef de 64 bytes: base, tip e color (três Vec4),
+layer e chara u32, oito bytes sem leitor. EftBlade_Update em
+0x19C8E4..0x19C910 copia base/tip; EftBlade_Draw consome cor e camada como
+na USA. A receita B14 confere tamanho, camada 0..3 e personagem até 249.
+A USA segue recusando essa subentrada, sem estender sua receita.
+
+Quatorze pacotes contêm o rastro; doze arquivos inteiros agora convertem,
+e dois continuam recusados antes dele. O MIPS é a prova: ambos os forks
+ainda usam a tabela estática de oito personagens em EftBlade_FindDef.
+Converter o recurso não corrige esse consumidor; a lacuna fica para a
+parte B, sem atribuir ao fork um comportamento que ele não implementa.

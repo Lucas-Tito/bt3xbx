@@ -1155,7 +1155,7 @@ static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §7.5: pacote do personagem (entrada 6 do topo) */
-static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 ent[16], sub[16], n, i, m, j;
     n = pacote(c, a, b, ent, 11);
     for (i = 1; i <= n && !c->erro; i++) {
@@ -1206,12 +1206,38 @@ static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
                 }
             }
             break;
+        case 10:
+            if (bt4) {
+                /* EftBlade_FindDef, SLUS B14 0x19D230..0x19D258,
+                   busca a subentrada 10 em obj+0x58. EftBlade_Update
+                   lê base/tip em 0x19C8E4..0x19C910; o desenho usa
+                   color e layer como na USA. EftBladeDef tem 0x40. */
+                if (y - x != 0x40 || Conv_Ler32(c, x + 0x30) > 3 ||
+                    Conv_Ler32(c, x + 0x34) >= 250) {
+                    Conv_Erro(c, "rastro B14: tamanho, camada ou personagem inválido");
+                    break;
+                }
+                Conv_U32s(c, x, 14); /* três Vec4, camada e personagem */
+                Conv_Bytes(c, x + 0x38, 8); /* sem leitor */
+                break;
+            }
+            /* A USA não tem esta subentrada determinada. */
+            Conv_Erro(c, "pacote do personagem: subentrada 10 não determinada");
+            break;
         default:
             Conv_Erro(c, "pacote do personagem: subentrada %lu não determinada", (unsigned long)i);
             break;
         }
         Conv_Onde(c, "sub %lu", (unsigned long)i);
     }
+}
+
+static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    pacote_personagem_versao(c, a, b, 0);
+}
+
+static void pacote_personagem_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    pacote_personagem_versao(c, a, b, 1);
 }
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -1233,16 +1259,16 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[9], n, i;
     if (Conv_Ler32(c, base) == 6) {
-        Conv_PersonagemEfeitos(c, base, tam);
-        return;
-    }
-    n = Conv_Tabela(c, base, tam, ent, 7);
-    if (!c->erro && (n != 7 || ent[7] != ent[8])) {
-        Conv_Erro(c, "efeitos B14: esperadas sete entradas com a última vazia");
+        n = Conv_Tabela(c, base, tam, ent, 6);
+    } else {
+        n = Conv_Tabela(c, base, tam, ent, 7);
+        if (!c->erro && (n != 7 || ent[7] != ent[8])) {
+            Conv_Erro(c, "efeitos B14: esperadas sete entradas com a última vazia");
+        }
     }
     for (i = 1; i <= 6 && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            (i == 6 ? pacote_personagem : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
+            (i == 6 ? pacote_personagem_bt4 : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }
