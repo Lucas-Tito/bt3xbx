@@ -101,7 +101,7 @@ void Conv_PacoteImagem(ConvCtx *c, conv_ofs ofs, conv_ofs tam) {
 /* §4.4: arquivo de textura (TexFile + TexEntry[count] + pacotes) em [a, b), com os deslocamentos (entOfs, pixOfs,
    clutOfs, em palavras) contados a partir de base. No personagem base = a; no cenário (cenario.md 4.11) a base é o
    início da entrada 1, que contém o TexFile. */
-void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud, conv_u32 limite) {
     conv_u32 n = Conv_U32(c, a), ent = Conv_U32(c, a + 4), i;
     conv_ofs e0;
     Conv_U32s(c, a + 8, 3); /* 0x08 não determinado (2 x u32 provável), 0x10 ponteiro gravado na carga */
@@ -111,6 +111,7 @@ void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, in
         return;
     }
     e0 = base + ent * 4;
+    if (limite && limite < n) n = limite;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs e = e0 + i * 0x40;
         conv_u32 pix = Conv_U32(c, e), clut = Conv_U32(c, e + 4);
@@ -132,6 +133,10 @@ void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, in
     }
 }
 
+void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+    texfile_registros(c, base, a, b, hud, 0);
+}
+
 void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
     Conv_TexFileRegistros(c, base, a, b, hud);
     Conv_Zeros(c, a, b, "texturas");
@@ -147,6 +152,36 @@ void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) 
 void Conv_TexFileBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_TexFileRegistros(c, a, a, b, 0);
     if (!c->erro) Conv_RestoBytes(c, a, b);
+}
+
+/* Alguns modelos B14 contam o primeiro pacote DMA como mais um registro.
+   Res_RelocateOffsets (0x10A028..0x10A0A8) só lê pixOfs/clutOfs desse
+   registro, ambos zero, sem escrever os ponteiros. InitAlphaSlots e
+   ObjDraw_UploadTextures usam texFirst/texCount do modelo; o último
+   registro não pertence a esse intervalo. UploadRange testa clutOfs=0
+   antes de ler qualquer outro campo. Não ler o suposto tex0 como u64:
+   essa posição é parte do cabeçalho DMA, de palavras u32. */
+static void texturas_modelo_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs modelo) {
+    conv_u32 n = Conv_Ler32(c, a), ofs = Conv_Ler32(c, a + 4);
+    conv_ofs ultimo;
+    if (n > 1 && n <= 256 && ofs <= (b - a) / 4 &&
+        (conv_ofs)n * 0x40 <= b - a - (conv_ofs)ofs * 4) {
+        ultimo = a + (conv_ofs)ofs * 4 + (n - 1) * 0x40;
+        if (Conv_Ler32(c, ultimo) == 0 && Conv_Ler32(c, ultimo + 4) == 0 &&
+            Conv_Ler32(c, ultimo + 8) == 0 &&
+            Conv_Ler32(c, a + (conv_ofs)ofs * 4) == (ultimo - a) / 4) {
+            if (!Conv_Cabe(c, modelo, 0x55, "intervalo de texturas do modelo B14")) return;
+            if ((conv_u32)c->buf[modelo + 0x4E] + c->buf[modelo + 0x4F] > n - 1 ||
+                c->buf[modelo + 0x4C] >= n - 1) {
+                Conv_Erro(c, "texturas B14: registro sobreposto pertence ao intervalo vivo do modelo");
+                return;
+            }
+            texfile_registros(c, a, a, b, 0, n - 1);
+            if (!c->erro) Conv_RestoBytes(c, a, b);
+            return;
+        }
+    }
+    Conv_TexFileBT4(c, a, b);
 }
 
 /* §4.4: arquivo de textura com a base no próprio TexFile */
@@ -790,6 +825,11 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     for (i = 1; i <= n && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
+            continue;
+        }
+        if (bt4 && (i == 12 || i == 26) && ent[3] != ent[4]) {
+            texturas_modelo_bt4(c, base + ent[i], base + ent[i + 1], base + ent[3]);
+            Conv_Onde(c, "entrada %lu", (unsigned long)i);
             continue;
         }
         /* B14 separa rosto, parâmetros, câmeras e lábios nos metadados.

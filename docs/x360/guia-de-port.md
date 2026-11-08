@@ -4369,3 +4369,29 @@ união das palavras vivas, inclusive depois do fim lógico do pai; cinco
 estragos e doze provas adulteradas foram recusados e restaurados nas
 ferramentas PC/PPC. Agrupar palavras consecutivas no verificador evita
 reconferir milhares de trechos para cada byte estragado da mesma região.
+
+### O último TexEntry de seis modelos B14 é o primeiro cabeçalho DMA
+
+Em 02314, 02762..02765 e 03176, count inclui o primeiro pacote de
+imagem como registro extra. Os três primeiros u32 desse suposto registro
+são zero e o pixOfs do primeiro registro aponta exatamente para ele.
+Converter o tex0 dessa view como u64 entra em conflito com o DMA de u32.
+Res_RelocateOffsets só consulta pixOfs/clutOfs, ambos zero, sem escrever
+ponteiros nesse registro (0x10A028..0x10A0A8). UploadRange pode percorrê-lo,
+mas os envios de imagem/paleta também param nesses zeros (até 0x10A5A0).
+Esses 1.400 bytes são idênticos à USA.
+
+InitAlphaSlots e ObjDraw_UploadTextures limitam os materiais por
+texFirst/texCount do modelo, sem alcançar o registro sobreposto. O rosto
+também deve ter índice anterior a ele. A receita B14 só dispensa a view
+TexEntry quando essas condições e a coincidência com o primeiro pacote
+forem exatas; o cabeçalho do DMA continua validado e convertido, assim
+como os u32 zero que o rebase lê. A contagem original não é alterada.
+O caso também ocorre na tabela alternativa da entrada 26 de 02762/02763,
+selecionada pelo salto B14 em InitAlphaSlots. As receitas USA não mudam.
+
+Não basta ignorar qualquer última textura: um material ou rosto apontado
+para esse registro, pixOfs/clutOfs não nulos ou DIRECT inválido deve ser
+recusado. teste_textura_dma_b14.py vê os seis estragos falharem e restaura
+os positivos no PC/PPC. Os seis mapas x86r já coletados conferem as
+leituras sem outra execução do jogo.

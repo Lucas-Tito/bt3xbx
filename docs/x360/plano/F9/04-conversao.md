@@ -535,3 +535,30 @@ logs ~/bt4-etapas34-camera-efeitos-*.log. O piloto não agrupado também
 recusou 5.878 adulterações; a versão final usa regiões adjacentes unidas.
 C89 estrito sem avisos. Quinze modelos, oito cenários, quatro efeitos e
 uma pose continuam recusados; nenhuma imagem parcial ou parte B.
+
+## Cabeçalho DMA contado como textura B14, 08/11/2026
+
+Seis modelos contam o primeiro cabeçalho DMA como último registro.
+Os leitores de rebase e envio consultam os offsets zero; os materiais
+e o rosto não usam o registro. A receita confere essas condições e
+converte os registros reais e o pacote DMA, mantendo a contagem original.
+Também cobre a entrada 26 de 02762/02763. Receita pelo MIPS, sem corrigir
+a origem nem alterar o caminho USA. Leitores registrados no guia.
+
+| Prova leve | Resultado |
+|---|---|
+| Seis arquivos inteiros | 02314, 02762..02765 e 03176, incluindo TexFile alternativo; bytes e bits |
+| Negativos | seis entradas inválidas e 36 provas de bytes/marcas adulteradas recusadas, positivos restaurados |
+| PC/PPC | seis arquivos e seis restaurações exatos; seis estragos recusados nas duas, quatro grupos pelas vagas |
+| Mapas preservados | seis mapas x86r conformes, sem largura diferente ou leitura não trocada; nenhuma nova carga do jogo |
+| Compatibilidade | 1.579 modelos/objetos B14 e 1.288 modelos USA com bytes/marcas exatos à 5b11293b; nove recusas idênticas |
+| C89 estrito | personagem.c sem avisos com -pedantic-errors -Wextra -Werror -Wdeclaration-after-statement |
+| Censo | 116.678 entradas, 5.691.449.344 bytes, 22 pendências; rc=1 |
+
+Teste teste_textura_dma_b14.py, coletas textura-dma-pc-ppc,
+textura-dma-controle e censo-textura-dma, logs
+~/bt4-etapas34-textura-dma-*.log. Restam nove modelos com fim além
+do arquivo, oito cenários, quatro efeitos e uma pose. O censo não
+substitui a prova de consumidores: 02828 e 03684 ainda precisam da
+conferência da entrada 52 com BOM e a 26 presente, já apontada no
+relatório anterior. Nenhuma imagem parcial ou aceite da parte A/B.
