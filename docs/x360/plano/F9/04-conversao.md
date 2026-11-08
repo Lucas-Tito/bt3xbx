@@ -115,5 +115,42 @@ estragos recusados, sempre restaurando o positivo.
 O censo foi repetido nos quatro volumes: 116.678 entradas, os mesmos
 5.691.449.344 bytes e **1.642 pendentes** (1.465 sem receita, 177 recusadas).
 Saída 1 preservada em `censo-fluxos-retomada`, sem publicar imagem parcial.
-As provas das builds finais desta correção e o controle BT3 localizado
-ficam no serviço da retomada, sem antecipar seu resultado.
+As builds finais 77e5fd2b e o controle BT3 localizado foram julgados:
+o serviço `fluxos-77e5fd2b` terminou com rc=0. C89, quatro pares das
+ferramentas PC/PPC e os negativos passaram. Evolution Z terminou com
+`== tudo certo`, memória conforme e 17/17 imagens iguais. Os 372 objetos
+x86 e 373 x86r, sem depuração, coincidiram com a base arquivada, salvo os
+64 bytes validados do carimbo; a `.text` x86 conservou o SHA1 acima.
+
+## Malhas, costura e lábios, retomada seguinte de 08/11/2026
+
+A receita B14 agora usa o deslocamento da costura sem exigir contiguidade
+com a última malha e admite registros desativados maiores que 0x40.
+Os limites da seção, o avanço por `next` e as tabelas da costura continuam
+obrigatórios. A receita USA conserva a exigência anterior. A leitura foi
+conferida no MIPS do SLUS B14 em 0x1101F4..0x11020C,
+0x1134A0..0x1134EC e 0x1149A0..0x114A18, sem código dos forks.
+
+Os lábios B14 agora validam LIPS e as `count` chaves u16, preservando os
+bytes que o leitor não alcança entre falas e após o último delimitador.
+`BObjFace_SetMouth`, 0x24F738..0x24F780, confirma os limites usados.
+As 49.198 falas presentes nos arquivos com tabela de cem posições têm
+assinatura LIPS e contagem maior que zero. Nenhuma seleção USA mudou.
+
+| Prova localizada | Resultado e limite |
+|---|---|
+| Trinta modelos antes recusados | larguras do cabeçalho e da costura conformes; vão e registros desativados preservados; bytes e bits iguais |
+| Seis arquivos de lábios antes recusados | contagem e chaves convertidas; cauda não lida preservada; bytes e bits iguais |
+| Trinta mapas x86r preservados | 3.475.685 posições conformes ao conversor; sem repetir as cargas do jogo |
+| Ferramentas C89 PC/PPC | 36 recursos exatos contra a biblioteca, limite adulterado recusado e restauração nas duas |
+| Verificadores | byte, marca e largura do mapa adulterados recusados; limites inválidos recusados; receita USA ainda recusa os casos B14 |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes; 1.606 pendentes, rc=1; nenhuma imagem parcial |
+
+Restam 1.465 entradas sem receita e 141 recusadas: 83 modelos, 27 efeitos,
+21 cenários e dez metadados. Oito modelos inicialmente atingidos pela
+correção de costura revelaram outra recusa; ela foi mantida. Não confundir
+esses números com o catálogo de arenas selecionáveis, ainda pendente.
+O teste é `teste_malhas_labios_b14.py`; os mapas e as saídas das ferramentas
+ficam fora do git em `port/build/bt4-etapas34/malhas-piloto-pc-ppc/`.
+As builds do novo commit e o controle BT3 localizado ficam na conferência
+seguinte. A etapa 4 inteira, a imagem e a etapa 3 continuam sem aceite.

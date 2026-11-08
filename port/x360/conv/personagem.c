@@ -129,9 +129,13 @@ void Conv_RestoBytes(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* ------------------------------------------------------------------ file[0] */
 
 /* §4.1, §4.2: o modelo (cabeçalho, malhas com pacotes VIF, costura) */
-static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_ofs r, fimregs = b;
     conv_u32 malhas, costura;
+    if (bt4 && b - a < 0x74) {
+        Conv_Erro(c, "modelo B14: cabeçalho menor que 0x74");
+        return;
+    }
     Conv_Bytes(c, a, 0xC);
     Conv_U32s(c, a + 0x0C, 7);  /* flags, fadeNear, fadeFar, size[4] */
     Conv_U32(c, a + 0x28);      /* alphaRow */
@@ -139,28 +143,50 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_U32s(c, a + 0x58, 5);  /* tbp, cbp, cbp2, tbp2, unk68 */
     malhas = Conv_U32(c, a + 0x6C);
     costura = Conv_U32(c, a + 0x70);
+    if (bt4 && (malhas % 16 != 0 || malhas > b - a || b - a - malhas < 0x40 ||
+        (costura && (costura % 16 != 0 || costura > b - a || b - a - costura < 16)))) {
+        Conv_Erro(c, "modelo B14: malhas ou costura fora da seção ou desalinhadas");
+        return;
+    }
     if (c->erro || malhas < 0x74 || a + malhas >= b) {
         Conv_Erro(c, "modelo em 0x%lX: malhas em +0x%lX", (unsigned long)a, (unsigned long)malhas);
         return;
     }
     Conv_Bytes(c, a + 0x74, malhas - 0x74);
     for (r = a + malhas; !c->erro;) {
-        conv_u32 prox = Conv_U32(c, r), ultimo, ligado;
+        conv_u32 prox, ultimo, ligado;
+        if (bt4 && (r > b || b - r < 0x40)) {
+            Conv_Erro(c, "modelo B14: cabeçalho da malha fora da seção");
+            break;
+        }
+        prox = Conv_U32(c, r);
         Conv_U16(c, r + 4);
         ultimo = Conv_U16(c, r + 6);
         ligado = Conv_U16(c, r + 8);
         Conv_U16s(c, r + 0x0A, 3);
         Conv_U32s(c, r + 0x10, 12);
+        if (bt4 && !ultimo && (prox < 0x40 || prox % 16 != 0 || prox > b - r || b - r - prox < 0x40)) {
+            Conv_Erro(c, "modelo B14: next da malha fora da seção ou sem avanço");
+            break;
+        }
+        if (bt4 && ligado && (prox < 0x80 || prox % 16 != 0 || prox > b - r)) {
+            Conv_Erro(c, "modelo B14: pacote da malha fora da seção");
+            break;
+        }
         if (ligado) {
             Conv_U32s(c, r + 0x40, 8);
             if (Conv_PacoteVif(c, r + 0x60, b) != r + prox) {
                 Conv_Erro(c, "malha em 0x%lX: next 0x%lX não fecha com o pacote", (unsigned long)r, (unsigned long)prox);
             }
+        } else if (bt4 && !ultimo) {
+            /* SLUS B14 0x1149A0..0x114A18: enabled=0 pula o fluxo e
+               avança por next. O espaço após o cabeçalho não é lido. */
+            Conv_Bytes(c, r + 0x40, prox - 0x40);
         } else if (prox != 0x40 && !ultimo) {
             Conv_Erro(c, "malha sem desenho em 0x%lX com next 0x%lX", (unsigned long)r, (unsigned long)prox);
         }
         if (ultimo) {
-            fimregs = r + 0x40;
+            fimregs = r + (bt4 && ligado ? prox : 0x40);
             break;
         }
         r += prox;
@@ -171,7 +197,20 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
     if (costura != 0 && !c->erro) {
         /* §4.2.2: ObjSeamSec, ObjSeamVtx[vtxCount] (0x70), ObjSeamTri[triCount] (0x20); deslocamentos a partir de a */
         conv_ofs s = a + costura;
-        conv_u32 nv = Conv_U32(c, s), nt = Conv_U32(c, s + 4), ov = Conv_U32(c, s + 8), ot = Conv_U32(c, s + 12), i;
+        conv_u32 nv, nt, ov, ot, i;
+        if (bt4 && s < fimregs) {
+            Conv_Erro(c, "modelo B14: costura sobrepõe as malhas");
+            return;
+        }
+        nv = Conv_U32(c, s);
+        nt = Conv_U32(c, s + 4);
+        ov = Conv_U32(c, s + 8);
+        ot = Conv_U32(c, s + 12);
+        if (bt4 && ((nv && (ov < costura + 16 || ov % 16 != 0 || ov > b - a || nv > (b - a - ov) / 0x70)) ||
+                    (nt && (ot < costura + 16 || ot % 16 != 0 || ot > b - a || nt > (b - a - ot) / 0x20)))) {
+            Conv_Erro(c, "modelo B14: vértices ou triângulos fora da costura");
+            return;
+        }
         if (!c->erro && (a + ov + nv * 0x70 > b || a + ot + nt * 0x20 > b)) {
             Conv_Erro(c, "costura em 0x%lX fora do modelo", (unsigned long)s);
         }
@@ -185,7 +224,11 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_U64(c, t + 0x18);
         }
         /* §4.2.2: a costura começa onde o último registro de malha termina (conferido nos 73 modelos do disco) */
-        if (!c->erro && a + costura != fimregs) {
+        if (bt4 && !c->erro) {
+            /* ObjSeam_Transform, SLUS B14 0x1101F4..0x11020C: a seção
+               vem de seamOfs; nenhum leitor percorre o vão após last. */
+            Conv_Bytes(c, fimregs, s - fimregs);
+        } else if (!c->erro && a + costura != fimregs) {
             Conv_Erro(c, "costura em +0x%lX, mas os registros terminam em +0x%lX", (unsigned long)costura,
                       (unsigned long)(fimregs - a));
         }
@@ -194,6 +237,14 @@ static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
         Conv_RestoBytes(c, fimregs, b);
     }
     Conv_Zeros(c, a, b, "modelo");
+}
+
+static void modelo(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    modelo_versao(c, a, b, 0);
+}
+
+static void modelo_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    modelo_versao(c, a, b, 1);
 }
 
 /* §4.3: volumes do corpo */
@@ -571,7 +622,8 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         }
         /* B14 separa rosto, parâmetros, câmeras e lábios nos metadados.
            A seção 26 contém TexFile. A 52 pode conservar TexFile ou texto. */
-        f = bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
+        f = bt4 && i == 3 ? modelo_bt4 :
+            bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
             bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);
         if (f == 0) {
             Conv_Erro(c, "entrada %lu (0x%lX..0x%lX): formato não determinado", (unsigned long)i, (unsigned long)ent[i],
@@ -1079,6 +1131,27 @@ void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
+/* BObjFace_SetMouth lê count em +8 e apenas count pares u16 em +0x10.
+   O B14 conserva chaves antigas fora dessa faixa, inclusive entre falas;
+   elas não pertencem à trilha viva. A receita USA continua exigindo zeros. */
+static void labio_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_u32 n;
+    if (b - a < 16 || Conv_Ler32(c, a) != 0x5350494Cu) {
+        Conv_Erro(c, "lábio B14: cabeçalho LIPS ausente ou incompleto");
+        return;
+    }
+    n = Conv_Ler16(c, a + 8);
+    if (n == 0 || n > (b - a - 16) / 4) {
+        Conv_Erro(c, "lábio B14: chaves fora da fala ou contagem zero");
+        return;
+    }
+    Conv_Bytes(c, a, 8);
+    Conv_U16(c, a + 8);
+    Conv_Bytes(c, a + 10, 6);
+    Conv_U16s(c, a + 16, n * 2);
+    Conv_Bytes(c, a + 16 + n * 4, b - a - 16 - n * 4);
+}
+
 /* BtlObj_BindTables só usa a igualdade entre vizinhos para a ausência de
    uma fala. O banco de voz japonês tem o último delimitador menor que o início;
    preservamos essa palavra, sem a usar como limite do payload LIPS. */
@@ -1102,9 +1175,9 @@ void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     for (i = 1; i <= 100 && !c->erro; i++) {
         fim = i < 100 ? ent[i + 1] :
               ent[101] >= ent[100] && ent[101] <= tam ? ent[101] : tam;
-        if (ent[i] != fim) Conv_Labio(c, base + ent[i], base + fim);
+        if (ent[i] != fim) labio_bt4(c, base + ent[i], base + fim);
     }
-    if (!c->erro && fim < tam) Conv_Zeros(c, base + fim, base + tam, "cauda de lábios B14");
+    if (!c->erro && fim < tam) Conv_Bytes(c, base + fim, tam - fim);
 }
 
 void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {

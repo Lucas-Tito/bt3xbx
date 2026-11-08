@@ -4044,6 +4044,34 @@ usado como banco. Preservar a falha, sem a atribuir ao conversor do modelo
 e sem inventar um banco substituto. O catálogo completo ainda deve unir
 as grades dos outros modos e distinguir modelos normais e divididos.
 
+### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
+
+A costura não precisa estar colada à última malha. O B14 conserva de
+16 a 256 bytes não nulos nesse vão em modelos válidos. `ObjSeam_Transform`
+lê `model + seamOfs` no SLUS 0x1101F4..0x11020C; a lista de partes para
+em `last`, 0x1134E8..0x1134EC. O conversor B14 preserva apenas esse vão
+depois de conferir os limites, a separação das malhas e as tabelas de
+vértices/triângulos. Os outros bytes sem leitor conhecido continuam
+recusados. Não dispensar o resto do modelo para fazer a carga passar.
+
+Há malhas desativadas de 0x80 bytes. `MdlTex_RebaseChain`, no SLUS
+0x1149A0..0x114A18, pula o fluxo quando `enabled=0` e avança por `next`.
+O cabeçalho de 0x40 continua tipado, e só o espaço saltado fica em bytes.
+`next` precisa avançar, estar alinhado e conter o próximo cabeçalho.
+A receita USA conserva suas restrições anteriores.
+
+`BObjFace_SetMouth`, no SLUS 0x24F738..0x24F780, usa `count` u16 em +8
+e pares u16 a partir de +0x10. Seis arquivos B14 têm chaves antigas depois
+de `count` ou após o último delimitador. Validar LIPS, contagem não zero,
+limites e ordem dos inícios; preservar a cauda não lida. Não usar a
+presença de bytes não nulos como prova de chaves adicionais.
+
+Trinta modelos e seis arquivos de lábios passaram nas duas ferramentas
+C89, com bytes e bits iguais. Os trinta mapas de leituras x86r já coletados
+também passaram, sem outra rodada do jogo, em 3.475.685 posições. As cópias
+com limite inválido, byte, marca ou largura do mapa adulterados foram
+recusadas e restauradas. Isso ainda não prova o banco PPC pela imagem.
+
 ### Globais sem DWARF ainda precisam das tabelas geradas (F9, etapa 4)
 
 As builds atuais ligam `port/data` nas duas arquiteturas e podem executar

@@ -53,7 +53,12 @@ def main():
                 assert esperado[len(corpo):] == cauda
                 ruim = bytearray(bruto)
                 ruim[-1] = 1
-                recusar(ruim, formato, rel, rel+' cauda não nula')
+                if formato == 'bt4_labios':
+                    # Fora de count chaves, BObjFace_SetMouth não lê a cauda.
+                    alterado, m = conv.converter(ruim, formato, rel)
+                    assert alterado[-1] == 1 and m[-1] == 1
+                else:
+                    recusar(ruim, formato, rel, rel+' cauda não nula')
                 ruim = bytearray(bruto)
                 struct.pack_into('<I', ruim, 4, 4)
                 recusar(ruim, formato, rel, rel+' início dentro do cabeçalho')
