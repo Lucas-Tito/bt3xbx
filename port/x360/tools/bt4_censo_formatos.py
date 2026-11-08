@@ -65,6 +65,12 @@ def receita(volume, indice, fim_modelos):
         # vinham depois mudaram para 0x26F (SLUS 0x25AA78), então a faixa vai até 621.
         if 510 <= indice < 622:
             return 'bt4_roteiro_luta'
+        # Falas da luta (BtlScriptCmd_LoadText e LoadFile8, SLUS 0x25AA38..): os textos usam só 0x26F (0x231 e
+        # 0x263 no BT3) e as bocas 0x2DE e 0x34E (0x295 e 0x2C7), até 0x3BD; as receitas são as da USA.
+        if 622 <= indice < 733:
+            return 'textos_luta'
+        if 733 <= indice < 957:
+            return 'labio_luta'
         # Imagens de estágio: os quatro leitores do DBZP.BIN B14 somam 0x6B9 ao estágio (0x39D no BT3).
         if 1720 <= indice < 1819:
             return 'bt4_menu_fundo'
