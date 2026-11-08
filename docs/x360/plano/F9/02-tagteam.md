@@ -1,6 +1,10 @@
 # F9, etapa 2: integração local do Tag Team
 
-Em andamento. O merge de troca/ref/tagteam-nativo foi registrado em f13fd93f,
+Etapa 2 aprovada no escopo fechado em 08/11/2026, conforme a nota da tarefa
+das 01h50. Pendências BT4 transferidas para bt4-etapas34; o encerramento está
+registrado no fim deste arquivo. As seções intermediárias conservam o histórico.
+
+O merge de troca/ref/tagteam-nativo foi registrado em f13fd93f,
 sobre 02a9f898 de troca/bt4-base. O histórico dos autores, LICENSE AGPL-3.0 e
 LICENSE-MIT estão preservados. Créditos da referência: z3xox e colaboradores,
 RexxColder pelo renderizador OpenGL e suporte a cenários e músicas externos,
@@ -596,3 +600,41 @@ A nota da tarefa de 08/11 às 01h50 fecha a etapa 2 após esse aceite BT3.
 As pendências de formatos, combate e equipes BT4/PPC, metadados, menu, HUD,
 save complementar e receitas passam para bt4-etapas34. Não antecipar essas
 mudanças nesta etapa; XDK e console continuam com a revisão.
+
+
+## Aceite da etapa 2 no escopo fechado, 08/11/2026
+
+Consolidação reusa-final-563d59a5 encerrada às 02h07 com resultado.rc=0.
+O quarto grupo foi rejulgado após corrigir a origem dos logs, sem execução
+nova do jogo. Os grupos 1 a 3 da rejulgamento-6aea7a4c foram preservados.
+As oito variantes do commit limpo tiveram todos os objetos conferidos por
+objcopy --strip-debug e cmp, com lista exata e .text idêntica à e0cc340c.
+Somente os 64 bytes validados do carimbo diferem. SHA1 da .text x86:
+82c26f01a6a283ffa5496c665eeb38871f7b21eb.
+
+Os quatro grupos têm `== tudo certo`: 19 roteiros BT3, memória completa,
+som/mixer x86 contra PPC sem mapa e 251 pares de imagens idênticas. O
+Torneio testemunhou os dois retratos vivos; os logs F5 originais continuam
+byte a byte intactos. Nove estragos da prova de objetos e oito carimbos
+errados nos julgadores reais F5/passos foram recusados, com restauração.
+
+A comparação nominal com bt4-base conserva telas, imagens e luta iguais.
+As diferenças de representação de áudio e ausência de silêncio, as 985
+consultas extras do Torneio e o estado após Voice_Stop em f5_duelo continuam
+explicitadas no relatório, inclusive os retornos brutos 1. As referências
+e os comparadores oficiais de som não foram modificados. A arena 34 usa
+o banco 00367 com tamanho/CRC da base.
+
+Saves BT3, seis sondas de equipes e boot BT4 continuam provados pela coleta
+compat-37b83aa9, nos limites já registrados. A consolidação não refaz esses
+ensaios nem amplia sua cobertura. O encerramento aceita a integração do
+Tag Team local e a regressão BT3, conforme o escopo fechado pelo pedido.
+
+Para bt4-etapas34 ficam os quatro modelos e quatro pacotes de efeitos sem
+receita, metadados abertos por fopen, combate/equipes BT4/PPC, seleção pelo
+menu, HUD completo, save complementar e cobertura geral das receitas.
+Diagnósticos, arquivos recusados e logs estão em ~/entrega-bt4-tagteam.md,
+seção "Para a bt4-etapas34". O inventário das 178 lacunas está em
+[03-lacunas-inventario](03-lacunas-inventario.md). Nenhuma conversão parcial
+BT4 foi aceita para combate PPC. XDK, console e desempenho com quatro
+vistas/dez lutadores continuam para a revisão e para as etapas seguintes.
