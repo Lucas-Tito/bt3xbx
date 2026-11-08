@@ -61,6 +61,9 @@ def receita(volume, indice, fim_modelos):
         rel = f'pzs4us1/{indice:05d}.bin'
         if rel in MENUS:
             return MENUS[rel][2]
+        # Train_UpdateImage (DBZP.BIN 0x35CE88, igual ao BT3): página + 0x402, id começa em 1.
+        if 1025 <= indice < 1423:
+            return 'bt4_menu_treino'
         # BTL_STAGE_MODEL e BTL_STAGE_BANK em battle_load.c, id começa em 1.
         if 1423 <= indice < 1522:
             return 'bt4_som'
@@ -96,7 +99,8 @@ class Conversor:
         bruto = bytes(bruto)
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe'}:
+        # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

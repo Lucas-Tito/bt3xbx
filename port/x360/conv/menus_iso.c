@@ -341,3 +341,11 @@ void Conv_MenuCartaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"bt4_menu_mcflow"};
     menu_bt4(c, base, tam, formatos, 0);
 }
+
+/* Páginas do Treino B14 (pzs4us1 1025..1422, ids 0x402..0x58F): Train_UpdateImage, DBZP.BIN 0x35CE88, é igual
+   byte a byte ao do BT3 (File_Request(página + 0x402) em 0x35CEF8, depois Sprite_Unpack). Mesma receita da USA:
+   o contêiner BPE inteiro com a imagem única dentro. */
+void Conv_MenuTreinoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_texfile"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
