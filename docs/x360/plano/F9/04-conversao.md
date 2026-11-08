@@ -401,3 +401,37 @@ Teste em teste_cameras_metadados_b14.py, provas em cameras-metadados-pc-ppc
 e censo-cameras-metadados. Nenhum banco nem roteiro final repetido neste
 ciclo. Efeitos com uma suposta câmera sem CMAn e chaves fora do arquivo
 continuam recusados; essa correção não transforma dados truncados em zeros.
+
+## Cenários B14 com RET e 24 posições, 08/11/2026
+
+A receita explícita bt4_cenario conserva a receita USA e aceita duas formas
+B14 comprovadas pelos leitores. Quatorze arquivos têm cadeias RET cujo fim
+já é o começo de outra cadeia, sem END intermediário. Vu1Pkt_CallProg4,
+SLUS 0x123588..0x123600, tem os mesmos 120 bytes: emite CALL para o endereço
+da cadeia. A DMA retorna no RET após qwc, sem executar o END seguinte.
+BtlStage_Relocate não varre o fluxo; todo o intervalo 0x114B18..0x116B98,
+8.320 bytes de relocação e desenho, é idêntico nas duas revisões. Não se
+aplica aqui a procura de END do MdlTex_RebaseChain dos lutadores.
+
+A receita exige RET e valida o fluxo como NOP, MSCNT e UNPACK V4-32,
+limitado pelo qwc. Um END completo imediatamente após o fluxo também é
+convertido quando presente. Não se absorve o próximo RET como rodapé.
+Cinco outros arquivos têm 24 posições, a primeira em 0x70. Os leitores
+usam os deslocamentos da tabela e não leem uma posição 25. BindData/File,
+0x242170..0x242668, também são iguais nos 1.272 bytes. Não se acrescenta
+uma posição nem se desloca o conteúdo. 01600 e 01699 continuam recusados
+por dados não reconhecidos nas texturas.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Novos cenários | dezenove recursos, 6.327 cadeias conferidas, bytes e bits exatos |
+| Negativos | dezenove recusas pela receita USA e sete estragos nas interfaces de bytes/bits; 114 provas adulteradas recusadas |
+| Ferramentas C89 PC/PPC | dezenove pares exatos, sete estragos e restauração nas duas |
+| Rastros preservados | nove mapas x86r conformes; as outras dez provas são estruturais |
+| Compatibilidade | 106 cenários B14 antes aceitos e 78 USA com bytes/marcas exatos à b3dc2e9a; cópias USA arredondadas a setor |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes; 131 pendências, saída 1 |
+
+Teste em teste_cenario_ret_b14.py; provas em cenario-ret-pc-ppc,
+censo-cenario-ret e logs ~/bt4-etapas34-cenario-ret-*.log. Restam 51 sem
+receita, 31 modelos, 27 efeitos, 21 cenários e uma pose. Não há imagem
+parcial nem aceite final de jogo.

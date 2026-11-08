@@ -8,6 +8,7 @@
  */
 #include "conv.h"
 #include "conv_pecas.h"
+#include <stdlib.h>
 
 /* entrada n de uma tabela já lida; b == a quando vazia */
 #define ENT(n) (base + ent[n]), (base + ent[(n) + 1])
@@ -60,6 +61,7 @@ typedef struct Ent1 {
     conv_ofs ini, fim;
     conv_ofs timers;  /* §4.4: os temporizadores, para conferir o `anim` dos materiais */
     conv_u32 ntimers;
+    int bt4;
 } Ent1;
 
 /* deslocamento em palavras -> posição de n registros de tam bytes dentro da entrada 1; ini com erro se não cabe */
@@ -85,7 +87,41 @@ static void cadeia(ConvCtx *c, const Ent1 *e, conv_u32 desl) {
     }
     p = em1(c, e, desl, 1, 16, "cadeia VIF");
     if (!ja(c, p, 4, "cadeia VIF")) {
-        Conv_PacoteVif(c, p, e->fim);
+        if (e->bt4) {
+            conv_u32 tag = Conv_Ler32(c, p);
+            conv_ofs tam = 16 + (conv_ofs)(tag & 0xFFFF) * 16;
+            conv_ofs q = p + 8, fim = p + tam;
+            /* A chamada DMA retorna no RET. O cenário não passa pelo
+               MdlTex_RebaseChain, que exige a palavra END nos modelos. */
+            if (((tag >> 28) & 7) != 6 || tam > e->fim - p) {
+                Conv_Erro(c, "cadeia VIF B14: RET ausente ou fluxo fora da seção");
+                return;
+            }
+            while (q < fim && !c->erro) {
+                conv_u32 v = Conv_Ler32(c, q), op = (v >> 24) & 0x7F;
+                q += 4;
+                if (op == 0x6C) {
+                    conv_ofs dados = ((v >> 16) & 0xFF) * 16;
+                    if (!dados) dados = 256 * 16;
+                    if (dados > fim - q) {
+                        Conv_Erro(c, "cadeia VIF B14: UNPACK passa do RET");
+                        return;
+                    }
+                    q += dados;
+                } else if (op != 0 && op != 0x17) {
+                    Conv_Erro(c, "cadeia VIF B14: comando fora de NOP, MSCNT e V4-32");
+                    return;
+                }
+            }
+            Conv_U32s(c, p, tam / 4);
+            p += tam;
+            if (e->fim - p >= 16 && Conv_Ler32(c, p) == 0x70000000u &&
+                Conv_Ler32(c, p + 4) == 0 && Conv_Ler32(c, p + 8) == 0 && Conv_Ler32(c, p + 12) == 0) {
+                Conv_U32s(c, p, 4);
+            }
+        } else {
+            Conv_PacoteVif(c, p, e->fim);
+        }
     }
 }
 
@@ -313,7 +349,7 @@ static void objeto(ConvCtx *c, const Ent1 *e, conv_ofs p) {
     }
 }
 
-static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     Ent1 e;
     conv_u32 h[24], i, j;
     conv_ofs p, l;
@@ -321,6 +357,7 @@ static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b) {
     e.fim = b;
     e.timers = a;
     e.ntimers = 0;
+    e.bt4 = bt4;
     if (b - a < 0x60) {
         Conv_Erro(c, "entrada 1 em 0x%lX: menor que o cabeçalho", (unsigned long)a);
         return;
@@ -914,25 +951,25 @@ static void palavras(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, const char 
 
 /* ------------------------------------------------------------------ o arquivo (§2, §3) */
 
-void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[N_ENTRADAS + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, N_ENTRADAS);
-    if (!c->erro && n != N_ENTRADAS) {
+    if (!c->erro && n != N_ENTRADAS && !(bt4 && n == 24)) {
         Conv_Erro(c, "cenário com %lu entradas (esperado %d)", (unsigned long)n, N_ENTRADAS);
     }
-    if (!c->erro && ent[1] != 0x80) {
+    if (!c->erro && ent[1] != 0x80 && !(bt4 && n == 24 && ent[1] == 0x70)) {
         Conv_Erro(c, "cenário com a entrada 1 em 0x%lX (esperado 0x80)", (unsigned long)ent[1]);
     }
     if (c->erro) {
         return;
     }
-    for (i = 1; i <= N_ENTRADAS && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs a = base + ent[i], b = base + ent[i + 1];
         if (a == b) {
             continue;
         }
         switch (i) {
-        case 1: entrada1(c, a, b); break;
+        case 1: entrada1(c, a, b, bt4); break;
         case 2: entrada2(c, a, b); break;
         case 3: case 4: case 5: Conv_Camera(c, a, b); break; /* §6: DemoCamAnim */
         case 6: case 10: case 11: case 14: case 18: case 20: case 21: Conv_TexFile(c, a, b, 0); break; /* §7.1 */
@@ -948,4 +985,38 @@ void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+}
+
+void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    cenario_versao(c, base, tam, 0);
+}
+
+void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u8 *bits, *larguras;
+    conv_ofs p;
+    if (!c->bits) {
+        cenario_versao(c, base, tam, 1);
+        return;
+    }
+    /* Só preparo offline: ja() precisa das larguras, ausentes nos bits.
+       A mesma validação por byte decide aliases nas duas interfaces. */
+    if (base != 0 || tam != c->tam) {
+        Conv_Erro(c, "cenário B14 em bits: esperado arquivo inteiro");
+        return;
+    }
+    larguras = (conv_u8 *)calloc(tam, 1);
+    if (!larguras) {
+        Conv_Erro(c, "cenário B14: memória para as larguras");
+        return;
+    }
+    bits = c->feito;
+    c->feito = larguras;
+    c->bits = 0;
+    cenario_versao(c, base, tam, 1);
+    for (p = 0; p < tam; p++) {
+        if (larguras[p]) bits[p >> 3] |= (conv_u8)(1u << (p & 7));
+    }
+    c->feito = bits;
+    c->bits = 1;
+    free(larguras);
 }

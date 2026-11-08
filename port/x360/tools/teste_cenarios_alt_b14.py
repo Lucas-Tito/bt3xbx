@@ -25,7 +25,7 @@ def main():
         conv = Conversor(lib)
         positivos, recusados, outros = {}, {}, 0
         for i in range(1621, 1720):
-            assert receita(1, i, 0) == 'cenario', i
+            assert receita(1, i, 0) == 'bt4_cenario', i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
             if not any(bruto) or bruto[:2] == b'\x80\x00':
@@ -35,7 +35,7 @@ def main():
                 positivos[rel] = conv.converter(bruto, 'cenario', rel)[0]
             except ValueError as e:
                 recusados[rel] = str(e)
-        assert receita(1, 1720, 0) != 'cenario'
+        assert receita(1, 1720, 0) != 'bt4_cenario'
         for rel, motivo in sorted(recusados.items()):
             print('RECUSADO pela receita', rel, ':', motivo, flush=True)
         print(f'CONFORME {len(positivos)} variantes; {len(recusados)} recusadas; {outros} vazias ou ADX', flush=True)

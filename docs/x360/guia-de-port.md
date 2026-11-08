@@ -4265,3 +4265,24 @@ Não presuma versão zero: duas câmeras têm 0x20202020 na origem. No MIPS
 FixupAnim apenas rebasa ou zera unk1C e EvalAnim não o dereferencia.
 Isso não autoriza aceitar cabeçalho inexistente ou chave além do arquivo:
 as câmeras inválidas dos efeitos 02033 e 02209 permanecem recusadas.
+
+### RET de cenário não usa a sentinela do rebase dos lutadores
+
+A receita USA comprovou END após todos os RET, mas quatorze arquivos B14
+começam outro RET logo após o fluxo anterior. O leitor de cenário emite
+CALL e a DMA retorna pelo RET; não executa esse rodapé. Confira o consumidor
+antes de reutilizar o MdlTex_RebaseChain, que varre palavras até END.
+A receita bt4_cenario valida NOP, MSCNT e V4-32 e troca só a cadeia
+limitada por qwc, mais o END completo quando presente. Nomes ou arquivos
+parecidos não provam que o leitor tem a mesma procura de sentinela.
+
+O piloto de bits expôs outra diferença: ja() exige a largura da estrutura,
+mas Conv_Marca devolve apenas 1 no mapa de bits. O preparo offline B14 usa
+um mapa temporário de larguras e gera os bits dele, com a mesma validação
+de aliases. Não se afrouxou ja() no caminho USA.
+
+No verificador Python, capture ctypes_buffer.raw uma vez antes de percorrer
+bytes: cada acesso à propriedade copia o buffer inteiro. O piloto de cenário
+copiava megabytes para testar cada bit e foi interrompido. A versão final
+confere bytes completos do mapa e só os bits restantes individualmente;
+a prova não muda, o custo deixa de crescer com o quadrado do tamanho.
