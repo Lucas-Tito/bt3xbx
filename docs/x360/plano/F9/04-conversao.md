@@ -592,3 +592,29 @@ respondida por essa prova conservadora. Restam oito cenários, quatro
 efeitos e uma pose; os consumidores de 02828/03684 ainda precisam de
 conferência específica. Builds finais, imagem, leitor, banco e parte B
 continuam sem aceite.
+
+## Olhos ausentes em 02828 e 03684, 08/11/2026
+
+Os dois arquivos têm a 26 presente e BOM na 52, mas não têm olhos na
+13. CreateFace condiciona o bit EYES à 13; a inicialização que alcança
+o salto B14 para a 52 e o piscar dependem desse bit. GetFaceTexture não
+segue a tabela com quadro de olho zero. A 52 desses casos é conservada
+em bytes. Com a 13 presente, uma 52 com BOM é recusada como TexFile
+inválido. A pista pendente anterior fica resolvida por essa condição,
+sem inventar olhos ou remover dados.
+
+| Prova leve | Resultado |
+|---|---|
+| Dois modelos inteiros | BOM da 52 em bytes, largura 1; bytes e bits iguais |
+| Negativos | dois casos com olhos presentes e BOM recusados, quatro provas de saída/marcas adulteradas; restauração |
+| PC/PPC | dois originais/restaurações exatos e dois estragos recusados nas duas |
+| Mapas | 02828 preservado; 03684 novo, 111.432 leituras; ambos conformes |
+| Compatibilidade | 1.594 modelos/objetos B14 iguais fora da 52 dos dois casos; 1.288 USA exatos; nenhum aceite novo |
+| Dependentes | trinta modelos e seis lábios, 36 recusas, bytes e bits restaurados |
+
+Teste teste_olhos_ausentes_b14.py; coletas olhos-ausentes-pc-ppc-final,
+olhos-ausentes-rastreio/grupo1, olhos-ausentes-mapas e
+olhos-ausentes-controle. O piloto falhou por mapa ausente; o final exige
+os dois e passou. Não houve build nova do jogo, reparo dos dados ou
+prova final de combate. Permanecem as treze recusas: oito cenários,
+quatro efeitos e uma pose.

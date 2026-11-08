@@ -878,6 +878,16 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
             Conv_Onde(c, "animação nula %lu", (unsigned long)i);
             continue;
         }
+        if (bt4 && i == 52 && com26 && Conv_Ler16(c, base + ent[i]) == 0xFEFF && ent[13] == ent[14]) {
+            /* 02828/03684 não têm olhos na 13. CreateFace só instala
+               EYES pela 13 (SLUS 0x24F4AC..0x24F4F8); UpdateFace só
+               pisca com esse bit (0x24F448..0x24F45C). O salto B14 em
+               0x3BEF90 para a cópia da 52 está na inicialização desses
+               olhos. Sem eles, o BOM antigo da 52 nunca vira TexFile
+               nem texto. Se a 13 existir, a 52 precisa ser TexFile. */
+            Conv_BytesEntrada(c, base + ent[i], base + ent[i + 1]);
+            continue;
+        }
         if (bt4 && (i == 12 || i == 26) && ent[3] != ent[4]) {
             texturas_modelo_bt4(c, base + ent[i], base + ent[i + 1], base + ent[3]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
@@ -888,7 +898,7 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         f = bt4 && i == 3 ? modelo_bt4 :
             bt4 && i >= 4 && i <= 11 ? malha_boca_bt4 :
             bt4 && i >= 29 && i <= 36 ? animacao_bt4 :
-            bt4 && i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF ?
+            bt4 && i == 52 && (com26 || Conv_Ler16(c, base + ent[i]) != 0xFEFF) ?
                 (com26 ? texturas_bt4 : Conv_BytesEntrada) :
             bt4 && (i == 12 || i == 13 || i == 26 || (i >= 14 && i <= 17 && !com26)) ? texturas_bt4 :
             bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);

@@ -4423,3 +4423,23 @@ o percurso regular do conversor. Os nove mapas x86r preservados também
 passam. Os antigos nove negativos do teste de cauda passam a positivos
 em teste_modelo_sem_cauda_b14.py; sete cópias com referências vivas ou
 forma diferente continuam recusadas, restaurando os originais.
+
+### A 52 com BOM e a 26 presente ainda dependem dos olhos da 13
+
+A suspeita de tratar 02828/03684 como TexFile pela presença da 26 tinha
+uma condição anterior faltando: ambos têm a entrada 13 vazia. CreateFace
+(0x24F490..0x24F534) só cria o bit EYES pela 13; só esse bit chama a
+inicialização de olhos (0x24EB38), que passa pelo salto B14 de cópia da
+52 (0x3BEF90). UpdateFace (0x24F428..0x24F490) só pisca com o mesmo bit,
+e GetFaceTexture (0x24F8A8..0x24F930) só segue a tabela de olhos quando
+o quadro de olho é não nulo. Sem olhos na 13, o BOM antigo da 52 não
+é lido. A receita conserva esses bytes; se a 13 existir, a 52 tem de
+ser TexFile e um BOM é recusado, em vez de aceito como texto.
+
+O primeiro teste com mapas passou para 02828 e falhou corretamente por
+ausência de mapa do 03684. Foi coletada somente essa carga x86r (220,
+traje 2, normal), com a build diagnóstica já preservada: 111.432 leituras
+numéricas do modelo, fim íntegro e mapa conforme, sem PPC sobre originais.
+O segundo ensaio usa os dois mapas e aprova bytes, bits, negativos e
+restaurações PC/PPC. Não trocar uma prova de consumidor por uma suposição
+baseada somente no tipo de arquivo ou na presença da entrada 26.
