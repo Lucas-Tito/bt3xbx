@@ -684,7 +684,7 @@ static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* ------------------------------------------------------------------ entradas de efeito (§7) */
 
 /* §7.2: entrada 7, quatro s32 e EftMeshData (deslocamentos em bytes a partir do EftMeshData) */
-static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_ofs d = a + 0x10;
     conv_u32 ng, tris, vtx, g, nt = 0, nv = 0, i, k;
     if (b - a < 0x20) {
@@ -699,6 +699,14 @@ static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b) {
     if (c->erro || !cabem(c, d + 0x10, ng, 0x10, b, "grupos da malha rolante") || tris > b - d || vtx > b - d) {
         Conv_Erro(c, "entrada 7: %lu grupos, triângulos em +0x%lX, vértices em +0x%lX", (unsigned long)ng,
                   (unsigned long)tris, (unsigned long)vtx);
+        return;
+    }
+    if (bt4 && ng == 0) {
+        /* EftMesh_Init e as quatro rotinas de desenho, SLUS
+           0x1A7608..0x1A8720, iguais ao BT3: somente os grupos levam
+           aos triângulos e vértices. 01560 guarda uma malha antiga
+           depois do cabeçalho, mas numGroups=0 não a alcança. */
+        Conv_RestoBytes(c, d + 0x10, b);
         return;
     }
     for (g = 0; g < ng; g++) {
@@ -1085,7 +1093,7 @@ static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
                 Conv_TexFile(c, a, b, 0);
             }
             break;
-        case 7: entrada7(c, a, b); break;
+        case 7: entrada7(c, a, b, bt4); break;
         case 9: entrada9(c, a, b); break;
         case 13: entrada13(c, a, b); break;
         case 16: entrada16(c, a, b); break;

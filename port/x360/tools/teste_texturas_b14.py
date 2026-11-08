@@ -23,8 +23,6 @@ PERSONAGEM = {2271: 14, 2275: 14, 2448: 13, 2451: 13, 2455: 13, 2809: 12, 2812: 
               2931: 12, 2935: 12, 3304: 12, 3308: 12, 3709: 12, 3778: 12,
               2557: 52, 3094: 52, 3095: 52}
 CENARIO = (1546, 1547, 1579, 1583, 1594, 1600, 1645, 1646, 1678, 1682, 1693, 1699)
-# A entrada 6 passa a converter; a recusa seguinte é outra (malha rolante).
-CONTINUA = {'pzs4us1/01560.bin': 'entrada 7: byte 0x43E5E0 não reconhecido (não é enchimento) [entrada 7]'}
 FAMILIA = re.compile(r'^texturas(: byte| em 0x)')
 U32 = lambda d, p: struct.unpack_from('<I', d, p)[0]  # noqa: E731
 
@@ -215,21 +213,17 @@ def main():
         assert sum(len(orfas((a.dados / f'pzs4us1/{i:05d}.bin').read_bytes(), 0x70, 0x69F2B0))
                    for i in (1600, 1699)) == 126
 
-        # 3. A entrada 6 do 01560 converte; o recurso para na entrada 7.
+        # 3. A entrada 6 do 01560 converte; a malha sem grupos da 7
+        # preserva somente os dados que nenhum grupo pode alcançar.
         rel = 'pzs4us1/01560.bin'
         bruto = (a.dados / rel).read_bytes()
-        corpo, _ = sem_cauda(bruto, 'bt4_cenario')
-        buf = ctypes.create_string_buffer(corpo)
-        marcas = ctypes.create_string_buffer(len(corpo))
-        msg = ctypes.create_string_buffer(512)
-        assert conv.fn(b'bt4_cenario', rel.encode(), buf, len(corpo), marcas, msg, 512) == -1
-        assert msg.value.decode() == CONTINUA[rel], msg.value.decode()
+        positivo = converter(bruto, 'bt4_cenario', rel)
+        positivos[rel] = positivo
         e6, e7 = tabela(bruto)[5:7]
         vivos = regioes_texfile(bruto, e6, e7)
         assert vivos[-1] == (0x43E5A0, e7, 1) and any(bruto[0x43E5A0:e7])
-        trecho(bruto, buf.raw, marcas.raw, 0x43E5A0, e7, 1)
-        recusas += 1
-        print('CONTINUA RECUSADO', rel, ':', msg.value.decode(), '; entrada 6 conforme', flush=True)
+        trecho(bruto, *positivo, 0x43E5A0, e7, 1)
+        print('CONFORME', rel, '; entradas 6 e 7', flush=True)
 
         # 4. Negativos em cópias, cada um seguido do positivo restaurado.
         rel = 'pzs4us2/02809.bin'
@@ -336,9 +330,8 @@ def main():
         familia = sorted(r for r, m in restantes.items() if FAMILIA.match(m))
         assert not familia, familia
         assert all(r not in restantes for r in positivos), [r for r in positivos if r in restantes]
-        assert restantes.get('pzs4us1/01560.bin') == CONTINUA['pzs4us1/01560.bin']
         print(f'VARREDURA: {len(restantes)} recusas restantes em modelos e cenários, nenhuma da família texturas; '
-              f'01560 segue recusado na entrada 7', flush=True)
+              f'01560 conforme', flush=True)
 
         if a.ppc:
             saida = a.ppc.resolve()
@@ -363,8 +356,8 @@ def main():
                     if rc == 0:
                         assert (saida / v / caminho).read_bytes() + cauda == positivos[caminho][0], (v, caminho)
                 print('CONFORME PC/PPC' if rc == 0 else 'RECUSOU PC/PPC', caminho, flush=True)
-    print(f'== tudo certo: {len(PERSONAGEM)} modelos e {len(CENARIO)} cenários convertidos; 01560 recusado na '
-          f'entrada 7; {recusas} recusas; {provas} provas adulteradas; bytes e bits iguais; positivos restaurados',
+    print(f'== tudo certo: {len(PERSONAGEM)} modelos e {len(CENARIO)} cenários convertidos; 01560 conforme; '
+          f'{recusas} recusas; {provas} provas adulteradas; bytes e bits iguais; positivos restaurados',
           flush=True)
 
 

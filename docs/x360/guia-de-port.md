@@ -4286,3 +4286,19 @@ bytes: cada acesso à propriedade copia o buffer inteiro. O piloto de cenário
 copiava megabytes para testar cada bit e foi interrompido. A versão final
 confere bytes completos do mapa e só os bits restantes individualmente;
 a prova não muda, o custo deixa de crescer com o quadrado do tamanho.
+
+### Malha rolante B14 sem grupos não percorre geometria antiga
+
+O cenário pzs4us1/01560 tem uma malha rolante com numGroups=0 e
+triângulos antigos após o cabeçalho. EftMesh_Init e os quatro desenhos,
+SLUS 0x1A7608..0x1A8720, são iguais aos 4.376 bytes da USA: só os grupos
+levam aos triângulos e vértices. A receita B14 conserva esse complemento
+em bytes depois de conferir o cabeçalho e seus deslocamentos. A USA
+mantém a recusa. Um grupo adulterado para 1 não pode usar essa exceção.
+teste_malha_vazia_b14.py confere bytes, larguras, bits e restaurações.
+
+Não generalizar a exceção para referências inconsistentes: em 01533,
+uma lista da árvore aponta para uma parte, e em 01545 uma suposta tabela
+de polígonos aponta para nós de colisão. Evitar a segunda troca de u32
+no segundo caso apenas revela índices de vértice negativos no original;
+não é prova de um alias válido. Esses arquivos continuam recusados.

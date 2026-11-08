@@ -435,3 +435,26 @@ Teste em teste_cenario_ret_b14.py; provas em cenario-ret-pc-ppc,
 censo-cenario-ret e logs ~/bt4-etapas34-cenario-ret-*.log. Restam 51 sem
 receita, 31 modelos, 27 efeitos, 21 cenários e uma pose. Não há imagem
 parcial nem aceite final de jogo.
+
+## Malha rolante sem grupos, retomada de 08/11/2026
+
+A entrada 7 de 01560 declara zero grupos. EftMesh_Init e as quatro
+rotinas de desenho (SLUS 0x1A7608..0x1A8720) são iguais ao BT3 nos
+4.376 bytes. Não há percurso dos triângulos ou vértices sem grupo.
+A receita B14 confere os deslocamentos do cabeçalho e conserva os
+dados antigos após ele. A USA mantém o caminho anterior.
+
+| Prova leve | Resultado |
+|---|---|
+| Receita e verificador novos | cabeçalho u32, complemento em bytes; oito provas de saída/marcas adulteradas recusadas; positivo restaurado |
+| Negativos de entrada | quatro recusas, incluindo grupo vivo sobre o cabeçalho e deslocamentos fora; USA continua recusando a entrada 7 isolada |
+| Ferramentas C89 PC/PPC | original, complemento artificial e restauração exatos; quatro negativos recusados nas duas |
+| Dependentes de texturas | 16 modelos e doze cenários anteriores, mais 01560; quatorze recusas e 168 provas adulteradas, bytes e bits |
+| Compatibilidade anterior | 137 B14 e 78 USA com bytes/marcas exatos à d914b995; sessenta recusas idênticas |
+| C89 estrito | cenario.c com -pedantic-errors -Wextra -Werror -Wdeclaration-after-statement |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes, 51 pendências; rc=1 |
+
+Teste teste_malha_vazia_b14.py; coletas malha-vazia-pc-ppc,
+malha-vazia-controle e censo-malha-vazia, com logs ~/bt4-etapas34-malha-vazia-*.log.
+Nenhuma build ou prova de jogo final nesta rodada leve. Imagem completa,
+leitor, banco de fechamento, ambientes e parte B continuam pendentes.
