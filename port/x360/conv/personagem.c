@@ -832,17 +832,51 @@ static conv_u32 pacote(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent, conv_u
     return Conv_Tabela(c, a, b - a, ent, max);
 }
 
+/* BtlScene_GetPackEntry/Size, SLUS 0x12CD58..0x12CD88, usam somente
+   os dois offsets vizinhos. No B14 o fim lógico pode anteceder bytes
+   antigos. As referências das peças continuam limitadas pelo arquivo;
+   o chamador só preserva a cauda depois de converter todas elas. */
+static conv_u32 pacote_versao(ConvCtx *c, conv_ofs a, conv_ofs b,
+                             conv_u32 *ent, conv_u32 max, int bt4) {
+    conv_u32 n, fim;
+    if (!bt4) return pacote(c, a, b, ent, max);
+    if (b < a || b - a < 8) {
+        Conv_Erro(c, "pacote B14: cabeçalho ausente");
+        return 0;
+    }
+    n = Conv_Ler32(c, a);
+    if (!n || n > max) return pacote(c, a, b, ent, max);
+    if (n + 2 > (b - a) / 4) {
+        Conv_Erro(c, "pacote B14: contagem fora da tabela");
+        return 0;
+    }
+    fim = Conv_Ler32(c, a + (n + 1) * 4);
+    if (fim > b - a || fim < (n + 2) * 4) {
+        Conv_Erro(c, "pacote B14: fim lógico fora do bloco");
+        return 0;
+    }
+    return Conv_Tabela(c, a, fim, ent, max);
+}
+
 /* §7.9: pacote de sprites "V000" */
-static void sprites(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void sprites_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 camadas, chaves, total = 0, i;
     if (b - a < 0x20) {
         Conv_Erro(c, "sprites em 0x%lX: entrada curta", (unsigned long)a);
+        return;
+    }
+    if (bt4 && Conv_Ler32(c, a) != 0x30303056u) {
+        Conv_Erro(c, "sprites B14: assinatura V000 ausente");
         return;
     }
     Conv_Bytes(c, a, 8); /* "V000", layerCount, loop, 2 não determinados */
     camadas = c->buf[a + 4];
     chaves = Conv_U32(c, a + 8);
     Conv_Bytes(c, a + 0x0C, 0x14);
+    if (bt4 && (camadas > 16 || chaves < 0x20 + camadas * 0x20 || chaves > b - a)) {
+        Conv_Erro(c, "sprites B14: camadas ou chaves fora dos limites");
+        return;
+    }
     if (a + 0x20 + camadas * 0x20 > b) {
         Conv_Erro(c, "sprites em 0x%lX: %lu camadas", (unsigned long)a, (unsigned long)camadas);
         return;
@@ -866,14 +900,38 @@ static void sprites(ConvCtx *c, conv_ofs a, conv_ofs b) {
         Conv_Bytes(c, k + 0x30, 4); /* cor */
         Conv_U32s(c, k + 0x34, 3);  /* frame, unk38[2] */
     }
-    Conv_Zeros(c, a, b, "sprites");
+    if (bt4) Conv_RestoBytes(c, a, b);
+    else Conv_Zeros(c, a, b, "sprites");
 }
 
 /* §7.8: dados de uma Conv_ParteEfeito, entrada a (b = 0) ou b (b = 1), pelo tipo do grupo */
-void Conv_ParteEfeito(ConvCtx *c, conv_u32 tipo, int qual, conv_ofs a, conv_ofs b) {
-    conv_ofs i;
+static void parte_efeito_versao(ConvCtx *c, conv_u32 tipo, int qual, conv_ofs a, conv_ofs b, int bt4) {
+    conv_ofs i, minimo = 0;
     if (a == b) {
         return;
+    }
+    if (bt4) {
+        if (qual == 0) {
+            switch (tipo) {
+            case 2: minimo = 0x4B8; break;
+            case 5: minimo = 0x2B0; break;
+            case 9: minimo = 0x243; break;
+            case 10: minimo = 0x20E; break;
+            case 12: minimo = 0xB8; break;
+            case 15: minimo = 0x1A4; break;
+            case 16: minimo = 0x90; break;
+            case 17: minimo = 0x60; break;
+            case 18: minimo = 0x1E8; break;
+            default: break;
+            }
+        } else {
+            minimo = tipo == 5 ? 0x114 : tipo == 9 || tipo == 10 || tipo == 12 || tipo == 15 ? 0x12C :
+                     tipo == 16 ? 0x84 : tipo == 17 ? 0xB4 : tipo == 18 ? 0x114 : 0;
+        }
+        if (b < a || b - a < minimo) {
+            Conv_Erro(c, "parte B14: estrutura menor que o leitor");
+            return;
+        }
     }
     if (qual == 0) {
         switch (tipo) {
@@ -919,7 +977,7 @@ void Conv_ParteEfeito(ConvCtx *c, conv_u32 tipo, int qual, conv_ofs a, conv_ofs 
             Conv_U32(c, a + 0x1A0);
             break;
         case 14:
-            sprites(c, a, b);
+            sprites_versao(c, a, b, bt4);
             return;
         case 16: /* EftBillDef / EftLineDef (0x08 não determinado; f32 provável) */
             Conv_U32(c, a);
@@ -949,12 +1007,20 @@ void Conv_ParteEfeito(ConvCtx *c, conv_u32 tipo, int qual, conv_ofs a, conv_ofs 
         }
         Conv_U32s(c, a, n / 4); /* só f32 */
     }
-    Conv_Zeros(c, a, b, "parte de efeito");
+    /* As structs têm tamanho fixo nos leitores MIPS de efeitos.
+       B14 conserva chaves antigas depois da segunda struct dos tipos
+       5 (0x114) e 16 (0x84). Não pertencem ao parâmetro apontado. */
+    if (bt4) Conv_RestoBytes(c, a, b);
+    else Conv_Zeros(c, a, b, "parte de efeito");
+}
+
+void Conv_ParteEfeito(ConvCtx *c, conv_u32 tipo, int qual, conv_ofs a, conv_ofs b) {
+    parte_efeito_versao(c, tipo, qual, a, b, 0);
 }
 
 /* §7.6: conjunto de emissores: cabeçalho na entrada idx do pacote, recursos nas seguintes, em ordem. Devolve a
    primeira entrada não consumida. */
-conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 n, conv_u32 idx) {
+static conv_u32 conjunto_versao(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 n, conv_u32 idx, int bt4) {
     conv_ofs h = base + ent[idx], fim = base + ent[idx + 1];
     conv_u32 grupos, partes, g, k = idx + 1, p = 0;
     if (h == fim) {
@@ -1002,13 +1068,13 @@ conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 
             if (k > n) {
                 break;
             }
-            Conv_ParteEfeito(c, tipo, 0, base + ent[k], base + ent[k + 1]);
+            parte_efeito_versao(c, tipo, 0, base + ent[k], base + ent[k + 1], bt4);
             k++;
             if (tipo != 2 && tipo != 14) {
                 if (k > n) {
                     break;
                 }
-                Conv_ParteEfeito(c, tipo, 1, base + ent[k], base + ent[k + 1]);
+                parte_efeito_versao(c, tipo, 1, base + ent[k], base + ent[k + 1], bt4);
                 k++;
             }
         }
@@ -1019,10 +1085,14 @@ conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 
     return k;
 }
 
+conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 n, conv_u32 idx) {
+    return conjunto_versao(c, base, ent, n, idx, 0);
+}
+
 /* um pacote F2.1 cujo conteúdo é um conjunto de emissores com cabeçalho na entrada idx e nada mais */
-static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx) {
+static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx, int bt4) {
     conv_u32 ent[0x100 + 2], n, k;
-    n = pacote(c, a, b, ent, 0x100);
+    n = pacote_versao(c, a, b, ent, 0x100, bt4);
     if (c->erro || n < idx) {
         if (!c->erro) {
             Conv_Erro(c, "pacote em 0x%lX: %lu entradas, cabeçalho em %lu", (unsigned long)a, (unsigned long)n, (unsigned long)idx);
@@ -1034,11 +1104,12 @@ static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx) {
             Conv_Erro(c, "pacote em 0x%lX: entrada %lu antes do cabeçalho não determinada", (unsigned long)a, (unsigned long)k);
         }
     }
-    k = Conv_Conjunto(c, a, ent, n, idx);
+    k = conjunto_versao(c, a, ent, n, idx, bt4);
     if (!c->erro && k != n + 1) {
         Conv_Erro(c, "pacote em 0x%lX: o conjunto consumiu %lu de %lu entradas", (unsigned long)a, (unsigned long)(k - 1),
                   (unsigned long)n);
     }
+    if (bt4 && !c->erro) Conv_RestoBytes(c, a + ent[n + 1], b);
 }
 
 /* §7.14: malha de efeito (EftMeshData): grupos, triângulos e vértices, tudo palavra de 4 bytes */
@@ -1124,9 +1195,9 @@ static void sub1_tecnica(ConvCtx *c, conv_ofs x, conv_ofs y) {
 }
 
 /* §7.4: pacote de técnica (entradas 1..5 do topo) */
-static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void pacote_tecnica_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 ent[0x100 + 2], n, k;
-    n = pacote(c, a, b, ent, 0x100);
+    n = pacote_versao(c, a, b, ent, 0x100, bt4);
     if (c->erro) {
         return;
     }
@@ -1145,19 +1216,29 @@ static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
         Conv_U32Entrada(c, a + ent[3], a + ent[4]); /* §7.10: posicionamento, f32 */
     }
     if (n < 4) {
+        if (bt4) Conv_RestoBytes(c, a + ent[n + 1], b);
         return;
     }
-    k = Conv_Conjunto(c, a, ent, n, 4);
+    k = conjunto_versao(c, a, ent, n, 4, bt4);
     if (!c->erro && k != n + 1) {
         Conv_Erro(c, "técnica em 0x%lX: o conjunto consumiu %lu de %lu entradas", (unsigned long)a, (unsigned long)(k - 1),
                   (unsigned long)n);
     }
+    if (bt4 && !c->erro) Conv_RestoBytes(c, a + ent[n + 1], b);
+}
+
+static void pacote_tecnica(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    pacote_tecnica_versao(c, a, b, 0);
+}
+
+static void pacote_tecnica_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    pacote_tecnica_versao(c, a, b, 1);
 }
 
 /* §7.5: pacote do personagem (entrada 6 do topo) */
 static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 ent[16], sub[16], n, i, m, j;
-    n = pacote(c, a, b, ent, 11);
+    n = pacote_versao(c, a, b, ent, 11, bt4);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs x = a + ent[i], y = a + ent[i + 1];
         if (x == y) {
@@ -1181,17 +1262,17 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
                 }
                 break;
             }
-            pacote_conjunto(c, x, y, 1);
+            pacote_conjunto(c, x, y, 1, bt4);
             break;
         case 2: case 7: case 9: case 11:
-            pacote_conjunto(c, x, y, 1);
+            pacote_conjunto(c, x, y, 1, bt4);
             break;
         case 6: /* onda de choque: sprites e texturas */
             m = pacote(c, x, y, sub, 2);
             for (j = 1; j <= m && !c->erro; j++) {
                 if (sub[j] != sub[j + 1]) {
                     if (j == 1) {
-                        sprites(c, x + sub[j], x + sub[j + 1]);
+                        sprites_versao(c, x + sub[j], x + sub[j + 1], bt4);
                     } else {
                         Conv_TexFile(c, x + sub[j], x + sub[j + 1], 0);
                     }
@@ -1230,6 +1311,7 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
         }
         Conv_Onde(c, "sub %lu", (unsigned long)i);
     }
+    if (bt4 && !c->erro) Conv_RestoBytes(c, a + ent[n + 1], b);
 }
 
 static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -1255,20 +1337,22 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 }
 
 /* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta
-   uma sétima vazia. Nenhum formato é presumido se ela ganhar conteúdo. */
+   uma sétima vazia ou com dezesseis bytes nulos (02051). O MIPS
+   0x24FC7C..0x24FCB4 só instala as cinco técnicas e o pacote 6. */
 void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[9], n, i;
     if (Conv_Ler32(c, base) == 6) {
         n = Conv_Tabela(c, base, tam, ent, 6);
     } else {
         n = Conv_Tabela(c, base, tam, ent, 7);
-        if (!c->erro && (n != 7 || ent[7] != ent[8])) {
-            Conv_Erro(c, "efeitos B14: esperadas sete entradas com a última vazia");
+        if (!c->erro && (n != 7 || (ent[8] - ent[7] != 0 && ent[8] - ent[7] != 16))) {
+            Conv_Erro(c, "efeitos B14: última entrada deve ser vazia ou dezesseis bytes nulos");
         }
+        if (!c->erro) Conv_Zeros(c, base + ent[7], base + ent[8], "reserva dos efeitos B14");
     }
     for (i = 1; i <= 6 && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            (i == 6 ? pacote_personagem_bt4 : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
+            (i == 6 ? pacote_personagem_bt4 : pacote_tecnica_bt4)(c, base + ent[i], base + ent[i + 1]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }

@@ -12,7 +12,7 @@ from bt4_sonda_formatos import sem_cauda
 from teste_malhas_labios_b14 import trecho
 
 RASTROS = (2039, 2040, 2060, 2062, 2072, 2097, 2111, 2138, 2148, 2149, 2157, 2225, 2226, 2246)
-PARCIAIS = {2149: 'parte de efeito', 2157: '0 entradas'}
+PARCIAIS = {2157: 'estrutura menor que o leitor'}
 FORMATO = 'bt4_personagem_efeitos'
 
 

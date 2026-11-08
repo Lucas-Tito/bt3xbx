@@ -4319,3 +4319,38 @@ e dois continuam recusados antes dele. O MIPS é a prova: ambos os forks
 ainda usam a tabela estática de oito personagens em EftBlade_FindDef.
 Converter o recurso não corrige esse consumidor; a lacuna fica para a
 parte B, sem atribuir ao fork um comportamento que ele não implementa.
+
+### Caudas dos efeitos B14 seguem os limites de seus leitores
+
+BtlScene_GetPackEntry/Size (0x12CD58..0x12CD90) consulta os offsets
+vizinhos, sem usar o fim físico como tamanho do pacote. EftEmit_LoadSet
+(0x14CEB0..0x14D3B0) consome as entradas pelo cabeçalho. A tabela de
+02059 e as subtabelas de 02139/02199 terminam antes da sobra física.
+Converter as peças antes de preservar o complemento mantém as referências
+indiretas numéricas; o fim lógico não pode passar do bloco.
+
+As segundas structs dos tipos 5 e 16 têm 0x114 e 0x84 bytes nos leitores
+EftPtcl_SetKey/BlendKeys (0x182CE8..0x1853C8) e
+EftLine_SetKey/Animate (0x195130..0x195718). O B14 conserva dados
+antigos depois delas. Não exigir zero nem convertê-los como parâmetros.
+A receita B14 agora também recusa a struct menor que o leitor; isso
+expõe antes o defeito original do 02157, sem liberar seu pacote vazio.
+
+EftSprPack_Get/Bind/FindKey (0x1ACF00..0x1AD138) percorre layerCount
+camadas e a soma de keyCount chaves, a partir de keysOffset. O 02158 tem
+um vão antes das chaves e uma cauda. Validar assinatura, limites e
+ausência de sobreposição antes de preservar o complemento. Todos os
+intervalos MIPS acima coincidem byte a byte com a USA; os caminhos USA
+do conversor seguem exigindo o enchimento anterior.
+
+A sétima posição de 02051 só tem dezesseis zeros. BtlObj_BindTables
+(0x24FC7C..0x24FCB4) instala cinco técnicas e o pacote 6, sem ler a 7.
+O caso é aceito apenas vazio ou com esses dezesseis zeros, sem aceitar
+conteúdo desconhecido. teste_cauda_efeitos_b14.py confere os três formatos
+e observa entradas, bytes e marcas adulterados falharem, com restauração.
+
+O teste geral teste_formatos_b14.py ainda exigia cauda nula para os
+metadados, embora o grafo de câmeras validado em b3dc2e9a preserve o
+complemento físico. Corrigida a expectativa da cópia de 00750: o byte
+fora das referências fica em bytes, como já era comprovado pelo teste
+específico de câmeras. A versão antiga falhou antes de ser ajustada.

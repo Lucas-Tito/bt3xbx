@@ -53,8 +53,9 @@ def main():
                 assert esperado[len(corpo):] == cauda
                 ruim = bytearray(bruto)
                 ruim[-1] = 1
-                if formato in {'bt4_labios', 'bt4_personagem'}:
-                    # Fora de count ou do fim da tabela, a cauda não é referenciada.
+                if formato in {'bt4_labios', 'bt4_personagem', 'bt4_metadados'}:
+                    # Fora das referências vivas, a cauda não é lida.
+                    # As câmeras dos metadados agora validam o grafo físico.
                     alterado, m = conv.converter(ruim, formato, rel)
                     assert alterado[-1] == 1 and m[-1] == 1
                 else:

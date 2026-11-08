@@ -483,3 +483,32 @@ Teste teste_rastro_b14.py; coletas rastro-pc-ppc, rastro-controle e
 censo-rastro. Logs ~/bt4-etapas34-rastro-*.log. Continuam quinze efeitos,
 quinze modelos, oito cenários e uma pose recusados. A imagem, o leitor,
 as builds finais, o banco e a parte B continuam sem aceite.
+
+## Caudas e reserva dos efeitos B14, 08/11/2026
+
+A receita B14 respeita os fins lógicos das tabelas dos pacotes de
+técnica e dos conjuntos, converte as peças e só então preserva o
+complemento. Também conserva bytes após as structs de tamanho fixo
+e fora das camadas/chaves V000. O 02051 tem dezesseis zeros na
+sétima posição, sem leitor no BindTables. Nada é corrigido na origem;
+a receita USA conserva seus bytes e suas exigências. Leitores e
+intervalos MIPS estão registrados no guia, com igualdade byte a byte.
+
+| Prova leve | Resultado |
+|---|---|
+| Arquivos inteiros | dez antes recusados, conferidos por região: tabela, parâmetros de efeito, sprite e reserva |
+| Verificadores | nove entradas estragadas e 98 provas de bytes/marcas adulteradas recusadas; restauração |
+| Ferramentas PC/PPC | dez positivos e nove negativos/restaurações exatos, quatro grupos pelas vagas |
+| Compatibilidade anterior | 226 efeitos B14 e 161 USA com bytes/marcas exatos à b9adb1a6; cinco recusas mantidas |
+| Rastros dependentes | quatorze isolados, treze arquivos inteiros, seis recusas e 140 provas adulteradas |
+| Teste geral restaurado | quinze recursos e 94 recusas; expectativa antiga da cauda de metadados corrigida após falhar |
+| C89 estrito | personagem.c com -pedantic-errors -Wextra -Werror -Wdeclaration-after-statement |
+| Censo | 116.678 entradas, 5.691.449.344 bytes, 29 pendências; rc=1 |
+
+O 02157 agora para antes, na struct de efeito menor que o leitor;
+o 02204 chega à tabela das câmeras ainda fora da subentrada. Os três
+outros efeitos continuam nos mesmos erros anteriores. Coletas
+caudas-efeitos-pc-ppc, caudas-efeitos-controle e censo-caudas-efeitos,
+logs ~/bt4-etapas34-caudas-efeitos-*.log. A parte A continua aberta:
+quinze modelos, oito cenários, cinco efeitos e uma pose recusados,
+sem imagem parcial, builds finais ou começo da parte B.
