@@ -562,3 +562,33 @@ do arquivo, oito cenários, quatro efeitos e uma pose. O censo não
 substitui a prova de consumidores: 02828 e 03684 ainda precisam da
 conferência da entrada 52 com BOM e a 26 presente, já apontada no
 relatório anterior. Nenhuma imagem parcial ou aceite da parte A/B.
+
+## Nove modelos com animação final nula e offsets virtuais, 08/11/2026
+
+A tabela original aponta textos antigos além do arquivo, mas o último
+conteúdo físico é uma animação inteiramente nula, com o cabeçalho de
+0x94 presente. Os leitores não seguem eventos/trilhas ausentes. A 26
+está vazia e não há câmera nem outra animação não vazia fora do arquivo;
+nomes/falas são lidos dos metadados no B14. A receita exige toda essa
+forma, mantém os offsets e não preenche bytes faltantes. Qualquer dado
+vivo no trecho final ou referência externa continua recusado.
+
+| Prova leve | Resultado |
+|---|---|
+| Nove arquivos inteiros | 02880..02883, 03549..03551, 03607 e 03789; tabela original u32; cabeçalho nulo com larguras 1/2; bytes e bits |
+| Dados físicos | bytes/marcas idênticos ao percurso regular sobre uma cópia com offsets finais limitados; original intacto |
+| Negativos | sete entradas estragadas e 108 provas de saída/marcas adulteradas recusadas; positivos restaurados |
+| PC/PPC | nove positivos e sete restaurações exatos; sete estragos recusados nas duas, quatro grupos pelas vagas |
+| Rastros preservados | nove mapas x86r conformes, sem repetir o jogo |
+| Compatibilidade | 1.585 modelos/objetos B14 e 1.288 USA com bytes/marcas exatos à 1ba07521 |
+| Caudas anteriores | dez modelos, seis recusas genuínas e vinte provas adulteradas restauradas |
+| C89 estrito | personagem.c sem avisos com -pedantic-errors -Wextra -Werror -Wdeclaration-after-statement |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes, treze pendências; rc=1 |
+
+Teste teste_modelo_sem_cauda_b14.py; coletas modelo-sem-cauda-pc-ppc,
+modelo-sem-cauda-controle e censo-modelo-sem-cauda; logs
+~/bt4-etapas34-modelo-sem-cauda-*.log. Não houve reparo dos dados, pergunta
+respondida por essa prova conservadora. Restam oito cenários, quatro
+efeitos e uma pose; os consumidores de 02828/03684 ainda precisam de
+conferência específica. Builds finais, imagem, leitor, banco e parte B
+continuam sem aceite.

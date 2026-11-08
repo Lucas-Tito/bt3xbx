@@ -4395,3 +4395,31 @@ para esse registro, pixOfs/clutOfs não nulos ou DIRECT inválido deve ser
 recusado. teste_textura_dma_b14.py vê os seis estragos falharem e restaura
 os positivos no PC/PPC. Os seis mapas x86r já coletados conferem as
 leituras sem outra execução do jogo.
+
+### Offsets virtuais após uma animação nula B14 não são bytes faltantes
+
+02880..02883, 03549..03551, 03607 e 03789 têm offsets finais maiores que
+o arquivo, mas a última região física é uma animação 29..36 inteiramente
+nula. Há no mínimo 0x94 bytes presentes: zero eventos e 71 trilhas vazias.
+Os leitores de animação não alcançam além do cabeçalho nessa forma. Todas
+as demais animações/câmeras até a 43 são vazias. As entradas não vazias
+44..52 ficam inteiramente fora do arquivo, e a 26 está vazia. O BindTables
+B14 busca nomes/falas/câmeras dos metadados, pelos saltos em
+0x24FBBC..0x24FD48; a 52 não é lida como TexFile sem a 26.
+
+A receita B14 confere a forma inteira antes de aceitar esses offsets:
+tabela de 52 posições ordenadas/alinhadas, animação cruzando o fim só
+em 29..36, cabeçalho completo, todo o trecho físico final nulo, nenhuma
+outra câmera/animação externa e nenhuma entrada 44..52 começando dentro
+do arquivo. Não preenche bytes, não muda offsets e não corta referência
+viva: a animação é convertida apenas até o fim físico, que contém todo
+o seu grafo vazio. Qualquer evento, trilha, câmera ou 26 presente mantém
+a recusa. A pergunta anterior sobre reparar modelos não precisou de
+uma correção dos dados: o fim virtual é conservado, não adivinhado.
+
+A prova confere os valores originais da tabela e o mesmo resultado para
+os dados físicos numa cópia cuja tabela é limitada ao arquivo, usando
+o percurso regular do conversor. Os nove mapas x86r preservados também
+passam. Os antigos nove negativos do teste de cauda passam a positivos
+em teste_modelo_sem_cauda_b14.py; sete cópias com referências vivas ou
+forma diferente continuam recusadas, restaurando os originais.

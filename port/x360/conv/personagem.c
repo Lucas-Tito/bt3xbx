@@ -786,8 +786,47 @@ static ConvFn formato_f0(conv_u32 n) {
     return 0; /* 0x1A: sem leitor (vazia nos arquivos conhecidos) */
 }
 
+/* Nove modelos B14 acabam no cabeçalho nulo de uma animação 29..36;
+   depois dele só há offsets antigos para textos que o B14 busca nos
+   metadados. Não preencher o que falta nem corrigir os offsets.
+   BtlObj_BindTables (0x24FBBC..0x24FD48, saltos para o DBZP) instala
+   nomes/falas/câmeras a partir desses metadados. A 52 só dispensa o
+   TexFile quando a 26 está vazia. A animação nula tem zero eventos e
+   zero trilhas nos 0x94 bytes que o leitor efetivamente consulta. */
+static conv_u32 tabela_modelo_sem_cauda(ConvCtx *c, conv_ofs base, conv_ofs tam,
+                                      conv_u32 *ent, conv_u32 *anim) {
+    conv_u32 i, cruzada = 0;
+    conv_ofs p;
+    if (Conv_Ler32(c, base) != 52) return 0;
+    for (i = 1; i <= 53; i++) {
+        ent[i] = Conv_Ler32(c, base + i * 4);
+        if ((ent[i] & 3) || (i > 1 && ent[i] < ent[i - 1])) return 0;
+    }
+    if (c->erro || ent[1] < 54 * 4 || ent[1] > tam || ent[26] != ent[27]) return 0;
+    for (i = 1; i <= 52; i++) {
+        if (ent[i] == ent[i + 1]) continue;
+        if (ent[i + 1] > tam) {
+            cruzada = i;
+            break;
+        }
+    }
+    if (cruzada < 29 || cruzada > 36 || ent[cruzada] > tam || tam - ent[cruzada] < 0x94) return 0;
+    for (i = cruzada + 1; i <= 43; i++) {
+        if (ent[i] != ent[i + 1]) return 0; /* nenhuma outra animação ou câmera fora do arquivo */
+    }
+    for (i = 44; i <= 52; i++) {
+        if (ent[i] != ent[i + 1] && ent[i] < tam) return 0;
+    }
+    for (p = base + ent[cruzada]; p < base + tam; p++) {
+        if (c->buf[p] != 0) return 0;
+    }
+    *anim = cruzada;
+    Conv_U32s(c, base, ent[1] / 4);
+    return c->erro ? 0 : 52;
+}
+
 static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
-    conv_u32 ent[0x100 + 2], n, i;
+    conv_u32 ent[0x100 + 2], n, i, anim_nula = 0;
     conv_ofs limite = tam;
     int com26;
     if (bt4) {
@@ -797,12 +836,18 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
             return;
         }
         limite = Conv_Ler32(c, base + (n + 1) * 4);
-        if (limite > tam || limite < (n + 2) * 4) {
+        if (limite > tam) {
+            n = tabela_modelo_sem_cauda(c, base, tam, ent, &anim_nula);
+            if (!n) {
+                Conv_Erro(c, "modelo B14: fim da tabela fora do arquivo");
+                return;
+            }
+        } else if (limite < (n + 2) * 4) {
             Conv_Erro(c, "modelo B14: fim da tabela fora do arquivo");
             return;
         }
     }
-    n = Conv_Tabela(c, base, limite, ent, 0xFC);
+    if (!anim_nula) n = Conv_Tabela(c, base, limite, ent, 0xFC);
     if (!c->erro && n == 1 && limite <= 0x40) {
         if (bt4 && ent[1] == ent[2]) Conv_Bytes(c, base + limite, tam - limite);
         return; /* traje que não existe: o disco tem uma tabela de uma entrada vazia no lugar */
@@ -825,6 +870,12 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     for (i = 1; i <= n && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
+            continue;
+        }
+        if (anim_nula && i >= 44) continue; /* intervalos virtuais sem leitor B14, fora do arquivo */
+        if (i == anim_nula) {
+            animacao_bt4(c, base + ent[i], base + tam);
+            Conv_Onde(c, "animação nula %lu", (unsigned long)i);
             continue;
         }
         if (bt4 && (i == 12 || i == 26) && ent[3] != ent[4]) {

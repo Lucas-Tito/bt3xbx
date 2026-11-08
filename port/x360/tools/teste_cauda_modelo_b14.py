@@ -12,7 +12,6 @@ from bt4_censo_formatos import Conversor, construir
 from teste_malhas_labios_b14 import trecho
 
 MODELOS = (2704, 2705, 2706, 2707, 2708, 2709, 2712, 2714, 2716, 3347)
-TRUNCADOS = (2880, 2881, 2882, 2883, 3549, 3550, 3551, 3607, 3789)
 
 
 def sintetico():
@@ -72,16 +71,9 @@ def main():
                 trecho(bruto, *positivo, fim, len(bruto), 1)
             positivos[rel] = positivo[0]
             print('CONFORME', rel, '; cauda preservada, bytes e bits iguais', flush=True)
-        for i in TRUNCADOS:
-            rel = f'pzs4us2/{i:05}.bin'
-            try:
-                conv.converter((a.dados/rel).read_bytes(), 'bt4_personagem', rel)
-            except ValueError as e:
-                assert 'fora do arquivo' in str(e), (rel, e)
-                recusas += 1
-                print('MANTEVE RECUSA', rel, ':', e, flush=True)
-            else:
-                raise AssertionError('modelo truncado aceito')
+        # Os nove recursos com offsets antigos fora do arquivo são
+        # conferidos por teste_modelo_sem_cauda_b14.py. Não são exemplos
+        # de uma referência viva truncada: a animação final é nula.
         bom = sintetico()
         positivo = conv.converter(bom, 'bt4_personagem', 'sintetico.bin')[0]
         estragos = []
@@ -121,7 +113,6 @@ def main():
                         mapas.setdefault(r, mapa)
             casos = [(r, (a.dados/r).read_bytes(), 0) for r in positivos]
             casos += [(f'negativos/{i:05}.bin', bytes(b), 1) for i, (_, b) in enumerate(estragos)]
-            casos += [(f'pzs4us2/{i:05}.bin', (a.dados/f'pzs4us2/{i:05}.bin').read_bytes(), 1) for i in TRUNCADOS]
             casos += [('sintetico.bin', bom, 0)]
             for caminho, bruto, rc in casos:
                 e = saida/'entrada'/caminho
