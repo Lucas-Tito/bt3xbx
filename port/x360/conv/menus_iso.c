@@ -349,3 +349,11 @@ void Conv_MenuTreinoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"menu_texfile"};
     menu_bt4(c, base, tam, formatos, 0);
 }
+
+/* Imagens únicas B14 num contêiner BPE inteiro, como na USA: os retratos (pzs4us1 1819..2068) e as imagens dos
+   episódios da História (973..1020). No DBZP.BIN do B14 os 26 leitores que somavam 0x2F9 ao personagem (0x342988,
+   0x344364, ...) somam 0x71C, só com o imediato trocado (250 personagens); o 0x3CE da História (0x3388D8) é o mesmo. */
+void Conv_MenuImagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_texfile"};
+    menu_bt4(c, base, tam, formatos, 0);
+}

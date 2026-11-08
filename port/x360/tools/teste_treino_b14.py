@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Confere as 398 páginas do Treino B14 (pzs4us1 1025..1422) pela receita bt4_menu_treino, com negativos.
+"""Confere as páginas do Treino B14 (pzs4us1 1025..1422, bt4_menu_treino) e as imagens únicas (retratos 1819..2068
+e História 973..1020, bt4_menu_imagem), com negativos.
 
 Uso: teste_treino_b14.py DADOS [--ppc PASTA]: com --ppc, compara também a ferramenta C89 do PC e a da PPC
 (qemu-ppc) com a biblioteca numa amostra de páginas.
@@ -12,7 +13,8 @@ import tempfile
 
 from bt4_censo_formatos import Conversor, construir, receita
 
-PAGINAS = range(1025, 1423)
+PAGINAS = [(i, 'bt4_menu_treino') for i in range(1025, 1423)]
+IMAGENS = [(i, 'bt4_menu_imagem') for i in list(range(973, 1021)) + list(range(1819, 2069))]
 
 
 def main():
@@ -26,13 +28,18 @@ def main():
         construir(lib)
         conv = Conversor(lib)
         positivos = {}
-        for i in PAGINAS:
-            assert receita(1, i, 0) == 'bt4_menu_treino', i
+        adx = 0
+        for i, formato in PAGINAS + IMAGENS:
+            assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
-            positivos[rel] = conv.converter(bruto, 'bt4_menu_treino', rel)[0]
-        assert receita(1, 1024, 0) != 'bt4_menu_treino' and receita(1, 1423, 0) != 'bt4_menu_treino'
-        print(f'CONFORME {len(positivos)} páginas, cobertura completa', flush=True)
+            if bruto[:2] == b'\x80\x00':
+                adx += 1  # marcador ADX de 2 KiB (01981): o censo o trata como bt4_adx antes da receita
+                continue
+            positivos[rel] = conv.converter(bruto, formato, rel)[0]
+        for fora in (972, 1021, 1024, 1423, 1818, 2069):
+            assert receita(1, fora, 0) not in ('bt4_menu_treino', 'bt4_menu_imagem'), fora
+        print(f'CONFORME {len(positivos)} recursos, cobertura completa; {adx} marcador ADX', flush=True)
         recusas = 0
         rel = 'pzs4us1/01025.bin'
         bom = (a.dados/rel).read_bytes()
@@ -67,22 +74,24 @@ def main():
             fontes = [str(f) for f in sorted((raiz/'port/x360/conv').glob('*.c')) if f.stem != 'conv_jogo']
             for v, cc in (('pc', ['gcc']), ('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char'])):
                 subprocess.run(cc + ['-std=c89', '-O2', '-Wall', '-o', str(saida/('conv_'+v))] + fontes, check=True)
-            amostra = [f'pzs4us1/{i:05d}.bin' for i in (1025, 1100, 1200, 1300, 1422)]
-            for rel in amostra:
+            amostra = [(f'pzs4us1/{i:05d}.bin', f) for i, f in ((1025, 'bt4_menu_treino'), (1300, 'bt4_menu_treino'),
+                       (1422, 'bt4_menu_treino'), (973, 'bt4_menu_imagem'), (1819, 'bt4_menu_imagem'),
+                       (2068, 'bt4_menu_imagem'))]
+            for rel, formato in amostra:
                 bruto = (a.dados/rel).read_bytes()
                 corpo, cauda = bruto, b''
                 e = saida/'entrada'/rel
                 e.parent.mkdir(parents=True, exist_ok=True)
                 e.write_bytes(corpo)
                 for v in ('pc', 'ppc'):
-                    cmd = (['qemu-ppc'] if v == 'ppc' else []) + [str(saida/('conv_'+v)), '--formato', 'bt4_menu_treino',
+                    cmd = (['qemu-ppc'] if v == 'ppc' else []) + [str(saida/('conv_'+v)), '--formato', formato,
                                                                  '--saida', str(saida/v), str(saida/'entrada'), rel]
                     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
                     assert r.returncode == 0 and ': convertido' in r.stdout, (v, r.stdout)
                     if (saida/v/rel).read_bytes() + cauda != positivos[rel]:
                         raise AssertionError('ferramenta diferente da biblioteca: ' + rel + '/' + v)
                 print('CONFORME PC/PPC', rel, flush=True)
-        print(f'== tudo certo: {len(positivos)} páginas; {recusas} recusas; positivo restaurado', flush=True)
+        print(f'== tudo certo: {len(positivos)} recursos; {recusas} recusas; positivo restaurado', flush=True)
 
 
 if __name__ == '__main__':
