@@ -407,3 +407,20 @@ void Conv_MenuFundoHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"bt4_fundo_historia_tela"};
     menu_bt4(c, base, tam, formatos, 0);
 }
+
+/* B14: mesmas estruturas das seções, fichas ampliadas para 250 e células
+   com ids do perfil. Nenhum nome automático da USA muda de receita. */
+void Conv_MenuEvolutionArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_evo_topo", "menu_loja", "bt4_evoz"};
+    menu_bt4(c, base, tam, formatos, 3);
+}
+
+void Conv_MenuBracketArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_bracket"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
+
+void Conv_MenuDcArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_dc_topo", "menu_dc_lista", "bt4_dc_senha", "bt4_replay"};
+    menu_bt4(c, base, tam, formatos, 4);
+}

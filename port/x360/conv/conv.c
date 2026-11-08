@@ -262,6 +262,13 @@ typedef struct Formato { const char *nome; ConvFn fn; } Formato;
 void Conv_MenuEvoTopo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuLoja(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEvoZBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBracketBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDcSenhaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuReplayBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEvolutionArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBracketArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDcArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcTopo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcLista(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -278,6 +285,13 @@ void Conv_MenuShenlong(ConvCtx *c, conv_ofs base, conv_ofs tam);
 
 void Conv_Transicao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 static const Formato sFormatos[] = {
+    {"bt4_evoz", Conv_MenuEvoZBT4},
+    {"bt4_bracket", Conv_MenuBracketBT4},
+    {"bt4_dc_senha", Conv_MenuDcSenhaBT4},
+    {"bt4_replay", Conv_MenuReplayBT4},
+    {"bt4_menu_evolution", Conv_MenuEvolutionArquivoBT4},
+    {"bt4_menu_bracket", Conv_MenuBracketArquivoBT4},
+    {"bt4_menu_dc", Conv_MenuDcArquivoBT4},
     {"transicao", Conv_Transicao},
     {"menu_inativo", Conv_MenuInativo},         /* sem leitor: só bytes, menus-ref.md */
     {"menu_charref", Conv_MenuCharRef},         /* menus-ref.md, modo 60 */

@@ -89,7 +89,7 @@ void Conv_MenuLoja(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 }
 
 /* EvoZ_Load: três filmes, ItemHelp, diálogo, grade, fichas e janela de senha. */
-void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void evoz_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[32] = {
         0, 0, 0, 5, 4, 4, 2, 6, 3, 3, 5, 3, 1, 0, 3, 1,
         1, 3, 2, 5, 1, 1, 2, 0, 2, 5, 2, 1, 1, 1, 1, 0
@@ -104,9 +104,13 @@ void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 2: Conv_ItemHelp(c, SEC(i)); break;
         case 13: case 23: case 31: Conv_Flash(c, SEC(i)); break;
         case 32: Conv_Dialogo(c, SEC(i)); break;
-        case 33: Conv_Celulas(c, SEC(i)); break;
-        case 34: case 35: Conv_TextosMin(c, SEC(i), 161); break;
-        case 36: Conv_FichasPersonagem(c, SEC(i)); break;
+        case 33: if (bt4) Conv_CelulasBT4(c, SEC(i));
+                 else Conv_Celulas(c, SEC(i));
+                 break;
+        case 34: case 35: Conv_TextosMin(c, SEC(i), bt4 ? 250 : 161); break;
+        case 36: if (bt4) Conv_SubpacoteTexN(c, SEC(i), 250);
+                 else Conv_FichasPersonagem(c, SEC(i));
+                 break;
         case 37: Conv_TextosMin(c, SEC(i), 351); break;
         case 38: Conv_JanelaSenha(c, base + ent[i], ent[i + 1] - ent[i]); break;
         case 39: Conv_TextosMin(c, SEC(i), 2); break;
@@ -114,4 +118,12 @@ void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu do Evolution Z", (unsigned long)i);
     }
+}
+
+void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    evoz_versao(c, base, tam, 0);
+}
+
+void Conv_MenuEvoZBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    evoz_versao(c, base, tam, 1);
 }
