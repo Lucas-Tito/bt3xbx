@@ -3990,3 +3990,30 @@ A variante `SAVE_CUSTOM_TYPED` deixa o tipo explícito somente no ramo
 itens lê seus três `MItemSet` diretamente na cabeça do registro.
 Conferir os preparados e os objetos x86 sem depuração; a build XDK
 continua sendo prova separada na revisão.
+
+### Censo B14 e banco externo ligado ao esqueleto (F9, etapa 4)
+
+O banco externo herdado só chamava `headless.esqueleto()` para a PPC.
+Nesta base a x86 também liga os `.space` de `port/data`: sem o `.dat`
+a carga segue com tabelas zeradas e gira antes de imprimir a identificação
+do disco. Gerar a lista para as duas arquiteturas. O piloto x86 passou
+assim que recebeu a lista. O mapa de trocas continua exclusivo da PPC.
+O banco externo também calcula os IDs de rosto, voz e cenário pelo BT3:
+no BT4, usar `PortGame_Member`, `PortGame_Voice` e `1523 + cenário`,
+com o banco do cenário em `1424 + cenário`. Um ID BT3 ainda pode nomear
+outro arquivo existente e esconder a origem errada de um retrato.
+
+A sonda não pode cortar toda entrada B14 pela última palavra de sua tabela.
+O banco de voz japonês de alguns lutadores guarda o delimitador final de
+lábios menor que o início. `BtlObj_BindTables` só usa a desigualdade entre
+vizinhos para decidir a presença da fala, não esse final como tamanho.
+A receita própria preserva a palavra como u32, limita a última fala ao
+arquivo nesse caso e continua recusando conteúdo não reconhecido.
+
+O censo de quatro volumes é uma lista de receitas e recusas, sem publicar
+arquivos convertidos nem declarar suporte completo. Reconhecer os quatro
+modelos de 52 entradas e os quatro efeitos de sete entradas não basta:
+o censo completo encontrou outros modelos e cenários ainda recusados.
+Nove metadados de posições indisponíveis têm parâmetros vazios, mas seu
+primeiro bloco também não passa como TexFile. Não aceitar esses blocos
+como rosto só por serem de posições indisponíveis no elenco.

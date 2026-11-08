@@ -282,8 +282,20 @@ static void cadeias(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "cadeias");
 }
 
+/* B14: BtlParam_GetType (SLUS_219.78, 0x20E5F0..0x20E5F4)
+   lê s8[4] em 0x355, após os limites da cabeça. */
+static void cadeias_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    if (b - a < 0x359) {
+        Conv_Erro(c, "cadeias B14: entrada menor que 0x359");
+        return;
+    }
+    cadeias(c, a, a + 0x355);
+    Conv_Bytes(c, a + 0x355, 4);
+    Conv_Zeros(c, a + 0x359, b, "cadeias B14");
+}
+
 /* §5.8 */
-static void tecnicas(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void tecnicas_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     Conv_U32s(c, a + 0x000, 6);
     Conv_U16s(c, a + 0x018, 6);
     Conv_U32s(c, a + 0x024, 27);
@@ -291,11 +303,22 @@ static void tecnicas(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_U32s(c, a + 0x0D4, 24);
     Conv_Bytes(c, a + 0x134, 0x38);
     Conv_U32s(c, a + 0x16C, 39);
-    Conv_U16s(c, a + 0x208, 6);
+    if (bt4) {
+        Conv_Bytes(c, a + 0x208, 12); /* trajes: u8[3][4] */
+    } else {
+        Conv_U16s(c, a + 0x208, 6);
+    }
     Conv_U32s(c, a + 0x214, 3);
     Conv_Bytes(c, a + 0x220, 0x0C);
     Conv_U32s(c, a + 0x22C, 6);
+    if (bt4) {
+        Conv_U16s(c, a + 0x244, 12); /* parceiros: s16[4][3] */
+    }
     Conv_Zeros(c, a, b, "técnicas");
+}
+
+static void tecnicas(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    tecnicas_versao(c, a, b, 0);
 }
 
 /* §5.9 */
@@ -528,21 +551,28 @@ static ConvFn formato_f0(conv_u32 n) {
     return 0; /* 0x1A: sem leitor (vazia nos arquivos conhecidos) */
 }
 
-void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, 0xFC);
     if (!c->erro && n == 1 && tam <= 0x40) {
         return; /* traje que não existe: o disco tem uma tabela de uma entrada vazia no lugar */
     }
-    if (!c->erro && n != 0xFC) {
-        Conv_Erro(c, "file[0] com %lu entradas (esperado 0xFC)", (unsigned long)n);
+    if (!c->erro && (bt4 ? (n != 0x34 && n != 0xFC) : n != 0xFC)) {
+        if (bt4) {
+            Conv_Erro(c, "file[0] B14 com %lu entradas (esperado 52 ou 252)", (unsigned long)n);
+        } else {
+            Conv_Erro(c, "file[0] com %lu entradas (esperado 0xFC)", (unsigned long)n);
+        }
     }
     for (i = 1; i <= n && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
             continue;
         }
-        f = formato_f0(i);
+        /* B14 separa rosto, parâmetros, câmeras e lábios nos metadados.
+           A seção 26 contém TexFile. A 52 pode conservar TexFile ou texto. */
+        f = bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
+            bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);
         if (f == 0) {
             Conv_Erro(c, "entrada %lu (0x%lX..0x%lX): formato não determinado", (unsigned long)i, (unsigned long)ent[i],
                       (unsigned long)ent[i + 1]);
@@ -551,6 +581,16 @@ void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         f(c, base + ent[i], base + ent[i + 1]);
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+}
+
+void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    personagem(c, base, tam, 0);
+}
+
+void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    /* B14 também conserva 252 posições em alguns modelos. Os dados das
+       posições 26 e 52 continuam seguindo a receita B14. */
+    personagem(c, base, tam, 1);
 }
 
 /* ------------------------------------------------------------------ file[2]: pacote de efeitos (§7) */
@@ -956,6 +996,26 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
+/* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta
+   uma sétima vazia. Nenhum formato é presumido se ela ganhar conteúdo. */
+void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[9], n, i;
+    if (Conv_Ler32(c, base) == 6) {
+        Conv_PersonagemEfeitos(c, base, tam);
+        return;
+    }
+    n = Conv_Tabela(c, base, tam, ent, 7);
+    if (!c->erro && (n != 7 || ent[7] != ent[8])) {
+        Conv_Erro(c, "efeitos B14: esperadas sete entradas com a última vazia");
+    }
+    for (i = 1; i <= 6 && !c->erro; i++) {
+        if (ent[i] != ent[i + 1]) {
+            (i == 6 ? pacote_personagem : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
+            Conv_Onde(c, "entrada %lu", (unsigned long)i);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ file[1] */
 
 /* §6.1, §6.2: só a tabela e o cabeçalho de cada contêiner BPE; o fluxo comprimido é todo byte, e a animação
@@ -984,4 +1044,73 @@ void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* uma animação descomprimida inteira */
 void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     animacao(c, base, base + tam);
+}
+
+/* Metadados separados do B14: BtlObj_BindTables usa estes deslocamentos
+   na segunda seção. Nenhuma tabela BT3 passa por esta receita. */
+void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[5], sub[5], n, i;
+    conv_ofs a, b;
+    n = Conv_Tabela(c, base, tam, ent, 3);
+    if (!c->erro && (n != 3 || ent[3] - ent[2] != 0x30D0)) {
+        Conv_Erro(c, "metadados B14: três seções e parâmetros de 0x30D0 esperados");
+    }
+    if (c->erro) return;
+    texturas_rosto(c, base + ent[1], base + ent[2]);
+    a = base + ent[2];
+    param(c, a, a + 0xCC);
+    Conv_U16s(c, a + 0xCC, 4); /* BtlParam_GetSlotA8: s16[4] */
+    Conv_Bytes(c, a + 0xD4, 16); /* trajes por transformação: u8[4][4] */
+    Conv_Zeros(c, a + 0xE4, a + 0x100, "parâmetros B14");
+    golpes(c, a + 0x100, a + 0x2240);
+    rajadas(c, a + 0x2240, a + 0x2500);
+    Conv_U32Entrada(c, a + 0x2500, a + 0x25C0);
+    Conv_BytesEntrada(c, a + 0x25C0, a + 0x29D0);
+    tecnicas_versao(c, a + 0x29D0, a + 0x2C50, 1);
+    habilidades(c, a + 0x2C50, a + 0x2D50);
+    Conv_BytesEntrada(c, a + 0x2D50, a + 0x2F50);
+    Conv_Cortes(c, a + 0x2F50, a + 0x30D0);
+    a = base + ent[3];
+    b = base + ent[4];
+    n = Conv_Tabela(c, a, b - a, sub, 3);
+    if (!c->erro && n != 3) Conv_Erro(c, "metadados B14: três câmeras esperadas");
+    for (i = 1; i <= n && !c->erro; i++) {
+        if (sub[i] != sub[i + 1]) Conv_Camera(c, a + sub[i], a + sub[i + 1]);
+    }
+}
+
+/* BtlObj_BindTables só usa a igualdade entre vizinhos para a ausência de
+   uma fala. O banco de voz japonês tem o último delimitador menor que o início;
+   preservamos essa palavra, sem a usar como limite do payload LIPS. */
+void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[102], n, i;
+    conv_ofs fim;
+    n = Conv_Ler32(c, base);
+    if (n != 100 || tam < 408) {
+        Conv_Erro(c, "lábios B14: cem falas esperadas");
+        return;
+    }
+    for (i = 1; i <= 101 && !c->erro; i++) {
+        ent[i] = Conv_Ler32(c, base + i * 4);
+        if (i <= 100 && (ent[i] % 4 != 0 || ent[i] < 408 || ent[i] > tam ||
+            (i > 1 && ent[i] < ent[i - 1]))) {
+            Conv_Erro(c, "lábios B14: início fora do arquivo ou da ordem");
+        }
+    }
+    if (c->erro) return;
+    Conv_U32s(c, base, ent[1] / 4);
+    for (i = 1; i <= 100 && !c->erro; i++) {
+        fim = i < 100 ? ent[i + 1] :
+              ent[101] >= ent[100] && ent[101] <= tam ? ent[101] : tam;
+        if (ent[i] != fim) Conv_Labio(c, base + ent[i], base + fim);
+    }
+    if (!c->erro && fim < tam) Conv_Zeros(c, base + fim, base + tam, "cauda de lábios B14");
+}
+
+void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    if (Conv_Ler16(c, base) != 0xFEFF) {
+        Conv_Erro(c, "texto B14: BOM UTF-16 ausente");
+        return;
+    }
+    Conv_Texto(c, base, base + tam);
 }

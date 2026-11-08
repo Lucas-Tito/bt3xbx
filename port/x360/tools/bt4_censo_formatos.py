@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Censo das receitas B14 Rev2 inglesas, sem publicar conversão parcial.
+
+Percorre os quatro volumes e registra também vazios e formatos sem receita.
+Saída 1 indica recursos pendentes. Não inicia o jogo nem escreve nos dados.
+"""
+import argparse
+import collections
+import ctypes
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from bt4_sonda_formatos import MENUS, sem_cauda
+
+RAIZ = Path(__file__).resolve().parents[3]
+CONTAGENS = (50503, 3400, 32775, 30000)
+IDENTIDADE = {
+    'disc/SLUS_219.78': '6c38c69f17e852ce9146b0576afbcd45ebe13208921c06e088b712c01dd84d3a',
+    'disc/BIN/DBZP.BIN': '0562c337d27adbb141030ddd616326118b181cee381a512351bc4421b8a35707',
+    'disc/BIN/DBZ4.BIN': '80471637383e6c6a00a222a5808b5ee241e286b60bcce5b47cdddb8ebf4e5bd6',
+}
+
+
+def identificar(dados):
+    perfil = json.loads((dados/'native-disc.json').read_text())
+    if any(perfil.get(k) != v for k, v in {
+            'schema': 1, 'game': 'bt4', 'revision': 'b14-rev2', 'language': 'en',
+            'volumes': list(CONTAGENS)}.items()):
+        raise ValueError('revisão BT4 incompatível: exige B14 Rev2 inglês')
+    for rel, esperado in IDENTIDADE.items():
+        if hashlib.sha256((dados/rel).read_bytes()).hexdigest() != esperado:
+            raise ValueError('identidade B14 Rev2 incompatível: '+rel)
+    for volume, n in enumerate(CONTAGENS):
+        pasta = dados/f'pzs4us{volume}'
+        nomes = {p.name for p in pasta.iterdir()}
+        if nomes != {f'{i:05d}.bin' for i in range(n)}:
+            raise ValueError('volume incompleto ou com entradas extras: '+pasta.name)
+    tabela = (dados/'pzs4us1/00003.bin').read_bytes()
+    ofs, = struct.unpack_from('<I', tabela, 4)
+    if ofs % 4 or ofs < 8 or ofs+250*60 > len(tabela):
+        raise ValueError('tabela de trajes fora do arquivo')
+    trajes = [struct.unpack_from('<H', tabela, ofs+c*60+40)[0] for c in range(250)]
+    if any(n > 16 for n in trajes):
+        raise ValueError('tabela de trajes incompatível')
+    return trajes
+
+
+def receita(volume, indice, fim_modelos):
+    if volume == 0 and 50002 <= indice < 50502:
+        return 'bt4_som'
+    if volume == 1:
+        comuns = {1: 'bt4_comum1', 2: 'comum2', 3: 'comum3', 4: 'comum4',
+                  5: 'hud', 6: 'hud', 329: 'bt4_som', 330: 'bt4_som',
+                  960: 'folha_bpe', 961: 'folha_bpe', 962: 'folha_bpe'}
+        if indice in comuns:
+            return comuns[indice]
+        rel = f'pzs4us1/{indice:05d}.bin'
+        if rel in MENUS:
+            return MENUS[rel][2]
+        # BTL_STAGE_MODEL e BTL_STAGE_BANK em battle_load.c, id começa em 1.
+        if 1423 <= indice < 1522:
+            return 'bt4_som'
+        if 1522 <= indice < 1621:
+            return 'cenario'
+    if volume == 2:
+        if 0 <= indice < 500:
+            return 'rosto'
+        if 750 <= indice < 1000:
+            return 'bt4_metadados'
+        if 1000 <= indice < 1250:
+            return 'bt4_texto'
+        if 1250 <= indice < 1750:
+            return 'bt4_labios'
+        if 1750 <= indice < 2000:
+            return 'personagem_anim'
+        if 2000 <= indice < 2250:
+            return 'bt4_personagem_efeitos'
+        if 2250 <= indice < fim_modelos:
+            return 'bt4_personagem'
+    return None
+
+
+class Conversor:
+    def __init__(self, biblioteca):
+        self.lib = ctypes.CDLL(str(biblioteca.resolve()))
+        self.fn = self.lib.Conv_Formato
+        self.fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
+                            ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        self.fn.restype = ctypes.c_int
+
+    def converter(self, bruto, formato, rel):
+        bruto = bytes(bruto)
+        if not bruto or len(bruto) % 2048:
+            raise ValueError('recurso sem tamanho inteiro em setores')
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios'}:
+            corpo, cauda = bruto, b''
+        else:
+            # As receitas completas de menu preservam os próprios tamanhos.
+            tabela = 'menu_bpe' if formato == 'bt4_menu_cartao' else formato
+            corpo, cauda = sem_cauda(bruto, tabela)
+        buf = ctypes.create_string_buffer(corpo)
+        marcas = ctypes.create_string_buffer(len(corpo))
+        msg = ctypes.create_string_buffer(512)
+        rc = self.fn(formato.encode(), rel.encode(), buf, len(corpo), marcas, msg, len(msg))
+        if rc != 1:
+            raise ValueError(msg.value.decode('utf-8', errors='replace') or 'formato sem conversor')
+        if b'\0' in marcas.raw[:len(corpo)]:
+            raise ValueError('cobertura incompleta do conversor')
+        return buf.raw[:len(corpo)]+cauda, marcas.raw[:len(corpo)]+bytes([1])*len(cauda)
+
+
+def conferir_recurso(bruto, formato, rel, conversor):
+    if not bruto:
+        return 'vazio', 'vazio', ''
+    if not any(bruto):
+        formato = 'bt4_vazio'
+    elif bruto[:2] == b'\x80\x00':
+        formato = 'bt4_adx'
+    if formato is None:
+        return '-', 'sem_receita', 'sem receita provada'
+    try:
+        conversor.converter(bruto, formato, rel)
+    except ValueError as erro:
+        return formato, 'recusado', str(erro).replace(chr(9), ' ')
+    return formato, 'convertido', ''
+
+
+def construir(biblioteca):
+    fontes = sorted(p for p in (RAIZ/'port/x360/conv').glob('*.c')
+                    if p.stem not in {'conv_jogo', 'conv_tool'})
+    subprocess.run(['gcc', '-shared', '-fPIC', '-std=c89', '-O2', '-Wall',
+                    '-o', str(biblioteca), *map(str, fontes)], check=True)
+
+
+def executar(dados, saida, conversor):
+    trajes = identificar(dados)
+    fim_modelos = 2250+2*sum(trajes)
+    contagem = collections.Counter()
+    total = 0
+    saida.mkdir(parents=True, exist_ok=True)
+    if any(saida.iterdir()):
+        raise ValueError('saída do censo deve estar vazia')
+    with (saida/'recursos.tsv').open('w') as tabela, (saida/'recusados.tsv').open('w') as recusados:
+        tabela.write('caminho\tformato\tbytes\testado\n')
+        recusados.write('caminho\tformato\tmotivo\n')
+        for volume, n in enumerate(CONTAGENS):
+            for indice in range(n):
+                rel = f'pzs4us{volume}/{indice:05d}.bin'
+                bruto = (dados/rel).read_bytes()
+                total += len(bruto)
+                formato = receita(volume, indice, fim_modelos)
+                formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
+                if motivo:
+                    recusados.write(f'{rel}\t{formato}\t{motivo}\n')
+                tabela.write(f'{rel}\t{formato or "-"}\t{len(bruto)}\t{estado}\n')
+                contagem[(formato or '-', estado)] += 1
+            print(f'volume {volume}: {n} entradas examinadas', flush=True)
+    resumo = dict(entradas=sum(CONTAGENS), bytes=total, trajes=sum(trajes),
+                  modelos=2*sum(trajes), personagens=250, cenarios=99,
+                  estados=[dict(formato=f, estado=e, quantidade=n)
+                           for (f, e), n in sorted(contagem.items())])
+    (saida/'resumo.json').write_text(json.dumps(resumo, ensure_ascii=False, indent=2)+'\n')
+    pendentes = sum(n for (f, e), n in contagem.items() if e in {'recusado', 'sem_receita'})
+    print(f'CENSO: {sum(CONTAGENS)} entradas; {pendentes} pendentes; sem aceite de execução', flush=True)
+    return int(bool(pendentes))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('dados', type=Path)
+    p.add_argument('saida', type=Path)
+    a = p.parse_args()
+    # Identidade é conferida antes de compilar ou criar a saída.
+    identificar(a.dados)
+    with tempfile.TemporaryDirectory(prefix='bt4-censo-', dir=Path.home()) as tmp:
+        lib = Path(tmp)/'conv.so'
+        construir(lib)
+        return executar(a.dados, a.saida, Conversor(lib))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

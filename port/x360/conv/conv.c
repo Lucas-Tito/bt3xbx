@@ -180,9 +180,16 @@ void Conv_Zeros(ConvCtx *c, conv_ofs ini, conv_ofs fim, const char *oque) {
 /* ------------------------------------------------------------------ registro */
 
 /* os formatos (um arquivo .c cada) */
+void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_VazioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_BancoSomBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -257,6 +264,13 @@ static const Formato sFormatos[] = {
     {"menu_inativo", Conv_MenuInativo},         /* sem leitor: só bytes, menus-ref.md */
     {"menu_charref", Conv_MenuCharRef},         /* menus-ref.md, modo 60 */
     {"menu_shenlong", Conv_MenuShenlong},       /* modos 70 e 71 */
+    {"bt4_adx", Conv_AdxBT4},
+    {"bt4_vazio", Conv_VazioBT4},
+    {"bt4_metadados", Conv_MetadataBT4},
+    {"bt4_labios", Conv_LabiosBT4},
+    {"bt4_texto", Conv_TextoBT4},
+    {"bt4_personagem", Conv_PersonagemBT4},
+    {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},
     {"personagem", Conv_Personagem},           /* file[0] do slot: modelo, texturas, parâmetros, lábio */
     {"personagem_anim", Conv_PersonagemAnim},  /* file[1]: animações em BPE (só a tabela e os cabeçalhos) */
     {"personagem_efeitos", Conv_PersonagemEfeitos}, /* file[2]: pacote de efeitos */
