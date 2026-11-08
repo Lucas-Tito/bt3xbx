@@ -108,7 +108,7 @@ fi
 CARIMBO_LOG="$AGORA diff:da39a3ee5e"
 if [ -n "${REUSA_ORIGEM:-}" ]; then
     [ "${REUSA:-}" = 1 ] || { echo 'REUSA_ORIGEM exige REUSA=1'; exit 1; }
-    CARIMBO_LOG=$(python3 port/x360/tools/reusa_origem.py "$REUSA_ORIGEM" "$B" 2> "$O/origem-reusa.txt") || {
+    CARIMBO_LOG=$(python3 port/x360/tools/reusa_origem.py "$REUSA_ORIGEM" "$B" --alvos "${CARIMBOS[@]}" 2> "$O/origem-reusa.txt") || {
         cat "$O/origem-reusa.txt"; exit 1;
     }
     cat "$O/origem-reusa.txt"

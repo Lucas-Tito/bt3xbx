@@ -4035,3 +4035,13 @@ e `port/build/gen/data` antes de iniciar o GDB. O teste
 tabela faltante e uma extra, sempre antes de produzir saídas, e restaura
 o positivo. A lista completa é pré-requisito, não prova do conteúdo nem
 substituto do julgamento dos dumps reais.
+
+Uma rodada localizada sem som nem GPU só usa x86, x86r e PPC.
+`reusa_origem.py --alvos` permite conferir somente essas variantes;
+`roteiros.sh` passa a lista que já exige em `CARIMBOS`. Sem a opção,
+continuam obrigatórias as oito variantes. Seleção vazia, repetida ou
+desconhecida é recusada. Os testes adulteram o código de uma das três
+variantes e veem a falha, restauram o positivo e também exigem a recusa
+da rodada completa quando só há três builds. Isso permite rejulgar os
+dumps existentes com builds novas sem recompilar cinco variantes que
+o roteiro não usa, mantendo os carimbos originais dos logs.

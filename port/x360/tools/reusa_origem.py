@@ -13,12 +13,14 @@ from headless_objetos import compara, confere
 ALVOS = ('x86', 'x86r', 'ppc', 'x86a', 'ppca', 'x86g', 'x86gv', 'ppcg')
 
 
-def verifica(base, atual):
+def verifica(base, atual, alvos=ALVOS):
+    confere(alvos and len(set(alvos)) == len(alvos) and set(alvos) <= set(ALVOS),
+            'lista de variantes vazia, repetida ou desconhecida')
     origem = None
     origem_atual = None
     with tempfile.TemporaryDirectory() as tmp:
         pasta = Path(tmp)
-        for alvo in ALVOS:
+        for alvo in alvos:
             antes, agora = base / alvo, atual / alvo
             carimbo = (antes / 'CARIMBO').read_text().strip()
             novo = (agora / 'CARIMBO').read_text().strip()
@@ -54,9 +56,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('base', type=Path)
     p.add_argument('atual', type=Path)
+    p.add_argument('--alvos', nargs='+', choices=ALVOS, default=ALVOS,
+                   help='variantes exigidas pela rodada; por padrão, todas as oito')
     a = p.parse_args()
     try:
-        print(verifica(a.base, a.atual))
+        print(verifica(a.base, a.atual, a.alvos))
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
         print(f'FALHA: {e}', file=sys.stderr)
         return 1

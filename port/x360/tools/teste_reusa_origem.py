@@ -70,7 +70,45 @@ def main():
         finally:
             extra.unlink()
         confere()
+        # Rodada localizada sem áudio ou GPU: só as três variantes usadas
+        # precisam existir, mas o estrago numa delas continua reprovando.
+        localizados = ('x86', 'x86r', 'ppc')
+        for raiz in (base, atual):
+            for alvo in set(ALVOS) - set(localizados):
+                shutil.rmtree(raiz / alvo)
+
+        def confere_local():
+            with contextlib.redirect_stderr(io.StringIO()):
+                assert verifica(base, atual, localizados) == '11111111 diff:da39a3ee5e'
+
+        confere_local()
+        for alvos in ((), ('x86', 'x86'), ('desconhecido',)):
+            try:
+                verifica(base, atual, alvos)
+            except ValueError:
+                print('recusado: seleção inválida de variantes')
+            else:
+                raise AssertionError('seleção inválida aceita')
+        original = objeto.read_bytes()
+        objeto.write_bytes(original.replace(b'\x55\x89\xe5', b'\x54\x89\xe5', 1))
+        try:
+            try:
+                confere_local()
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                print('recusado: código alterado numa rodada de três variantes')
+            else:
+                raise AssertionError('estrago aceito na seleção localizada')
+        finally:
+            objeto.write_bytes(original)
+        confere_local()
+        try:
+            verifica(base, atual)
+        except OSError:
+            print('recusado: rodada completa com variante ausente')
+        else:
+            raise AssertionError('rodada completa aceita só com três variantes')
     print('== tudo certo: oito variantes, nove estragos recusados e restauração')
+    print('== tudo certo: três variantes, cinco recusas adicionais e restauração')
 
 
 if __name__ == '__main__':
