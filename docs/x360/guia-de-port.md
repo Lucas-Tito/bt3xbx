@@ -4489,3 +4489,33 @@ com partes pequenas não prova o limite de offsets físicos do FATX.
 Mutante tem de compilar: a primeira cópia que retirava o teste do CRC
 parou em -Werror por variável sem uso. O mutante final conserva o uso,
 compila e é acusado na execução, com o positivo restaurado.
+
+
+### O fim da técnica B14 pode ocupar a contagem de seu modelo
+
+Em 02156, a técnica 3 tem 35 entradas, a primeira em 0x90. A palavra
+em 0x90 é ao mesmo tempo seu fim (0x397D0) e a palavra 0 do modelo.
+BtlScene_GetPackEntry/Size (0x12CD58..0x12CD90) usa os vizinhos;
+BObjFile_GetEntry (0x24FA20..0x24FA4C) não lê a contagem do modelo.
+Depois dessa palavra há a tabela completa de 252 offsets, entrada 1 em
+0x400, geometria na 3 e texturas na 12. Não substituir 0x397D0 por 252:
+isso corromperia o fim do pai. A receita valida a tabela e o modelo numa
+cópia privada, mas aplica só as trocas originais a partir da palavra 1.
+A palavra compartilhada é u32 e se troca uma vez pelo pai.
+
+O controle independente separa as tabelas em outra cópia, percorre a
+receita regular e projeta os bytes/marcas de volta. Negativos cobrem
+sobreposição maior, limites e geometria. A sonda de conv_tool precisa
+retirar e recolocar a cauda de setor com sem_cauda, como o censo: o
+arquivo completo de 02156 acaba em 0xAB800, mas o fim lógico é 0xAB700.
+
+### ID de File_Request não é o índice do AFS
+
+File_Request3 recebe IDs a partir de 1. PortGame_FileIndex retira um
+antes de ADXF_OpenAfs. Assim, modelo B14 de ID 1523 + cenário está em
+pzs4us1/(1522 + cenário).bin. Os oito arquivos ainda recusados em
+01533/01545/01568/01580 e suas versões divididas correspondem aos
+cenários 11/23/46/58, não 10/22/45/57. Todos estão na grade do Duelo;
+o erro de rótulo não os tira do denominador. A lista catalogo.tsv
+original já usava índices AFS; o texto de relatórios posteriores os
+confundiu com os IDs de chamada. Conferir o caminho observado na carga.

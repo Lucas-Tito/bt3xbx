@@ -671,3 +671,41 @@ metadados do perfil pela imagem, integrar o caminho às builds sem janela
 e preparar os quatro volumes depois de resolver as treze recusas.
 O transporte sozinho não fecha os itens 2 e 3 nem autoriza combate PPC
 com conversão parcial. A compilação XDK continua pela revisão.
+
+
+## Tabela de técnica compartilhada com modelo, 08/11/2026
+
+02156 converte sem reparar a palavra que é fim do pai e palavra 0 do
+modelo. Os leitores MIPS 0x12CD58 e 0x24FA20 permitem essa disposição;
+a tabela de 252 posições e as peças são validadas numa cópia privada.
+O arquivo publicado conserva o fim original, convertido uma vez.
+
+| Prova localizada | Resultado |
+|---|---|
+| Recurso inteiro e controle com tabelas separadas | bytes/marcas projetados exatos; bits iguais; PC/PPC |
+| Negativos | sete entradas, recusa USA e quatorze provas adulteradas; restaurações |
+| Compatibilidade | 237 efeitos B14 e 161 USA com bytes/marcas exatos; três recusas B14 mantidas |
+| C89 | personagem.c com pedantic-errors, Wall/Wextra/Werror e Wdeclaration-after-statement |
+| Censo completo | 116.678 entradas, 5.691.449.344 bytes, doze pendências; saída 1 |
+
+Evidências em tabela-modelo-pc-ppc-final, tabela-modelo-controle e
+censo-tabela-modelo, sob port/build/bt4-etapas34; logs homônimos em ~/.
+A primeira sonda da ferramenta recebeu a cauda de setor e foi recusada;
+a final faz o mesmo corte lógico do censo, com comparação após recolocá-la.
+Não houve build do jogo ou imagem B14 parcial.
+
+Correção dos rótulos de arenas: File_Request3 usa ID e o AFS usa ID-1.
+As oito recusas de cenário são 11, 23, 46 e 58, versões normal/dividida.
+Todos continuam oferecidos pelo Duelo. Sondas novas x86r c61ef7ad sobre
+originais e saves inéditos chegaram à luta nas quatro arenas e saíram
+normalmente; não provam PPC, renderização ou receita. Em 11/46, o GDB
+observou a lista da célula sobrescrever o cabeçalho da parte: 0x00010001
+vira o ponteiro 0x03467A04. Em 23/58, o reparo nativo já existente muda
+três offsets de colisão e a conversão passa na cópia reparada; nenhuma
+nova regra de reparo foi integrada por essa observação.
+
+O roteiro de Duelo BT3 parava na cor do segundo lutador: os personagens
+iniciais B14 têm a seleção adicional de formas. A sonda que confirma
+cada etapa com X chegou à luta com save novo, ainda nos originais x86.
+Está em ~/bt4-etapas34-roteiros-piloto/duelo-bt4.txt. A parte A, o
+leitor B14 e a parte B seguem abertos, com o transporte FATX já preparado.

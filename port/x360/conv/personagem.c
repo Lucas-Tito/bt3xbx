@@ -4,6 +4,8 @@
  */
 #include "conv.h"
 #include "conv_pecas.h"
+#include <stdlib.h>
+#include <string.h>
 
 /* ------------------------------------------------------------------ peças comuns */
 
@@ -1332,15 +1334,87 @@ static void sub1_tecnica(ConvCtx *c, conv_ofs x, conv_ofs y) {
     Conv_TexFile(c, x + sub[2], x + sub[3], 0);
 }
 
+/* O fim da tabela de uma técnica B14 também pode ocupar a palavra 0
+   do modelo da entrada 1. BtlScene_GetPackEntry usa os offsets vizinhos
+   (0x12CD58); BObjFile_GetEntry (0x24FA20) não lê essa contagem. A tabela
+   fixa de 252 offsets e todas as peças são validadas numa cópia privada.
+   A palavra compartilhada continua sendo o fim original do pacote,
+   trocada uma vez pelo pai. Não corrigir a contagem no arquivo. */
+static conv_u32 tabela_tecnica_compartilhada_bt4(ConvCtx *c, conv_ofs a, conv_ofs b,
+                                                conv_u32 *ent, conv_u32 n) {
+    conv_u32 i;
+    for (i = 1; i <= n + 1 && !c->erro; i++) {
+        ent[i] = Conv_Ler32(c, a + i * 4);
+        if ((ent[i] & 3) || ent[i] > b - a || (i > 1 && ent[i] < ent[i - 1])) {
+            Conv_Erro(c, "técnica B14: tabela compartilhada fora de ordem ou do pacote");
+        }
+    }
+    if (c->erro) return 0;
+    if (ent[2] - ent[1] < 0x400 || Conv_Ler32(c, a + ent[1] + 4) != 0x400) {
+        Conv_Erro(c, "técnica B14: tabela compartilhada sem modelo de 252 posições");
+        return 0;
+    }
+    Conv_U32s(c, a, n + 2); /* inclui o fim que o modelo conserva como palavra 0 */
+    return c->erro ? 0 : n;
+}
+
+static void modelo_compartilhado_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    ConvCtx copia;
+    conv_u8 *dados, *marcas;
+    conv_ofs p = 4, tam = b - a;
+    dados = (conv_u8 *)malloc(tam);
+    marcas = (conv_u8 *)calloc(tam, 1);
+    if (dados == NULL || marcas == NULL) {
+        free(dados);
+        free(marcas);
+        Conv_Erro(c, "técnica B14: sem memória para validar o modelo compartilhado");
+        return;
+    }
+    memcpy(dados, c->buf + a, tam);
+    dados[0] = 0xFC;
+    dados[1] = dados[2] = dados[3] = 0;
+    Conv_Iniciar(&copia, c->nome, dados, tam, marcas);
+    personagem(&copia, 0, tam, 1);
+    if (copia.erro) Conv_Erro(c, "modelo compartilhado B14: %s", copia.msg);
+    /* A prova por byte da cópia guia só as operações de troca originais.
+       Nenhum dado nem offset da cópia privada é publicado no arquivo. */
+    while (p < tam && !c->erro) {
+        conv_u8 w = marcas[p];
+        if (w == 1) {
+            conv_ofs inicio = p++;
+            while (p < tam && marcas[p] == 1) ++p;
+            Conv_Bytes(c, a + inicio, p - inicio);
+        } else if (w == 2 || w == 4 || w == 8) {
+            if (w == 2) Conv_U16(c, a + p);
+            else if (w == 4) Conv_U32(c, a + p);
+            else Conv_U64(c, a + p);
+            p += w;
+        } else {
+            Conv_Erro(c, "modelo compartilhado B14: cobertura privada inválida");
+        }
+    }
+    free(dados);
+    free(marcas);
+}
+
 /* §7.4: pacote de técnica (entradas 1..5 do topo) */
 static void pacote_tecnica_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 ent[0x100 + 2], n, k;
-    n = pacote_versao(c, a, b, ent, 0x100, bt4);
+    int compartilha = 0;
+    n = Conv_Ler32(c, a);
+    if (bt4 && b >= a && b - a >= 8 && n >= 4 && n <= 0x100 &&
+        Conv_Ler32(c, a + 4) == (n + 1) * 4) {
+        n = tabela_tecnica_compartilhada_bt4(c, a, b, ent, n);
+        compartilha = 1;
+    } else {
+        n = pacote_versao(c, a, b, ent, 0x100, bt4);
+    }
     if (c->erro) {
         return;
     }
     if (n >= 1 && ent[1] != ent[2]) {
-        sub1_tecnica(c, a + ent[1], a + ent[2]);
+        if (compartilha) modelo_compartilhado_bt4(c, a + ent[1], a + ent[2]);
+        else sub1_tecnica(c, a + ent[1], a + ent[2]);
         Conv_Onde(c, "sub %lu", 1);
         if (c->erro) {
             return;
