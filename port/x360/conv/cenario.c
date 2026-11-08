@@ -349,6 +349,105 @@ static void objeto(ConvCtx *c, const Ent1 *e, conv_ofs p) {
     }
 }
 
+/* palavra que celula() já trocou: no buffer ela está em big-endian */
+static conv_u32 trocada32(ConvCtx *c, conv_ofs p) {
+    const conv_u8 *q;
+    if (!Conv_Cabe(c, p, 4, "célula")) {
+        return 0;
+    }
+    q = c->buf + p;
+    return (conv_u32)q[0] << 24 | (conv_u32)q[1] << 16 | (conv_u32)q[2] << 8 | (conv_u32)q[3];
+}
+
+/* B14: StgModel_CullCell e StgModel_CullCellNarrow (SLUS 0x1156E0..0x115950,
+   iguais ao BT3) leem partCount palavras da lista da célula. O B14 deixa uma
+   palavra antiga no alinhamento de 16 depois da lista; nenhum leitor a vê. */
+static void vaos_arvore_bt4(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
+    conv_ofs p, fim, lim;
+    conv_u32 n, partes, i;
+    if (c->erro || prof > 64 || desl > (e->fim - e->ini) / 4 || e->fim - e->ini - desl * 4 < 0x40) {
+        return; /* celula() já recusou ou conferiu estes limites */
+    }
+    p = e->ini + (conv_ofs)desl * 4;
+    n = trocada32(c, p + 0x38);
+    partes = trocada32(c, p + 0x3C);
+    if (POSITIVO(n) && partes != 0 && partes <= (e->fim - e->ini) / 4 &&
+        n <= (e->fim - e->ini - (conv_ofs)partes * 4) / 4) {
+        fim = e->ini + (conv_ofs)partes * 4 + (conv_ofs)n * 4;
+        lim = (fim + 15) & ~(conv_ofs)15;
+        Conv_RestoBytes(c, fim, lim < e->fim ? lim : e->fim);
+    }
+    for (i = 0; i < 8 && !c->erro; i++) {
+        conv_u32 f = trocada32(c, p + 4 + i * 4);
+        if (f != 0) {
+            vaos_arvore_bt4(c, e, f, prof + 1);
+        }
+    }
+}
+
+/* B14: malhas de colisão sem referência (nenhuma palavra do arquivo tem o
+   deslocamento delas). Uma malha só é alcançada pelo ponteiro de uma zona ou
+   registro (§4.8), relocado por BtlStage_Relocate (SLUS 0x114C60..0x115170,
+   igual ao BT3); nós, polígonos e vértices vêm dela com gColMeshBase. Aceita
+   só a forma exata da §4.9 (cabeçalho, vértices, polígonos e nós contíguos,
+   nós = 2 x polígonos - 1, índices dentro) e preserva os bytes. */
+static conv_ofs colisao_orfa_bt4(ConvCtx *c, const Ent1 *e, conv_ofs p) {
+    conv_u32 h[6], nv, maior = 0, i, k;
+    conv_ofs pv, pp, pn, fim, q;
+    for (i = 0; i < 6; i++) {
+        h[i] = Conv_Ler32(c, p + i * 4);
+    }
+    pv = p + 0x30;
+    pp = e->ini + (conv_ofs)h[4] * 4;
+    pn = e->ini + (conv_ofs)h[3] * 4;
+    if (c->erro || h[1] == 0 || h[1] >= 0x10000000u || h[0] != 2 * h[1] - 1 || h[2] != 0 ||
+        h[5] != (pv - e->ini) / 4 || h[4] < h[5] || h[4] > (e->fim - e->ini) / 4 || (pp - pv) % 0x10 != 0 ||
+        h[3] != h[4] + h[1] * 8 || h[3] > (e->fim - e->ini) / 4 || h[0] > (e->fim - pn) / 0x20) {
+        Conv_Erro(c, "entrada 1: byte 0x%lX não reconhecido (não é enchimento nem malha de colisão órfã)",
+                  (unsigned long)p);
+        return p;
+    }
+    nv = (conv_u32)((pp - pv) / 0x10);
+    fim = pn + (conv_ofs)h[0] * 0x20;
+    for (i = 0; i < h[1] && !c->erro; i++) {
+        q = pp + i * 0x20;
+        for (k = 0; k < 3; k++) {
+            conv_u32 v = Conv_Ler32(c, q + 4 + k * 4);
+            if (v >= nv) {
+                Conv_Erro(c, "malha de colisão órfã em 0x%lX: vértice %lu de %lu", (unsigned long)p,
+                          (unsigned long)v, (unsigned long)nv);
+            } else if (v + 1 > maior) {
+                maior = v + 1;
+            }
+        }
+    }
+    for (i = 0; i < h[0] && !c->erro; i++) {
+        conv_u32 esq = Conv_Ler32(c, pn + i * 0x20 + 0x18), dir = Conv_Ler32(c, pn + i * 0x20 + 0x1C);
+        if (dir == 0xFFFFFFFFu ? esq >= h[1] : esq >= h[0] || dir >= h[0]) {
+            Conv_Erro(c, "malha de colisão órfã em 0x%lX: nó %lu fora", (unsigned long)p, (unsigned long)i);
+        }
+    }
+    if (!c->erro && maior != nv) {
+        Conv_Erro(c, "malha de colisão órfã em 0x%lX: %lu vértices, %lu usados", (unsigned long)p,
+                  (unsigned long)nv, (unsigned long)maior);
+    }
+    if (!c->erro) {
+        Conv_Bytes(c, p, fim - p);
+    }
+    return fim;
+}
+
+static void colisoes_orfas_bt4(ConvCtx *c, const Ent1 *e) {
+    conv_ofs p = (e->ini + 15) & ~(conv_ofs)15;
+    while (!c->erro && p < e->fim && e->fim - p >= 0x30) {
+        if (Conv_Marca(c, p) == CONV_LIVRE && Conv_Ler32(c, p) != 0) {
+            p = (colisao_orfa_bt4(c, e, p) + 15) & ~(conv_ofs)15;
+        } else {
+            p += 16;
+        }
+    }
+}
+
 static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     Ent1 e;
     conv_u32 h[24], i, j;
@@ -500,7 +599,14 @@ static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     /* §4.11: o arquivo de textura, com os deslocamentos a partir do início da entrada 1. Por último: o
        Conv_Zeros dele vai até o fim da entrada */
     p = em1(c, &e, h[21], 1, 0x14, "texturas do cenário");
-    if (!c->erro) {
+    if (!c->erro && bt4) {
+        /* No B14 a árvore e as zonas vêm depois das texturas: os vãos e as
+           malhas órfãs só se reconhecem com tudo o mais já marcado. */
+        Conv_TexFileRegistros(c, a, p, b, 0);
+        Conv_Onde(c, "texturas", 0);
+        vaos_arvore_bt4(c, &e, h[20], 0);
+        colisoes_orfas_bt4(c, &e);
+    } else if (!c->erro) {
         Conv_TexFileEm(c, a, p, b, 0);
         Conv_Onde(c, "texturas", 0);
     }
@@ -972,7 +1078,13 @@ static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         case 1: entrada1(c, a, b, bt4); break;
         case 2: entrada2(c, a, b); break;
         case 3: case 4: case 5: Conv_Camera(c, a, b); break; /* §6: DemoCamAnim */
-        case 6: case 10: case 11: case 14: case 18: case 20: case 21: Conv_TexFile(c, a, b, 0); break; /* §7.1 */
+        case 6: case 10: case 11: case 14: case 18: case 20: case 21: /* §7.1 */
+            if (bt4) {
+                Conv_TexFileBT4(c, a, b); /* EftStageScroll_Load 0x135420 e EftTexSet_Load*, iguais ao BT3 */
+            } else {
+                Conv_TexFile(c, a, b, 0);
+            }
+            break;
         case 7: entrada7(c, a, b); break;
         case 9: entrada9(c, a, b); break;
         case 13: entrada13(c, a, b); break;

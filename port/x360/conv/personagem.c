@@ -101,7 +101,7 @@ void Conv_PacoteImagem(ConvCtx *c, conv_ofs ofs, conv_ofs tam) {
 /* §4.4: arquivo de textura (TexFile + TexEntry[count] + pacotes) em [a, b), com os deslocamentos (entOfs, pixOfs,
    clutOfs, em palavras) contados a partir de base. No personagem base = a; no cenário (cenario.md 4.11) a base é o
    início da entrada 1, que contém o TexFile. */
-void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
     conv_u32 n = Conv_U32(c, a), ent = Conv_U32(c, a + 4), i;
     conv_ofs e0;
     Conv_U32s(c, a + 8, 3); /* 0x08 não determinado (2 x u32 provável), 0x10 ponteiro gravado na carga */
@@ -130,7 +130,23 @@ void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) 
             Conv_PacoteImagem(c, base + clut * 4, ctam);
         }
     }
+}
+
+void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
+    Conv_TexFileRegistros(c, base, a, b, hud);
     Conv_Zeros(c, a, b, "texturas");
+}
+
+/* B14: Res_RelocateOffsets (SLUS 0x10A028..0x10A0A8) lê count, entOfs e os
+   count registros; TexFile_Upload* (0x10A178..0x10A5A0), EftTexSet_Load*
+   (0x1AE148..0x1AE4B8) e BtlObjMdl_CopyTexAlpha (0x24E910..0x24E9C8) param
+   em count e seguem pix/clut com os tamanhos, palavra a palavra iguais ao
+   BT3. ObjDraw_UploadTextures para em count (0x110944) e InitAlphaSlots só
+   troca a origem da tabela (0x113214). Pacotes antigos que nenhum registro
+   aponta ficam como bytes. */
+void Conv_TexFileBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    Conv_TexFileRegistros(c, a, a, b, 0);
+    if (!c->erro) Conv_RestoBytes(c, a, b);
 }
 
 /* §4.4: arquivo de textura com a base no próprio TexFile */
@@ -678,6 +694,10 @@ static void texturas(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_TexFile(c, a, b, 0);
 }
 
+static void texturas_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    Conv_TexFileBT4(c, a, b);
+}
+
 /* §4.4, entrada 1: a folha do rosto do lutador, que a HUD desenha (HudGauge_DrawFace, src/battle/hud_b.c, pelo
    BtlObj.faceRes) com a vista HudCTex (include/battle/hud_c.h): TexEntry +0x28 é o s32 mark, que a HUD grava a cada
    quadro (HudRes_UploadTex), e +0x2C o s32 unk2C; a mesma regra das folhas da HUD (comuns.md 6.3). Achado na memória
@@ -734,6 +754,7 @@ static ConvFn formato_f0(conv_u32 n) {
 static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i;
     conv_ofs limite = tam;
+    int com26;
     if (bt4) {
         n = Conv_Ler32(c, base);
         if (n == 0 || n > 0xFC || tam < (n + 2) * 4) {
@@ -758,6 +779,14 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
             Conv_Erro(c, "file[0] com %lu entradas (esperado 0xFC)", (unsigned long)n);
         }
     }
+    /* BtlObj_BindTables B14 (SLUS 0x24FD48..0x24FD60): obj+0x20 = entrada
+       26 e obj+0x24 = entrada 52. A 52 só é lida como olhos quando a 26
+       existe: CopyTexAlpha em DBZP 0x3BEF90..0x3BEFA0 e a troca da tabela
+       em 0x3BEEBC..0x3BEEFC e 0x3BF978..0x3BF98C testam obj+0x20 antes.
+       Com a 26, GetFaceTexture (0x24F8F4, DBZP 0x3BF018..0x3BF034) lê o
+       registro 1 da boca 14..17, mesmo além de count: por isso a boca só
+       dispensa o zero fora dos registros quando a 26 falta. */
+    com26 = bt4 && !c->erro && n >= 27 && ent[26] != ent[27];
     for (i = 1; i <= n && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
@@ -768,7 +797,9 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         f = bt4 && i == 3 ? modelo_bt4 :
             bt4 && i >= 4 && i <= 11 ? malha_boca_bt4 :
             bt4 && i >= 29 && i <= 36 ? animacao_bt4 :
-            bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
+            bt4 && i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF ?
+                (com26 ? texturas_bt4 : Conv_BytesEntrada) :
+            bt4 && (i == 12 || i == 13 || i == 26 || (i >= 14 && i <= 17 && !com26)) ? texturas_bt4 :
             bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);
         if (f == 0) {
             Conv_Erro(c, "entrada %lu (0x%lX..0x%lX): formato não determinado", (unsigned long)i, (unsigned long)ent[i],
