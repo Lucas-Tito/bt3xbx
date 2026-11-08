@@ -4017,3 +4017,21 @@ o censo completo encontrou outros modelos e cenários ainda recusados.
 Nove metadados de posições indisponíveis têm parâmetros vazios, mas seu
 primeiro bloco também não passa como TexFile. Não aceitar esses blocos
 como rosto só por serem de posições indisponíveis no elenco.
+
+### Globais sem DWARF ainda precisam das tabelas geradas (F9, etapa 4)
+
+As builds atuais ligam `port/data` nas duas arquiteturas e podem executar
+sem `port/build/gen/data`. A tipagem de globais de `campos.py`, porém,
+ainda usa os rótulos e as diretivas dessas tabelas geradas. Sem elas,
+`GLOBAIS DO .s 0` passava como preparação válida e a Evolution Z acumulava
+centenas de classes ambíguas, apesar das 17 imagens iguais. Gerar com
+`python3 port/tools/gen_data.py --asm asm` antes dos roteiros. Isso não
+muda os objetos nem exige repetir o jogo: os dumps preservados podem ser
+rejulgados com `REUSA=1` quando suas builds e a origem forem conferidas.
+
+`campos.py --globais` agora exige a mesma lista de tabelas em `port/data`
+e `port/build/gen/data` antes de iniciar o GDB. O teste
+`teste_campos_preparo.py` recusa diretório ausente, diretório vazio, uma
+tabela faltante e uma extra, sempre antes de produzir saídas, e restaura
+o positivo. A lista completa é pré-requisito, não prova do conteúdo nem
+substituto do julgamento dos dumps reais.

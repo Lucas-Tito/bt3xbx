@@ -529,6 +529,21 @@ def escrever_decl(caminho):
             f.write(f"{nome}\t{tipo}\t{nptr}\t{ndim}\n")
 
 
+def fontes_das_globais(dados=pathlib.Path("port/build/gen/data"),
+                      esqueleto=pathlib.Path("port/data")):
+    """Exige as tabelas completas antes de comparar as globais sem DWARF."""
+    fontes = sorted(dados.glob("*.s"))
+    esperados = {p.name for p in esqueleto.glob("*.s")}
+    encontrados = {p.name for p in fontes}
+    if not esperados or encontrados != esperados:
+        faltam = sorted(esperados - encontrados)
+        extras = sorted(encontrados - esperados)
+        raise ValueError("tabelas das globais ausentes ou incompletas; execute "
+                         "python3 port/tools/gen_data.py --asm asm; "
+                         f"faltam: {faltam}; extras: {extras}")
+    return fontes
+
+
 def globais_do_s(nm, saida, mapa):
     """As variáveis do jogo definidas nos .s de port/build/gen/data (as tabelas e o .bss do executável, sem tipo no
     DWARF: o clang não grava a declaração extern) pela largura que o elftipos.py tirou do código C (mapa.tsv: objeto,
@@ -551,7 +566,7 @@ def globais_do_s(nm, saida, mapa):
             q = l.split()
             if q and not l.endswith(":"):
                 usados.add(q[-1])
-    objetos = [elftipos.Objeto(arq) for arq in sorted(pathlib.Path("port/build/gen/data").glob("*.s"))]
+    objetos = [elftipos.Objeto(arq) for arq in fontes_das_globais()]
     ext, ptrs = {}, {}
     for o in objetos:
         rot = sorted(o.rotulos.items(), key=lambda x: x[1])
@@ -647,6 +662,12 @@ def main():
             sys.exit("sem contexto de memória do vblank pedido")
         return
     if a[:1] == ["--globais"] and len(a) >= 3:
+        # Falhar antes do GDB e das execuções do jogo, em vez de produzir
+        # um mapa só das variáveis C e centenas de classes ambíguas depois.
+        try:
+            fontes_das_globais()
+        except ValueError as erro:
+            sys.exit(str(erro))
         # as variáveis de dado do programa (nm), com o endereço: o gdb escolhe entre estáticas do mesmo nome por ele
         nm = subprocess.run(["nm", "-n", a[1]], capture_output=True, text=True).stdout.splitlines()
         with open(a[2] + ".nomes", "w") as f:
