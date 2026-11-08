@@ -65,6 +65,10 @@ def receita(volume, indice, fim_modelos):
         # vinham depois mudaram para 0x26F (SLUS 0x25AA78), então a faixa vai até 621.
         if 510 <= indice < 622:
             return 'bt4_roteiro_luta'
+        # BTL_FILE_OBJECT: modelos extras dos golpes, dragões e esferas (0xD1C + n, SLUS 0x1F3160, 0x1F32E8 e
+        # 0x1F3908, iguais ao BT3). No B14 eles seguem o modelo B14, como os lutadores.
+        if 3355 <= indice < 3399:
+            return 'bt4_personagem'
         # Falas da luta (BtlScriptCmd_LoadText e LoadFile8, SLUS 0x25AA38..): os textos usam só 0x26F (0x231 e
         # 0x263 no BT3) e as bocas 0x2DE e 0x34E (0x295 e 0x2C7), até 0x3BD; as receitas são as da USA.
         if 622 <= indice < 733:
