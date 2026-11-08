@@ -30,6 +30,8 @@ void Conv_ListaEstagios(ConvCtx *c, conv_ofs a, conv_ofs b);       /* seleção 
 void Conv_ListaMusicas(ConvCtx *c, conv_ofs a, conv_ofs b);        /* seleção 56 */
 void Conv_ListaMusicasOpcoes(ConvCtx *c, conv_ofs a, conv_ofs b);  /* Opções 37 */
 void Conv_CelulasBT4(ConvCtx *c, conv_ofs a, conv_ofs b);
+/* B14: tabela de 249 personagens com oito nomes de traje cada (seleção 57, EntrySel 40, SoloSel/UbTeamSel 35) */
+void Conv_NomesTrajesBT4(ConvCtx *c, conv_ofs a, conv_ofs b);
 void Conv_Celulas(ConvCtx *c, conv_ofs a, conv_ofs b);     /* 5.4: ChrGrid_Build */
 /* 5.5: subpacote de TexFile; esperado = N exato (0: qualquer) */
 void Conv_SubpacoteTexN(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 esperado);

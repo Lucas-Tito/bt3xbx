@@ -601,6 +601,12 @@ static void nomes_trajes_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     }
 }
 
+/* A mesma peça nas outras telas B14 que a instalam pelo salto para 0x36C9A8: EntrySel (seção 40) e SoloSel e
+   UbTeamSel (seção 35) */
+void Conv_NomesTrajesBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    nomes_trajes_bt4(c, a, b);
+}
+
 static void menu_selecao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[57] = {
         0, 2, 2, 1, 1, 2, 1, 1, 5, 2, 1, 4, 2, 2, 2, 0, 3, 2, 2, 5, 5, 1, 1, 2, 0, 0, 2, 2, 2, 2, 2, 2, 0, 0,
@@ -788,7 +794,9 @@ void Conv_MenuFundoHistoriaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    7 * 0x40), 10 o filme, 11 os ícones da janela de ícone, 13 a janela de ícone, 14 a de mensagem, 15..23 os textos da
    janela de mensagem (um por fala do guia), 24..32 as legendas com a boca (uma por fala), 33..40 os ícones de cada
    saga (registros 0, 1 e 3) */
-void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14: HistSel_Init (DBZP 0x33D9E4) virou addu $3, $zero, $6 no lugar de addu $3, $16, $6: o laço das oito sagas
+   lê sempre res[33] (lw 0x84), nunca 34..40. O B14 grava essas sete seções vazias; exige-se que continuem vazias */
+static void hist_sagas(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[13] = {0, 8, 4, 4, 6, 23, 4, 1, 9, 9, 0, 1, 2};
     conv_u32 ent[42], i;
     if (!Conv_Secoes(c, base, tam, ent, 40, "seleção de saga")) {
@@ -805,6 +813,8 @@ void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
             Conv_Textos(c, ENT(i));
         } else if (i >= 24 && i <= 32) {
             Conv_LipPack(c, ENT(i));
+        } else if (bt4 && i >= 34) {
+            Conv_Vazia(c, ent, i);
         } else if (i >= 33) {
             Conv_TexFileMin(c, ENT(i), 4);
         } else {
@@ -812,6 +822,14 @@ void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu da seleção de saga", (unsigned long)i);
     }
+}
+
+void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    hist_sagas(c, base, tam, 0);
+}
+
+void Conv_MenuHistSagasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    hist_sagas(c, base, tam, 1);
 }
 
 /* §3: a lista de episódios e o fim da saga (ModeMenu_Init, src/menu/menu_a_d.c:119; HistOutro_Init,

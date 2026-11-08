@@ -269,6 +269,23 @@ void Conv_MenuReplayBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuEvolutionArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuBracketArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEntrySelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbSelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuHistSagasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCharRefBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimDiaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbRankingBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbCursosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTorneioArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuRefArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDesejoArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimDiaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuRankingArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCursosArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcTopo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcLista(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -292,6 +309,25 @@ static const Formato sFormatos[] = {
     {"bt4_menu_evolution", Conv_MenuEvolutionArquivoBT4},
     {"bt4_menu_bracket", Conv_MenuBracketArquivoBT4},
     {"bt4_menu_dc", Conv_MenuDcArquivoBT4},
+    /* B14: Torneio, Ultimate Battle, História, Referência, Shenlong e os três BPE inteiros do Disc Fusion e do Sim
+       Dragon; os nomes da USA não mudam de receita */
+    {"bt4_entrysel", Conv_MenuEntrySelBT4},
+    {"bt4_ub_selecao", Conv_MenuUbSelecaoBT4},
+    {"bt4_ubsel", Conv_MenuUbSelBT4},
+    {"bt4_sim_inicio", Conv_MenuSimInicioBT4},
+    {"bt4_hist_sagas", Conv_MenuHistSagasBT4},
+    {"bt4_charref", Conv_MenuCharRefBT4},
+    {"bt4_sim_dia", Conv_MenuSimDiaBT4},
+    {"bt4_ub_ranking", Conv_MenuUbRankingBT4},
+    {"bt4_ub_cursos", Conv_MenuUbCursosBT4},
+    {"bt4_menu_torneio", Conv_MenuTorneioArquivoBT4},
+    {"bt4_menu_ub", Conv_MenuUbArquivoBT4},
+    {"bt4_menu_historia", Conv_MenuHistoriaArquivoBT4},
+    {"bt4_menu_ref", Conv_MenuRefArquivoBT4},
+    {"bt4_menu_desejo", Conv_MenuDesejoArquivoBT4},
+    {"bt4_menu_sim_dia", Conv_MenuSimDiaArquivoBT4},
+    {"bt4_menu_ranking", Conv_MenuRankingArquivoBT4},
+    {"bt4_menu_cursos", Conv_MenuCursosArquivoBT4},
     {"transicao", Conv_Transicao},
     {"menu_inativo", Conv_MenuInativo},         /* sem leitor: só bytes, menus-ref.md */
     {"menu_charref", Conv_MenuCharRef},         /* menus-ref.md, modo 60 */

@@ -61,7 +61,11 @@ def receita(volume, indice, fim_modelos):
                   331: 'bt4_som', 332: 'bt4_som', 462: 'menu_pacote',
                   452: 'bt4_menu_evolution', 459: 'bt4_menu_dc',
                   **{i: 'bt4_menu_bracket' for i in range(454, 459)},
-                  448: 'bt4_menu_duelo', 453: 'bt4_menu_opcoes', 461: 'bt4_menu_treino_telas'}
+                  448: 'bt4_menu_duelo', 453: 'bt4_menu_opcoes', 461: 'bt4_menu_treino_telas',
+                  # Torneio, Ultimate Battle, História, Referência, Shenlong e os BPE inteiros do Sim Dragon e do
+                  # Disc Fusion: leitores B14 conferidos no MIPS (comentários em menus_iso.c e nas telas).
+                  450: 'bt4_menu_torneio', 451: 'bt4_menu_ub', 460: 'bt4_menu_historia', 463: 'bt4_menu_ref',
+                  472: 'bt4_menu_desejo', 474: 'bt4_menu_sim_dia', 475: 'bt4_menu_ranking', 476: 'bt4_menu_cursos'}
         if indice in comuns:
             return comuns[indice]
         if 7 <= indice < 12:
@@ -158,7 +162,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_metadados', 'bt4_menu_bracket', 'bt4_menu_fundo_historia'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem', 'bt4_metadados', 'bt4_menu_bracket', 'bt4_menu_sim_dia', 'bt4_menu_ranking', 'bt4_menu_cursos', 'bt4_menu_fundo_historia'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

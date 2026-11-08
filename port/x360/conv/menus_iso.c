@@ -424,3 +424,77 @@ void Conv_MenuDcArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"menu_dc_topo", "menu_dc_lista", "bt4_dc_senha", "bt4_replay"};
     menu_bt4(c, base, tam, formatos, 4);
 }
+
+
+conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max);
+/* Torneio B14 (00450, baseFile + 2): TourMenu como na USA e EntrySel com 40 seções */
+void Conv_MenuTorneioArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_tourmenu", "bt4_entrysel"};
+    menu_bt4(c, base, tam, formatos, 2);
+}
+
+/* Ultimate Battle B14 (00451, baseFile + 3): o menu, os resultados e o Disc Fusion como na USA */
+void Conv_MenuUbArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_ub_menu", "bt4_ub_selecao", "menu_ub_resultado", "bt4_ubsel",
+                                           "bt4_sim_inicio", "menu_discfusion"};
+    menu_bt4(c, base, tam, formatos, 6);
+}
+
+/* História B14 (00460, baseFile + 0xC): só a seleção de saga muda */
+void Conv_MenuHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_hist_sagas", "menu_hist_lista", "menu_hist_resultado",
+                                           "menu_hist_save"};
+    menu_bt4(c, base, tam, formatos, 4);
+}
+
+/* Referência B14 (00463, baseFile + 0xF): pacote de uma seção */
+void Conv_MenuRefArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_charref"};
+    menu_bt4(c, base, tam, formatos, 1);
+}
+
+/* Shenlong B14 (00472, baseFile + 0x18). Shen_Main (SLUS 0x2BD230) é igual ao BT3 fora da música: carrega o
+   arquivo em gMenuArc12 (0x2BD280) e só chama Shen_Run(2) (0x2BD2DC) e ShenSave_Run(2) (0x2BD30C), os únicos
+   chamadores de Shen_Init e ShenSave_Init, os únicos leitores de gMenuArc12 além dele. A seção 1, que a USA guarda
+   como menu_inativo, no B14 são 32 bytes zerados sem contêiner BPE: ficam em bytes, exigidos zero */
+void Conv_MenuDesejoArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[0x40 + 2];
+    conv_ofs a, b;
+    char msg[256];
+    if (Conv_Tabela(c, base, tam, ent, 0x40) != 2) {
+        if (!c->erro) Conv_Erro(c, "menu BT4: contagem incompatível com os leitores");
+        return;
+    }
+    Conv_Zeros(c, base + ent[1], base + ent[2], "seção 1 sem leitor do Shenlong B14");
+    if (c->erro) return;
+    a = ent[2]; b = ent[3];
+    if (b - a < 8) {
+        Conv_Erro(c, "menu BT4: seção 2 do Shenlong sem contêiner BPE");
+        return;
+    }
+    if (!Conv_U32(c, base + a) || 8 + (conv_ofs)Conv_U32(c, base + a + 4) > b - a) {
+        if (!c->erro) Conv_Erro(c, "menu BT4: BPE da seção 2 do Shenlong fora da seção");
+        return;
+    }
+    Conv_Bytes(c, base + a + 8, b - a - 8);
+    if (c->erro) return;
+    if (conteudo("menu_shenlong", c->buf + base + a, b - a, msg, sizeof(msg), CONV_BT4_MENU_MAX) < 0) {
+        Conv_Erro(c, "menu BT4 seção 2: %s", msg);
+    }
+}
+
+/* Tabuleiro do Sim Dragon, ranking e cursos B14 (00474..00476): contêiner BPE inteiro, como na USA */
+void Conv_MenuSimDiaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_sim_dia"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
+
+void Conv_MenuRankingArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_ub_ranking"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
+
+void Conv_MenuCursosArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"bt4_ub_cursos"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
