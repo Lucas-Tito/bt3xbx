@@ -27,12 +27,24 @@ não muda a identidade das seguintes quando suas posições são recalculadas.
 Arquivo com receita usa `IsoConv_Entrada`, inclusive recompressão e ícones.
 Falha de receita recusa o pacote inteiro. Sem receita, preserva os bytes como
 OPACO, igual ao piloto; o consumidor tipado continua sujeito às guardas do
-piloto. Isso não aprova famílias experimentais novas. O leitor confere índice,
-catálogo, limites, tamanhos de todas as partes e hashes antes de publicar.
+piloto. Isso não aprova famílias experimentais novas. No boot o leitor confere
+cabeçalho, base, catálogo, hash do índice, hashes dos descritores, ordem,
+limites das entradas e tamanhos de todas as partes, sem ler seu conteúdo.
 Não faz `Conv_Arquivo` na abertura. Entradas já convertidas aceitam leituras
 parciais; a restrição do piloto a cargas inteiras permanece nos recursos crus. A ISO base é autenticada pelo conversor;
 o console compara sua identidade original com a do pacote. Outra base recusa
 com mensagem antes de iniciar o jogo, sem cair silenciosamente na pasta solta.
+
+Na abertura, uma entrada com receita é lida inteira no buffer já existente e
+conferida por `Hb_ConferirEntrada` antes de devolver o handle. Uma entrada
+OPACO tem SHA256 calculado em blocos de 64 KiB antes da primeira abertura;
+um byte por entrada guarda sucesso ou falha até o fim da sessão, sob a mesma
+trava das leituras. Reabrir a entrada OPACO não recalcula o hash. Falha de
+leitura, memória ou hash produz `mods: falha de integridade na abertura: CAMINHO`
+no diário e chama a queda existente, sem devolver o handle nem bytes ao jogo.
+A conferência de OPACO pressupõe o armazenamento estável após esse ponto,
+como os demais arquivos do título; não permite trocar o pacote durante a sessão.
+O registro persistente de avisos nunca dispensa essa conferência por sessão.
 
 ## Escolha e avisos
 

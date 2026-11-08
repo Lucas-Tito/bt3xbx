@@ -29,7 +29,7 @@ void Mod_BaseUsa(conv_u8 h[32]) {
 void Mod_Fechar(ModPacote *p) {
     unsigned i;
     for(i=0;i<MOD_PARTES;i++)if(p->h[i])p->io->fechar(p->h[i]);
-    free(p->idx);memset(p,0,sizeof(*p));
+    free(p->conferidas);free(p->idx);memset(p,0,sizeof(*p));
 }
 int Mod_Ler(ModPacote *p,conv_u64 pos,void *b,unsigned n) {
     conv_u8 *out=(conv_u8 *)b;
@@ -55,9 +55,30 @@ const conv_u8 *Mod_Achar(const ModPacote *p,const char *rel) {
     }
     return NULL;
 }
+int Mod_Conferir(ModPacote *p,const conv_u8 *e) {
+    unsigned k,resto,z;
+    conv_u64 pos;
+    conv_u8 *buf,hash[32];
+    IsoSha sha;
+    /* Entrada obtida de Mod_Achar no mesmo pacote, nunca descritor externo. */
+    k=(unsigned)(e-(p->idx+MOD_CAB))/MOD_REG;
+    if(k>=p->n || e!=p->idx+MOD_CAB+k*MOD_REG)return 0;
+    if(p->conferidas[k])return p->conferidas[k]==1;
+    p->conferidas[k]=2;
+    buf=(conv_u8 *)malloc(64U*1024U);if(!buf)return 0;
+    resto=Hb_Ler32(e+144);pos=Hb_Ler64(e+136);IsoSha_Iniciar(&sha);
+    while(resto) {
+        z=resto>64U*1024U?64U*1024U:resto;
+        if(!Mod_Ler(p,pos,buf,z)) {free(buf);return 0;}
+        IsoSha_Atualizar(&sha,buf,z);resto-=z;pos+=z;
+    }
+    free(buf);IsoSha_Final(&sha,hash);
+    if(memcmp(hash,e+176,32))return 0;
+    p->conferidas[k]=1;return 1;
+}
 int Mod_Abrir(ModPacote *p,IsoArquivos *io,const conv_u8 base[32]) {
     void *f;
-    conv_u8 cab[MOD_CAB],hash[32],catalogo[32],*buf=NULL;
+    conv_u8 cab[MOD_CAB],hash[32],catalogo[32];
     conv_u64 tam,pos=0;
     unsigned n,i,j;
     int r=-1;
@@ -83,13 +104,11 @@ int Mod_Abrir(ModPacote *p,IsoArquivos *io,const conv_u8 base[32]) {
         sprintf(nome,"bt3-mods.%03u",i);p->h[i]=io->abrir(io->ctx,nome,0);
         if(!p->h[i] || !io->tamanho(p->h[i],&tam) || tam!=esperado)goto fim;
     }
-    buf=(conv_u8 *)malloc(1024U*1024U);if(!buf)goto fim;
+    p->conferidas=(conv_u8 *)calloc(n,1);if(!p->conferidas)goto fim;
     for(i=0;i<n;i++) {
         const conv_u8 *e=p->idx+MOD_CAB+i*MOD_REG,*a=e+128;
         const char *tipo;
-        IsoSha sha;
-        unsigned z,resto=Hb_Ler32(a+16),estado=Hb_Ler32(a+20);
-        conv_u64 at=pos;
+        unsigned resto=Hb_Ler32(a+16),estado=Hb_Ler32(a+20);
         if(!memchr(e,0,128) || !Mod_Caminho((const char *)e) || (i && strcmp((const char *)e-MOD_REG,(const char *)e)>=0) ||
            Hb_Ler64(a+8)!=pos || resto>0x7fffffffU || pos>p->total || resto>p->total-pos)goto fim;
         for(j=(unsigned)strlen((const char *)e)+1;j<128;j++)if(e[j])goto fim;
@@ -99,20 +118,13 @@ int Mod_Abrir(ModPacote *p,IsoArquivos *io,const conv_u8 base[32]) {
            (a[24] || estado!=HB_OPACO)))goto fim;
         if(!tipo)p->sem_receita++;
         Mod_HashEntrada(e,hash);if(memcmp(hash,e+240,32))goto fim;
-        IsoSha_Iniciar(&sha);
-        while(resto) {
-            z=resto>1024U*1024U?1024U*1024U:resto;
-            if(!Mod_Ler(p,at,buf,z))goto fim;
-            IsoSha_Atualizar(&sha,buf,z);resto-=z;at+=z;
-        }
-        IsoSha_Final(&sha,hash);if(memcmp(hash,a+48,32))goto fim;
-        pos=at;
+        pos+=resto;
     }
     if(pos!=p->total)goto fim;
     r=1;
 fim:
     if(!io->fechar(f))r=-1;
-    free(buf);if(r!=1)Mod_Fechar(p);
+    if(r!=1)Mod_Fechar(p);
     return r;
 }
 void Mod_Marca(char *s,unsigned pacote,unsigned sem_receita,unsigned soltos) {

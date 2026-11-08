@@ -14,6 +14,7 @@
 typedef struct ModPacote {
     IsoArquivos *io;
     conv_u8 *idx;
+    conv_u8 *conferidas;
     void *h[MOD_PARTES];
     unsigned n, partes, limite, sem_receita;
     conv_u64 total;
@@ -25,11 +26,14 @@ typedef struct ModLista {
 int Mod_Caminho(const char *s);
 void Mod_HashEntrada(const conv_u8 *e,conv_u8 hash[32]);
 void Mod_BaseUsa(conv_u8 hash[32]);
-/* 0: ausente; -1: inválido; -2: outra base; 1: pronto, integralmente conferido. */
+/* 0: ausente; -1: inválido; -2: outra base; 1: metadados conferidos, sem ler payload. */
 int Mod_Abrir(ModPacote *p,IsoArquivos *io,const conv_u8 base[32]);
 void Mod_Fechar(ModPacote *p);
 const conv_u8 *Mod_Achar(const ModPacote *p,const char *rel);
 int Mod_Ler(ModPacote *p,conv_u64 pos,void *b,unsigned n);
+/* OPACO: antes do primeiro byte, uma vez por sessão. Falha fica memorizada.
+   O chamador serializa com as leituras das partes. Conhecidos usam Hb_ConferirEntrada. */
+int Mod_Conferir(ModPacote *p,const conv_u8 *e);
 void Mod_Identidade(const char *rel,conv_u64 tam,conv_u8 id[32]);
 int Mod_Adicionar(ModLista *l,const conv_u8 id[32]);
 void Mod_Ordenar(ModLista *l);

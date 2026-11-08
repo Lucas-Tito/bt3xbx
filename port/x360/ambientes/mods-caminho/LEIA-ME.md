@@ -30,8 +30,11 @@ parar na tela e sair antes do jogo. Seus números não representam uma cópia
 jogável de um mod comunitário. O FTP desse censo é opcional na revisão;
 para conferir a tela e as cargas bastam os três arquivos completos acima.
 
-Negativos em cópias do pacote: adulterar payload, truncar índice ou usar outra
-base deve impedir o jogo. Corromper só `mods-vistos.bin` deve reapresentar o
+Negativos em cópias do pacote: truncar índice ou usar outra base deve impedir
+o início. Adulterar payload deve provocar a queda ao abrir a entrada, com
+`mods: falha de integridade na abertura: CAMINHO` no diário, antes de entregar
+o handle ou qualquer byte ao jogo. Conferir um arquivo com receita e um OPACO.
+O boot não percorre o payload. Corromper só `mods-vistos.bin` deve reapresentar o
 aviso e continuar após A. Nunca alterar a ISO de referência nem os cartões.
 O registro está ao lado dos saves, separado deles; deixá-lo entre a primeira
 e a segunda abertura. Apagá-lo só para repetir deliberadamente o primeiro aviso.
@@ -40,3 +43,9 @@ Recolher `bt3xbx.log` e, se houver queda, `crash.txt`; ambos devem conter a
 linha estável dos mods. Os textos de recusa do pacote são propostas descritas
 no relatório. Aparência, armazenamento FATX, build XDK e tempo no Xenon ficam
 para esta revisão no console.
+
+O ensaio de custo usa `teste_mods_custo.py preparar`, fora do git, com 29 mil
+entradas OPACO e 2.152.960.000 bytes de conteúdo, em dois arquivos físicos
+(índice de 8.352.160 bytes, total 2.161.312.160 bytes). Não é pacote jogável:
+serve só para cronometrar metadados. FTP opcional, separado dos três ambientes
+acima. O ensaio compara `Mod_Abrir` anterior e atual; a medida PPC usa `~/vez.sh`.

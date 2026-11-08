@@ -48,3 +48,8 @@ int Mods360_Ler(conv_u64 pos,void *b,unsigned n) {
     EnterCriticalSection(&sTravaMods);ok=Mod_Ler(&sMods.pacote,pos,b,n);LeaveCriticalSection(&sTravaMods);
     return ok;
 }
+int Mods360_Conferir(const conv_u8 *e) {
+    int ok;
+    EnterCriticalSection(&sTravaMods);ok=Mod_Conferir(&sMods.pacote,e);LeaveCriticalSection(&sTravaMods);
+    return ok;
+}

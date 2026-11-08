@@ -12,6 +12,7 @@ int Mods360_Confirmar(void);
 const char *Mods360_Marca(void);
 const conv_u8 *Mods360_Achar(const char *rel);
 int Mods360_Ler(conv_u64 pos,void *b,unsigned n);
+int Mods360_Conferir(const conv_u8 *e);
 int Iso_BaseMods(conv_u8 base[32]);
 #ifdef __cplusplus
 }

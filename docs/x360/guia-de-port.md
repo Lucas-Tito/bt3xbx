@@ -4013,7 +4013,7 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   também na unidade do leitor e da API simulada. Sem isso o `open` da ISO
   esparsa de 3 GB falha com `EOVERFLOW`, antes de ler qualquer cabeçalho.
 - Sem a pasta, a tela de mods retorna antes de criar auxiliar ou tocar saves.
-  Com a pasta, metadados, hashes e registro ficam na auxiliar de boot e a
+  Com a pasta, metadados, hashes do índice e registro ficam na auxiliar de boot e a
   main continua apresentando. Uma medida no qemu não é tempo do Xenon: FATX,
   fragmentação e armazenamento exigem medição no console.
 - Nesta base a triagem ainda não tinha o rodapé automático de `troca/main`.
@@ -4033,3 +4033,16 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   outro `xtl.h`, próprio, e tampouco prova isso. O teste localizado compila a
   enumeração com um header mínimo sem a constante e reproduz a falha ao
   remover a guarda; a build XDK completa continua responsabilidade da revisão.
+- Não autenticar gigabytes de payload em `Mod_Abrir`: esse custo retorna em
+  todo boot, mesmo quando o registro já confirmou os avisos. Conferir no boot
+  apenas cabeçalho, base, catálogo, hash do índice, descritores, ordem, limites
+  e tamanhos das partes. Com receita, o buffer de abertura já passa por
+  `Hb_ConferirEntrada`; OPACO usa SHA256 em blocos de 64 KiB na primeira
+  abertura da sessão e memoriza sucesso ou falha, com a trava das partes.
+  Uma recusa registra o caminho antes da queda, sem devolver handle ou bytes.
+- A prova de custo precisa incluir pacote grande: 2 MB não representa os
+  4,4 GB do caso real. O ensaio gera mais de 2 GiB e 29 mil entradas de uma
+  amostra da ISO própria, fora do git. Além do tempo, contar bytes lidos pelo
+  adaptador: depois da correção o boot lê só cabeçalho e índice, qualquer que
+  seja o total do payload. As sondas recusam boot que lê um byte de payload
+  e cache que reconfere; ambas são vistas falhando com cópias sabotadas.

@@ -8,21 +8,33 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
+static void *partes_abertas[MOD_PARTES];
+static conv_u64 dados_lidos;
 static void caminho(void *ctx,const char *nome,char *s) {sprintf(s,"%s/%s",(const char *)ctx,nome);}
 static void *abrir(void *ctx,const char *nome,int modo) {
     char s[2048];int fd;
     caminho(ctx,nome,s);
-    if(!modo)return fopen(s,"rb");
+    if(!modo) {
+        FILE *f=fopen(s,"rb");unsigned parte;
+        if(strlen(nome)==12 && sscanf(nome,"bt3-mods.%u",&parte)==1 && parte<MOD_PARTES)partes_abertas[parte]=f;
+        return f;
+    }
     fd=open(s,O_CREAT|O_EXCL|O_RDWR,0600);if(fd<0)return NULL;
     return fdopen(fd,"w+b");
 }
-static int fechar(void *f) {return !fclose((FILE *)f);}
+static int fechar(void *f) {
+    unsigned i;for(i=0;i<MOD_PARTES;i++)if(partes_abertas[i]==f)partes_abertas[i]=NULL;
+    return !fclose((FILE *)f);
+}
 static int tamanho(void *h,conv_u64 *n) {
     FILE *f=(FILE *)h;
     if(fseeko(f,0,SEEK_END) || ftello(f)<0)return 0;
     *n=(conv_u64)ftello(f);return 1;
 }
-static int ler(void *h,conv_u64 p,void *b,unsigned n) {return !fseeko((FILE *)h,p,SEEK_SET) && fread(b,1,n,(FILE *)h)==n;}
+static int ler(void *h,conv_u64 p,void *b,unsigned n) {
+    unsigned i;for(i=0;i<MOD_PARTES;i++)if(partes_abertas[i]==h) {dados_lidos+=n;break;}
+    return !fseeko((FILE *)h,p,SEEK_SET) && fread(b,1,n,(FILE *)h)==n;
+}
 static int gravar(void *h,conv_u64 p,const void *b,unsigned n) {return !fseeko((FILE *)h,p,SEEK_SET) && fwrite(b,1,n,(FILE *)h)==n;}
 static int sync_arq(void *h) {return !fflush((FILE *)h) && !fsync(fileno((FILE *)h));}
 static int existe(void *ctx,const char *nome) {char s[2048];caminho(ctx,nome,s);return !access(s,F_OK);}
@@ -51,13 +63,22 @@ int main(int argc,char **argv) {
     }
     Mod_Marca(marca,s.pacote.n,s.pacote.sem_receita,s.soltos);puts(marca);
     printf("avisos: %u\n",s.avisos);
+    if(dados_lidos) {fputs("FALHA: boot leu payload\n",stderr);return 5;}
     /* Índice, busca binária e leituras em blocos devem dar os hashes do índice. */
     for(i=0;i<s.pacote.n;i++) {
         const conv_u8 *e=s.pacote.idx+MOD_CAB+i*MOD_REG,*a0=e+128;
         conv_u64 at=Hb_Ler64(a0+8);
         unsigned resto=Hb_Ler32(a0+16);
         conv_u8 b[997],h[32];IsoSha sha;
+        conv_u64 antes;
         if(Mod_Achar(&s.pacote,(const char *)e)!=e)return 3;
+        if(!Mod_Conferir(&s.pacote,e)) {
+            antes=dados_lidos;
+            if(Mod_Conferir(&s.pacote,e) || dados_lidos!=antes)return 5;
+            fprintf(stderr,"RECUSADO conteudo %s\n",e);return 3;
+        }
+        antes=dados_lidos;
+        if(!Mod_Conferir(&s.pacote,e) || dados_lidos!=antes)return 5;
         IsoSha_Iniciar(&sha);
         while(resto) {
             unsigned z=resto>sizeof(b)?sizeof(b):resto;

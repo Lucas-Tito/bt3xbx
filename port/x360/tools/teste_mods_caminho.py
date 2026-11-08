@@ -168,7 +168,7 @@ def provar(a):
     caso('outra-base', d/'pacote', s, None, codigo=1, outra=True)
     ruim=saida/'ruim';shutil.copytree(d/'pacote', ruim)
     p=ruim/'bt3-mods.000'; original=p.read_bytes(); b=bytearray(original);b[3]^=1;p.write_bytes(b)
-    caso('adulterado', ruim, s, None, codigo=1)
+    caso('adulterado', ruim, s, None, codigo=3)
     try:
         conferir(ruim)
     except ValueError as e:
@@ -209,6 +209,21 @@ def provar(a):
     (saida/'leitor-real.log').write_text(r.stdout+r.stderr)
     exigir(r.returncode == 0 and 'tudo certo' in r.stdout, f'leitor real: {r.returncode}: {r.stderr}')
     tabela.append(['leitor-real', 0, None])
+    # Hash conhecido e OPACO precisam falhar na abertura, antes de devolver o handle.
+    for i in (0,2):
+        b=(d/'pacote/bt3-mods.idx').read_bytes();e=b[CAB+i*REG:CAB+(i+1)*REG]
+        nome=e[:128].split(b'\0')[0].decode();at=struct.unpack_from('<Q',e,136)[0]
+        payload=ruim/'bt3-mods.000';original=payload.read_bytes()
+        adulterado=bytearray(original);adulterado[at+3]^=1;payload.write_bytes(adulterado)
+        r=subprocess.run([*prefixo,str(d/f'leitor-{a.arquitetura}'),str(ruim),
+                          str(d/'referencia'),str(d/'origens'),nome],env=env,capture_output=True,text=True)
+        (saida/f'leitor-adulterado-{i}.log').write_text(r.stdout+r.stderr)
+        exigir(r.returncode==9 and f'mods: falha de integridade na abertura: {nome}' in r.stderr
+               and 'FALHA: leitor abortou' in r.stderr and 'entregou handle' not in r.stderr,
+               f'leitor entregou conteúdo adulterado ou não identificou o arquivo: {r.returncode}: {r.stderr}')
+        tabela.append([f'leitor-adulterado-{i}',r.returncode,None])
+        payload.write_bytes(original)
+        print(f'leitor real recusou na abertura: {nome}',flush=True)
     (saida/'tabela.json').write_text(json.dumps(tabela, indent=2)+'\n')
     print('mods-caminho: tudo certo', flush=True)
 

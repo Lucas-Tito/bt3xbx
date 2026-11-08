@@ -664,7 +664,11 @@ void *Iso_Abrir(const char *rel) {
                 strncpy(r->nome, rel + 5, sizeof(r->nome) - 1);
                 r->dados = (unsigned char *)malloc((size_t)r->tam + 1);
                 if (!r->dados || !Mods360_Ler(r->ini, r->dados, r->tam) ||
-                    !Hb_ConferirEntrada(a, r->dados, r->tam)) Port_Abortar();
+                    !Hb_ConferirEntrada(a, r->dados, r->tam)) {
+                    Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
+                }
+            } else if (!Mods360_Conferir(e)) {
+                Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
             }
             return r;
         }
