@@ -4024,3 +4024,12 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   registro físico inteiro como identidade faria a remoção da primeira entrada
   avisar de novo sobre todas as seguintes, contrariando o fluxo aprovado.
   O ensaio remove a primeira entrada e desloca os demais payloads de propósito.
+
+### Mods: custo do boot e diferença dos headers do XDK (8/11/2026)
+
+- `xtl.h` do XDK 2.0.21256 não define `FILE_ATTRIBUTE_REPARSE_POINT`.
+  A enumeração usa uma guarda local com o valor 0x400. Compilar C89 no WSL
+  não descobre uma constante ausente dos headers do SDK. A prova da UI usa
+  outro `xtl.h`, próprio, e tampouco prova isso. O teste localizado compila a
+  enumeração com um header mínimo sem a constante e reproduz a falha ao
+  remover a guarda; a build XDK completa continua responsabilidade da revisão.

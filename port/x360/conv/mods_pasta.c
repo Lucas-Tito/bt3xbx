@@ -9,6 +9,9 @@
 #else
 #include <windows.h>
 #endif
+#ifndef FILE_ATTRIBUTE_REPARSE_POINT
+#define FILE_ATTRIBUTE_REPARSE_POINT 0x400
+#endif
 #else
 #include <dirent.h>
 #include <sys/stat.h>
