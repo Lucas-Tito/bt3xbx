@@ -19,6 +19,7 @@ FUNDOS = [(i, 'bt4_menu_fundo') for i in range(1720, 1819)]
 TORNEIO = [(i, 'bt4_menu_imagem') for i in range(963, 968)] + [(i, 'bt4_menu_tourbg') for i in range(968, 973)]
 IGUAIS_USA = [(331, 'bt4_som'), (332, 'bt4_som'), (462, 'menu_pacote')]
 TRANSICOES = [(i, 'transicao') for i in range(442, 448)]
+SAGAS = [(i, 'bt4_menu_saga') for i in range(464, 472)]
 
 
 def main():
@@ -33,7 +34,7 @@ def main():
         conv = Conversor(lib)
         positivos = {}
         adx = 0
-        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA + TRANSICOES:
+        for i, formato in PAGINAS + IMAGENS + FUNDOS + TORNEIO + IGUAIS_USA + TRANSICOES + SAGAS:
             assert receita(1, i, 0) == formato, i
             rel = f'pzs4us1/{i:05d}.bin'
             bruto = (a.dados/rel).read_bytes()
@@ -43,6 +44,8 @@ def main():
             positivos[rel] = conv.converter(bruto, formato, rel)[0]
         for fora in (962, 1021, 1024, 1423, 1719, 2069):
             assert receita(1, fora, 0) != 'transicao', fora
+        for fora in (463, 472):
+            assert receita(1, fora, 0) != 'bt4_menu_saga', fora
         for fora in (441, 448):
             assert receita(1, fora, 0) != 'transicao', fora
         for fora in (962, 1021, 1024, 1423, 1719, 2069):
@@ -108,6 +111,13 @@ def main():
             print('RECUSOU transição como menu_pacote :', e, flush=True)
         else:
             print('AVISO transição aceita também como menu_pacote', flush=True)
+        try:
+            conv.converter((a.dados/'pzs4us1/01819.bin').read_bytes(), 'bt4_menu_saga', 'pzs4us1/01819.bin')
+        except ValueError as e:
+            recusas += 1
+            print('RECUSOU retrato como saga :', e, flush=True)
+        else:
+            raise AssertionError('retrato aceito como saga')
         # Os arquivos iguais aos da USA continuam iguais (só a cauda de setor a mais, nula).
         for i in (331, 332, 462, 963, 964, 965, 966, 968, 969, 970, 971):
             usa = Path('/srv/bt3/dados/gamedata/pzs3us1')/f'{i:05d}.bin'
@@ -123,7 +133,7 @@ def main():
             amostra = [(f'pzs4us1/{i:05d}.bin', f) for i, f in ((1025, 'bt4_menu_treino'), (1300, 'bt4_menu_treino'),
                        (1422, 'bt4_menu_treino'), (973, 'bt4_menu_imagem'), (1819, 'bt4_menu_imagem'),
                        (2068, 'bt4_menu_imagem'), (1721, 'bt4_menu_fundo'), (963, 'bt4_menu_imagem'), (968, 'bt4_menu_tourbg'),
-                       (331, 'bt4_som'), (462, 'menu_pacote'), (442, 'transicao'), (447, 'transicao'))]
+                       (331, 'bt4_som'), (462, 'menu_pacote'), (442, 'transicao'), (447, 'transicao'), (464, 'bt4_menu_saga'), (471, 'bt4_menu_saga'))]
             for rel, formato in amostra:
                 bruto = (a.dados/rel).read_bytes()
                 if formato in ('bt4_som', 'menu_pacote', 'transicao'):

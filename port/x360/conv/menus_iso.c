@@ -368,6 +368,14 @@ void Conv_MenuFundoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 /* Fundos do torneio B14 (pzs4us1 968..972, ids 0x3C9..0x3CD): os leitores somam 0x3C9 como no BT3 (DBZP 0x35E860,
    0x368474). Mesma receita da USA (contêiner BPE inteiro com menu_tourbg). */
+/* Sagas da História B14 (pzs4us1 464..471): baseFile 0x1C1 é gravado pelos mesmos pontos do BT3 (SLUS 0x25DE9C,
+   DBZP 0x399A14) e as três cargas baseFile + subMenu + 0x10 (ModeMenu_Init 0x338380, HistOutro_Init 0x33AED8,
+   HistResult_Init 0x340E08) são iguais byte a byte. Mesma receita da USA (contêiner BPE inteiro com menu_saga). */
+void Conv_MenuSagaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const formatos[] = {"menu_saga"};
+    menu_bt4(c, base, tam, formatos, 0);
+}
+
 void Conv_MenuTourBgBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const char *const formatos[] = {"menu_tourbg"};
     menu_bt4(c, base, tam, formatos, 0);
