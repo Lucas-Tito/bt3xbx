@@ -148,7 +148,7 @@ class Conversor:
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
         # As páginas do Treino seguem a USA: o contêiner é o arquivo inteiro e a sobra do fluxo BPE vira bytes.
-        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose'}:
+        if formato in {'rosto', 'bt4_texto', 'bt4_adx', 'bt4_vazio', 'bt4_labios', 'bt4_folha_bpe', 'bt4_menu_treino', 'bt4_menu_imagem', 'bt4_menu_fundo', 'bt4_menu_tourbg', 'bt4_menu_saga', 'bt4_roteiro_luta', 'bt4_pose', 'bt4_personagem'}:
             corpo, cauda = bruto, b''
         else:
             # As receitas completas de menu preservam os próprios tamanhos.

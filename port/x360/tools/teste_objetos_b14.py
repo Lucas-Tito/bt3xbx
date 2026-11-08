@@ -35,7 +35,10 @@ def main():
         bom = (a.dados/rel).read_bytes()
         n = struct.unpack_from('<I', bom)[0]
         estragos = []
-        r = bytearray(bom); r[-1] = 1; estragos.append(('cauda de setor', r))
+        r = bytearray(bom); r[-1] = 1
+        alterado, marcas = conv.converter(r, 'bt4_personagem', rel)
+        assert alterado[-1] == 1 and marcas[-1] == 1
+        assert conv.converter(bom, 'bt4_personagem', rel)[0] == positivos[rel]
         r = bytearray(bom); struct.pack_into('<I', r, 0, n - 1); estragos.append(('tabela com uma entrada a menos', r))
         r = bytearray(bom); m = struct.unpack_from('<I', r, 16)[0]; struct.pack_into('<I', r, m, 0xFFFFFFFF)
         estragos.append(('cabeçalho do modelo estragado', r))

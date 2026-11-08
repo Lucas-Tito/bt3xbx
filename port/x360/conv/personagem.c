@@ -56,7 +56,7 @@ static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int bt4) {
         for (i = 0; i < 4; i++) {
             conv_u32 v = Conv_Ler32(c, fimpac + i * 4);
             if (v == 0x70000000u) sentinelas++;
-            else if (v != 0) deslocado = 0;
+            else if (v != 0 && !(v == 0x17000000u && sentinelas == 0)) deslocado = 0;
         }
         if (sentinelas != 1) deslocado = 0;
     }
@@ -73,7 +73,7 @@ conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
 }
 
 /* MdlTex_RebaseChain procura a palavra END, não uma etiqueta alinhada.
-   Sete modelos B14 têm um ou dois zeros antes dela, no mesmo rodapé de 16.
+   O B14 guarda zeros ou MSCNT antes dela, no mesmo rodapé de 16.
    O fluxo da DMA continua limitado por qwc, sem aumentar seu tamanho. */
 static conv_ofs pacote_vif_bt4(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
     return pacote_vif(c, ofs, fim, 1);
@@ -733,8 +733,22 @@ static ConvFn formato_f0(conv_u32 n) {
 
 static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0xFC);
-    if (!c->erro && n == 1 && tam <= 0x40) {
+    conv_ofs limite = tam;
+    if (bt4) {
+        n = Conv_Ler32(c, base);
+        if (n == 0 || n > 0xFC || tam < (n + 2) * 4) {
+            Conv_Erro(c, "modelo B14: tabela ausente ou excessiva");
+            return;
+        }
+        limite = Conv_Ler32(c, base + (n + 1) * 4);
+        if (limite > tam || limite < (n + 2) * 4) {
+            Conv_Erro(c, "modelo B14: fim da tabela fora do arquivo");
+            return;
+        }
+    }
+    n = Conv_Tabela(c, base, limite, ent, 0xFC);
+    if (!c->erro && n == 1 && limite <= 0x40) {
+        if (bt4 && ent[1] == ent[2]) Conv_Bytes(c, base + limite, tam - limite);
         return; /* traje que não existe: o disco tem uma tabela de uma entrada vazia no lugar */
     }
     if (!c->erro && (bt4 ? (n != 0x34 && n != 0xFC) : n != 0xFC)) {
@@ -764,6 +778,10 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         f(c, base + ent[i], base + ent[i + 1]);
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+    /* BObjFile_GetEntry só entrega os intervalos da tabela. Preservar o
+       complemento apenas depois das peças: qualquer referência indireta
+       convertida ali causaria sobreposição, em vez de ser ignorada. */
+    if (bt4 && !c->erro && limite < tam) Conv_Bytes(c, base + limite, tam - limite);
 }
 
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {

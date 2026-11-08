@@ -302,3 +302,34 @@ teste_reserva_metadados_b14.py; ferramentas em
 port/build/bt4-etapas34/reservas-metadados-final. Restam 59 entradas
 sem receita, 41 modelos, 27 efeitos, 40 cenários, uma câmera de metadados
 e uma pose recusados. Imagem completa e partes A/B continuam pendentes.
+
+## Fim lógico e cauda dos modelos B14, 08/11/2026
+
+BObjFile_GetEntry (SLUS 0x24FA20..0x24FA4C) usa os vizinhos da tabela,
+sem consumir os setores antigos depois do último delimitador. Dez modelos
+passam com a tabela inteiramente dentro do arquivo e a cauda preservada.
+Converter primeiro as peças e só depois marcar a cauda impede que uma
+referência indireta ali seja ignorada. Duas variantes VIF conservam MSCNT
+antes da END, no mesmo rodapé; ambos são u32 alcançados pelo rebase.
+Nenhum fim fora do arquivo foi aceito nem corrigido por aproximação.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Recursos inteiros | dez modelos conformes; caudas preservadas e cobertura por bits |
+| Negativos | seis estragos e nove recusas de modelos truncados mantidas; vinte provas adulteradas; restauração |
+| Referência indireta na cauda | imagem artificial fora do limite lógico recusada, inclusive pelo C PC/PPC |
+| Ferramentas e mapas | dez pares C89 PC/PPC exatos e dez mapas preservados rc=0; negativos restaurados |
+| Receitas dependentes | quinze recursos gerais, 95 recusas; 44 objetos extras, duas recusas; cauda de modelo agora preservada por contrato |
+| Censo completo | 116.678 entradas e 5.691.449.344 bytes; 159 pendências, saída 1 |
+
+Teste novo teste_cauda_modelo_b14.py; ferramentas e mapas em
+port/build/bt4-etapas34/caudas-modelo-pc-ppc. Nove modelos com offsets
+além do arquivo continuam recusados. Restam 59 sem receita, 31 modelos,
+27 efeitos, 40 cenários, uma câmera de metadados e uma pose recusados.
+
+Uma coleta dirigida nova na x86r preservada c61ef7ad percorreu o boot,
+Duelo (38) e seleção (39), mas o roteiro BT3 parou na seleção B14 sem
+começar a luta, rc=2. Seus 7.327.134 registros de 104 arquivos localizam
+leituras dos menus, sem provar conversão nem equivalência. Saída em
+menus-dirigidos/duelo. A tentativa em modo demo foi separada em duelo-demo;
+a anterior sem .dat foi separada em duelo-sem-dat. Nenhuma delas é aceite.

@@ -4196,3 +4196,28 @@ e o ADX inteiro; conserva o fluxo como bytes. Sua seleção no censo é só
 para esses nove índices, conferidos contra o perfil inglês identificado.
 Isso classifica recursos indisponíveis, sem criar personagem ou provar
 que outro modo nunca os pede no executável original.
+
+### A cauda depois da tabela de modelo B14 pode conservar dados antigos (F9, etapa 4)
+
+BObjFile_GetEntry, SLUS 0x24FA20..0x24FA4C, só compara vizinhos e devolve
+o início arredondado. Dez modelos válidos têm bytes não nulos depois do
+último delimitador, inclusive setores adicionais. O conversor B14 recebe
+o arquivo inteiro, valida todos os offsets contra o fim lógico dentro do
+arquivo e converte as peças antes de preservar a cauda. Se uma referência
+indireta tiver convertido algum byte nessa região, a marcação recusa a
+sobreposição: não marcar a cauda antes das peças, pois PacoteImagem pula
+pacotes já marcados. A prova sintética tem uma imagem apontada além do
+fim lógico e exige essa recusa, nas duas ferramentas.
+
+Dois desses modelos mostram MSCNT (0x17000000) antes da END no rodapé.
+O mesmo leitor do rebase avança por palavras e alcança esse código. No
+caso deslocado, admitir só zeros/MSCNT antes de exatamente uma END e zeros
+depois dela, conservando o rodapé inteiro em u32. Qwc não muda. Modelos
+com o delimitador fora do arquivo continuam recusados, sem inventar seu fim.
+
+Para sondar menus com a build sem janela, não copiar BT3_DEMO=1 do banco:
+essa variável inicia diretamente a demonstração e o programa pode terminar
+com rc=0 sem o roteiro chegar a fim. Retirar BT3_DEMO/BT3_REPLAY, exigir o
+fim real do roteiro e guardar a saída descartada. O primeiro Duelo B14
+correto desta coleta chegou à seleção (39), mas o roteiro BT3 não completou
+a seleção B14; seu rc=2 e os rastros continuam diagnóstico, sem aceite.
