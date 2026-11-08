@@ -574,3 +574,25 @@ preservadas, após recompilar e provar objetos e .text idênticos. Nenhum lado
 já igual precisa de emulação nova. Não refazer os 19 percursos do jogo.
 A etapa inteira continua aberta pelos conversores/combate BT4 na PPC,
 seleção pelo menu, HUD completo, complemento do save e cobertura de receitas.
+
+
+## Rejulgamento 6aea7a4c e carimbo da coleta reaproveitada
+
+Os grupos 1, 2 e 3 passaram com `== tudo certo`, incluindo os retratos vivos
+no Torneio. O grupo 4 recusou somente os carimbos dos logs f5_duelo e
+f5_treino: a coleta íntegra é e0cc340c e o julgador exigia 6aea7a4c.
+As oito comparações de objetos e .text passaram, SHA1 x86
+82c26f01a6a283ffa5496c665eeb38871f7b21eb. Nenhuma execução nova é necessária.
+
+`REUSA_ORIGEM=pasta`, somente com `REUSA=1`, confere as oito builds arquivadas
+contra as atuais por `objcopy --strip-debug`, `cmp`, lista integral e .text.
+Somente os 64 bytes de kCarimbo são normalizados, com símbolo, seção e
+preenchimento conferidos. Só então os julgadores F5 recebem o carimbo real
+da origem. Os logs não são reescritos e as builds atuais continuam exigidas
+no HEAD limpo. Nove cópias estragadas foram recusadas, com restauração.
+A repetição fica restrita ao grupo 4, preservando os três grupos aprovados.
+
+A nota da tarefa de 08/11 às 01h50 fecha a etapa 2 após esse aceite BT3.
+As pendências de formatos, combate e equipes BT4/PPC, metadados, menu, HUD,
+save complementar e receitas passam para bt4-etapas34. Não antecipar essas
+mudanças nesta etapa; XDK e console continuam com a revisão.

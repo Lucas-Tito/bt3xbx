@@ -18,14 +18,14 @@ def confere(condicao, mensagem):
         raise ValueError(mensagem)
 
 
-def normaliza(objeto, carimbo, temporario):
+def normaliza(objeto, carimbo, temporario, prefixo=''):
     confere(re.fullmatch(r'[0-9a-f]{8} diff:[0-9a-f]{10}', carimbo),
             'carimbo inválido')
-    simbolos = subprocess.check_output(['objdump', '-t', str(objeto)], text=True)
+    simbolos = subprocess.check_output([prefixo + 'objdump', '-t', str(objeto)], text=True)
     confere(re.search(r'^0+\s+l\s+O\s+\.rodata\s+0*40\s+kCarimbo$',
                       simbolos, re.M), 'kCarimbo não ocupa os 64 bytes esperados')
     secao = temporario / 'rodata.bin'
-    subprocess.run(['objcopy', '--dump-section', f'.rodata={secao}',
+    subprocess.run([prefixo + 'objcopy', '--dump-section', f'.rodata={secao}',
                     str(objeto), str(temporario / 'objeto.o')],
                    check=True, capture_output=True)
     esperado = carimbo.encode('ascii').ljust(64, b'\0')
@@ -37,7 +37,7 @@ def normaliza(objeto, carimbo, temporario):
     return dados.replace(esperado, bytes(64), 1)
 
 
-def compara(base, atual, saida, carimbo_base, carimbo_atual):
+def compara(base, atual, saida, carimbo_base, carimbo_atual, prefixo=''):
     nomes = {p.name for p in base.glob('*.o')}
     novos = {p.name for p in atual.glob('*.o')}
     confere(nomes and nomes == novos,
@@ -49,11 +49,11 @@ def compara(base, atual, saida, carimbo_base, carimbo_atual):
     with tempfile.TemporaryDirectory() as tmp:
         for nome in sorted(nomes):
             a, b = base / nome, saida / nome
-            subprocess.run(['objcopy', '--strip-debug', str(atual / nome), str(b)],
+            subprocess.run([prefixo + 'objcopy', '--strip-debug', str(atual / nome), str(b)],
                            check=True, capture_output=True)
             if nome == 'x360_passos.o':
-                iguais = (normaliza(a, carimbo_base, Path(tmp)) ==
-                          normaliza(b, carimbo_atual, Path(tmp)))
+                iguais = (normaliza(a, carimbo_base, Path(tmp), prefixo) ==
+                          normaliza(b, carimbo_atual, Path(tmp), prefixo))
                 confere(iguais, f'{nome}: diferença fora do carimbo')
             else:
                 subprocess.run(['cmp', str(a), str(b)], check=True,

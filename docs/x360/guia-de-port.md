@@ -3951,3 +3951,23 @@ comum aos dois caminhos. Nenhum fonte do jogo mudou. O memdiff real foi
 refeito sobre os dumps preservados e o semmapa passou sem repetir emulador.
 A conferência completa do commit limpo deve reutilizar ambas as arquiteturas
 por REUSA=1, depois de provar os objetos e a .text, em grupos independentes.
+
+
+### O carimbo de um log reaproveitado conserva a origem da execução
+
+No rejulgamento BT4 de 08/11, três grupos passaram e só os dois roteiros F5
+foram recusados por oito verificações de carimbo. As builds atuais tinham
+objetos e .text iguais à coleta aprovada, salvo os 64 bytes do carimbo,
+mas os logs preservavam corretamente e0cc340c, em vez do HEAD 6aea7a4c.
+Não regravar o carimbo do log nem dispensar sua validação.
+
+`REUSA=1 REUSA_ORIGEM=pasta-das-builds-arquivadas` chama reusa_origem.py:
+exige as oito variantes, origens limpas e coerentes, lista exata de objetos,
+comparação integral sem depuração e .text exata. Usa headless_objetos.py
+com as ferramentas PPC quando necessário. Só kCarimbo pode diferir, com
+símbolo, seção de 64 bytes e preenchimento validados. Após a prova, F5 e
+passos.py exigem o carimbo da coleta original; logs de outra origem ainda
+falham. As builds do HEAD limpo continuam obrigatórias. Nove estragos de
+código x86/PPC, carimbo, preenchimento, executável, origens sujas/incoerentes
+e lista de objetos foram recusados por teste_reusa_origem.py, com restauração.
+Repetir somente o grupo afetado; não reexecutar os lados provados iguais.

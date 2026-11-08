@@ -55,6 +55,8 @@
 #               verificadores; a x86 tem de ser a mesma build que gravou o gdb.txt, pelo addr2line)
 #   REUSA=x86   reaproveita só as rodadas da x86 e da x86r (e o mapa); roda as da PPC (PPC=1, SEMMAPA=1) de novo: depois
 #               de mudar só conversores, ganchos (em PORT_BIG_ENDIAN) ou o port/x360, com a .text da x86 conferida igual
+#   REUSA_ORIGEM=pasta com REUSA=1, builds arquivadas que gravaram os logs. Confere oito variantes, objetos e .text
+#               antes de usar o carimbo antigo na F5. Os logs e a exigência de builds atuais limpas são preservados.
 #   O=pasta     onde ficam as saídas (port/build/roteiros); REFS=pasta, as referências (~/referencias)
 # RAPIDO=0 conserva as rodadas separadas para a prova de equivalência.
 # O padrão junta as memórias e as imagens na PPC normal e numa passagem adicional da x86.
@@ -102,6 +104,15 @@ if [ ${#ORIGEM[@]} -gt 0 ]; then
         echo "== builds de origens diferentes ou fora de commit: refaça x86, x86r e ppc do HEAD (ou DESENVOLVIMENTO=1)"
         exit 1
     fi
+fi
+CARIMBO_LOG="$AGORA diff:da39a3ee5e"
+if [ -n "${REUSA_ORIGEM:-}" ]; then
+    [ "${REUSA:-}" = 1 ] || { echo 'REUSA_ORIGEM exige REUSA=1'; exit 1; }
+    CARIMBO_LOG=$(python3 port/x360/tools/reusa_origem.py "$REUSA_ORIGEM" "$B" 2> "$O/origem-reusa.txt") || {
+        cat "$O/origem-reusa.txt"; exit 1;
+    }
+    cat "$O/origem-reusa.txt"
+    echo "Logs reaproveitados de $CARIMBO_LOG; builds atuais conferidas"
 fi
 # Relógio de parede optativo por rede, sem mudar as execuções ou seus julgamentos.
 mede() { [ -z "${MEDIDAS:-}" ] || printf '%s\t%s\t%s\n' "$n" "$1" "$EPOCHREALTIME" >> "$MEDIDAS"; }
@@ -172,10 +183,10 @@ for n in "${NOMES[@]}"; do
     # origem" igual ao commit de agora sem diferença, com o sufixo do wsl.sh enviar só se for "(0 alterados, 0
     # apagados)": um log de outra build é recusado; passos.py mesma_origem)
     if [[ $n == f5_* ]]; then
-        python3 port/x360/tools/roteiros.py f5 $n $D/x86_a.txt --carimbo "$AGORA diff:da39a3ee5e" > $D/f5.txt
+        python3 port/x360/tools/roteiros.py f5 $n $D/x86_a.txt --carimbo "$CARIMBO_LOG" > $D/f5.txt
         r=$?; sed 's/^/   /' $D/f5.txt
         [ $r = 0 ] || falhou "f5: o roteiro não alcançou o que a F5 exige (roteiros.py f5)"
-        python3 port/x360/tools/passos.py $D/x86_a.txt --carimbo "$AGORA diff:da39a3ee5e" > $D/passos.txt
+        python3 port/x360/tools/passos.py $D/x86_a.txt --carimbo "$CARIMBO_LOG" > $D/passos.txt
         r=$?; sed 's/^/   /' $D/passos.txt
         [ $r = 0 ] || falhou "passos: a medida de tempo por passo incompleta (passos.py)"
     fi
@@ -353,10 +364,10 @@ for n in "${NOMES[@]}"; do
         # (F5, etapa 3) o mesmo que a F5 exige, no log da PPC sem mapa (o rastro igual ao da x86 já está no semmapa;
         # aqui, a origem dela e a medida de tempo)
         if [[ $n == f5_* ]]; then
-            python3 port/x360/tools/roteiros.py f5 $n $D/ppcsm.txt --carimbo "$AGORA diff:da39a3ee5e" > $D/f5_ppc.txt
+            python3 port/x360/tools/roteiros.py f5 $n $D/ppcsm.txt --carimbo "$CARIMBO_LOG" > $D/f5_ppc.txt
             r=$?; echo "   PPC sem mapa: $(tail -1 $D/f5_ppc.txt)"
             [ $r = 0 ] || { sed 's/^/     /' $D/f5_ppc.txt; falhou "f5: a PPC sem mapa sem o que a F5 exige"; }
-            python3 port/x360/tools/passos.py $D/ppcsm.txt --carimbo "$AGORA diff:da39a3ee5e" > $D/passos_ppc.txt
+            python3 port/x360/tools/passos.py $D/ppcsm.txt --carimbo "$CARIMBO_LOG" > $D/passos_ppc.txt
             r=$?; echo "   PPC sem mapa: $(tail -1 $D/passos_ppc.txt)"
             [ $r = 0 ] || { sed 's/^/     /' $D/passos_ppc.txt; falhou "passos: a medida de tempo da PPC incompleta"; }
         fi
