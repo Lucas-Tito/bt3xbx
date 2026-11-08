@@ -647,3 +647,27 @@ não um volume vivo fora do arquivo. Nenhum offset ou evento foi alterado
 para fazê-la passar. As outras doze recusas e os critérios finais da
 parte A permanecem; a parte B não começou. Builds finais, objetos e
 .text ficam para o fechamento, conforme o ritmo autorizado da tarefa.
+
+
+## Transporte FATX preparado, sem imagem B14 parcial
+
+O leitor comum agora aceita uma imagem lógica em BASE.000/.001/... e
+BASE.idx, com até dezesseis partes de no máximo 4 GiB menos um setor.
+A ferramenta de PC dividir_imagem.py publica o índice por último, recusa
+saída existente e não altera a origem. Formato e comandos em
+[iso-partes](../../formatos/iso-partes.md).
+
+| Prova sintética localizada | Resultado |
+|---|---|
+| iso360.c real em PC/PPC | busca explícita e automática; AFS; fronteira e limites pelas duas vias |
+| Tamanhos | imagem lógica acima de 4 GiB e offsets físicos acima de 2 GiB |
+| Recusas | dezoito casos por arquitetura; partes ausentes, truncamento, índice, limites e divisor; restaurações |
+| Verificador | dois leitores mutantes compilados e recusados em execução por arquitetura |
+| Compatibilidade | teste_iso_avisos.py completo e teste_som360.sh, com seus dezoito mutantes de som/fluxo/travas, aprovados no PC |
+
+Não se produziu imagem do jogo. A identificação USA e a exigência da marca
+continuam no caminho da imagem lógica. Falta identificar B14, fornecer os
+metadados do perfil pela imagem, integrar o caminho às builds sem janela
+e preparar os quatro volumes depois de resolver as treze recusas.
+O transporte sozinho não fecha os itens 2 e 3 nem autoriza combate PPC
+com conversão parcial. A compilação XDK continua pela revisão.

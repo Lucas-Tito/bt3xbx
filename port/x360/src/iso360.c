@@ -84,6 +84,12 @@ static double ms_desde(LARGE_INTEGER antes) {
 unsigned gPicosIsoN;
 unsigned __int64 gPicosIsoBytes, gPicosIsoTiques;
 
+static unsigned le32(const unsigned char *p) {
+    return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
+}
+
+#include "iso_partes.h"
+
 static int ler(__int64 pos, void *buf, unsigned long n) {
     LARGE_INTEGER p, t0 = {0}, t1;
     DWORD lidos = 0;
@@ -95,7 +101,12 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
     p.QuadPart = pos;
     if (gX360Log) QueryPerformanceCounter(&t0);
     EnterCriticalSection(trava);
-    ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
+    if (sNPartes) {
+        ok = partes_ler(propria ? 1 : 0, pos, buf, n);
+        if (ok) lidos = n;
+    } else {
+        ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
+    }
     LeaveCriticalSection(trava);
     if (gX360Log) {
         QueryPerformanceCounter(&t1);
@@ -104,10 +115,6 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
         gPicosIsoTiques += (unsigned __int64)(t1.QuadPart - t0.QuadPart);
     }
     return ok && lidos == n;
-}
-
-static unsigned le32(const unsigned char *p) {
-    return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
 }
 
 static void hexa(const unsigned char *p, unsigned n, char *s) {
@@ -226,7 +233,9 @@ static int identificar(void) {
     unsigned setores, i;
     int r, usa;
     LARGE_INTEGER tamanho;
-    if (!GetFileSizeEx(sIso, &tamanho) || tamanho.QuadPart < 17 * SETOR) {
+    if (sNPartes) tamanho.QuadPart = sIsoTam;
+    else if (!GetFileSizeEx(sIso, &tamanho)) return ISO_ILEGIVEL;
+    if (tamanho.QuadPart < 17 * SETOR) {
         return ISO_ILEGIVEL;
     }
     sIsoTam = tamanho.QuadPart;
@@ -269,7 +278,14 @@ static int identificar(void) {
 static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
-    sIso = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    size_t nc = strlen(caminho);
+    sNPartes = 0;
+    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
+        motivo = partes_abrir(caminho);
+        if (motivo != ISO_OK) return motivo;
+    } else {
+        sIso = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     if (sIso == INVALID_HANDLE_VALUE) {
         erro = GetLastError();
         Diario_Escrever("iso: não abriu %s (erro %u)", caminho, (unsigned)erro);
@@ -283,7 +299,9 @@ static int tentar(const char *caminho) {
     }
     Diario_Escrever("iso: %s: identificação e marca, resultado %d", caminho, motivo);
     if (motivo != ISO_OK) {
-        CloseHandle(sIso);
+        if (sNPartes) partes_fechar(0);
+        else CloseHandle(sIso);
+        sNPartes = 0;
         sIso = INVALID_HANDLE_VALUE;
     }
     return motivo;
@@ -314,6 +332,13 @@ void Iso_Iniciar(void) {
         sRecusada = tentar("game:\\" ISO_NOME);
         strcpy(sNomeIso, "game:\\" ISO_NOME);
         if (sRecusada == ISO_OK) goto carregar;
+        /* Partes preparadas no PC: o índice é a entrada do transporte. */
+        motivo = tentar("game:\\" ISO_NOME ".idx");
+        if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {
+            sRecusada = motivo;
+            strcpy(sNomeIso, "game:\\" ISO_NOME ".idx");
+            if (motivo == ISO_OK) goto carregar;
+        }
         h = FindFirstFile("game:\\*.iso", &d);
         if (h == INVALID_HANDLE_VALUE) return;
     }
@@ -346,7 +371,8 @@ carregar:
         afs(i);
     }
     Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
-    sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (sNPartes) partes_leitora(sNomeIso);
+    else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (sIsoLeitora == INVALID_HANDLE_VALUE) {
         Diario_Escrever("iso: o segundo handle (o da leitura dos fluxos de som) não abriu (erro %u): ela lê pelo comum",
                         (unsigned)GetLastError());

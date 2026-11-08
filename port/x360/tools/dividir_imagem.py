@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Divide uma imagem já preparada em partes FATX e publica o índice por último.
+
+Não identifica nem converte o jogo. O leitor ainda exige a identificação e
+marca da imagem lógica. Nunca altera a origem nem substitui uma saída.
+"""
+import argparse
+from pathlib import Path
+import os
+import struct
+import tempfile
+import zlib
+
+MAGIA = b'BT3X360-PARTES'.ljust(16, b'\0')
+MAX_PARTES = 16
+MAX_PARTE = 0xfffff800
+PADRAO = MAX_PARTE
+BLOCO = 4 * 1024 * 1024
+
+
+def indice(total, parte):
+    if not 2048 <= parte <= MAX_PARTE or parte % 2048 or not 0 < total <= parte * MAX_PARTES:
+        raise ValueError('tamanho da imagem ou da parte fora do limite FATX')
+    n = (total + parte - 1) // parte
+    registros = b''.join(struct.pack('<II', min(parte, total - i * parte), 0) for i in range(n))
+    b = bytearray(struct.pack('<16sIIQII', MAGIA, 1, n, total, parte, 0) + registros)
+    struct.pack_into('<I', b, 36, zlib.crc32(b))
+    return bytes(b)
+
+
+def dividir(origem, base, parte=PADRAO):
+    origem, base = Path(origem), Path(base)
+    with origem.open('rb') as src:
+        st = os.fstat(src.fileno())
+        cab = indice(st.st_size, parte)
+        n = (st.st_size + parte - 1) // parte
+        destinos = [Path(str(base) + f'.{i:03}') for i in range(n)] + [Path(str(base) + '.idx')]
+        if any(p.exists() or p.is_symlink() for p in destinos):
+            raise ValueError('a saída já existe; escolha outra base')
+        if any(len(p.name) > 42 for p in destinos):
+            raise ValueError('nome da saída excede os 42 caracteres do FATX')
+        base.parent.mkdir(parents=True, exist_ok=True)
+        publicados = []
+        with tempfile.TemporaryDirectory(prefix='.partes-', dir=base.parent) as tmp:
+            try:
+                for i in range(n):
+                    restante = min(parte, st.st_size - i * parte)
+                    p = Path(tmp) / f'{i:03}'
+                    with p.open('wb') as dst:
+                        while restante:
+                            b = src.read(min(BLOCO, restante))
+                            if not b:
+                                raise ValueError('a origem foi truncada durante a divisão')
+                            dst.write(b)
+                            restante -= len(b)
+                        dst.flush()
+                        os.fsync(dst.fileno())
+                    print(f'parte {i:03}: {p.stat().st_size} bytes', flush=True)
+                agora = os.fstat(src.fileno())
+                if src.read(1) or (st.st_size, st.st_mtime_ns, st.st_ctime_ns) != (
+                        agora.st_size, agora.st_mtime_ns, agora.st_ctime_ns):
+                    raise ValueError('a origem mudou durante a divisão')
+                idx = Path(tmp) / 'indice'
+                with idx.open('wb') as f:
+                    f.write(cab)
+                    f.flush()
+                    os.fsync(f.fileno())
+                for i, destino in enumerate(destinos):
+                    # link recusa corrida com outra publicação, sem sobrescrever.
+                    os.link(idx if i == n else Path(tmp) / f'{i:03}', destino)
+                    publicados.append(destino)
+            except BaseException:
+                for p in reversed(publicados):
+                    p.unlink()
+                raise
+        print(f'índice: {destinos[-1]}; {n + 1} entradas; {st.st_size + len(cab)} bytes', flush=True)
+        return destinos[-1]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('origem', type=Path)
+    p.add_argument('base', type=Path)
+    p.add_argument('--parte', type=int, default=PADRAO, help='bytes por parte, múltiplo de 2048')
+    a = p.parse_args()
+    try:
+        dividir(a.origem, a.base, a.parte)
+    except (OSError, ValueError) as e:
+        p.exit(1, f'RECUSADO: {e}\n')
+
+
+if __name__ == '__main__':
+    main()

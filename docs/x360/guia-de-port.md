@@ -4469,3 +4469,23 @@ o filtro atual do port, em 01828/353. O filtro zera ponteiros de trilhas
 inválidas antes da conversão; sua aceitação não prova fidelidade ao MIPS,
 nem conversão completa dos bancos. Nunca usar a auditoria como aceite de
 combate ou como motivo para publicar imagem parcial.
+
+
+### Partes FATX: tamanho lógico não é o tamanho do primeiro arquivo
+
+O iso360.c originalmente tinha um handle por via e usava GetFileSizeEx
+para identificar a imagem inteira. Em partes, manter esse tamanho faz o
+PVD válido parecer truncado. O índice é conferido antes dos dados e fornece
+o total lógico; cada parte também tem seu tamanho físico conferido.
+As duas vias precisam de todos os handles, e ler() precisa repartir leituras
+na fronteira sem misturar suas travas. O formato está em
+formatos/iso-partes.md. O transporte não identifica B14 nem publica uma
+conversão incompleta.
+
+A prova PPC da camada POSIX precisa de _FILE_OFFSET_BITS=64 para testar
+arquivos esparsos maiores que 2 GiB: isso é do adaptador Linux do teste,
+não do leitor XDK, que usa LARGE_INTEGER/SetFilePointerEx. Um teste só
+com partes pequenas não prova o limite de offsets físicos do FATX.
+Mutante tem de compilar: a primeira cópia que retirava o teste do CRC
+parou em -Werror por variável sem uso. O mutante final conserva o uso,
+compila e é acusado na execução, com o positivo restaurado.
