@@ -4519,3 +4519,29 @@ cenários 11/23/46/58, não 10/22/45/57. Todos estão na grade do Duelo;
 o erro de rótulo não os tira do denominador. A lista catalogo.tsv
 original já usava índices AFS; o texto de relatórios posteriores os
 confundiu com os IDs de chamada. Conferir o caminho observado na carga.
+
+
+### Câmeras dos efeitos também dependem dos tipos das técnicas
+
+Só os grupos de efeito 2 (EftShotTech) e 9 (EftRushShot) buscam a entrada
+8 do pacote pessoal. A tabela gEftShotClass de 0x2C3700 e os inicializadores
+0x1582F8/0x15C5F0 são iguais na USA e no B14. As chamadas com índice 8
+estão em 0x158374 e 0x15C694; o slot 2..4 escolhe a câmera 1..3.
+EftShot_BuildParam (0x14B108, 2.008 bytes iguais) lê o tipo em
+parâmetros+0x29D0+0x138, três bytes dos metadados B14.
+
+Em 02033, os tipos são 0, 2 e 0: só a segunda câmera é consumida.
+A terceira posição aponta para dentro das chaves da segunda, não para
+outra CMAn. A receita contextual bt4_efeitos_camera2 troca a união das
+palavras da câmera viva, mesmo depois do início dessa posição antiga,
+e preserva o complemento. Não apaga offsets nem exige uma assinatura
+para um ponteiro que não é consumido. O censo só escolhe essa receita
+quando a normal recusa e os metadados completos, validados pela própria
+receita, comprovam a máscara 2. Habilitar a terceira câmera nos metadados
+faz o caso voltar a recusar. O --formato explícito tem esse contrato
+adicional; não o usar por uma câmera ser inválida.
+
+O helper de câmeras dos metadados foi compartilhado para planejar o
+grafo antes de trocar. A receita comum dos efeitos continua anterior;
+241 metadados e os controles de efeitos B14/USA foram conferidos. Isso
+não autoriza cortar chaves de uma câmera viva truncada como a de 02209.

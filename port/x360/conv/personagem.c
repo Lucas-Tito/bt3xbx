@@ -1447,8 +1447,13 @@ static void pacote_tecnica_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     pacote_tecnica_versao(c, a, b, 1);
 }
 
+/* Um contexto explícito dos parâmetros pode excluir câmeras que nenhum
+   tipo de técnica usa. O censo confere os metadados antes de escolhê-lo. */
+static void cameras_pacote_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim,
+                              conv_u32 maximo, conv_u32 esperado, conv_u32 mascara);
+
 /* §7.5: pacote do personagem (entrada 6 do topo) */
-static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
+static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4, int so_camera2) {
     conv_u32 ent[16], sub[16], n, i, m, j;
     n = pacote_versao(c, a, b, ent, 11, bt4);
     for (i = 1; i <= n && !c->erro; i++) {
@@ -1493,6 +1498,12 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
             break;
         case 8: { /* câmeras das técnicas */
             conv_ofs fimcam = y;
+            if (so_camera2) {
+                /* Só a câmera da técnica 3: tipos 2/9 são os consumidores
+                   de pack 8, EftShotTech e EftRushShot, no MIPS B14. */
+                cameras_pacote_bt4(c, x, y, y, 8, 0, 2);
+                break;
+            }
             if (bt4) {
                 conv_u32 nc = Conv_Ler32(c, x), fim, k;
                 if (nc && nc <= 8 && y - x >= (nc + 2) * 4) {
@@ -1557,11 +1568,11 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
 }
 
 static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    pacote_personagem_versao(c, a, b, 0);
+    pacote_personagem_versao(c, a, b, 0, 0);
 }
 
 static void pacote_personagem_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    pacote_personagem_versao(c, a, b, 1);
+    pacote_personagem_versao(c, a, b, 1, 0);
 }
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -1581,7 +1592,7 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta
    uma sétima vazia ou com dezesseis bytes nulos (02051). O MIPS
    0x24FC7C..0x24FCB4 só instala as cinco técnicas e o pacote 6. */
-void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int so_camera2) {
     conv_u32 ent[9], n, i;
     if (Conv_Ler32(c, base) == 6) {
         n = Conv_Tabela(c, base, tam, ent, 6);
@@ -1594,10 +1605,24 @@ void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     for (i = 1; i <= 6 && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            (i == 6 ? pacote_personagem_bt4 : pacote_tecnica_bt4)(c, base + ent[i], base + ent[i + 1]);
+            if (i == 6 && so_camera2) {
+                pacote_personagem_versao(c, base + ent[i], base + ent[i + 1], 1, 1);
+            } else {
+                (i == 6 ? pacote_personagem_bt4 : pacote_tecnica_bt4)(c, base + ent[i], base + ent[i + 1]);
+            }
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }
+}
+
+void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    personagem_efeitos_bt4(c, base, tam, 0);
+}
+
+/* Contrato adicional: os tipos das técnicas 2..4, nos metadados, só
+   permitem consultar a câmera 2. Não usar só por uma CMAn ser inválida. */
+void Conv_EfeitosCamera2BT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    personagem_efeitos_bt4(c, base, tam, 1);
 }
 
 /* ------------------------------------------------------------------ file[1] */
@@ -1661,16 +1686,17 @@ static void camera_intervalo_bt4(ConvCtx *c, CameraIntervaloBT4 *v, conv_u32 *n,
    Planejar todas antes de trocar evita reler ponteiros já convertidos.
    Sobreposições de palavras são unificadas; a assinatura não tem leitor,
    mas vira u32 quando também ocupa uma chave de outra câmera. */
-static void cameras_metadata_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) {
+static void cameras_pacote_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim,
+                              conv_u32 maximo, conv_u32 esperado, conv_u32 mascara) {
     CameraIntervaloBT4 v[201];
-    conv_u32 sub[5], n, total = 0, i, j;
+    conv_u32 sub[10], n, total = 0, i, j;
     conv_ofs p;
-    n = Conv_Tabela(c, a, b - a, sub, 3);
-    if (!c->erro && n != 3) Conv_Erro(c, "metadados B14: três câmeras esperadas");
+    n = Conv_Tabela(c, a, b - a, sub, maximo);
+    if (!c->erro && esperado && n != esperado) Conv_Erro(c, "metadados B14: três câmeras esperadas");
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs x = a + sub[i], ch, pose;
         conv_u32 canais;
-        if (sub[i] == sub[i + 1]) continue;
+        if (sub[i] == sub[i + 1] || !(mascara & (1u << (i - 1)))) continue;
         if (sub[i + 1] - sub[i] < 0x24 || Conv_Ler32(c, x) != 0x6E414D43u ||
             !Conv_Ler32(c, x + 4)) {
             Conv_Erro(c, "câmeras B14: cabeçalho CMAn com rebase esperado");
@@ -1741,7 +1767,7 @@ void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Cortes(c, a + 0x2F50, a + 0x30D0);
     a = base + ent[3];
     b = base + ent[4];
-    cameras_metadata_bt4(c, a, b, base + tam);
+    cameras_pacote_bt4(c, a, b, base + tam, 3, 3, 7);
 }
 
 /* BObjFace_SetMouth lê count em +8 e apenas count pares u16 em +0x10.

@@ -709,3 +709,28 @@ iniciais B14 têm a seleção adicional de formas. A sonda que confirma
 cada etapa com X chegou à luta com save novo, ainda nos originais x86.
 Está em ~/bt4-etapas34-roteiros-piloto/duelo-bt4.txt. A parte A, o
 leitor B14 e a parte B seguem abertos, com o transporte FATX já preparado.
+
+
+## Câmera dos efeitos limitada pelo contexto, 08/11/2026
+
+O censo agora usa os tipos das três técnicas nos metadados validados
+para a receita explícita bt4_efeitos_camera2, só quando a receita comum
+recusa e apenas o slot 3 tem tipo 2/9. Em 02033, os outros dois slots têm
+tipo 0; a terceira posição da tabela fica dentro das chaves da câmera
+viva, mas não tem consumidor. Os offsets originais são mantidos.
+
+| Prova localizada | Resultado |
+|---|---|
+| Recurso completo | grafo vivo com bytes/marcas e bits iguais, PC/PPC |
+| Negativos | sete estragos da câmera, dois contextos de metadados e duas receitas sem o contrato recusados; restaurações |
+| Verificador | seis provas adulteradas na rodada PC/PPC; 4.822 no piloto, todas recusadas |
+| Metadados dependentes | 241 grafos, quatorze recusas e 6.740 provas adulteradas conformes |
+| Compatibilidade | receita comum: 238 efeitos B14 e 161 USA com bytes/marcas exatos; três recusas B14 conservadas |
+| MIPS | BuildParam, ambos os inicializadores, GetCharPackEntry e a tabela de classes iguais à USA, 2.728 bytes ao todo |
+| Censo | 116.678 entradas, 5.691.449.344 bytes; onze pendências, saída 1 |
+
+Evidências: cameras-contexto-pc-ppc-final, cameras-contexto-controle e
+censo-cameras-contexto, sob port/build/bt4-etapas34; logs e a conferência
+MIPS em ~/bt4-etapas34-cameras-contexto-*. Não houve jogo PPC sobre dados
+crus, imagem parcial ou build final. Restam oito cenários, 00738 e os
+efeitos 02157/02209. A parte A e toda a parte B continuam sem aceite.

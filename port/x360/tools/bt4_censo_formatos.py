@@ -219,6 +219,38 @@ def conferir_recurso(bruto, formato, rel, conversor):
     return formato, 'convertido', ''
 
 
+def mascara_cameras(dados, indice):
+    """EftShot_BuildParam e a tabela de classes: só tipos 2/9 leem pack 8.
+
+    O índice é o do arquivo de efeitos (2000 + personagem). A tabela de
+    metadados é validada pela sua receita antes de servir de contexto.
+    """
+    if not 2000 <= indice < 2250:
+        raise ValueError('efeitos fora do catálogo de personagens')
+    meta = (dados/f'pzs4us2/{750 + indice - 2000:05}.bin').read_bytes()
+    if len(meta) < 20 or struct.unpack_from('<I', meta)[0] != 3:
+        raise ValueError('metadados de contexto sem três seções')
+    ini, fim = struct.unpack_from('<II', meta, 8)
+    if fim < ini or fim - ini != 0x30d0 or fim > len(meta):
+        raise ValueError('metadados de contexto sem parâmetros completos')
+    tipos = meta[ini+0x29d0+0x138:ini+0x29d0+0x13b]
+    return sum(1 << i for i, tipo in enumerate(tipos) if tipo in (2, 9))
+
+
+def conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor):
+    resultado = conferir_recurso(bruto, 'bt4_personagem_efeitos', rel, conversor)
+    if resultado[1] != 'recusado':
+        return resultado
+    try:
+        if mascara_cameras(dados, indice) == 2:
+            meta_rel = f'pzs4us2/{750 + indice - 2000:05}.bin'
+            conversor.converter((dados/meta_rel).read_bytes(), 'bt4_metadados', meta_rel)
+            return conferir_recurso(bruto, 'bt4_efeitos_camera2', rel, conversor)
+    except (OSError, ValueError) as erro:
+        return resultado[0], 'recusado', 'contexto das câmeras: '+str(erro)
+    return resultado
+
+
 def construir(biblioteca):
     fontes = sorted(p for p in (RAIZ/'port/x360/conv').glob('*.c')
                     if p.stem not in {'conv_jogo', 'conv_tool'})
@@ -243,7 +275,10 @@ def executar(dados, saida, conversor):
                 bruto = (dados/rel).read_bytes()
                 total += len(bruto)
                 formato = receita(volume, indice, fim_modelos)
-                formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
+                if formato == 'bt4_personagem_efeitos':
+                    formato, estado, motivo = conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor)
+                else:
+                    formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
                 if motivo:
                     recusados.write(f'{rel}\t{formato}\t{motivo}\n')
                 tabela.write(f'{rel}\t{formato or "-"}\t{len(bruto)}\t{estado}\n')
