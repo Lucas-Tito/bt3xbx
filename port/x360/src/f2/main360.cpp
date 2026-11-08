@@ -27,6 +27,7 @@
 #include "iso360.h"
 #include "iso_avisos.h"
 #include "iso_tela.h"
+#include "mods_tela.h"
 #include "importa_tela.h"
 #include "som/som360.h"
 #include "queda360.h"
@@ -409,6 +410,12 @@ void __cdecl main() {
         } else {
             saidaDireta = MostrarRecusa(dev, motivo);
         }
+    }
+    if (!recusada && !ModsTela_Executar(dev)) {
+        InterlockedExchange(&gTerminou, 1);
+        saidaDireta = true;
+        recusada = true;
+        gpu = false;
     }
     /* Saves do PS2 em game:\import: a tela SAVE IMPORT, depois das conferências da ISO e antes de o jogo ler o cartão.
        Sem nenhum .psu solto não aparece nada (uma procura de arquivo). */

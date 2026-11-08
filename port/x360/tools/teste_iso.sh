@@ -75,6 +75,7 @@ lista=$(cd "$DADOS" && ls pzs3us1/*.bin)
 mkdir -p "$T/ref"
 "$T/conv_tool" --icones360 --saida "$T/ref" "$DADOS" $lista > "$T/conv.txt" 2>&1
 gcc -std=gnu99 -O2 -w -Iport/x360/src/som/teste/xtl -Iport/x360/src -Iport/x360/conv -o "$T/teste" "$T/teste.c" port/x360/src/iso360.c \
+    port/x360/src/teste_iso/mods_ausentes.c port/x360/src/hibrido_carga.c \
     $(ls port/x360/conv/*.c | grep -v -e conv_tool -e conv_jogo) -lpthread
 {
     for f in SLUS_216.78 BIN/DBZP.BIN $(cd "$DADOS/disc" && ls DATA/*); do echo "disc/$f $DADOS/disc/$f"; done

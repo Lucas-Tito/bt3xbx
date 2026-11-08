@@ -45,6 +45,7 @@ HANDLE CreateFile(const char *p, unsigned, unsigned, void *, unsigned, unsigned,
 int WriteFile(HANDLE h, const void *p, DWORD n, DWORD *escritos, void *) {
     Exigir(!filtroAtivo && hardware==1,"escrita na thread errada");
     relatorio.assign((const char *)p,n);
+    Exigir(relatorio.find("mods: pacote 3 arquivos (1 sem receita), soltos 7\r\n")!=std::string::npos,"relatório perdeu a marca dos mods");
     *escritos=(DWORD)fwrite(p,1,n,h->arquivo);
     if(caso=="escrita-curta")--*escritos;
     return 1;
@@ -69,6 +70,8 @@ DWORD XShowMessageBoxUI(unsigned,LPCWSTR titulo,LPCWSTR texto,unsigned n,const w
 }
 int XHasOverlappedIoCompleted(XOVERLAPPED *o) { if(++o->consultas<4)return 0; Evento("OK"); return 1; }
 DWORD XGetOverlappedResult(XOVERLAPPED *,DWORD *,int) { return caso=="resultado-falhou" ? 8 : 0; }
+void ImportaTela_Executar(D3DDevice *) {}
+int ModsTela_Executar(D3DDevice *) { return 1; }
 #define main TituloMain
 #include "main360.cpp"
 #undef main
@@ -81,6 +84,7 @@ void Diario_Fechar() { Evento("diário fechado"); }
 void Port_X360FecharSaida() {}
 const char *Port_Carimbo360() { return "teste-123 diff:limpo"; }
 const char *Port_Versao360() { return "9.8.7"; }
+const char *Mods360_Marca() { return "mods: pacote 3 arquivos (1 sem receita), soltos 7"; }
 void Port_MapMemory() {}
 int MpegMede_Rodar() { return 0; }
 void Ambiente_Carregar(const char *caminho) {

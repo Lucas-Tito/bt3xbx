@@ -5,7 +5,7 @@
  * plat_fcache.c, plat_mem.c, snd_adx.c): <raiz>/disc/<arquivo do disco>, <raiz>/pzs3usN/NNNNN.bin (a entrada NNNNN
  * do AFS DATA/PZS3USN.AFS) e <raiz>/mods/<o mesmo caminho>. Com uma ISO na pasta do .xex, o fopen do shim
  * (port/x360/shim/stdio.h, Port_X360Fopen em posix360.c) entrega esses caminhos a Iso_Abrir:
- *   - mods/...    arquivo de verdade, como no PC;
+ *   - mods/...    pacote já convertido, ou arquivo de verdade como no PC;
  *   - disc/...    o arquivo da ISO (ISO 9660, sem extensões: nomes em maiúsculas com ";1");
  *   - pzsN/...    a entrada do AFS dentro da ISO.
  * A carga exige a ISO convertida (decisão 23): o PC ou iso_instalar.c a prepara antes do jogo. Iso_Iniciar identifica o volume
@@ -15,7 +15,7 @@
  * vem na ordem do 360: é lida inteira na abertura, sem Conv_Arquivo; o resto (fluxos de som, filmes) é lido da ISO
  * a cada fread. Os menus BPE já trazem o conteúdo convertido. Folhas e animações ainda usam os ganchos do
  * jogo (port/x360/conv/conv_jogo.c). Um arquivo de mods/ ou de uma pasta solta (sem ISO) está no formato do PS2 e
- * o que tem conversor se converte ao abrir (Iso_DeArquivo; os mods/ ficam assim até as últimas fases). O arquivo
+ * o que tem conversor se converte ao abrir (Iso_DeArquivo); um pacote já convertido é atendido antes da pasta. O arquivo
  * aberto é um IsoArq do vetor sAbertos, e as funções de stdio do shim (Port_X360Fread...) reconhecem um IsoArq
  * pelo endereço e mandam o resto para a CRT. Caminho sob a raiz que não é do disco (fases e músicas de fora,
  * port/src/plat_stages.c, plat_songs.c) vai para o arquivo de verdade.
@@ -36,6 +36,7 @@
 #include "iso_imagem.h"
 #include "hibrido.h"
 #include "hibrido_carga.h"
+#include "mods360.h"
 #define ISO_ARQUIVOS_SOMENTE_LEITURA
 #include "iso_arquivos360.h"
 #include "f2/blocos.h"
@@ -50,6 +51,7 @@ int Filme360_BlocoKb(void); /* f2/filme360.c: BT3_FILME e BT3_FILME_BLOCO_KB */
 
 typedef struct IsoArq {
     int usado;
+    int mod;
     const conv_u8 *semantica;
     __int64 ini;            /* posição na ISO */
     long tam, pos;
@@ -595,6 +597,7 @@ static IsoArq *novo(__int64 ini, long tam) {
         Diario_Escrever("iso: mais de %d arquivos abertos", MAX_ABERTOS);
         return NULL;
     }
+    r->mod = 0;
     r->semantica = NULL;
     r->ini = ini;
     r->tam = tam;
@@ -649,7 +652,25 @@ void *Iso_Abrir(const char *rel) {
     if (sRecusada) {
         return NULL; /* (o jogo nem começa; por garantia, nada da ISO recusada) */
     }
-    if (sIso == INVALID_HANDLE_VALUE || strncmp(rel, "mods/", 5) == 0) {
+    if (!strncmp(rel, "mods/", 5)) {
+        const conv_u8 *e = Mods360_Achar(rel + 5);
+        if (e) {
+            const conv_u8 *a = e + 128;
+            r = novo((__int64)Hb_Ler64(a + 8), (long)Hb_Ler32(a + 16));
+            if (!r) return NULL;
+            r->mod = 1;
+            if (Conv_FormatoDe(rel + 5)) {
+                r->semantica = a;
+                strncpy(r->nome, rel + 5, sizeof(r->nome) - 1);
+                r->dados = (unsigned char *)malloc((size_t)r->tam + 1);
+                if (!r->dados || !Mods360_Ler(r->ini, r->dados, r->tam) ||
+                    !Hb_ConferirEntrada(a, r->dados, r->tam)) Port_Abortar();
+            }
+            return r;
+        }
+        return (void *)-1;
+    }
+    if (sIso == INVALID_HANDLE_VALUE) {
         return (void *)-1;
     }
     if (strncmp(rel, "disc/", 5) == 0) {
@@ -756,11 +777,12 @@ size_t Iso_Ler(void *buf, size_t tam, size_t n, void *f) {
             return 0;
         }
         quer = (size_t)g - (size_t)g % tam;
-    } else if (quer > 0 && !ler(r->ini + r->pos, buf, (unsigned long)quer)) {
+    } else if (quer > 0 && !(r->mod ? Mods360_Ler(r->ini + r->pos, buf, (unsigned)quer) :
+                           ler(r->ini + r->pos, buf, (unsigned long)quer))) {
         return 0;
     }
     if(r->semantica && r->dados && quer) {
-        if(r->pos || quer!=(size_t)r->tam) {
+        if(!r->mod && (r->pos || quer!=(size_t)r->tam)) {
             Diario_Escrever("iso: carga parcial fora do piloto: %s",r->nome);Port_Abortar();
         }
         Port_HbCarga(r->nome,buf,(unsigned)quer,Hb_Ler32(r->semantica+20));
@@ -809,4 +831,13 @@ int Iso_Fechar(void *f) {
 int Iso_Caractere(void *f) {
     unsigned char c;
     return Iso_Ler(&c, 1, 1, f) == 1 ? c : EOF;
+}
+
+/* Identidade original autenticada pelo instalador, sem reler a ISO inteira no boot. */
+int Iso_BaseMods(conv_u8 base[32]) {
+    unsigned char m[MARCA_TAM];
+    if (sHibrido.b) {memcpy(base,sHibrido.b+40,32);return 1;}
+    if (sIso == INVALID_HANDLE_VALUE || !ler(MARCA_POS,m,sizeof(m)) ||
+        memcmp(m,"BT3X360-ISO\0\0\0\0\0",16) || le32(m+16)!=ISO_MARCA_VERSAO) return 0;
+    Mod_BaseUsa(base);return 1;
 }

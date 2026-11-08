@@ -35,13 +35,15 @@ struct XOVERLAPPED {
 extern unsigned gApresentados, gCriadas, gConvertidas, gLimpas;
 extern int gLimpar, gConverter, gThreadFalha;
 void TesteExigir(bool ok, const char *msg);
+inline unsigned &TesteVermelhos() {static unsigned n;return n;}
 struct D3DDevice {
     unsigned desenho;
     D3DDevice() : desenho(0) {}
-    void Clear(unsigned n, const D3DRECT *r, unsigned, unsigned, float, unsigned) {
+    void Clear(unsigned n, const D3DRECT *r, unsigned, unsigned cor, float, unsigned) {
         TesteExigir(n == 0 || (n == 1 && r && r->x1 >= 0 && r->x2 <= 1280 && r->y1 >= 0 && r->y2 <= 720 &&
                                r->x1 <= r->x2 && r->y1 <= r->y2),
                     "retângulo inválido");
+        if(n && cor==0xffff3030U)TesteVermelhos()++;
         if (!n)
             desenho = 0;
         else {

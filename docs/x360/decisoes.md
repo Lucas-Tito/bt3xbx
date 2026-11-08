@@ -964,3 +964,15 @@ estiver sem solução; não constitui aprovação de novo escopo pelo Lucas. Evi
 Julgamento da rodada final: Opções reprovada na x86 crua; instaladores host e PPC recusam 00453 com saída 4.
 O Duelo passa, com nove imagens iguais, sem ler as oito entradas em questão. Isso fecha a investigação registrada,
 mas mantém pendente o aceite pedido; o resultado global do serviço não aprova a PT-BR.
+
+### Proposta para confirmação no console: mods por pacote ou pasta
+
+A tarefa `mods-caminho` implementa as decisões do Lucas de 7/11/2026:
+[formato e fluxo](mods.md), pacote recomendado e pasta solta preservada com
+aviso vermelho, identidade cumulativa separada dos saves, marca estável nos
+relatórios e rótulo manual `modded-setup`. Na coexistência, por caminho,
+a opção conservadora é pacote antes do solto, e ambos antes da ISO. Pacote
+inválido ou de outra base bloqueia o jogo, sem fallback silencioso. Não muda
+BT4 nem amplia as famílias cruas aprovadas pelo piloto. A implementação WSL
+não constitui aprovação de imagem, texto novo de recusa ou custo no Xenon;
+a revisão do console continua pendente.

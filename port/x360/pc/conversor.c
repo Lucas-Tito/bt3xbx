@@ -34,6 +34,7 @@
 extern long syscall(long,...);
 #endif
 #include "iso_conv.h"
+#include "mods_pasta.h"
 #include "iso_conjunto.h"
 #include "iso_selo.h"
 typedef struct Pc {
@@ -156,6 +157,7 @@ int main(int argc,char **argv) {
     int r;
     char erro[512],origem[1024];
     unsigned i;
+    if(argc==5 && !strcmp(argv[1],"--mods"))return Mod_Gerar(argv[2],argv[3],argv[4],MOD_LIMITE);
     memset(&p,0,sizeof(p));memset(&io,0,sizeof(io));p.limite=IP_LIMITE;p.porcento=-1;
     if(argc==1) {
         if(!linha("Caminho da ISO: ",origem,sizeof(origem)) ||

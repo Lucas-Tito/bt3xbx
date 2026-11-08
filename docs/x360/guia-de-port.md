@@ -3995,3 +3995,32 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   preservados passaram no fim e em Opções, sem alterar o produto ou o memdiff.
   O teste vê ícones ausentes, hash errado, receita ausente e conversor que
   falha serem recusados, incluindo o despacho por estado no preparador.
+
+### Caminho dos mods: pacote e registro cumulativo (7/11/2026)
+
+- A USA original tem bytes ocupados na área de sistema usada pela marca v5.
+  Ao reaproveitar `IsoImagem_Inventariar` para um pacote separado, autenticar a
+  ISO inteira primeiro e marcar `im.original` antes do inventário. Sem isso a
+  USA correta é recusada por uma exigência que pertence à instalação híbrida.
+- A referência do pacote precisa vir do conversor anterior: comparar PC com
+  `conv_tool` novo apenas prova dois chamadores da mesma implementação. O
+  ensaio compara também cada payload com a receita anterior e cada hash com
+  SHA256 independente, e faz o auditor recusar uma cópia adulterada.
+- O arquivo solto antigo não aplica os ícones 360 de `IsoConv_Entrada`.
+  Comparar essa abertura com um menu sem a troca de ícones, sem corrigir o
+  comportamento legado como efeito colateral da tarefa dos mods.
+- Na sonda de `iso360.c` em x86/PPC de 32 bits, usar `_FILE_OFFSET_BITS=64`
+  também na unidade do leitor e da API simulada. Sem isso o `open` da ISO
+  esparsa de 3 GB falha com `EOVERFLOW`, antes de ler qualquer cabeçalho.
+- Sem a pasta, a tela de mods retorna antes de criar auxiliar ou tocar saves.
+  Com a pasta, metadados, hashes e registro ficam na auxiliar de boot e a
+  main continua apresentando. Uma medida no qemu não é tempo do Xenon: FATX,
+  fragmentação e armazenamento exigem medição no console.
+- Nesta base a triagem ainda não tinha o rodapé automático de `troca/main`.
+  A integração de `modded-setup` precisa preservar a alteração aprovada em
+  6/11 e o teste do rodapé, além de conferir o novo texto exato.
+- O hash de identidade da entrada do pacote zera a posição antes de calcular
+  SHA256. O hash do índice inteiro ainda protege a posição real. Usar o
+  registro físico inteiro como identidade faria a remoção da primeira entrada
+  avisar de novo sobre todas as seguintes, contrariando o fluxo aprovado.
+  O ensaio remove a primeira entrada e desloca os demais payloads de propósito.
