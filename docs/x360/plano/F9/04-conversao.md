@@ -255,3 +255,27 @@ A 00738 permanece pendente; não apagar seus eventos para fazê-la passar.
 Testes em teste_pose_b14.py; logs e saídas em ~/bt4-etapas34-poses-pc-ppc.log
 e port/build/bt4-etapas34/poses-pc-ppc. Builds/.text e banco completo
 continuam reservados ao fechamento da parte A.
+
+## Sentinelas VIF e caudas das cadeias de boca B14, 08/11/2026
+
+Sete modelos tinham END na segunda ou terceira palavra do mesmo rodapé
+que segue os qwc quadwords do RET. O rebase do MIPS 0x114860..0x114B18
+procura a sentinela por palavra, não por quadword. A receita B14 admite
+esse rodapé com exatamente uma END e zeros nas demais palavras. Mantém
+o qwc e os limites originais do fluxo DMA. Cinco outros modelos têm
+bytes antigos depois do rodapé da boca, fora dos dois percursos; só essa
+cauda fica preservada. A receita USA conserva suas exigências anteriores.
+
+| Prova leve | Resultado e limite |
+|---|---|
+| Recursos inteiros | doze modelos conformes, bytes por largura e bits iguais |
+| Negativos | cinco entradas estragadas, duas recusas USA e 70 provas adulteradas, com restauração |
+| Ferramentas C89 PC/PPC | doze pares exatos, cinco estragos recusados, positivo restaurado |
+| Rastros preservados | doze mapas x86r conformes, sem repetir as cargas |
+| Censo completo | 116.678 entradas e 5.691.449.344 bytes; 178 pendências, saída 1 |
+
+Teste em teste_vif_b14.py. Ferramentas e mapas em
+port/build/bt4-etapas34/vif-pc-ppc; MIPS em falas-investigacao.
+Restam 59 entradas sem receita, 41 modelos, 27 efeitos, 40 cenários,
+dez metadados e uma pose recusados. Sem imagem parcial, sem banco completo
+nem aceite de combate. Builds, objetos e .text finais ficam para o fechamento.

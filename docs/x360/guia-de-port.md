@@ -4166,3 +4166,20 @@ volume fora da seção colidem com as trilhas. Ela continua recusada até
 provar o que o caminho original alcança. Das 250 posições, outras 16
 são ADX ou vazios. O fallback atual do port para a animação zero não é
 prova de equivalência da pose própria carregada pelo MIPS.
+
+### END do rebase VIF B14 é uma palavra, não um quadword (F9, etapa 4)
+
+MdlTex_RebaseChain, SLUS 0x114860..0x114B18 (696 bytes iguais ao BT3),
+avança de quatro em quatro bytes até achar 0x70000000. Sete modelos B14
+contêm essa sentinela na segunda ou terceira palavra do rodapé de 16 bytes,
+com as demais zeradas. Qwc ainda limita exatamente o fluxo DMA do RET;
+não aumentar o pacote até outra sentinela qualquer. A receita B14 aceita
+somente uma END naquele rodapé e zeros nas outras palavras do caso deslocado.
+Converte o rodapé em u32 porque o rebase o lê, mesmo depois do fim da DMA.
+Não tratá-lo como bytes opacos só porque a DMA retorna antes dele.
+
+Cinco modelos têm chaves antigas após o rodapé das cadeias de boca.
+Essa seção não contém outros ponteiros: a DMA termina no RET e o rebase
+na END. Depois de validar ambos os limites, só o complemento fica em bytes.
+A receita USA ainda exige sua END na primeira palavra e sua cauda nula.
+Os doze mapas x86r preservados passaram sem outra execução do jogo.

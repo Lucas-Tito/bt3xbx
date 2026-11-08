@@ -37,9 +37,11 @@ conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, con
 }
 
 /* §4.2.1: pacote DMA/VIF (etiqueta ret, fluxo, etiqueta end de 16 Conv_BytesEntrada): toda palavra u32. Devolve o fim. */
-conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
+static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int bt4) {
     conv_u32 tag = Conv_Ler32(c, ofs), qwc;
     conv_ofs fimpac;
+    conv_u32 i, sentinelas = 0;
+    int deslocado = 0;
     if (c->erro) {
         return ofs;
     }
@@ -49,12 +51,32 @@ conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
         return ofs;
     }
     fimpac = ofs + 16 + (conv_ofs)qwc * 16;
-    if (fimpac + 16 > fim || Conv_Ler32(c, fimpac) != 0x70000000u) {
+    if (bt4 && fimpac <= fim && fim - fimpac >= 16) {
+        deslocado = 1;
+        for (i = 0; i < 4; i++) {
+            conv_u32 v = Conv_Ler32(c, fimpac + i * 4);
+            if (v == 0x70000000u) sentinelas++;
+            else if (v != 0) deslocado = 0;
+        }
+        if (sentinelas != 1) deslocado = 0;
+    }
+    if (fimpac + 16 > fim || (Conv_Ler32(c, fimpac) != 0x70000000u && !deslocado)) {
         Conv_Erro(c, "pacote VIF em 0x%lX: sem a etiqueta end em 0x%lX", (unsigned long)ofs, (unsigned long)fimpac);
         return ofs;
     }
     Conv_U32s(c, ofs, (fimpac + 16 - ofs) / 4);
     return fimpac + 16;
+}
+
+conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
+    return pacote_vif(c, ofs, fim, 0);
+}
+
+/* MdlTex_RebaseChain procura a palavra END, não uma etiqueta alinhada.
+   Sete modelos B14 têm um ou dois zeros antes dela, no mesmo rodapé de 16.
+   O fluxo da DMA continua limitado por qwc, sem aumentar seu tamanho. */
+static conv_ofs pacote_vif_bt4(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
+    return pacote_vif(c, ofs, fim, 1);
 }
 
 /* §4.4: pacote de pixels ou de paleta: cabeçalho de 0x60 e fim de 0x20 em palavras u32 (os valores de 64 bits
@@ -175,7 +197,7 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         }
         if (ligado) {
             Conv_U32s(c, r + 0x40, 8);
-            if (Conv_PacoteVif(c, r + 0x60, b) != r + prox) {
+            if ((bt4 ? pacote_vif_bt4(c, r + 0x60, b) : Conv_PacoteVif(c, r + 0x60, b)) != r + prox) {
                 Conv_Erro(c, "malha em 0x%lX: next 0x%lX não fecha com o pacote", (unsigned long)r, (unsigned long)prox);
             }
         } else if (bt4 && !ultimo) {
@@ -633,6 +655,13 @@ static void malha_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "boca");
 }
 
+/* Uma cadeia de boca tem um único RET. Depois do rodapé END nem a
+   DMA nem MdlTex_RebaseChain alcançam os bytes antigos que o B14 guarda. */
+static void malha_boca_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    pacote_vif_bt4(c, a, b);
+    if (!c->erro) Conv_RestoBytes(c, a, b);
+}
+
 void Conv_BytesEntrada(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Bytes(c, a, b - a);
 }
@@ -723,6 +752,7 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         /* B14 separa rosto, parâmetros, câmeras e lábios nos metadados.
            A seção 26 contém TexFile. A 52 pode conservar TexFile ou texto. */
         f = bt4 && i == 3 ? modelo_bt4 :
+            bt4 && i >= 4 && i <= 11 ? malha_boca_bt4 :
             bt4 && i >= 29 && i <= 36 ? animacao_bt4 :
             bt4 && (i == 26 || (i == 52 && Conv_Ler16(c, base + ent[i]) != 0xFEFF)) ? texturas :
             bt4 && i == 23 ? cadeias_bt4 : formato_f0(i);
