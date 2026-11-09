@@ -1,7 +1,7 @@
 /* O leitor do produto sobre POSIX nas provas sem janela. Sem BT3_ISO,
    as chamadas originais de stdio continuam na libc. O cookie exercita
    fread/fseek/fgets reais, inclusive os metadados abertos pelo perfil.
-   Os bytes são os da imagem: este adaptador não muda a ordem para a x86. */
+   BT3_ISO_REFERENCIA habilita a referência LE preparada no PC só na x86. */
 #define _GNU_SOURCE
 #include <stdarg.h>
 #include <limits.h>
@@ -41,6 +41,8 @@ int Conv_Arquivo(const char *rel, conv_u8 *buf, conv_ofs n, conv_u8 *feito, char
 #include "../conv/iso_sha.c"
 #endif
 
+#include "iso_referencia.h"
+
 static ssize_t iso_cookie_ler(void *ctx, char *buf, size_t n) {
     return (ssize_t)Iso_Ler(buf, 1, n, ctx);
 }
@@ -72,6 +74,7 @@ FILE *__wrap_fopen(const char *caminho, const char *modo) {
     v = Iso_Abrir(caminho + n + 1);
     if (v == (void *)-1) return __real_fopen(caminho, modo);
     if (v == NULL) return NULL;
+    iso_referencia(v, caminho + n + 1);
     memset(&funcoes, 0, sizeof(funcoes));
     funcoes.read = iso_cookie_ler;
     funcoes.seek = iso_cookie_seek;

@@ -885,3 +885,36 @@ Logs locais: ~/bt4-etapas34-leitor-b14-pc-9.log,
 A conferência das builds do commit e os controles do adaptador serão
 registrados no relatório externo. A etapa 4 não está fechada, a etapa 3
 não começou e nenhum ambiente de console recebe o ensaio esparso.
+
+## Imagem de teste inteira e referência x86, 09/11/2026
+
+A integração de `claude-arenas` antecipa o reparo nativo inteiro das arenas
+11 e 46 no PC. A imagem `--teste` tem flags 2, cinco entradas marcadas
+como teste e nenhuma pendência. Release continua recusando os cinco
+recursos, e o leitor exige BT3_IMAGEM_TESTE=1 para a imagem de teste.
+Não foi aplicada guarda no jogo para a lista aliasada ou a câmera 02209.
+
+A rodada do leitor edc11136 foi julgada: C89, builds x86/x86r/PPC,
+objetos antigos iguais salvo o carimbo validado, 32 recusas por arquitetura,
+dois mutantes por leitor e os dezoito mutantes de som aprovados. Duelo,
+opções e treino BT3 aprovaram memória, saves e 9/11/13 imagens, mas sem
+imagem no adaptador. Não são os cinco controles pelo leitor pedidos para
+o fechamento. SHA1 da .text x86 daquela build:
+76ceb4d515479b4b15603189b27c927a5b63908b.
+
+`referencia_imagem_bt4.py` prepara as larguras para a x86 consumir a mesma
+imagem BE pelo leitor real, conservando os reparos e o BPE já preparado.
+O adaptador headless confere os hashes BE/LE de cada entrada e do rodapé;
+só então desfaz a ordem dos números. O console não recebe esse código nem
+o mapa. A preparação conferiu as 116.678 entradas da imagem e gerou
+2.078.674 trechos em 34.278.392 bytes. O ensaio localizado conferiu doze
+recursos reais, perfil, trajes, vozes e metadados sem raiz extraída, e
+recusou doze adulterações com os positivos restaurados.
+
+`ensaio_jogo_imagem_bt4.py` prepara os pilotos de menu, duelo e equipe
+de duas vistas sobre builds limpas e pela imagem, com saves inéditos,
+comparadores existentes de rastro e imagens e teto por arquitetura.
+Esses pilotos ainda precisam ser executados. Não provam memória nem o
+banco completo. Imagem, mapa, logs e resumos ficam em
+port/build/bt4-etapas34/referencia-piloto e ~/bt4-etapas34-referencia-*.
+A etapa 4 continua sem aceite; a etapa 3 não começou.

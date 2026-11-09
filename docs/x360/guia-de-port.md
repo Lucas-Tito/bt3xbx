@@ -4723,3 +4723,18 @@ de trajes em comum3+40 ocupa um u32 convertido, mesmo que os valores
 originais caibam num u16 LE. Na imagem BE ler as duas primeiras posições
 como u16 retorna zero; usar a largura da receita. O teste agora exige a
 contagem do disco original e recebe a tabela convertida só na PPC.
+
+### A referência x86 da imagem B14 precisa conservar os reparos do PC
+
+O cookie de stdio do ensaio esparso entregava comum3 na ordem do host.
+Isso basta para o perfil isolado, mas uma imagem inteira convertida tem
+números BE que a x86 original não consegue usar. Não voltar à pasta de
+originais: ela também perde as poses separadas, a animação recomprimida e
+o reparo de cenários que o PC já gravou na imagem.
+
+`referencia_imagem_bt4.py` confere cada entrada contra a decisão do censo
+e prepara só as larguras. `BT3_ISO_REFERENCIA` habilita a projeção LE no
+adaptador headless, com SHA-256 antes/depois e vínculo ao rodapé. A PPC
+e o console continuam lendo os bytes BE. O mapa não entra no pacote do
+console e não substitui a comparação independente do banco. Formato e
+limites em `formatos/referencia-bt4-headless.md`.
