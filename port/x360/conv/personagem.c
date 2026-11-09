@@ -483,6 +483,11 @@ void Conv_Cortes(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "cortes de câmera");
 }
 
+/* MODO TESTE (so a receita bt4_personagem_efeitos_teste liga): canal de camera cuja contagem declarada de chaves passa
+   do fim do bloco converte apenas as chaves completas que cabem. Sem prova de equivalencia com o leitor do jogo:
+   decisao pendente do Lucas. Fora do modo teste nada muda. */
+static int sTesteCameraBT4 = 0;
+
 /* §5.12, §6.5: animação de câmera (deslocamentos a partir de a) */
 void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 canais, n, pose, i;
@@ -505,6 +510,14 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
         chaves = Conv_U32(c, ch + 4);
         k = Conv_U32(c, ch + 8);
         Conv_U32(c, ch + 12);
+        if (sTesteCameraBT4 && k <= 4096 && a + chaves <= b && a + chaves + k * 0x20 > b) {
+            /* modo teste: so as chaves completas que cabem no bloco; a contagem declarada nao muda */
+            conv_u32 kfis = (conv_u32)((b - (a + chaves)) / 0x20);
+            if (kfis != 0 && Conv_Marca(c, a + chaves) == CONV_LIVRE) {
+                Conv_U32s(c, a + chaves, kfis * 8);
+            }
+            continue;
+        }
         if (k > 4096 || a + chaves + k * 0x20 > b) {
             Conv_Erro(c, "câmera em 0x%lX: canal %lu com %lu chaves", (unsigned long)a, (unsigned long)i, (unsigned long)k);
             break;
@@ -1674,6 +1687,13 @@ static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int 
 
 void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     personagem_efeitos_bt4(c, base, tam, 0);
+}
+
+/* Receita de TESTE (nunca release): liga o modo teste, roda a receita de sempre e desliga, mesmo com erro. */
+void Conv_PersonagemEfeitosTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    sTesteCameraBT4 = 1;
+    personagem_efeitos_bt4(c, base, tam, 0);
+    sTesteCameraBT4 = 0;
 }
 
 /* Contrato adicional: os tipos das técnicas 2..4, nos metadados, só

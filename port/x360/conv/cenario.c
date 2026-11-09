@@ -201,6 +201,30 @@ static void parte(ConvCtx *c, const Ent1 *e, conv_u32 desl) {
     }
 }
 
+/* MODO TESTE (so as receitas *_teste ligam): aceita a lista de partes de uma celula que cai sobre cabecalhos de parte
+   ja convertidos, desde que cada entrada (4 bytes) ja esteja marcada como dois u16 e as duas metades sejam iguais
+   (o valor original e 0x00010001, que troca igual como u32 ou como dois u16). Sem prova de equivalencia com o
+   leitor do jogo: decisao pendente do Lucas. Fora do modo teste nada muda. */
+static int sTesteBT4 = 0;
+
+static int lista_aliasada_teste(ConvCtx *c, conv_ofs l, conv_u32 n) {
+    conv_u32 i;
+    for (i = 0; i < n; i++) {
+        conv_ofs p = l + (conv_ofs)i * 4;
+        if (p + 4 > c->tam) {
+            return 0;
+        }
+        if (Conv_Marca(c, p) != 2 || Conv_Marca(c, p + 1) != CONV_CONT || Conv_Marca(c, p + 2) != 2 ||
+            Conv_Marca(c, p + 3) != CONV_CONT) {
+            return 0;
+        }
+        if (c->buf[p] != c->buf[p + 2] || c->buf[p + 1] != c->buf[p + 3]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* §4.7: célula da árvore de recorte (StgMCell, 0x40), recursiva */
 static void celula(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
     conv_ofs p, l;
@@ -222,7 +246,9 @@ static void celula(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
     partes = Conv_U32(c, p + 0x3C);
     if (POSITIVO(n) && partes != 0) {
         l = em1(c, e, partes, n, 4, "lista de partes da célula");
-        if (!ja(c, l, 4, "lista de partes da célula")) {
+        if (sTesteBT4 && !c->erro && Conv_Marca(c, l) == 2 && lista_aliasada_teste(c, l, n)) {
+            /* modo teste: já convertida como dois u16; não converte de novo nem segue as entradas */
+        } else if (!ja(c, l, 4, "lista de partes da célula")) {
             for (i = 0; i < n && !c->erro; i++) {
                 conv_u32 x = Conv_U32(c, l + i * 4);
                 if (x != 0 && x != 0xFFFFFFFFu) { /* 0 e -1 = nenhuma */
@@ -1264,4 +1290,17 @@ void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     if (!mudancas && !c->erro) Conv_Erro(c, "rebase B14: nenhuma malha autocontida com offsets antigos");
     if (!c->erro) Conv_CenarioBT4(c, base, tam);
+}
+
+/* Receitas de TESTE (nunca release): ligam o modo teste, rodam a receita de sempre e desligam, mesmo com erro. */
+void Conv_CenarioTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    sTesteBT4 = 1;
+    Conv_CenarioBT4(c, base, tam);
+    sTesteBT4 = 0;
+}
+
+void Conv_CenarioRebaseTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    sTesteBT4 = 1;
+    Conv_CenarioRebaseBT4(c, base, tam);
+    sTesteBT4 = 0;
 }

@@ -170,6 +170,9 @@ class Conversor:
         else:
             # As receitas completas de menu preservam os próprios tamanhos.
             tabela = 'menu_bpe' if formato == 'bt4_menu_cartao' else formato
+            # As receitas de teste usam o mesmo tratamento de corpo e cauda da receita base.
+            if tabela.endswith('_teste'):
+                tabela = tabela[:-len('_teste')]
             corpo, cauda = sem_cauda(bruto, tabela)
         buf = ctypes.create_string_buffer(corpo)
         marcas = ctypes.create_string_buffer(len(corpo))
@@ -295,8 +298,27 @@ def fim_dos_modelos(trajes):
     return 2250+2*sum(trajes)
 
 
-def decidir_entrada(ler, volume, indice, fim_modelos, conversor):
+# Receitas de TESTE (nunca release) tentadas, em ordem, quando a base recusa; o estado final é 'teste'.
+RECEITAS_TESTE = {
+    'bt4_cenario': ('bt4_cenario_teste', 'bt4_cenario_rebase_teste'),
+    'bt4_cenario_rebase': ('bt4_cenario_teste', 'bt4_cenario_rebase_teste'),
+    'bt4_personagem_efeitos': ('bt4_personagem_efeitos_teste',),
+}
+
+
+def _tentar_teste(bruto, formato, rel, conversor, original):
+    for nome in RECEITAS_TESTE.get(formato, ()):
+        resultado = _recurso(bruto, nome, rel, conversor)
+        if resultado[1] == 'convertido':
+            return resultado[0], 'teste', '', resultado[3]
+    return original
+
+
+def decidir_entrada(ler, volume, indice, fim_modelos, conversor, teste=False):
     """Decide a entrada: (formato, estado, motivo, bytes convertidos ou None).
+
+    Com teste=True, uma entrada recusada de bt4_cenario, bt4_cenario_rebase ou bt4_personagem_efeitos tenta as
+    receitas _teste e, se converter, volta em estado 'teste' com os bytes. O censo nunca passa teste=True.
 
     `ler(rel)` devolve os bytes originais de qualquer entrada (o contexto dos efeitos lê metadados de
     outra). Em cru e vazio os bytes são os originais; em recusado e sem_receita, None. A ordem das
@@ -306,13 +328,18 @@ def decidir_entrada(ler, volume, indice, fim_modelos, conversor):
     bruto = ler(rel)
     formato = receita(volume, indice, fim_modelos)
     if formato == 'bt4_personagem_efeitos':
-        return _efeitos_contextuais(ler, indice, bruto, rel, conversor)
+        resultado = _efeitos_contextuais(ler, indice, bruto, rel, conversor)
+        if teste and resultado[1] == 'recusado':
+            return _tentar_teste(bruto, formato, rel, conversor, resultado)
+        return resultado
     resultado = _recurso(bruto, formato, rel, conversor)
     if resultado[0] in {'bt4_cenario', 'bt4_pose'} and resultado[1] == 'recusado':
         alternativa = 'bt4_cenario_rebase' if resultado[0] == 'bt4_cenario' else 'bt4_pose_vistas'
         normal = _recurso(bruto, alternativa, rel, conversor)
         if normal[1] == 'convertido':
             return normal
+    if teste and resultado[1] == 'recusado':
+        return _tentar_teste(bruto, formato, rel, conversor, resultado)
     return resultado
 
 

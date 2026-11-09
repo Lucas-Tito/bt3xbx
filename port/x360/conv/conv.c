@@ -191,6 +191,7 @@ void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemEfeitosTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_EfeitosCamera2BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_EfeitosHabilidade2VaziaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -204,6 +205,8 @@ void Conv_Hud(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioRebaseTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PoseVistasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_AnimacoesBancoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -356,6 +359,7 @@ static const Formato sFormatos[] = {
     {"bt4_texto", Conv_TextoBT4},
     {"bt4_personagem", Conv_PersonagemBT4},
     {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},
+    {"bt4_personagem_efeitos_teste", Conv_PersonagemEfeitosTesteBT4}, /* TESTE, nunca release */
     {"bt4_efeitos_camera2", Conv_EfeitosCamera2BT4},
     {"bt4_efeitos_habilidade2_vazia", Conv_EfeitosHabilidade2VaziaBT4},
     {"personagem", Conv_Personagem},           /* file[0] do slot: modelo, texturas, parâmetros, lábio */
@@ -376,6 +380,8 @@ static const Formato sFormatos[] = {
     {"cenario", Conv_Cenario},                 /* cenario.md: pacote de 25 entradas do cenário da luta */
     {"bt4_cenario", Conv_CenarioBT4},
     {"bt4_cenario_rebase", Conv_CenarioRebaseBT4},
+    {"bt4_cenario_teste", Conv_CenarioTesteBT4},               /* TESTE, nunca release */
+    {"bt4_cenario_rebase_teste", Conv_CenarioRebaseTesteBT4},  /* TESTE, nunca release */
     /* historia-luta.md: os arquivos da luta de um episódio da História (F4, etapa 9a) */
     {"roteiro_luta", Conv_RoteiroLuta},        /* 2: o roteiro de evento (GSCF, Gsc_LoadFile) */
     {"bt4_roteiro_luta", Conv_RoteiroLutaBT4}, /* GSCF B14, com pool compartilhado e setores nulos */

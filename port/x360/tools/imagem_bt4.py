@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Constrói a imagem convertida do BT4 B14 Rev2 inglês para o Xbox 360, em partes FATX.
 
-Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico]
+Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste]
 
 Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes pelo mesmo
 caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
@@ -35,6 +35,7 @@ BLOCO = 4*1024*1024
 MAGIA = b'BT4X360-IMAGEM'.ljust(16, b'\0')
 VERSAO = 1
 FLAG_PARCIAL = 1
+FLAG_TESTE = 2  # imagem com conversão de TESTE (nunca release); o leitor do 360 recusa sem BT3_IMAGEM_TESTE=1
 NOMES_CAUDA = ('native-disc.json', 'native-roster.tsv', 'native-tables0.bin', 'native-tables1.bin')
 # Arquivos da ISO que identificam a revisão (mesmos hashes do perfil inglês de extract_bt4.py).
 ARQUIVOS_REVISAO = {'SLUS_219.78': '/SLUS_219.78', 'BIN/DBZ4.BIN': '/BIN/DBZ4.BIN', 'BIN/DBZP.BIN': '/BIN/DBZP.BIN'}
@@ -215,7 +216,7 @@ def identificar_revisao(iso):
     return blobs
 
 
-def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True)):
+def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True), teste=False):
     """Constrói a imagem e as partes. Devolve um dicionário de resumo. ValueError/Pendencias recusam
     sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita)."""
     t0 = time.time()
@@ -238,6 +239,7 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
     contagem = collections.Counter()
     formatos = collections.Counter()
     pendentes = []
+    entradas_teste = []
     try:
         with tempfile.TemporaryDirectory(prefix='.conv-', dir=base.parent) as tmp:
             lib = Path(tmp)/'conv.so'
@@ -257,16 +259,18 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                     for indice in range(n):
                         rel = f'pzs4us{volume}/{indice:05d}.bin'
                         formato, estado, motivo, dados = censo.decidir_entrada(
-                            ler, volume, indice, fim_modelos, conversor)
+                            ler, volume, indice, fim_modelos, conversor, teste=teste)
                         pos, tam = volumes.entrada(rel)
                         if estado in ('recusado', 'sem_receita'):
                             pendentes.append((rel, formato, estado, motivo))
-                        elif estado == 'convertido':
+                        elif estado in ('convertido', 'teste'):
                             if dados is None or len(dados) != tam:
                                 raise ValueError(f'{rel}: a conversão não preservou o tamanho')
                             os.pwrite(fd, dados, pos)
                         elif estado not in ('cru', 'vazio'):
                             raise ValueError(f'{rel}: estado inesperado {estado}')
+                        if estado == 'teste':
+                            entradas_teste.append(rel)
                         contagem[estado] += 1
                         formatos[(formato or '-', estado)] += 1
                         feitos += 1
@@ -274,9 +278,13 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                             log(f'{feitos} entradas ({time.time()-t0:.0f} s)')
                 if pendentes and not diagnostico:
                     raise Pendencias(pendentes)
-                flags = FLAG_PARCIAL if pendentes else 0
-                arquivos = cauda_arquivos(blobs, ler, bool(pendentes), extract_bt4, native_tables, tmp)
-                cauda, total = montar_cauda(origem.tamanho, arquivos, flags, contagem, len(pendentes))
+                flags = (FLAG_PARCIAL if pendentes else 0) | (FLAG_TESTE if teste else 0)
+                arquivos = cauda_arquivos(blobs, ler, bool(pendentes), extract_bt4, native_tables, tmp,
+                                          entradas_teste if teste else None)
+                # No rodapé, as convertidas por teste contam como convertidas.
+                rodape = collections.Counter(contagem)
+                rodape['convertido'] += rodape.pop('teste', 0)
+                cauda, total = montar_cauda(origem.tamanho, arquivos, flags, rodape, len(pendentes))
                 os.pwrite(fd, cauda, origem.tamanho)
                 os.fsync(fd)
             finally:
@@ -300,14 +308,18 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                 formatos=dict(formatos), segundos=time.time()-t0)
 
 
-def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp):
+def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp, entradas_teste=None):
     slus, dbz4, dbzp = blobs['SLUS_219.78'], blobs['BIN/DBZ4.BIN'], blobs['BIN/DBZP.BIN']
+    imagem = dict(version=VERSAO, converted=True, partial=parcial)
+    if entradas_teste is not None:
+        imagem['test'] = True
+        imagem['test_entries'] = list(entradas_teste)
     perfil = json.dumps(dict(
         schema=1, game='bt4', revision='b14-rev2', language='en',
         executable='SLUS_219.78', executable_sha256=hashlib.sha256(slus).hexdigest(),
         menu_sha256=hashlib.sha256(dbzp).hexdigest(), addon_sha256=hashlib.sha256(dbz4).hexdigest(),
         volumes=list(censo.CONTAGENS),
-        image=dict(version=VERSAO, converted=True, partial=parcial)), indent=2)+'\n'
+        image=imagem), indent=2)+'\n'
     # O catálogo sai da entrada 450 ORIGINAL (extract_bt4.write_catalog), antes de qualquer conversão.
     pasta = Path(tmp)/'catalogo'
     (pasta/'pzs4us1').mkdir(parents=True)
@@ -328,13 +340,15 @@ def main():
     p.add_argument('saida', type=Path, help='base dos arquivos: gera BASE.000, BASE.001 e BASE.idx')
     p.add_argument('--diagnostico', action='store_true',
                    help='aceita pendências (entradas cruas, bit parcial): nunca vai para o console')
+    p.add_argument('--teste', action='store_true',
+                   help='liga as receitas de TESTE (bit 1 das flags): nunca é release')
     a = p.parse_args()
     try:
         origem = Origem(a.iso)
     except OSError as e:
         p.exit(1, f'RECUSADO: {e}\n')
     try:
-        r = construir_imagem(origem, a.saida, a.diagnostico)
+        r = construir_imagem(origem, a.saida, a.diagnostico, teste=a.teste)
     except Pendencias as e:
         sys.stderr.write(f'RECUSADO: {e}; use --diagnostico só para inspeção\n')
         for rel, formato, estado, motivo in e.pendentes:
@@ -345,7 +359,8 @@ def main():
         return 1
     finally:
         origem.fechar()
-    print(f"imagem lógica: {r['total']} bytes{' (PARCIAL, diagnóstico)' if r['flags'] & FLAG_PARCIAL else ''}")
+    print(f"imagem lógica: {r['total']} bytes{' (PARCIAL, diagnóstico)' if r['flags'] & FLAG_PARCIAL else ''}"
+          f"{' (TESTE, nunca release)' if r['flags'] & FLAG_TESTE else ''}")
     print(f"partes: {len(r['partes'])-1}")
     for nome, tam in r['partes']:
         print(f'  {nome}: {tam} bytes')
