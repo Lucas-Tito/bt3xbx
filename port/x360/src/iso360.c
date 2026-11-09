@@ -629,7 +629,37 @@ int Iso_FilmeEspera(double *ms, unsigned *esperas) {
 
 /* rel: o caminho sob a raiz de dados, com '/' ("pzs3us1/00042.bin", "disc/SLUS_216.78"). NULL se não há, e
    ISO_SEM se não há ISO (aí o chamador abre o arquivo de verdade). */
+/* BT4: toda abertura recusada vai ao diário (a carga que fica esperando um arquivo não existente mostrava só tela
+   preta); com BT3_LOG_ABRIR=1, também cada abertura aceita, com o tamanho. Só log, nenhuma mudança de comportamento. */
+static int log_abrir(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("BT3_LOG_ABRIR");
+        v = e != NULL && e[0] == '1';
+    }
+    return v;
+}
+
+static void *abrir_bt4_log(const char *rel, void *r, long tam) {
+    if (r == NULL) {
+        Diario_Escrever("iso: BT4 recusou abrir %s", rel);
+    } else if (log_abrir() && r != (void *)-1) {
+        Diario_Escrever("iso: BT4 abriu %s (%ld bytes)", rel, tam);
+    } else if (log_abrir()) {
+        Diario_Escrever("iso: BT4 %s fora da imagem (arquivo de verdade)", rel);
+    }
+    return r;
+}
+
+static void *abrir_interno(const char *rel, long *ptam);
+
 void *Iso_Abrir(const char *rel) {
+    long tam = -1;
+    void *r = abrir_interno(rel, &tam);
+    return sBT4 ? abrir_bt4_log(rel, r, tam) : r;
+}
+
+static void *abrir_interno(const char *rel, long *ptam) {
     __int64 ini;
     long tam;
     int part, ent;
@@ -672,6 +702,7 @@ void *Iso_Abrir(const char *rel) {
     } else {
         return (void *)-1; /* sob a raiz mas não do disco (fases, músicas de fora): o arquivo de verdade */
     }
+    *ptam = tam;
     r = novo(ini, tam);
     if (r == NULL) {
         return NULL;
