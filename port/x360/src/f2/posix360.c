@@ -268,6 +268,14 @@ long Port_X360Ftell(FILE *f) {
     return Iso_Eh(f) ? Iso_Posicao(f) : ftell(f);
 }
 
+void Port_X360Rewind(FILE *f) {
+    if (Iso_Eh(f)) {
+        Iso_Posicionar(f, 0, SEEK_SET);
+    } else {
+        rewind(f);
+    }
+}
+
 int Port_X360Fclose(FILE *f) {
     return Iso_Eh(f) ? Iso_Fechar(f) : fclose(f);
 }

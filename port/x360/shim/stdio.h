@@ -35,6 +35,9 @@ char *Port_X360Fgets(char *, int, FILE *);
 #define fclose Port_X360Fclose
 #define fgetc Port_X360Fgetc
 #define fgets Port_X360Fgets
+/* rewind também: sem ele, a chamada ligava no rewind da CRT com o arquivo da ISO (o banco de voz do BT4 caía) */
+void Port_X360Rewind(FILE *);
+#define rewind Port_X360Rewind
 /* apagar e trocar o nome com a tradução de caminho (a gravação atômica do cartão, port/src/plat_mc.c) */
 int Port_X360Remove(const char *);
 int Port_X360Rename(const char *, const char *);
@@ -49,6 +52,7 @@ long ftell(FILE *);
 int fflush(FILE *);
 int fgetc(FILE *);
 char *fgets(char *, int, FILE *);
+void rewind(FILE *);
 int fputc(int, FILE *);
 int fputs(const char *, FILE *);
 int printf(const char *, ...);
