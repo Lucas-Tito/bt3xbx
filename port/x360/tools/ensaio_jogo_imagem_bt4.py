@@ -62,7 +62,7 @@ fim
         lista = 'equipe 16 marca bt4_equipe\ntroca 16 marca bt4_troca\n'
     r = (a.saida/'roteiro.txt').resolve()
     r.write_text(roteiro)
-    (a.saida/'imagens.txt').write_text(lista)
+    (a.saida/'lista-imagens.txt').write_text(lista)
     resultados = {}
     for alvo in ('x86','ppc'):
         p = a.saida/alvo
@@ -101,7 +101,7 @@ fim
     if not any(resultados.values()):
         comandos = [
             ['compara',str(a.saida/'x86/telas.txt'),str(a.saida/'ppc/telas.txt')],
-            ['compara_imagens',str(a.saida/'imagens.txt'),str(a.saida/'x86'),str(a.saida/'ppc'),
+            ['compara_imagens',str(a.saida/'lista-imagens.txt'),str(a.saida/'x86'),str(a.saida/'ppc'),
              '--saidas',str(a.saida/'x86/output.txt'),str(a.saida/'ppc/output.txt'),
              '--telas',str(a.saida/'x86/telas.txt')],
         ]
