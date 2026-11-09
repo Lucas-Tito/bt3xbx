@@ -40,7 +40,10 @@ def identificar(dados):
         nomes = {p.name for p in pasta.iterdir()}
         if nomes != {f'{i:05d}.bin' for i in range(n)}:
             raise ValueError('volume incompleto ou com entradas extras: '+pasta.name)
-    tabela = (dados/'pzs4us1/00003.bin').read_bytes()
+    return trajes_da_tabela((dados/'pzs4us1/00003.bin').read_bytes())
+
+
+def trajes_da_tabela(tabela):
     ofs, = struct.unpack_from('<I', tabela, 4)
     if ofs % 4 or ofs < 8 or ofs+250*60 > len(tabela):
         raise ValueError('tabela de trajes fora do arquivo')
@@ -198,28 +201,41 @@ SEM_LEITOR_SHA256 = {
 }
 
 
-def conferir_recurso(bruto, formato, rel, conversor):
+def _recurso(bruto, formato, rel, conversor):
+    """Devolve (formato, estado, motivo, bytes): os bytes convertidos só existem em 'convertido'."""
     if not bruto:
-        return 'vazio', 'vazio', ''
+        return 'vazio', 'vazio', '', bruto
     if rel in SEM_LEITOR:
         esperado = SEM_LEITOR_SHA256.get(rel)
         if hashlib.sha256(bruto).hexdigest() != esperado:
-            return '-', 'sem_receita', 'conteúdo diferente do copiado cru sem leitor'
-        return 'bt4_cru', 'cru', SEM_LEITOR[rel]
+            return '-', 'sem_receita', 'conteúdo diferente do copiado cru sem leitor', None
+        return 'bt4_cru', 'cru', SEM_LEITOR[rel], bruto
     if not any(bruto):
         formato = 'bt4_vazio'
     elif bruto[:2] == b'\x80\x00':
         formato = 'bt4_adx'
     if formato is None:
-        return '-', 'sem_receita', 'sem receita provada'
+        return '-', 'sem_receita', 'sem receita provada', None
     try:
-        conversor.converter(bruto, formato, rel)
+        convertido, _ = conversor.converter(bruto, formato, rel)
     except ValueError as erro:
-        return formato, 'recusado', str(erro).replace(chr(9), ' ')
-    return formato, 'convertido', ''
+        return formato, 'recusado', str(erro).replace(chr(9), ' '), None
+    return formato, 'convertido', '', convertido
+
+
+def conferir_recurso(bruto, formato, rel, conversor):
+    return _recurso(bruto, formato, rel, conversor)[:3]
+
+
+def _lerdir(dados):
+    return lambda rel: (dados/rel).read_bytes()
 
 
 def parametros_contexto_efeitos(dados, indice):
+    return _parametros_efeitos(_lerdir(dados), indice)
+
+
+def _parametros_efeitos(ler, indice):
     """Parâmetros que EftShot_BuildParam usa para escolher as classes de efeitos.
 
     O índice é o do arquivo de efeitos (2000 + personagem). A tabela de
@@ -227,7 +243,7 @@ def parametros_contexto_efeitos(dados, indice):
     """
     if not 2000 <= indice < 2250:
         raise ValueError('efeitos fora do catálogo de personagens')
-    meta = (dados/f'pzs4us2/{750 + indice - 2000:05}.bin').read_bytes()
+    meta = ler(f'pzs4us2/{750 + indice - 2000:05}.bin')
     if len(meta) < 20 or struct.unpack_from('<I', meta)[0] != 3:
         raise ValueError('metadados de contexto sem três seções')
     ini, fim = struct.unpack_from('<II', meta, 8)
@@ -241,29 +257,62 @@ def parametros_contexto_efeitos(dados, indice):
 
 
 def mascara_cameras(dados, indice):
-    p = parametros_contexto_efeitos(dados, indice)
+    return _mascara_cameras(_lerdir(dados), indice)
+
+
+def _mascara_cameras(ler, indice):
+    p = _parametros_efeitos(ler, indice)
     tipos = p[0x29d0+0x138:0x29d0+0x13b]
     return sum(1 << i for i, tipo in enumerate(tipos) if tipo in (2, 9))
 
 
 def conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor):
-    resultado = conferir_recurso(bruto, 'bt4_personagem_efeitos', rel, conversor)
+    return _efeitos_contextuais(_lerdir(dados), indice, bruto, rel, conversor)[:3]
+
+
+def _efeitos_contextuais(ler, indice, bruto, rel, conversor):
+    resultado = _recurso(bruto, 'bt4_personagem_efeitos', rel, conversor)
     if resultado[1] != 'recusado':
         return resultado
     try:
-        if mascara_cameras(dados, indice) == 2:
+        if _mascara_cameras(ler, indice) == 2:
             meta_rel = f'pzs4us2/{750 + indice - 2000:05}.bin'
-            conversor.converter((dados/meta_rel).read_bytes(), 'bt4_metadados', meta_rel)
-            contextual = conferir_recurso(bruto, 'bt4_efeitos_camera2', rel, conversor)
+            conversor.converter(ler(meta_rel), 'bt4_metadados', meta_rel)
+            contextual = _recurso(bruto, 'bt4_efeitos_camera2', rel, conversor)
             if contextual[1] == 'convertido':
                 return contextual
-        parametros = parametros_contexto_efeitos(dados, indice)
+        parametros = _parametros_efeitos(ler, indice)
         if parametros[0x2c50+0x61] == 255:
             meta_rel = f'pzs4us2/{750 + indice - 2000:05}.bin'
-            conversor.converter((dados/meta_rel).read_bytes(), 'bt4_metadados', meta_rel)
-            return conferir_recurso(bruto, 'bt4_efeitos_habilidade2_vazia', rel, conversor)
+            conversor.converter(ler(meta_rel), 'bt4_metadados', meta_rel)
+            return _recurso(bruto, 'bt4_efeitos_habilidade2_vazia', rel, conversor)
     except (OSError, ValueError) as erro:
-        return resultado[0], 'recusado', 'metadados de contexto: '+str(erro)
+        return resultado[0], 'recusado', 'metadados de contexto: '+str(erro), None
+    return resultado
+
+
+def fim_dos_modelos(trajes):
+    return 2250+2*sum(trajes)
+
+
+def decidir_entrada(ler, volume, indice, fim_modelos, conversor):
+    """Decide a entrada: (formato, estado, motivo, bytes convertidos ou None).
+
+    `ler(rel)` devolve os bytes originais de qualquer entrada (o contexto dos efeitos lê metadados de
+    outra). Em cru e vazio os bytes são os originais; em recusado e sem_receita, None. A ordem das
+    chamadas ao conversor é a do censo, pois a biblioteca C pode guardar estado global.
+    """
+    rel = f'pzs4us{volume}/{indice:05d}.bin'
+    bruto = ler(rel)
+    formato = receita(volume, indice, fim_modelos)
+    if formato == 'bt4_personagem_efeitos':
+        return _efeitos_contextuais(ler, indice, bruto, rel, conversor)
+    resultado = _recurso(bruto, formato, rel, conversor)
+    if resultado[0] in {'bt4_cenario', 'bt4_pose'} and resultado[1] == 'recusado':
+        alternativa = 'bt4_cenario_rebase' if resultado[0] == 'bt4_cenario' else 'bt4_pose_vistas'
+        normal = _recurso(bruto, alternativa, rel, conversor)
+        if normal[1] == 'convertido':
+            return normal
     return resultado
 
 
@@ -276,7 +325,8 @@ def construir(biblioteca):
 
 def executar(dados, saida, conversor):
     trajes = identificar(dados)
-    fim_modelos = 2250+2*sum(trajes)
+    fim_modelos = fim_dos_modelos(trajes)
+    ler = _lerdir(dados)
     contagem = collections.Counter()
     total = 0
     saida.mkdir(parents=True, exist_ok=True)
@@ -288,21 +338,12 @@ def executar(dados, saida, conversor):
         for volume, n in enumerate(CONTAGENS):
             for indice in range(n):
                 rel = f'pzs4us{volume}/{indice:05d}.bin'
-                bruto = (dados/rel).read_bytes()
-                total += len(bruto)
-                formato = receita(volume, indice, fim_modelos)
-                if formato == 'bt4_personagem_efeitos':
-                    formato, estado, motivo = conferir_efeitos_contextuais(dados, indice, bruto, rel, conversor)
-                else:
-                    formato, estado, motivo = conferir_recurso(bruto, formato, rel, conversor)
-                    if formato in {'bt4_cenario', 'bt4_pose'} and estado == 'recusado':
-                        alternativa = 'bt4_cenario_rebase' if formato == 'bt4_cenario' else 'bt4_pose_vistas'
-                        normal = conferir_recurso(bruto, alternativa, rel, conversor)
-                        if normal[1] == 'convertido':
-                            formato, estado, motivo = normal
+                formato, estado, motivo, _ = decidir_entrada(ler, volume, indice, fim_modelos, conversor)
+                tamanho = (dados/rel).stat().st_size
+                total += tamanho
                 if motivo:
                     recusados.write(f'{rel}\t{formato}\t{motivo}\n')
-                tabela.write(f'{rel}\t{formato or "-"}\t{len(bruto)}\t{estado}\n')
+                tabela.write(f'{rel}\t{formato or "-"}\t{tamanho}\t{estado}\n')
                 contagem[(formato or '-', estado)] += 1
             print(f'volume {volume}: {n} entradas examinadas', flush=True)
     resumo = dict(entradas=sum(CONTAGENS), bytes=total, trajes=sum(trajes),
