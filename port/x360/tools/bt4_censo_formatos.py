@@ -173,6 +173,8 @@ class Conversor:
             # As receitas de teste usam o mesmo tratamento de corpo e cauda da receita base.
             if tabela.endswith('_teste'):
                 tabela = tabela[:-len('_teste')]
+            if tabela == 'bt4_cenario_reparo_diag':
+                tabela = 'bt4_cenario'
             corpo, cauda = sem_cauda(bruto, tabela)
         buf = ctypes.create_string_buffer(corpo)
         marcas = ctypes.create_string_buffer(len(corpo))

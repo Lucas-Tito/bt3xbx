@@ -4572,6 +4572,21 @@ a USA continuam com bytes/marcas iguais. Conferir limites antes de
 multiplicar offsets por quatro, especialmente no conv_ofs de 32 bits
 na PPC. Isso ainda não resolve a lista da célula dos cenários 11/46.
 
+### O reparo nativo de cenário inteiro, e a malha "já convertida" por acaso (F9, 09/11/2026)
+
+O Port_TagStageRepair (port/src/gs/stage_scale.cpp, Tag Team, AGPL-3.0) é tudo ou nada e tem três casos: objeto
+removido pelo exportador do B14 (marcador 0xFFFF4785/86/87 em todo triângulo, malha logo após o cabeçalho: zera a
+contagem de nós), offsets antigos (o rebase de 23/58) e zona estática inteira fora do cilindro jogável com malha
+inválida (aponta a zona para a primeira malha vazia). A receita bt4_cenario_rebase antecipa os três com as regras
+do colisor nativo (bt4_cenario_reparo_diag devolve só o reparo); teste_reparo_nativo_b14.py prova bytes iguais à
+ferramenta nativa nos 198 cenários (8 reparados: arenas 11, 23, 46 e 58, normal e dividida). A cauda de uma malha
+esvaziada (vértices, polígonos e nós) fica como bytes, como nas órfãs.
+
+Armadilha que só apareceu comparando com o nativo: na arena 11, quatro zonas apontam a malha para lixo que já tinha
+sido convertido como u32 por outro caminho, e o `ja()` da colisão aceitou como "malha já convertida" sem erro. A
+conversão passava, mas no console a zona leria lixo. Conversão que passa não prova que cada ponteiro caiu numa
+estrutura do tipo certo: compare com o reparo ou leitor nativo quando houver um.
+
 ### Habilidade sem efeito pode emprestar a palavra zero ao parâmetro anterior
 
 02157 acaba o último parâmetro da habilidade 1 com 0x80 bytes. O leitor
