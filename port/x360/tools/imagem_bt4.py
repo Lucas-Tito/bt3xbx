@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Constrói a imagem convertida do BT4 B14 Rev2 inglês para o Xbox 360, em partes FATX.
+
+Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico]
+
+Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes pelo mesmo
+caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
+resultado em `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx`. Sem `--diagnostico`, qualquer
+entrada recusada ou sem receita impede a imagem. Contrato: docs/x360/formatos/imagem-bt4.md.
+Nenhum byte do jogo vai para o repositório: a saída fica fora do git.
+"""
+import argparse
+import collections
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import time
+import types
+import zlib
+
+AQUI = Path(__file__).resolve().parent
+RAIZ = AQUI.parents[2]
+sys.path.insert(0, str(AQUI))
+sys.path.insert(0, str(RAIZ/'port/tools'))
+
+import bt4_censo_formatos as censo  # noqa: E402
+import dividir_imagem  # noqa: E402
+
+SETOR = 2048
+BLOCO = 4*1024*1024
+MAGIA = b'BT4X360-IMAGEM'.ljust(16, b'\0')
+VERSAO = 1
+FLAG_PARCIAL = 1
+NOMES_CAUDA = ('native-disc.json', 'native-roster.tsv', 'native-tables0.bin', 'native-tables1.bin')
+# Arquivos da ISO que identificam a revisão (mesmos hashes do perfil inglês de extract_bt4.py).
+ARQUIVOS_REVISAO = {'SLUS_219.78': '/SLUS_219.78', 'BIN/DBZ4.BIN': '/BIN/DBZ4.BIN', 'BIN/DBZP.BIN': '/BIN/DBZP.BIN'}
+
+
+class Pendencias(ValueError):
+    def __init__(self, pendentes):
+        self.pendentes = pendentes
+        super().__init__(f'{len(pendentes)} entradas sem conversão provada')
+
+
+class Origem:
+    """Leitura posicional da ISO, só para leitura. Os testes trocam esta classe por uma que estraga bytes."""
+
+    def __init__(self, caminho):
+        self.caminho = Path(caminho)
+        self.f = open(self.caminho, 'rb')
+        self.tamanho = os.fstat(self.f.fileno()).st_size
+
+    def ler(self, pos, n):
+        partes = []
+        falta = n
+        while falta:
+            b = os.pread(self.f.fileno(), falta, pos + n - falta)
+            if not b:
+                raise ValueError(f'leitura além do fim da ISO em 0x{pos:X}')
+            partes.append(b)
+            falta -= len(b)
+        return b''.join(partes)
+
+    def fechar(self):
+        self.f.close()
+
+
+def duplo(b, pos, n):
+    le = int.from_bytes(b[pos:pos+n], 'little')
+    if le != int.from_bytes(b[pos+n:pos+2*n], 'big'):
+        raise ValueError('ISO 9660 com campo duplo inconsistente')
+    return le
+
+
+class Iso9660:
+    """Leitor mínimo do ISO 9660 (descritor primário no setor 16; registros não cruzam setor)."""
+
+    def __init__(self, origem):
+        self.o = origem
+        if origem.tamanho % SETOR or origem.tamanho < 18*SETOR:
+            raise ValueError('a ISO tem tamanho que não é de setores inteiros ou é pequena demais')
+        pvd = origem.ler(16*SETOR, SETOR)
+        if pvd[0] != 1 or pvd[1:6] != b'CD001':
+            raise ValueError('descritor primário do ISO 9660 ausente')
+        self.raiz = self._registro(pvd[156:190])
+
+    def _registro(self, r):
+        lba, tam = duplo(r, 2, 4), duplo(r, 10, 4)
+        if lba*SETOR+tam > self.o.tamanho:
+            raise ValueError('ISO truncada: extensão além do fim da imagem')
+        return lba, tam, bool(r[25] & 2)
+
+    def listar(self, lba, tam):
+        dados = self.o.ler(lba*SETOR, (tam+SETOR-1)//SETOR*SETOR)
+        achados = {}
+        pos = 0
+        while pos < tam:
+            n = dados[pos]
+            if n == 0:
+                pos = (pos//SETOR+1)*SETOR
+                continue
+            if pos % SETOR + n > SETOR or n < 34:
+                raise ValueError('registro de diretório inválido')
+            r = dados[pos:pos+n]
+            nome = r[33:33+r[32]]
+            if nome not in (b'\0', b'\1'):
+                achados[nome.decode('latin-1').split(';')[0].upper()] = self._registro(r)
+            pos += n
+        return achados
+
+    def achar(self, caminho):
+        atual = self.raiz
+        for parte in caminho.strip('/').split('/'):
+            if not atual[2]:
+                raise ValueError(f'{caminho}: não é pasta no caminho')
+            atual = self.listar(atual[0], atual[1]).get(parte.upper())
+            if atual is None:
+                raise ValueError(f'{caminho}: ausente da ISO')
+        if atual[2]:
+            raise ValueError(f'{caminho}: é uma pasta')
+        return atual
+
+    def ler_arquivo(self, caminho):
+        lba, tam, _ = self.achar(caminho)
+        return self.o.ler(lba*SETOR, tam)
+
+
+def importar_upstream():
+    """extract_bt4 e native_tables importam pycdlib (via native_disc) só para abrir a ISO, que aqui não usamos."""
+    try:
+        import native_disc  # noqa: F401
+    except ImportError:
+        stub = types.ModuleType('native_disc')
+        stub.GameDisc = object
+        sys.modules['native_disc'] = stub
+    import extract_bt4
+    import native_tables
+    return extract_bt4, native_tables
+
+
+class Volumes:
+    def __init__(self, iso, dbz4):
+        self.inicio, self.desloc = [], []
+        for v, esperado in enumerate(censo.CONTAGENS):
+            achados = [i for i in range(len(dbz4)) if dbz4.startswith(f'pzs4us{v}.afs'.encode(), i)]
+            if len(achados) != 1:
+                raise ValueError('índice dos volumes do BT4 não reconhecido')
+            base = achados[0]-16
+            _, tam, n, dup = struct.unpack_from('<4I', dbz4, base)
+            if n != esperado or n != dup or tam != 282+2*n:
+                raise ValueError('índice de volume do BT4 inválido')
+            lengths = struct.unpack_from(f'<{n}H', dbz4, base+282)
+            lba, ext, _ = iso.achar(f'/DATA/PZS4US{v}.AFS')
+            if sum(lengths)*SETOR > ext:
+                raise ValueError(f'volume {v} truncado: a tabela do DBZ4 pede mais do que o arquivo tem')
+            acumulado, desloc = 0, []
+            for s in lengths:
+                desloc.append((lba*SETOR+acumulado*SETOR, s*SETOR))
+                acumulado += s
+            self.inicio.append(lba*SETOR)
+            self.desloc.append(desloc)
+
+    def entrada(self, rel):
+        v, i = int(rel[6]), int(rel[8:13])
+        return self.desloc[v][i]
+
+
+def montar_cauda(iso_tamanho, arquivos, flags, contagem, pendentes):
+    """Devolve (bytes da cauda, tamanho lógico total). `arquivos` é a lista (nome, conteúdo)."""
+    corpo, registros, pos = b'', [], iso_tamanho
+    for nome, dados in arquivos:
+        registros.append(struct.pack('<32sQII32s', nome.encode('ascii'), pos, len(dados), 0,
+                                     hashlib.sha256(dados).digest()))
+        pad = (-len(dados)) % SETOR
+        corpo += dados+b'\0'*pad
+        pos += len(dados)+pad
+    total = pos+SETOR
+    r = bytearray(SETOR)
+    struct.pack_into('<16sIIQQIIIII', r, 0, MAGIA, VERSAO, flags, iso_tamanho, total, len(arquivos),
+                     contagem['convertido'], contagem['cru'], contagem['vazio'], pendentes)
+    for i, reg in enumerate(registros):
+        r[64+80*i:64+80*(i+1)] = reg
+    struct.pack_into('<I', r, 60, zlib.crc32(bytes(r)))
+    return corpo+bytes(r), total
+
+
+def destinos_de(base):
+    return [Path(str(base)+f'.{i:03}') for i in range(dividir_imagem.MAX_PARTES)] + [Path(str(base)+'.idx')]
+
+
+def temporario_de(base):
+    return Path(str(base)+'.imagem.tmp')
+
+
+def conferir_saida(base):
+    for p in destinos_de(base)+[temporario_de(base)]:
+        if p.exists() or p.is_symlink():
+            raise ValueError(f'a saída já existe: {p.name}; escolha outra base')
+    if len(base.name)+4 > 42:
+        raise ValueError('nome da saída excede os 42 caracteres do FATX')
+
+
+def identificar_revisao(iso):
+    conhecidos = censo.IDENTIDADE
+    blobs = {}
+    for chave, caminho in ARQUIVOS_REVISAO.items():
+        blobs[chave] = iso.ler_arquivo(caminho)
+        if hashlib.sha256(blobs[chave]).hexdigest() != conhecidos['disc/'+chave]:
+            raise ValueError(f'revisão não suportada: {caminho} difere da B14 Rev2 inglesa '
+                             '(a espanhola e as demais ainda não têm conversão)')
+    return blobs
+
+
+def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True)):
+    """Constrói a imagem e as partes. Devolve um dicionário de resumo. ValueError/Pendencias recusam
+    sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita)."""
+    t0 = time.time()
+    base = Path(base)
+    conferir_saida(base)
+    iso = Iso9660(origem)
+    blobs = identificar_revisao(iso)
+    volumes = Volumes(iso, blobs['BIN/DBZ4.BIN'])
+    extract_bt4, native_tables = importar_upstream()
+
+    def ler(rel):
+        pos, n = volumes.entrada(rel)
+        return origem.ler(pos, n)
+
+    trajes = censo.trajes_da_tabela(ler('pzs4us1/00003.bin'))
+    fim_modelos = censo.fim_dos_modelos(trajes)
+    cria_pasta = not base.parent.exists()
+    base.parent.mkdir(parents=True, exist_ok=True)
+    temp = temporario_de(base)
+    contagem = collections.Counter()
+    formatos = collections.Counter()
+    pendentes = []
+    try:
+        with tempfile.TemporaryDirectory(prefix='.conv-', dir=base.parent) as tmp:
+            lib = Path(tmp)/'conv.so'
+            censo.construir(lib)
+            conversor = censo.Conversor(lib)
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            try:
+                # Cópia byte a byte da ISO; depois cada entrada convertida é gravada por cima.
+                pos = 0
+                while pos < origem.tamanho:
+                    b = origem.ler(pos, min(BLOCO, origem.tamanho-pos))
+                    os.pwrite(fd, b, pos)
+                    pos += len(b)
+                log(f'ISO copiada ({origem.tamanho} bytes); convertendo {sum(censo.CONTAGENS)} entradas')
+                feitos = 0
+                for volume, n in enumerate(censo.CONTAGENS):
+                    for indice in range(n):
+                        rel = f'pzs4us{volume}/{indice:05d}.bin'
+                        formato, estado, motivo, dados = censo.decidir_entrada(
+                            ler, volume, indice, fim_modelos, conversor)
+                        pos, tam = volumes.entrada(rel)
+                        if estado in ('recusado', 'sem_receita'):
+                            pendentes.append((rel, formato, estado, motivo))
+                        elif estado == 'convertido':
+                            if dados is None or len(dados) != tam:
+                                raise ValueError(f'{rel}: a conversão não preservou o tamanho')
+                            os.pwrite(fd, dados, pos)
+                        elif estado not in ('cru', 'vazio'):
+                            raise ValueError(f'{rel}: estado inesperado {estado}')
+                        contagem[estado] += 1
+                        formatos[(formato or '-', estado)] += 1
+                        feitos += 1
+                        if feitos % 10000 == 0:
+                            log(f'{feitos} entradas ({time.time()-t0:.0f} s)')
+                if pendentes and not diagnostico:
+                    raise Pendencias(pendentes)
+                flags = FLAG_PARCIAL if pendentes else 0
+                arquivos = cauda_arquivos(blobs, ler, bool(pendentes), extract_bt4, native_tables, tmp)
+                cauda, total = montar_cauda(origem.tamanho, arquivos, flags, contagem, len(pendentes))
+                os.pwrite(fd, cauda, origem.tamanho)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            if os.stat(temp).st_size != total:
+                raise ValueError('tamanho da imagem lógica diferente do esperado')
+            dividir_imagem.dividir(temp, base)
+    except BaseException:
+        if temp.exists():
+            temp.unlink()
+        if cria_pasta:
+            try:
+                base.parent.rmdir()
+            except OSError:
+                pass
+        raise
+    temp.unlink()
+    partes = [p for p in destinos_de(base) if p.exists()]
+    return dict(total=total, partes=[(p.name, p.stat().st_size) for p in partes],
+                arquivos=len(partes), contagem=dict(contagem), pendentes=pendentes, flags=flags,
+                formatos=dict(formatos), segundos=time.time()-t0)
+
+
+def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp):
+    slus, dbz4, dbzp = blobs['SLUS_219.78'], blobs['BIN/DBZ4.BIN'], blobs['BIN/DBZP.BIN']
+    perfil = json.dumps(dict(
+        schema=1, game='bt4', revision='b14-rev2', language='en',
+        executable='SLUS_219.78', executable_sha256=hashlib.sha256(slus).hexdigest(),
+        menu_sha256=hashlib.sha256(dbzp).hexdigest(), addon_sha256=hashlib.sha256(dbz4).hexdigest(),
+        volumes=list(censo.CONTAGENS),
+        image=dict(version=VERSAO, converted=True, partial=parcial)), indent=2)+'\n'
+    # O catálogo sai da entrada 450 ORIGINAL (extract_bt4.write_catalog), antes de qualquer conversão.
+    pasta = Path(tmp)/'catalogo'
+    (pasta/'pzs4us1').mkdir(parents=True)
+    (pasta/'pzs4us1/00450.bin').write_bytes(ler('pzs4us1/00450.bin'))
+    extract_bt4.write_catalog(pasta)
+    roster = (pasta/'native-roster.tsv').read_bytes()
+    receitas = json.loads(native_tables.RECIPES.read_text(encoding='utf-8'))
+    perfil_t = [p for p in receitas['profiles'] if p['id'] == 'bt4-en'][0]
+    por_nome = {'/SLUS_219.78;1': slus, '/BIN/DBZP.BIN;1': dbzp, '/BIN/DBZ4.BIN;1': dbz4}
+    tabelas = native_tables.reconstruct(perfil_t, [por_nome[n] for n in perfil_t['files']], receitas['sizes'])
+    return [(NOMES_CAUDA[0], perfil.encode('utf-8')), (NOMES_CAUDA[1], roster),
+            (NOMES_CAUDA[2], bytes(tabelas[0])), (NOMES_CAUDA[3], bytes(tabelas[1]))]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('iso', type=Path)
+    p.add_argument('saida', type=Path, help='base dos arquivos: gera BASE.000, BASE.001 e BASE.idx')
+    p.add_argument('--diagnostico', action='store_true',
+                   help='aceita pendências (entradas cruas, bit parcial): nunca vai para o console')
+    a = p.parse_args()
+    try:
+        origem = Origem(a.iso)
+    except OSError as e:
+        p.exit(1, f'RECUSADO: {e}\n')
+    try:
+        r = construir_imagem(origem, a.saida, a.diagnostico)
+    except Pendencias as e:
+        sys.stderr.write(f'RECUSADO: {e}; use --diagnostico só para inspeção\n')
+        for rel, formato, estado, motivo in e.pendentes:
+            sys.stderr.write(f'  {rel}\t{formato}\t{estado}\t{motivo}\n')
+        return 1
+    except (OSError, ValueError) as e:
+        sys.stderr.write(f'RECUSADO: {e}\n')
+        return 1
+    finally:
+        origem.fechar()
+    print(f"imagem lógica: {r['total']} bytes{' (PARCIAL, diagnóstico)' if r['flags'] & FLAG_PARCIAL else ''}")
+    print(f"partes: {len(r['partes'])-1}")
+    for nome, tam in r['partes']:
+        print(f'  {nome}: {tam} bytes')
+    print(f"arquivos na pasta de destino: {r['arquivos']} (FATX: nome até 42 caracteres, poucas centenas por pasta)")
+    print('entradas: ' + ', '.join(f'{k}={v}' for k, v in sorted(r['contagem'].items())))
+    print(f"tempo: {r['segundos']:.0f} s")
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
