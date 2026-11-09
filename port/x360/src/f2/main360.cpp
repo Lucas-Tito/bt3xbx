@@ -28,6 +28,7 @@
 #include "iso_avisos.h"
 #include "iso_tela.h"
 #include "mods_tela.h"
+#include "caixa_sistema.h"
 #include "importa_tela.h"
 #include "som/som360.h"
 #include "queda360.h"
@@ -300,33 +301,9 @@ static DWORD WINAPI Preparar(LPVOID arg) {
    ao dashboard. */
 static bool MostrarRecusa(D3DDevice *dev, int motivo) {
     const wchar_t *kTitulo, *kTexto;
-    static LPCWSTR kBotoes[1] = {L"OK"};
-    static MESSAGEBOX_RESULT sResultado;
-    static XOVERLAPPED sOv;
-    DWORD r, inicio = GetTickCount(), fim = 0;
     Iso_Aviso(motivo, &kTitulo, &kTexto);
-    for (;;) {
-        dev->Clear(0, NULL, D3DCLEAR_TARGET, gX360Log ? gCor : 0xFF010101, 1.0f, 0);
-        dev->Present(NULL, NULL, NULL, NULL);
-        ZeroMemory(&sOv, sizeof(sOv));
-        r = XShowMessageBoxUI(XUSER_INDEX_ANY, kTitulo, kTexto, 1, kBotoes, 0, XMB_ERRORICON, &sResultado, &sOv);
-        if (r != ERROR_ACCESS_DENIED || GetTickCount() - inicio >= 10000) {
-            break;
-        }
-    }
-    if (r != ERROR_IO_PENDING && r != ERROR_SUCCESS) {
-        Diario_Escrever("recusa: a caixa do sistema não abriu (XShowMessageBoxUI devolveu %u): fica a tela preta",
-                        (unsigned)r);
-        return false;
-    }
-    Diario_Escrever("recusa: caixa do sistema aberta (motivo %d)", motivo);
-    while (!XHasOverlappedIoCompleted(&sOv)) {
-        dev->Clear(0, NULL, D3DCLEAR_TARGET, gX360Log ? gCor : 0xFF010101, 1.0f, 0);
-        dev->Present(NULL, NULL, NULL, NULL);
-    }
-    r = XGetOverlappedResult(&sOv, &fim, FALSE);
-    Diario_Escrever("recusa: caixa fechada (resultado %u, botão %d); o jogo não começa, volta ao dashboard", (unsigned)r, (int)sResultado.dwButtonPressed);
-    return true;
+    /* a lógica da caixa é comum com a recusa dos mods (caixa_sistema.cpp) */
+    return CaixaSistema_Recusa(dev, kTitulo, kTexto, gX360Log ? gCor : 0xFF010101, "recusa", motivo);
 }
 
 #include "saida360.h"
