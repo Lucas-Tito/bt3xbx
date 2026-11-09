@@ -51,9 +51,10 @@ static unsigned padLer(DWORD porta) {
         m |= PAD_B;
     return m;
 }
-/* Resultado: 0 = primeiro botão (Convert ou OK), 1 = Cancel. Cancel é o selecionado ao abrir. Um botão só vale
+/* Resultado: 0 = primeiro botão (o rótulo dado: Convert na conversão, OK no aviso dos mods), 1 = Cancel. Cancel é o selecionado ao abrir. Um botão só vale
    depois de visto solto em algum quadro desde a abertura, por porta: o A que já estava apertado nunca confirma. */
-static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *msg, bool dois) {
+static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *msg, bool dois,
+                 const wchar_t *primeiro, const char *nomePrimeiro) {
     unsigned armado[PAD_PORTAS] = {0, 0, 0, 0};
     int sel = dois ? 1 : 0, escolha = -1;
     DWORD inicio = GetTickCount();
@@ -71,7 +72,7 @@ static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const 
             armado[p] = ~agora; /* só solto arma o botão */
             if (dois && (borda & PAD_ESQ) && sel != 0) {
                 sel = 0;
-                Diario_Escrever("tela: '%s' seleção Convert (esquerda, porta %u)", nome, (unsigned)p);
+                Diario_Escrever("tela: '%s' seleção %s (esquerda, porta %u)", nome, nomePrimeiro, (unsigned)p);
             } else if (dois && (borda & PAD_DIR) && sel != 1) {
                 sel = 1;
                 Diario_Escrever("tela: '%s' seleção Cancel (direita, porta %u)", nome, (unsigned)p);
@@ -84,7 +85,7 @@ static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const 
                 Diario_Escrever("tela: '%s' botão B (porta %u)", nome, (unsigned)p);
             }
         }
-        telaPergunta(dev, kVersaoTela, titulo, msg, dois ? ISO_CONV_SIM : ISO_CONV_OK, dois ? ISO_CONV_NAO : NULL,
+        telaPergunta(dev, kVersaoTela, titulo, msg, dois ? primeiro : ISO_CONV_OK, dois ? ISO_CONV_NAO : NULL,
                      sel);
         dev->Present(NULL, NULL, NULL, NULL);
     }
@@ -111,7 +112,7 @@ static int trabalhar(D3DDevice *dev, LPTHREAD_START_ROUTINE fn) {
     while (WaitForSingleObject(h, 0) == WAIT_TIMEOUT)
         tela(dev);
     if (fn == converter && IsoInstalar_Hibrido())
-        caixa(dev, "hibrido", ISO_CONV_TITULO, ISO_CONV_HIBRIDO, false);
+        caixa(dev, "hibrido", ISO_CONV_TITULO, ISO_CONV_HIBRIDO, false, ISO_CONV_SIM, "Convert");
     GetExitCodeThread(h, &codigo);
     CloseHandle(h);
     return (int)codigo;
@@ -123,10 +124,10 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
     /* Descarta uma instalação interrompida mesmo se o usuário cancelar a nova. */
     r = trabalhar(dev, limpar);
     if (r != IC_OK) {
-        caixa(dev, "falha-limpeza", ISO_CONV_FALHA_TITULO, ISO_CONV_FALHA, false);
+        caixa(dev, "falha-limpeza", ISO_CONV_FALHA_TITULO, ISO_CONV_FALHA, false, ISO_CONV_SIM, "Convert");
         return 0;
     }
-    if (caixa(dev, "conversao", ISO_CONV_TITULO, ISO_CONV_PERGUNTA, true) != 0)
+    if (caixa(dev, "conversao", ISO_CONV_TITULO, ISO_CONV_PERGUNTA, true, ISO_CONV_SIM, "Convert") != 0)
         return 0;
     if (strlen(origem) >= sizeof(origemConversao))
         return 0;
@@ -140,7 +141,7 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
     sFim = GetTickCount();
     sFalhou = r != IC_OK;
     if (r == IC_OK) {
-        caixa(dev, "sucesso", ISO_CONV_SUCESSO, ISO_CONV_PRONTA, false);
+        caixa(dev, "sucesso", ISO_CONV_SUCESSO, ISO_CONV_PRONTA, false, ISO_CONV_SIM, "Convert");
         return 1;
     }
     static wchar_t falhaArquivo[384];
@@ -162,6 +163,10 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
           : r == IC_DESTINO ? ISO_CONV_DESTINO
           : r == IC_ORIGEM_GRANDE ? ISO_CONV_TAMANHO
                             : falha,
-          false);
+          false, ISO_CONV_SIM, "Convert");
     return 0;
+}
+/* O aviso do pacote de mods usa a mesma pergunta da conversão, com OK e Cancel. 0 = OK, 1 = Cancel (também o B). */
+int IsoTela_Pergunta(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *msg) {
+    return caixa(dev, nome, titulo, msg, true, ISO_CONV_OK, "OK");
 }
