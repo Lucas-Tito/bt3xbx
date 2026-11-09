@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Prova o iso360.c real com diretórios/programas B14 e volumes esparsos.
+
+Os bytes da ISO do jogador ficam só na pasta de build. Este ensaio prova
+identidade, transporte, índices e stdio; não prova carga nem conversão do jogo.
+Na PPC, chamar dentro de ~/vez.sh. Cada estrago é restaurado antes de continuar.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import zlib
+
+from imagem_bt4 import (Origem, Iso9660, Volumes, importar_upstream, cauda_arquivos,
+                        montar_cauda, NOMES_CAUDA, SETOR)
+from dividir_imagem import indice, MAX_PARTE
+import bt4_censo_formatos as censo
+
+RAIZ = Path(__file__).resolve().parents[3]
+
+
+def compilar(saida, ppc, fonte=None):
+    saida.mkdir(parents=True, exist_ok=True)
+    src = saida/'prova.c'
+    src.write_text('''#define main prova_boot
+#include "teste_iso/teste_iso.c"
+#undef main
+#include "''' + str((fonte or RAIZ/'port/x360/src/iso360.c').resolve()) + '''"
+int main(int argc, char **argv) {
+    unsigned v, i, n = 0;
+    char rel[128], ref[1600], a[4096], b[4096];
+    void *f;
+    FILE *origem;
+    size_t x, y;
+    if (argc != 2) return 2;
+    Iso_Iniciar(); Iso_Iniciar();
+    if (Iso_Recusada() != atoi(argv[1])) return 3;
+    if (Iso_Recusada()) {
+        if (Iso_BT4Convertida() || Iso_Abrir("native-disc.json") || Iso_Abrir("pzs4us1/00003.bin")) return 4;
+        puts("RECUSOU: imagem inteira fechada"); return 0;
+    }
+    if (!Iso_BT4Convertida() || Iso_Abrir("mods/native-disc.json") || Iso_Abrir("pzs3us0/00000.bin")) return 5;
+    for (v = 0; v < 4; v++) {
+        for (i = 0; i < sBT4Contagens[v]; i++) {
+            sprintf(rel, "pzs4us%u/%05u.bin", v, i);
+            f = Iso_Abrir(rel);
+            if (!f || f == (void *)-1 || Iso_Posicionar(f, 0, SEEK_END) ||
+                Iso_Posicao(f) != (long)sAfs[v].tab[i * 2 + 1] || Iso_Fechar(f)) return 6;
+            n++;
+        }
+        sprintf(rel, "pzs4us%u/%05u.bin", v, sBT4Contagens[v]);
+        if (Iso_Abrir(rel)) return 7;
+    }
+    while (scanf("%127s %1599s", rel, ref) == 2) {
+        f = Iso_Abrir(rel); origem = fopen(ref, "rb");
+        if (!f || f == (void *)-1 || !origem) return 8;
+        do {
+            x = fread(a, 1, sizeof(a), origem); y = Iso_Ler(b, 1, sizeof(b), f);
+            if (x != y || memcmp(a, b, x)) return 9;
+        } while (x);
+        rewind(origem);
+        if (Iso_Posicionar(f, 0, SEEK_SET) || Iso_Caractere(f) != fgetc(origem)) return 10;
+        Iso_Fechar(f); fclose(origem);
+    }
+    if (sNPartes && !partes_leitora(getenv("BT3_ISO"))) return 11;
+    if (sNPartes) {
+        __int64 pos = (__int64)sParteTam - 4;
+        for (v = 0; v < 2; v++)
+            if (!partes_ler(v, pos, b, 9) || memcmp(b, "FRONTEIRA", 9)) return 12;
+    }
+    printf("CONFORME: %u entradas, cauda, leitura, seek, EOF e duas vias\\n", n);
+    return 0;
+}
+''')
+    cc = ['powerpc-linux-gnu-gcc', '-static'] if ppc else ['gcc', '-m32', '-I/usr/include/x86_64-linux-gnu']
+    exe = saida/'prova'
+    subprocess.run(cc+['-D_FILE_OFFSET_BITS=64', '-std=gnu89', '-O2', '-Wall', '-Wextra', '-Werror',
+                      '-Wdeclaration-after-statement', '-Wno-stringop-truncation',
+                      '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'), '-I'+str(RAIZ/'port/x360/src'),
+                      '-I'+str(RAIZ/'port/x360/conv'), str(src), str(RAIZ/'port/x360/conv/iso_sha.c'),
+                      '-lpthread', '-o', str(exe)], check=True)
+    return exe
+
+
+class Ensaio:
+    def __init__(self, iso, pasta, ppc):
+        self.pasta, self.ppc = pasta, ppc
+        pasta.mkdir(parents=True, exist_ok=True)
+        self.o = Origem(iso)
+        self.iso = Iso9660(self.o)
+        blobs = {n:self.iso.ler_arquivo('/'+n) for n in ['SLUS_219.78', 'BIN/DBZ4.BIN', 'BIN/DBZP.BIN']}
+        self.volumes = Volumes(self.iso, blobs['BIN/DBZ4.BIN'])
+        self.arquivos = cauda_arquivos(blobs, self.ler, False, *importar_upstream(), str(pasta))
+        self.perfil = json.loads(self.arquivos[0][1])
+        self.partes = [pasta/f'ensaio.{i:03}' for i in range(2)]
+        self.idx = pasta/'ensaio.idx'
+        self.cauda, self.total = montar_cauda(self.o.tamanho, self.arquivos, 0, {'convertido':116678,'cru':0,'vazio':0}, 0)
+        self.idx.write_bytes(indice(self.total, MAX_PARTE))
+        for i, p in enumerate(self.partes):
+            with p.open('wb') as f:
+                f.truncate(min(MAX_PARTE, self.total-i*MAX_PARTE))
+        # Até o primeiro volume: diretórios, CNF e os três programas reais.
+        self.gravar(0, self.o.ler(0, min(self.volumes.inicio)))
+        self.gravar(self.o.tamanho, self.cauda)
+        self.gravar(MAX_PARTE-4, b'FRONTEIRA')
+        self.refs = []
+        for nome, b in self.arquivos:
+            p = pasta/nome
+            p.write_bytes(b)
+            self.refs.append((nome, p))
+        # Conteúdo inventado de uma entrada física em cada volume, inclusive vazio.
+        for v in range(4):
+            i = next(i for i, (_, n) in enumerate(self.volumes.desloc[v]) if n)
+            pos, n = self.volumes.desloc[v][i]
+            b = (f'VOLUME{v}'.encode()+bytes(1)).ljust(n, b'\0')
+            self.gravar(pos, b)
+            p = pasta/f'entrada{v}.bin'; p.write_bytes(b)
+            self.refs.append((f'pzs4us{v}/{i:05d}.bin', p))
+        self.exe = compilar(pasta/'pcppc', ppc)
+        self.negativos = []
+
+    def ler(self, rel):
+        p, n = self.volumes.entrada(rel)
+        return self.o.ler(p, n)
+
+    def gravar(self, pos, b):
+        while b:
+            v, off = divmod(pos, MAX_PARTE)
+            trecho = b[:MAX_PARTE-off]
+            with self.partes[v].open('r+b') as f:
+                f.seek(off); f.write(trecho)
+            pos += len(trecho); b = b[len(trecho):]
+
+    def rodar(self, motivo=0, mensagem=None, teste=False, exe=None):
+        env = {k:v for k,v in os.environ.items() if k not in ('BT3_ISO', 'BT3_IMAGEM_TESTE')}
+        env['BT3_ISO'] = str(self.idx)
+        if teste: env['BT3_IMAGEM_TESTE'] = '1'
+        r = subprocess.run((['qemu-ppc'] if self.ppc else [])+[str(exe or self.exe), str(motivo)],
+                           env=env, input=''.join(f'{a} {b}\n' for a,b in self.refs),
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode or (mensagem and mensagem not in r.stdout):
+            raise ValueError(f'rc={r.returncode}, esperado {motivo}, {mensagem}:\n{r.stdout}\n{r.stderr}')
+        return r.stdout
+
+    def rodape(self, b):
+        b = bytearray(b); struct.pack_into('<I', b, 60, 0)
+        struct.pack_into('<I', b, 60, zlib.crc32(b))
+        return b
+
+    def negar(self, nome, pos, bom, ruim, mensagem, motivo=4, crc=False, teste=False):
+        self.gravar(pos, self.rodape(ruim) if crc else ruim)
+        self.rodar(motivo, mensagem, teste)
+        self.gravar(pos, bom)
+        self.rodar()
+        self.negativos.append(nome)
+        print('RECUSOU e restaurou:', nome, flush=True)
+
+    def provas(self):
+        print(self.rodar().splitlines()[-1], flush=True)
+        fim, bom = self.total-SETOR, self.cauda[-SETOR:]
+        for nome, off, fmt, valor, msg in [
+            ('versão', 16, '<I', 2, 'versão'), ('flags desconhecidas',20,'<I',4,'flags'),
+            ('parcial',20,'<I',1,'parcial'), ('teste sem chave',20,'<I',2,'exige BT3_IMAGEM_TESTE=1'),
+            ('tamanho ISO',24,'<Q',self.o.tamanho-SETOR,'tamanho da ISO'),
+            ('tamanho lógico',32,'<Q',self.total-SETOR,'total lógico'),
+            ('contagem cauda',40,'<I',3,'contagem'), ('contagem entradas',44,'<I',116677,'116678'),
+            ('pendência',56,'<I',1,'pendentes'), ('offset cauda',96,'<Q',self.o.tamanho+SETOR,'deslocamento'),
+            ('tamanho cauda',104,'<I',0xffffffff,'tamanho de arquivo'), ('reserva registro',108,'<I',1,'cauda'),
+            ('reserva rodapé',384,'<I',1,'reserva')]:
+            b = bytearray(bom); struct.pack_into(fmt,b,off,valor)
+            self.negar(nome,fim,bom,b,msg,crc=True)
+        b = bytearray(bom); b[60] ^= 1
+        self.negar('CRC',fim,bom,b,'CRC32')
+        b = bytearray(bom); b[64] ^= 1
+        self.negar('nome cauda',fim,bom,b,'nome',crc=True)
+        for i, (nome, conteudo) in enumerate(self.arquivos):
+            pos, = struct.unpack_from('<Q', bom, 96+80*i)
+            b = bytearray(conteudo); b[-1] ^= 1
+            self.negar('SHA '+nome,pos,conteudo,b,'SHA-256 da cauda')
+        for nome in ['SLUS_219.78', 'BIN/DBZ4.BIN', 'BIN/DBZP.BIN']:
+            lba, _, _ = self.iso.achar(nome)
+            original = self.o.ler(lba*SETOR,1)
+            self.negar('revisão '+nome,lba*SETOR,original,bytes([original[0]^1]),'revisão B14 não suportada',3)
+        # Perfil com SHA correto, mas flags incoerentes, identidade escondida ou duplicada.
+        for nome, perfil in [('parcial JSON', dict(self.perfil, image={'version':1,'converted':True,'partial':True})),
+                             ('idioma',dict(self.perfil,language='es')),
+                             ('chave extra',dict(self.perfil, falso='bt4'))]:
+            self.perfil_cauda(perfil,0)
+            self.rodar(4,'perfil incoerente')
+            self.gravar(self.o.tamanho,self.cauda); (self.pasta/'native-disc.json').write_bytes(self.arquivos[0][1]); self.rodar()
+            self.negativos.append(nome); print('RECUSOU e restaurou:', nome,flush=True)
+        self.perfil_cauda(dict(self.perfil,image={'version':1,'converted':True,'partial':False,
+                                                'test':True,'test_entries':['pzs4us2/02209.bin']}),2)
+        self.rodar(4,'exige BT3_IMAGEM_TESTE=1')
+        print(self.rodar(teste=True).splitlines()[-1],flush=True)
+        # Bit parcial vence a autorização de teste.
+        r = bytearray(self.cauda_teste[-SETOR:]); struct.pack_into('<I',r,20,3)
+        self.gravar(fim,self.rodape(r)); self.rodar(4,'parcial',teste=True)
+        self.gravar(self.o.tamanho,self.cauda); (self.pasta/'native-disc.json').write_bytes(self.arquivos[0][1]); self.rodar()
+        self.negativos += ['teste sem chave com perfil coerente','parcial mesmo com chave']
+        # Extensão de volume menor que a tabela original, nas duas ordens ISO.
+        lba, n, _ = self.iso.achar('DATA/PZS4US3.AFS')
+        # Encontra o registro real no diretório DATA já copiado.
+        bloco = self.o.ler(0,min(self.volumes.inicio))
+        at = bloco.index(b'PZS4US3.AFS;1')-33+10
+        original = bloco[at:at+8]
+        exigido = self.volumes.desloc[3][-1][0]+self.volumes.desloc[3][-1][1]-lba*SETOR
+        ruim = struct.pack('<I',exigido-SETOR)+struct.pack('>I',exigido-SETOR)
+        self.negar('volume truncado',at,original,ruim,'volume truncado')
+        for v, parte in enumerate(self.partes):
+            guardada = parte.with_suffix('.guardada'); parte.rename(guardada)
+            self.rodar(4,'faltando'); guardada.rename(parte); self.rodar()
+            self.negativos.append(f'parte faltante {v}')
+        indice_bom = self.idx.read_bytes(); b = bytearray(indice_bom); b[36] ^= 1
+        self.idx.write_bytes(b); self.rodar(4,'adulterado'); self.idx.write_bytes(indice_bom); self.rodar()
+        self.negativos.append('índice adulterado')
+        n = self.partes[1].stat().st_size
+        with self.partes[1].open('r+b') as f:f.truncate(n-1)
+        self.rodar(4,'truncada')
+        with self.partes[1].open('r+b') as f:f.truncate(n)
+        self.gravar(self.o.tamanho,self.cauda); (self.pasta/'native-disc.json').write_bytes(self.arquivos[0][1]); self.rodar()
+        self.negativos.append('parte truncada')
+        # O verificador tem de acusar leitores que aceitam bytes estragados.
+        fonte = (RAIZ/'port/x360/src/iso360.c').read_text()
+        cab = (RAIZ/'port/x360/src/iso_bt4.h').read_text()
+        mutantes = 0
+        for i, (antes,depois,off,msg) in enumerate([
+            ('~crc != le32(b + 60)','~crc != le32(b + 60) && flags == 0xffffffffu',60,'CRC32'),
+            ('memcmp(hash, r + 48, 32)','(memcmp(hash, r + 48, 32) && flags == 0xffffffffu)',112,'SHA-256')]):
+            # Preserva o uso da variável para o mutante também passar -Werror.
+            m = self.pasta/f'mutante{i}'; m.mkdir(exist_ok=True)
+            (m/'iso360.c').write_text(fonte)
+            mutado = cab.replace(antes,depois)
+            if i == 0: mutado = mutado.replace('~crc != le32(b + 60) && flags == 0xffffffffu',
+                                              '~crc != le32(b + 60) && le32(b + 20) == 0xffffffffu')
+            if mutado == cab: raise ValueError('mutante sem alteração')
+            (m/'iso_bt4.h').write_text(mutado)
+            exe = compilar(m,self.ppc,m/'iso360.c')
+            b = bytearray(bom); b[off] ^= 1
+            self.gravar(fim,b if off==60 else self.rodape(b))
+            try:self.rodar(4,msg,exe=exe)
+            except ValueError:mutantes += 1
+            else:raise ValueError('verificador aceitou leitor mutante')
+            self.gravar(fim,bom); self.rodar()
+            print('ACUSOU leitor mutante:',msg,flush=True)
+        resumo = dict(entradas=116678,recusas=self.negativos,mutantes=mutantes,ppc=self.ppc)
+        self.stdio()
+        resumo['stdio'] = 'conforme, negativo e restauração'
+        (self.pasta/'resumo.json').write_text(json.dumps(resumo,indent=2)+'\n')
+        print(f'leitor B14: tudo certo; {len(self.negativos)} recusas, {mutantes} mutantes',flush=True)
+
+    def stdio(self):
+        # O perfil recebe o comum3 na ordem do host; os outros recursos
+        # continuam sendo bytes da imagem. Não se executa combate x86/BE.
+        lib = self.pasta/'conv.so'
+        censo.construir(lib)
+        conversor = censo.Conversor(lib)
+        comum = self.ler('pzs4us1/00003.bin')
+        trajes = censo.trajes_da_tabela(comum)
+        meta = self.ler('pzs4us2/00750.bin')
+        if self.ppc:
+            comum, _ = conversor.converter(comum,'comum3','pzs4us1/00003.bin')
+            meta, _ = conversor.converter(meta,'bt4_metadados','pzs4us2/00750.bin')
+        # As sondas por fopen do perfil também consultam o cabeçalho das vozes.
+        for i in (50002,50252):
+            rel = f'pzs4us0/{i:05d}.bin'
+            voz = self.ler(rel)
+            if self.ppc:voz, _ = conversor.converter(voz,'bt4_som',rel)
+            self.gravar(self.volumes.entrada(rel)[0],voz)
+        self.gravar(self.volumes.entrada('pzs4us1/00003.bin')[0],comum)
+        self.gravar(self.volumes.entrada('pzs4us2/00750.bin')[0],meta)
+        ref = self.pasta/'metadados.bin'; ref.write_bytes(meta)
+        src = self.pasta/'stdio.c'
+        src.write_text(r'''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "plat_game.h"
+const char *Port_FileRoot(void) { const char *r = getenv("BT3_DATA"); return r ? r : "gamedata"; }
+void *Port_LowAlloc(size_t n) { return malloc(n); }
+int MenuLabels_MusicIds(const char *p, int *ids, int n) { (void)p; (void)ids; (void)n; return 0; }
+#ifdef PORT_BIG_ENDIAN
+#include "conv.h"
+const char *Conv_FormatoDe(const char *p) { (void)p; return NULL; }
+int Conv_Arquivo(const char *p, conv_u8 *b, conv_ofs n, conv_u8 *f, char *m, int c) {
+    (void)p; (void)b; (void)n; (void)f; (void)m; (void)c; return -1;
+}
+#endif
+int main(int argc, char **argv) {
+    char rel[128], ref[1600], caminho[1800], a[4096], b[4096];
+    FILE *f, *r;
+    size_t n, m;
+    unsigned i;
+    void *meta;
+    long tamanho;
+    if (argc != 3 || !PortGame_IsBT4() || PortGame_CharacterCount() != 250 ||
+        PortGame_VolumeCount(3) != 30000 || PortGame_Costumes(0) != atoi(argv[2]) ||
+        PortGame_Voice(0,0) != 0x1D012 || PortGame_Voice(0,1) != 0x1D10C) return 1;
+    while (scanf("%127s %1599s", rel, ref) == 2) {
+        snprintf(caminho,sizeof(caminho),"%s/%s",Port_FileRoot(),rel);
+        f = fopen(caminho,"rb"); r = fopen(ref,"rb");
+        if (!f || !r) return 2;
+        do {
+            n = fread(a,1,sizeof(a),f); m = fread(b,1,sizeof(b),r);
+            if (n != m || memcmp(a,b,n)) return 3;
+        } while (n);
+        if (!feof(f) || fseek(f,0,SEEK_SET) || !fgets(a,sizeof(a),f)) return 4;
+        fclose(f); fclose(r);
+    }
+    meta = PortGame_Metadata(0,0); if (!meta || meta != PortGame_Metadata(0,0)) return 5;
+    f = fopen(argv[1],"rb"); if (!f || fseek(f,0,SEEK_END)) return 6;
+    tamanho = ftell(f); rewind(f);
+    for (i = 0; i < (unsigned)tamanho; i++) if (((unsigned char *)meta)[i] != fgetc(f)) return 7;
+    fclose(f);
+    puts("CONFORME: fopen/fread/fseek/ftell/fgets/EOF, perfil, trajes, vozes, metadados e cache");
+    return 0;
+}
+''')
+        exe = self.pasta/'stdio'
+        cc = ['powerpc-linux-gnu-gcc','-static','-DPORT_BIG_ENDIAN'] if self.ppc else ['gcc', '-m32', '-I/usr/include/x86_64-linux-gnu']
+        subprocess.run(cc+['-DPORT_TEST_X360','-D_FILE_OFFSET_BITS=64','-std=gnu99','-O2',
+                          '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'),'-I'+str(RAIZ/'port/x360/conv'),
+                          '-I'+str(RAIZ/'port/include'),str(src),str(RAIZ/'port/x360/headless/iso_stdio.c'),
+                          str(RAIZ/'port/src/plat_game.c')]+([str(RAIZ/'port/x360/conv/iso_sha.c')] if self.ppc else [])+
+                       ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-lpthread','-o',str(exe)],check=True)
+        def executar(padrao=False):
+            env = dict(os.environ,BT3_ISO=str(self.idx),BT3_DATA=str(self.pasta/'raiz-inexistente'))
+            env.pop('BT3_IMAGEM_TESTE',None)
+            if padrao:env.pop('BT3_DATA',None)
+            return subprocess.run((['qemu-ppc'] if self.ppc else [])+[str(exe),str(ref),str(trajes[0])],
+                                  env=env,input=''.join(f'{a} {b}\n' for a,b in self.refs[:4]),
+                                  capture_output=True,text=True,timeout=120)
+        r = executar()
+        if r.returncode:raise ValueError(f'stdio rc={r.returncode}: {r.stdout} {r.stderr}')
+        if executar(padrao=True).returncode:raise ValueError('raiz padrão do stdio falhou')
+        print(r.stdout.strip(),flush=True)
+        ref.write_bytes(bytes([meta[0]^1])+meta[1:])
+        r = executar()
+        if r.returncode != 7:raise ValueError('verificador stdio não acusou os metadados adulterados')
+        ref.write_bytes(meta)
+        if executar().returncode:raise ValueError('restauração stdio falhou')
+        print('ACUSOU e restaurou: referência dos metadados stdio',flush=True)
+
+    def perfil_cauda(self, perfil, flags):
+        conteudo = (json.dumps(perfil,indent=2)+'\n').encode()
+        arquivos = [(self.arquivos[0][0],conteudo)]+self.arquivos[1:]
+        cauda, total = montar_cauda(self.o.tamanho,arquivos,flags,{'convertido':116678,'cru':0,'vazio':0},0)
+        if total != self.total:raise ValueError('perfil de prova mudou o alinhamento')
+        self.cauda_teste = cauda
+        self.gravar(self.o.tamanho,cauda)
+        (self.pasta/'native-disc.json').write_bytes(conteudo)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('iso',type=Path); p.add_argument('saida',type=Path)
+    p.add_argument('--ppc',action='store_true'); a = p.parse_args()
+    if a.saida.exists():p.error('a pasta de saída já existe')
+    e = Ensaio(a.iso,a.saida,a.ppc)
+    try:e.provas()
+    finally:e.o.fechar()
+
+
+if __name__ == '__main__':main()

@@ -76,7 +76,7 @@ compila_fluxo() { # $1 = o diretório com fluxo.c e iso360.c
   $CC -std=c89 -pedantic -Wall -Wextra -Werror -O2 -DFLUXO_PELO_PORT -c "$1/fluxo.c" -o "$1/fluxo.o" &&
   $CC -std=gnu99 -Wall -Wextra -Wno-stringop-truncation -Werror -O2 -I"$T/xtl" -I"$RAIZ/port/x360/src" \
     -I"$RAIZ/port/x360/conv" -c "$1/iso360.c" -o "$1/iso360.o" &&
-  $CC -std=c99 -Wall -O2 -I"$1" -I"$T" -I"$RAIZ/port/x360/src" "$T/teste/teste_fluxo.c" "$1/fluxo.o" "$1/iso360.o" -lpthread -o "$1/prog_fluxo"
+  $CC -std=c99 -Wall -O2 -I"$1" -I"$T" -I"$RAIZ/port/x360/src" "$T/teste/teste_fluxo.c" "$1/fluxo.o" "$1/iso360.o" -I"$RAIZ/port/x360/conv" "$RAIZ/port/x360/conv/iso_sha.c" -lpthread -o "$1/prog_fluxo"
 }
 $CC -std=c89 -pedantic -Wall -Wextra -Werror -O2 -c "$T/fluxo.c" -o "$T/fluxo_wsl.o" ||
   { echo ">> FALHA: o fluxo.c sem FLUXO_PELO_PORT não compila em C89 estrito"; falhas=$((falhas + 1)); }
@@ -118,7 +118,7 @@ MUTI=(
   '    if (a->lido) { /* já lida: sem trava */'          "    ${TRAVA}if (a->lido) { /* já lida: sem trava */"
   'EnterCriticalSection(&sTravaTabela); /* um lugar'     "${TRAVA}EnterCriticalSection(&sTravaTabela); /* um lugar"
   'EnterCriticalSection(&sTravaTabela); /* o lugar volta' "${TRAVA}EnterCriticalSection(&sTravaTabela); /* o lugar volta"
-  'for (i = 0; i < 3; i++) {'                            'for (i = 0; i < 2; i++) {'
+  'for (i = 0; i < (sBT4 ? 4 : 3); i++) {'                'for (i = 0; i < (sBT4 ? 4 : 2); i++) {'
 )
 for ((i = 0; i < ${#MUTI[@]}; i += 2)); do
   de=${MUTI[i]}; para=${MUTI[i+1]}; d=$T/i$i

@@ -44,7 +44,7 @@ As entradas convertidas só pela receita de teste entram no rodapé como convert
 de `image`, `"test": true` e `"test_entries": [caminhos]`. As demais entradas ficam idênticas às do modo normal, e
 pendência que sobrar continua recusando sem `--diagnostico`. **Imagem de teste nunca é release.** O leitor do 360 tem
 de recusar o bit 1, salvo com a chave de ambiente `BT3_IMAGEM_TESTE=1`, e nesse caso registrar no diário que a
-imagem é de teste. O leitor ainda não existe: isto é especificação.
+imagem é de teste. O leitor implementa essa regra em `port/x360/src/iso_bt4.h`.
 
 ## Layout lógico
 
@@ -85,7 +85,7 @@ Little-endian. Offsets em bytes dentro do setor.
 
 O resto do setor é zero.
 
-## O que o leitor do 360 terá de conferir
+## Conferência do leitor do 360
 
 - o índice de partes (`iso-partes.md`) e que o tamanho lógico é múltiplo de 2048;
 - o magic e o CRC do rodapé, a versão 1, as flags (bit 0 ligado = recusar, bit 1 ligado = recusar
@@ -96,9 +96,23 @@ O resto do setor é zero.
   flags;
 - a identificação do jogo (ainda a fazer, abaixo).
 
-Estado: **a identificação B14 ainda não existe no `iso360.c`** (só a USA do
-BT3), e este leitor do rodapé também não. O transporte e este formato não
-liberam a imagem para o console; essa é a tarefa de outra etapa.
+O leitor `iso360.c`, com `iso_bt4.h`, confere esses campos e os hashes
+reais de SLUS/DBZ4/DBZP. O perfil v1 aceita a ordem de chaves produzida por
+`cauda_arquivos`, ignorando espaço JSON fora das strings; chaves extras,
+repetidas ou fora dessa ordem são recusadas. Limites: json até 8191 bytes,
+elenco até 256 KiB e cada tabela até 16 MiB. O rodapé exige 116.678 entradas
+e nenhuma pendência. Os quatro índices são reconstruídos do DBZ4 original
+LE, antes das threads. `Iso_Abrir` entrega os quatro nomes da cauda e
+`pzs4us0..3` ao mesmo stdio usado pelo perfil. BT4 não abre `mods/`.
+
+`teste_leitor_bt4.py ISO SAIDA [--ppc]` cria volumes esparsos com programas
+e diretórios reais do jogador, sempre fora do git. Percorre os 116.678
+índices, confere cauda, fronteira entre partes, stdio do perfil, recusas,
+mutantes e restaurações. Essa prova não é um banco de carga nem combate;
+seu conteúdo esparso nunca vai ao console. Na referência x86, o adaptador
+`headless/iso_stdio.c` entrega bytes sem inversão: um jogo x86 não pode
+consumir diretamente os números BE dos recursos convertidos. A prova de
+jogo pela imagem nas duas arquiteturas continua pendente.
 
 `teste_imagem_bt4.py` roda sobre a ISO real, fora do git: recusas, imagem de
 diagnóstico conferida pelo índice (regiões fora dos volumes, cada entrada

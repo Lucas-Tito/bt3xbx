@@ -33,6 +33,21 @@ static FILE *open_data(const char *relative) {
 static uint32_t u32(const unsigned char *p) {
     return p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
 }
+#ifdef PORT_BIG_ENDIAN
+/* Os fluxos expandidos da animação continuam LE. Só os cabeçalhos vindos
+   da imagem B14 autenticada já foram convertidos pelo PC. */
+static int image_be(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    extern int Iso_BT4Convertida(void);
+    return Iso_BT4Convertida();
+#else
+    return 0;
+#endif
+}
+static uint32_t disc32(const unsigned char *p) {
+    return image_be() ? (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3] : u32(p);
+}
+#endif
 static void init(void) {
     FILE *f;
     char marker[8192];
@@ -59,12 +74,21 @@ static void init(void) {
     if (!f) fail("BT4 character table is missing.");
     size = fread(table, 1, sizeof(table), f); fclose(f);
     if (size < 8) fail("BT4 character table is incomplete.");
+#ifdef PORT_BIG_ENDIAN
+    offset = disc32(table+4) & ~3u;
+#else
     offset = u32(table+4) & ~3u;
+#endif
     if (offset > size || size-offset < 250*60)
         fail("BT4 character table is incomplete.");
     models[0] = 5650;
     for (i=0; i<250; ++i) {
+#ifdef PORT_BIG_ENDIAN
+        unsigned c = image_be() ? disc32(table+offset+i*60+40) :
+                                 table[offset+i*60+40] | table[offset+i*60+41]<<8;
+#else
         unsigned c = table[offset+i*60+40] | table[offset+i*60+41]<<8;
+#endif
         if (c > 16) fail("Unsupported BT4 costume table.");
         costumes[i] = c;
         models[i+1] = models[i] + c*2;
@@ -168,7 +192,11 @@ static int damaged_available(int c,int outfit) {
         snprintf(path,sizeof(path),"pzs4us%d/%05d.bin",PortGame_Partition(id),PortGame_FileIndex(id));
         f=open_data(path);
         if(!f) fail("Missing BT4 damaged costume resource.");
+#ifdef PORT_BIG_ENDIAN
+        damageModels[c][outfit]=fread(header,1,8,f)==8 && disc32(header)>0 ? 1 : -1;
+#else
         damageModels[c][outfit]=fread(header,1,8,f)==8 && u32(header)>0 ? 1 : -1;
+#endif
         fclose(f);
     }
     return damageModels[c][outfit]>0;
@@ -201,10 +229,18 @@ static int voice_bank_available(int c,int jp) {
         f=open_data(path);
         if(f) {
             fseek(f,0,SEEK_END);size=ftell(f);rewind(f);
+#ifdef PORT_BIG_ENDIAN
+            good=fread(header,1,20,f)==20 && disc32(header)==3;
+#else
             good=fread(header,1,20,f)==20 && u32(header)==3;
+#endif
             prev=20;
             for(i=4;good && i<20;i+=4) {
+#ifdef PORT_BIG_ENDIAN
+                unsigned off=disc32(header+i);
+#else
                 unsigned off=u32(header+i);
+#endif
                 if(off<prev || off>(unsigned)size) good=0;
                 prev=off;
             }

@@ -68,7 +68,8 @@ static int sIniciado;
 static int sRecusada; /* ISO_* do iso360.h: o jogo não começa se houver recusa */
 static __int64 sIsoTam, sVolumeTam;
 static unsigned sRaizLba, sRaizTam;
-static Afs sAfs[3];
+static Afs sAfs[4];
+static int sBT4;
 static IsoArq sAbertos[MAX_ABERTOS];
 static char sNomeIso[512];
 
@@ -163,6 +164,8 @@ static Afs *afs(int n);
 
 static int achar(const char *caminho, __int64 *ini, long *tam);
 
+#include "iso_bt4.h"
+
 static unsigned be32(const unsigned char *p) {
     return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | (unsigned)p[3];
 }
@@ -244,7 +247,7 @@ static int identificar(void) {
     }
     setores = le32(pvd + 80);
     sVolumeTam = (__int64)setores * SETOR;
-    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam != sVolumeTam ||
+    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam < sVolumeTam || sIsoTam % SETOR ||
         pvd[128] != 0 || pvd[129] != 8 || pvd[130] != 8 || pvd[131] != 0 ||
         !registro_valido(pvd + 156, 34) || (pvd[181] & 2) == 0) {
         return ISO_ILEGIVEL;
@@ -267,6 +270,11 @@ static int identificar(void) {
     }
     cnf[tam] = '\0';
     Diario_Escrever("iso: volume %.32s, %u setores; SYSTEM.CNF: %s", pvd + 40, setores, cnf);
+    if (cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_219.78;1") &&
+        cnf_valor(cnf, "VER", "1.00") && cnf_valor(cnf, "VMODE", "NTSC")) {
+        return bt4_identificar();
+    }
+    if (sIsoTam != sVolumeTam) return ISO_ILEGIVEL;
     if (!usa || sVolumeTam != (__int64)3020816384u ||
         !cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_216.78;1") ||
         !cnf_valor(cnf, "VER", "1.00") || !cnf_valor(cnf, "VMODE", "NTSC")) {
@@ -279,6 +287,7 @@ static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
     size_t nc = strlen(caminho);
+    bt4_limpar();
     sNPartes = 0;
     if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
         motivo = partes_abrir(caminho);
@@ -292,13 +301,14 @@ static int tentar(const char *caminho) {
         return erro == ERROR_FILE_NOT_FOUND || erro == ERROR_PATH_NOT_FOUND ? ISO_AUSENTE : ISO_ILEGIVEL;
     }
     motivo = identificar();
-    if (motivo == ISO_OK) {
+    if (motivo == ISO_OK && !sBT4) {
         marca = tem_marca(caminho);
         /* Convertida por outra versão do conversor: o usuário vê o mesmo pedido de conversão da original. */
         motivo = marca > 0 ? ISO_OK : marca == 0 || marca == -2 ? ISO_ORIGINAL : ISO_ILEGIVEL;
     }
     Diario_Escrever("iso: %s: identificação e marca, resultado %d", caminho, motivo);
     if (motivo != ISO_OK) {
+        bt4_limpar();
         if (sNPartes) partes_fechar(0);
         else CloseHandle(sIso);
         sNPartes = 0;
@@ -367,10 +377,11 @@ carregar:
     /* (F6) as três tabelas aqui, antes das threads: a do PZS3US2.AFS (65.201 entradas, 509 KiB) era lida no primeiro
        ADX da partição 2, dentro do afs(), na thread do jogo e com a trava comum */
     QueryPerformanceCounter(&t0);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < (sBT4 ? 4 : 3); i++) {
         afs(i);
     }
-    Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
+    if (sBT4) Diario_Escrever("iso: as tabelas dos quatro volumes lidas no boot em %.1f ms", ms_desde(t0));
+    else Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
     if (sNPartes) partes_leitora(sNomeIso);
     else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (sIsoLeitora == INVALID_HANDLE_VALUE) {
@@ -398,6 +409,10 @@ int Iso_Recusada(void) {
 /* O caminho escolhido, inclusive quando recusado pela busca automática. */
 const char *Iso_Pedida(void) {
     return sNomeIso;
+}
+
+int Iso_BT4Convertida(void) {
+    return sBT4 && sRecusada == ISO_OK;
 }
 
 /* Compara um nome do caminho com o do registro (sem caixa, sem o ";1" da versão nem o "." de quem não tem
@@ -504,6 +519,7 @@ static Afs *afs(int n) {
     unsigned i, cont = 0;
     __int64 ini = 0;
     long tam;
+    if (sBT4) return a->lido && a->tab != NULL ? a : NULL;
     if (a->lido) { /* já lida: sem trava */
         __lwsync(); /* a tabela gravada antes do `lido` */
         return a->tab != NULL ? a : NULL;
@@ -626,6 +642,7 @@ void *Iso_Abrir(const char *rel) {
     if (sRecusada) {
         return NULL; /* (o jogo nem começa; por garantia, nada da ISO recusada) */
     }
+    if (sBT4 && strncmp(rel, "mods/", 5) == 0) return NULL;
     if (sIso == INVALID_HANDLE_VALUE || strncmp(rel, "mods/", 5) == 0) {
         return (void *)-1;
     }
@@ -633,9 +650,20 @@ void *Iso_Abrir(const char *rel) {
         if (achar(rel + 5, &ini, &tam) <= 0) {
             return NULL;
         }
-    } else if (sscanf(rel, "pzs3us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 2 &&
+    } else if (sBT4 && bt4_cauda_achar(rel, &ini, &tam)) {
+        /* Metadados já autenticados, pela mesma API usada para as entradas. */
+    } else if (sBT4 && strlen(rel) == 17 &&
+               sscanf(rel, "pzs4us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 3 &&
                strcmp(resto, "bin") == 0) {
         Afs *a = afs(part);
+        if (a == NULL || ent < 0 || (unsigned)ent >= a->n) return NULL;
+        ini = a->ini + a->tab[ent * 2];
+        tam = (long)a->tab[ent * 2 + 1];
+    } else if (sscanf(rel, "pzs3us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 2 &&
+               strcmp(resto, "bin") == 0) {
+        Afs *a;
+        if (sBT4) return NULL;
+        a = afs(part);
         if (a == NULL || ent < 0 || (unsigned)ent >= a->n) {
             return NULL;
         }
@@ -648,7 +676,7 @@ void *Iso_Abrir(const char *rel) {
     if (r == NULL) {
         return NULL;
     }
-    if (Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
+    if (!sBT4 && Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
         r->dados = (unsigned char *)malloc((size_t)tam + 1);

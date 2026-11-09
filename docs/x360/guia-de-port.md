@@ -4667,3 +4667,44 @@ seis estragos de cursor/metadado, float, NaN, truncamento e comprimento,
 sempre restaurando o positivo. O piloto final 01750 provou 361 animações,
 3.170.274 amostras e 29.179 passos de eventos, com zero não finitos.
 Não é prova do retarget, da carga completa, do desenho ou da imagem.
+
+### Leitor B14: rótulo USA, cauda e stdio dos metadados (F9, etapa 4)
+
+A ISO B14 inglesa conserva o rótulo SLUS_21678. O BOOT2 do SYSTEM.CNF
+aponta para SLUS_219.78; não decidir o perfil só pelo rótulo. O tamanho do
+PVD é 5.914.853.376, enquanto o transporte inclui também os arquivos da
+cauda e o rodapé. Conferir os dois tamanhos separadamente, CRC, SHA-256
+da cauda e os três programas de identidade antes de publicar o perfil.
+O bit parcial continua proibido mesmo com BT3_IMAGEM_TESTE=1; só o bit
+de teste pode ser liberado por essa chave, com aviso no diário.
+
+Os quatro volumes B14 são fluxos de setores. Sua tabela de comprimentos
+u16 está no DBZ4 original, autenticado pelo hash; não tentar lê-los como
+AFS. Uma extensão tem preenchimento depois da última entrada: o negativo
+de volume truncado precisa cortar o conteúdo exigido pela tabela, e não
+só um setor daquele preenchimento.
+
+PortGame_Metadata usa fopen diretamente. Provar só Port_FileReadAt não
+exercita esse caminho. O ensaio com cookie de stdio abre os quatro arquivos
+da cauda e os metadados sem uma pasta de dados existente. Na glibc,
+_FILE_OFFSET_BITS=64 redireciona fopen para fopen64: o adaptador de teste
+precisa envolver ambos, senão o perfil volta silenciosamente à pasta.
+No console o shim de stdio já cobre esses pedidos. Os cabeçalhos do perfil
+vindos da imagem são BE, mas a expansão de animação ainda é LE; não mudar
+o leitor u32 de todos os fluxos para resolver só os cabeçalhos do disco.
+
+Os mutantes de teste precisam continuar compilando com -Werror. Depois de
+aceitar a cauda B14, o teste de tamanho USA passou a depender também da
+verificação de setores inteiros; o mutante que dispensa tamanho precisa
+retirar ambas as verificações para alcançar a falha que pretende provar.
+O ensaio esparso do leitor prova identidade, índices, stdio e recusas,
+sem provar a conversão, a carga dos modelos ou um combate pela imagem.
+O mutante que atrasava a carga do terceiro AFS USA também precisa atingir
+o laço atual, que escolhe três volumes no BT3 ou quatro no B14. Ausência
+do trecho mutado é falha do ensaio, nunca um mutante acusado.
+
+A prova PPC do perfil encontrou ainda uma diferença de largura: o número
+de trajes em comum3+40 ocupa um u32 convertido, mesmo que os valores
+originais caibam num u16 LE. Na imagem BE ler as duas primeiras posições
+como u16 retorna zero; usar a largura da receita. O teste agora exige a
+contagem do disco original e recebe a tabela convertida só na PPC.

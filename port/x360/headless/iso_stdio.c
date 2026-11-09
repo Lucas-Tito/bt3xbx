@@ -1,0 +1,87 @@
+/* O leitor do produto sobre POSIX nas provas sem janela. Sem BT3_ISO,
+   as chamadas originais de stdio continuam na libc. O cookie exercita
+   fread/fseek/fgets reais, inclusive os metadados abertos pelo perfil.
+   Os bytes são os da imagem: este adaptador não muda a ordem para a x86. */
+#define _GNU_SOURCE
+#include <stdarg.h>
+#include <limits.h>
+#include <xtl.h>
+#include "../src/iso360.c"
+
+long long gTesteLentaIni, gTesteLentaFim;
+long gTesteLentaUs;
+volatile int gTesteDentro;
+int gX360Log = 1;
+
+void Diario_Escrever(const char *formato, ...) {
+    va_list ap;
+    va_start(ap, formato);
+    vfprintf(stderr, formato, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+}
+void Port_Abortar(void) { abort(); }
+int Filme360_BlocoKb(void) { return 0; }
+Blocos *Blocos_Abrir(BlocosLer fn, void *ctx, long tam, long bloco, int hw) {
+    (void)fn; (void)ctx; (void)tam; (void)bloco; (void)hw; return NULL;
+}
+long Blocos_Ler(Blocos *b, long pos, void *dst, long n) {
+    (void)b; (void)pos; (void)dst; (void)n; return -1;
+}
+void Blocos_Conta(Blocos *b, BlocosConta *c) { (void)b; memset(c, 0, sizeof(*c)); }
+void Blocos_Fechar(Blocos *b) { (void)b; }
+#ifndef PORT_BIG_ENDIAN
+/* A referência LE não liga os conversores do jogo. O leitor nunca os
+   chama nas entradas B14. Os arquivos soltos continuam na libc. */
+const char *Conv_FormatoDe(const char *rel) { (void)rel; return NULL; }
+int Conv_Arquivo(const char *rel, conv_u8 *buf, conv_ofs n, conv_u8 *feito, char *msg, int cap) {
+    (void)rel; (void)buf; (void)n; (void)feito; (void)msg; (void)cap;
+    return -1;
+}
+#include "../conv/iso_sha.c"
+#endif
+
+static ssize_t iso_cookie_ler(void *ctx, char *buf, size_t n) {
+    return (ssize_t)Iso_Ler(buf, 1, n, ctx);
+}
+static int iso_cookie_seek(void *ctx, off64_t *pos, int origem) {
+    off64_t base = origem == SEEK_SET ? 0 : origem == SEEK_CUR ? Iso_Posicao(ctx) : ((IsoArq *)ctx)->tam;
+    if (*pos < -base || *pos > LONG_MAX - base) return -1;
+    if (Iso_Posicionar(ctx, (long)(base + *pos), SEEK_SET)) return -1;
+    *pos = Iso_Posicao(ctx);
+    return 0;
+}
+static int iso_cookie_fechar(void *ctx) { return Iso_Fechar(ctx); }
+
+FILE *__real_fopen(const char *caminho, const char *modo);
+FILE *__wrap_fopen(const char *caminho, const char *modo) {
+    const char *imagem = getenv("BT3_ISO"), *raiz = getenv("BT3_DATA");
+    size_t n;
+    void *v;
+    FILE *f;
+    cookie_io_functions_t funcoes;
+    if (raiz == NULL) raiz = "gamedata";
+    n = strlen(raiz);
+    if (imagem == NULL || !*imagem || n == 0 || strncmp(caminho, raiz, n) || caminho[n] != '/' ||
+        modo[0] != 'r' || strchr(modo, '+') != NULL) return __real_fopen(caminho, modo);
+    Iso_Iniciar();
+    if (Iso_Recusada()) {
+        fprintf(stderr, "imagem: recusada (%d), %s\n", Iso_Recusada(), Iso_Pedida());
+        exit(2);
+    }
+    v = Iso_Abrir(caminho + n + 1);
+    if (v == (void *)-1) return __real_fopen(caminho, modo);
+    if (v == NULL) return NULL;
+    memset(&funcoes, 0, sizeof(funcoes));
+    funcoes.read = iso_cookie_ler;
+    funcoes.seek = iso_cookie_seek;
+    funcoes.close = iso_cookie_fechar;
+    f = fopencookie(v, "rb", funcoes);
+    if (f == NULL) Iso_Fechar(v);
+    return f;
+}
+
+/* _FILE_OFFSET_BITS=64 redireciona fopen para este símbolo na glibc. */
+FILE *__wrap_fopen64(const char *caminho, const char *modo) {
+    return __wrap_fopen(caminho, modo);
+}

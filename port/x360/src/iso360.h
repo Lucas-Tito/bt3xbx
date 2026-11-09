@@ -17,6 +17,7 @@ enum {
 void Iso_Iniciar(void);
 int Iso_Recusada(void);
 const char *Iso_Pedida(void); /* caminho escolhido, inclusive nas recusas da busca automática */
+int Iso_BT4Convertida(void); /* só depois da identidade, rodapé e quatro volumes conferidos */
 
 #ifdef __cplusplus
 }

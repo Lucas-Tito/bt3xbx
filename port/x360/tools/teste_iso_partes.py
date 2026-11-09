@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     subprocess.run(cc + ['-D_FILE_OFFSET_BITS=64', '-std=gnu89', '-O2', '-Wall', '-Wextra', '-Werror', '-Wdeclaration-after-statement',
                          '-Wno-stringop-truncation', '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'),
                          '-I'+str(RAIZ/'port/x360/src'), '-I'+str(RAIZ/'port/x360/conv'), str(src),
-                         '-lpthread', '-o', str(exe)], check=True)
+                         str(RAIZ/'port/x360/conv/iso_sha.c'), '-lpthread', '-o', str(exe)], check=True)
     return exe
 
 

@@ -73,7 +73,8 @@ def compilar(raiz, pasta, fonte=None):
                     "-I" + str(raiz / "port/x360/src/som/teste/xtl"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
                     str(fonte or raiz / "port/x360/src/iso360.c"),
-                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"), "-lpthread", "-o", str(exe)], check=True)
+                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"),
+                    str(raiz / "port/x360/conv/iso_sha.c"), "-lpthread", "-o", str(exe)], check=True)
     return exe
 
 
@@ -303,7 +304,10 @@ def main():
             d = pasta / f"mutante{i}"
             d.mkdir()
             f = d / "iso360.c"
-            f.write_text(fonte.replace(de, para))
+            mutado = fonte.replace(de, para)
+            if nome == "tamanho ignorado":
+                mutado = mutado.replace('sIsoTam < sVolumeTam', 'sIsoTam < 0').replace('sIsoTam % SETOR', '0')
+            f.write_text(mutado)
             prog = compilar(args.raiz, d, f)
             r = rodada(prog, d, anunciar=False)
             if r is None or r.returncode != 1 or "FALHA:" not in r.stdout:

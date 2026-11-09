@@ -843,3 +843,45 @@ hashes e resumo em amostras-corpus-piloto-final, log homônimo em ~/.
 A rodada completa será repartida em quatro grupos por ~/vez.sh e terá
 cerca de 731 milhões de amostras. Ainda sem aceite do corpus completo.
 Não foram repetidas builds do jogo nem a conferência final da parte A.
+
+## Leitor da imagem B14, 09/11/2026
+
+`iso360.c` inclui `iso_bt4.h`: confere o rodapé v1, CRC32, total lógico,
+ISO original de 5.914.853.376 bytes, contagens, flags, nomes/intervalos e
+SHA-256 da cauda. O perfil é o JSON canônico do construtor, sem aceitar
+chaves extras ou repetidas; os três programas reais também precisam ter
+os hashes da revisão inglesa. O rótulo ISO é o mesmo da USA, portanto
+BOOT2 e identidade dos programas distinguem os jogos. A marca USA continua
+sendo conferida pelo caminho anterior.
+
+A imagem parcial é sempre recusada. A imagem de teste exige exatamente
+BT3_IMAGEM_TESTE=1 e deixa aviso no diário. Nenhuma guarda dos cinco recursos
+pendentes foi aplicada. Seus contratos de conversão continuam dependendo
+da decisão indicada no fim da tarefa de 09/11.
+
+As tabelas u16 do DBZ4 original dão as posições das 116.678 entradas dos
+quatro volumes, conferidas contra as extensões ISO antes das threads.
+A cauda fica acessível por Iso_Abrir e pelo stdio do console, inclusive os
+metadados que PortGame_Metadata lê diretamente. Os cabeçalhos do perfil
+BE são interpretados na ordem já convertida; o leitor LE das expansões
+de animação foi preservado. O ramo x86 original de plat_game.c continua
+nas linhas originais dos #else.
+
+O adaptador de teste `headless/iso_stdio.c` usa o leitor real e cookies de
+stdio. Sem BT3_ISO, entrega as chamadas à libc. Ele permite conferir a mesma
+API nas duas arquiteturas, mas não inverte os recursos BE para consumo pelo
+jogo x86. A referência funcional x86 pela imagem continua pendente e não
+foi substituída pelo ensaio do leitor.
+
+| Prova localizada | Resultado | Limite |
+|---|---|---|
+| Leitor PC de 32 bits | 116.678 aberturas, cauda, conteúdo inventado por volume, seek/EOF e fronteira nas duas vias; 32 recusas restauradas e dois leitores mutantes acusados | volumes esparsos, sem carga do jogo |
+| Leitor PPC de 32 bits | mesmos casos, tudo certo dentro de uma vaga de vez.sh | sem combate, banco ou desenho |
+| stdio e perfil PC/PPC | fopen/fread/fseek/ftell/fgets/EOF, elenco, trajes, vozes, metadados e cache; referência adulterada recusada e restaurada | comum3 na ordem do host; não é imagem inteira convertida |
+| Identificação USA | testes sintéticos e oito leitores mutantes, tudo certo | não substitui os cinco controles pela imagem |
+
+Logs locais: ~/bt4-etapas34-leitor-b14-pc-9.log,
+~/bt4-etapas34-leitor-b14-ppc-4.log e ~/bt4-etapas34-leitor-avisos.log.
+A conferência das builds do commit e os controles do adaptador serão
+registrados no relatório externo. A etapa 4 não está fechada, a etapa 3
+não começou e nenhum ambiente de console recebe o ensaio esparso.

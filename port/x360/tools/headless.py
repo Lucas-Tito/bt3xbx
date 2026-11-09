@@ -268,7 +268,7 @@ def construir(alvo):
             (["-finstrument-functions"] if alvo.chamadas and f.stem == "plat_sys" else [])  # rand/srand do jogo
         junta(f, o, compile_ee(cmd, f, o, ee=not ponte and not nomes, be=alvo.be))
 
-    extras = ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
+    extras = ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
         (["chamadas"] if alvo.chamadas else []) + (["gpu_falso"] if alvo.gpu else []) + (["gravador"] if alvo.gravador else [])
     for nome in extras:
         o = alvo.obj / f"x360_{nome}.o"
@@ -280,6 +280,10 @@ def construir(alvo):
             tipos_jogo = [f'-DBT3_CARIMBO="{carimbo().strip()}"']
         # (--gpu: o sem_janela.c sem as entradas GsGpu_* vazias, que vêm do gs_draw.c, como na build do 360)
         gpu_def = ["-DX360_GS_D3D"] if alvo.gpu and nome == "sem_janela" else []
+        if nome == "iso_stdio":
+            gpu_def += ["-D_FILE_OFFSET_BITS=64", "-Iport/x360/src/som/teste/xtl", "-Iport/x360/conv"]
+            if not alvo.be:
+                gpu_def += ["-I/usr/include/x86_64-linux-gnu"]
         # (F6, rede 4: o rastro de som com o relógio do gravador e os estragos de propósito; o gravador com a SDL de teste)
         if alvo.gravador and nome in ("som", "gravador"):
             gpu_def = ["-DBT3_GRAVADOR", "-Iport/x360/headless"]
@@ -350,7 +354,7 @@ def ligar(alvo, objs):
              # gatilhos do btl_script.c, a ação principal do battle_work.c e a da carga do battle_load.c
              "-Wl,--wrap=Gsc_StartAction", "-Wl,--wrap=Gsc_StartMain", "-Wl,--wrap=Gsc_RunAction"]
     cxxlib = pathlib.Path(os.environ.get("BT3_LIBSTDCXX32", "/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a"))
-    resto += ["-Wl,--wrap=Pad_Update"]
+    resto += ["-Wl,--wrap=Pad_Update", "-Wl,--wrap=fopen", "-Wl,--wrap=fopen64"]
     if not alvo.be:
         resto += ["-Wl,--wrap=BtlTask_CreateChildList", "-Wl,--wrap=File_Request"]
     if alvo.be:
