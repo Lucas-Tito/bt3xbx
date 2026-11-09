@@ -357,6 +357,18 @@ int Port_X360Fprintf(FILE *f, const char *formato, ...) {
     va_end(ap);
     return n;
 }
+/* snprintf para o código que passa pelo c89.py (o cl em C89 só tem _vsnprintf, que não termina a cadeia quando
+   corta): sempre termina, devolve o que _vsnprintf devolveu. */
+int Port_X360Snprintf(char *out, unsigned size, const char *formato, ...) {
+    va_list ap;
+    int n;
+    if (out == NULL || size < 1) return -1;
+    va_start(ap, formato);
+    n = _vsnprintf(out, size - 1, formato, ap);
+    va_end(ap);
+    out[size - 1] = 0;
+    return n;
+}
 int Port_X360Fputs(const char *s, FILE *f) { return f == NULL ? 0 : fputs(s, f); }
 int Port_X360Fputc(int c, FILE *f) { return f == NULL ? c : fputc(c, f); }
 size_t Port_X360Fwrite(const void *p, size_t t, size_t n, FILE *f) {
