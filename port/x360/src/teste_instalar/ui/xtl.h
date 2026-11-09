@@ -95,12 +95,41 @@ inline void CloseHandle(HANDLE t) {
 inline void ZeroMemory(void *p, std::size_t n) {
     std::memset(p, 0, n);
 }
-/* A tela própria não usa mais a caixa do sistema: qualquer chamada reprova o teste. */
-inline DWORD XShowMessageBoxUI(unsigned, const wchar_t *, const wchar_t *, unsigned, LPCWSTR *, unsigned, unsigned,
-                               MESSAGEBOX_RESULT *, XOVERLAPPED *) {
-    TesteExigir(false, "XShowMessageBoxUI chamada: a pergunta tem de ser própria");
-    return ERROR_ACCESS_DENIED;
+/* A tela própria não usa a caixa do sistema: qualquer chamada reprova o teste, salvo quando o caso a permite
+   (as recusas de mods, que usam a janela nativa). Com a permissão, a chamada é registrada e a caixa "fecha" depois de
+   alguns quadros. Ponteiros de botões, resultado e XOVERLAPPED têm de estar fora da pilha de quem chama. */
+#define XMB_ERRORICON 2
+typedef int BOOL;
+struct TesteCaixaReg {
+    unsigned chamadas, botoes, icone;
+    wchar_t titulo[96], texto[256], botao0[16];
+};
+inline TesteCaixaReg &TesteCaixa() {static TesteCaixaReg r;return r;}
+inline int &TestePermiteCaixa() {static int n;return n;}
+inline DWORD XShowMessageBoxUI(unsigned usuario, const wchar_t *titulo, const wchar_t *msg, unsigned n, LPCWSTR *botoes,
+                               unsigned padrao, unsigned icone, MESSAGEBOX_RESULT *res, XOVERLAPPED *ov) {
+    char aqui;
+    TesteExigir(TestePermiteCaixa(), "XShowMessageBoxUI chamada: a pergunta tem de ser própria");
+    TesteExigir(usuario == XUSER_INDEX_ANY && padrao == 0, "caixa do sistema com usuário ou padrão errado");
+    TesteExigir(n == 1 && botoes && botoes[0], "caixa do sistema sem um botão OK");
+    const void *ps[6] = {titulo, msg, botoes, ov, res, botoes[0]};
+    for (int i = 0; i < 6; i++) {
+        unsigned long d = (unsigned long)ps[i] - (unsigned long)&aqui;
+        TesteExigir(d + 65536UL > 131072UL, "dado da caixa do sistema na pilha");
+    }
+    TesteCaixaReg &r = TesteCaixa();
+    r.chamadas++;
+    r.botoes = n;
+    r.icone = icone;
+    std::wcsncpy(r.titulo, titulo, 95);
+    std::wcsncpy(r.texto, msg, 255);
+    std::wcsncpy(r.botao0, botoes[0], 15);
+    res->dwButtonPressed = 0;
+    ov->espera = 0;
+    return ERROR_IO_PENDING;
 }
+inline BOOL XHasOverlappedIoCompleted(XOVERLAPPED *ov) {return ov->espera++ >= 3;}
+inline DWORD XGetOverlappedResult(XOVERLAPPED *, DWORD *fim, BOOL) {*fim = 0;return ERROR_SUCCESS;}
 /* O controle simulado: o roteiro tem um caractere por quadro (uma leitura da porta gPorta por quadro).
    '.' solto, 'A', 'B', 'L', 'R', 'U' e 'D' do d-pad, 'l', 'r', 'u' e 'd' analógico esquerdo forte, 'w' analógico fraco.
    Depois do fim do roteiro tudo fica solto. As outras portas estão desconectadas. */

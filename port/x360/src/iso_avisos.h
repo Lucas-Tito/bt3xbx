@@ -18,6 +18,12 @@ static const wchar_t *const ISO_CONV_PRONTA = L"Conversion complete. The game wi
 static const wchar_t *const ISO_CONV_ESPACO_TITULO = L"Not enough space";
 static const wchar_t *const ISO_CONV_ESPACO = L"Free more space than the ISO size in the game drive and try again.";
 static const wchar_t *const ISO_CONV_FALHA_TITULO = L"Conversion failed";
+/* Telas dos mods. Os dois títulos são propostas pendentes de aprovação do Lucas; os dois textos são os já aprovados,
+   sem a frase final "Press A to exit." (a recusa agora usa a janela do sistema, que tem o próprio botão OK). */
+static const wchar_t *const MODS_T_TITULO = L"Load mods";
+static const wchar_t *const MODS_RECUSA_TITULO = L"Cannot load mods";
+static const wchar_t *const MODS_RECUSA_BASE = L"Mod package was made for a different base ISO.";
+static const wchar_t *const MODS_RECUSA_VERIFICACAO = L"Mod files could not be verified. Check the package and storage.";
 /* Propostas em uso para mods e partes, pendentes da revisão do Lucas. */
 static const wchar_t *const ISO_CONV_ARQUIVO = L"Unsupported file: ";
 static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.";

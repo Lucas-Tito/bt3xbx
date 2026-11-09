@@ -1,41 +1,86 @@
-/* Controle determinístico da tela real, com A preso, B, outra porta e espera da auxiliar. */
+/* Controle determinístico da tela real: pergunta própria do pacote (OK/Cancel), tela dos soltos com A preso, B, outra
+   porta e espera da auxiliar, e a recusa na janela nativa do sistema. */
 #include <xtl.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdarg>
 #include "mods360.h"
 #include "f2/mods_tela.h"
+#include "f2/iso_tela.h"
+#include "iso_instalar.h"
+#include "iso_conv.h"
+#include "iso_avisos.h"
 unsigned gApresentados,gCriadas,gConvertidas,gLimpas,gLidos,gPorta;
 int gLimpar=1,gConverter,gThreadFalha;
 const char *gRoteiro="";
 static int ativo=1,resultado=2,confirmados;
 static unsigned avisos=2;
 void TesteExigir(bool ok,const char *s) {if(!ok){std::fprintf(stderr,"FALHA: %s\n",s);std::exit(1);}}
-extern "C" void Diario_Escrever(const char *s,...) {(void)s;}
+static char gDiario[2048];
+extern "C" void Diario_Escrever(const char *s,...) {
+    va_list a;char l[256];va_start(a,s);std::vsnprintf(l,sizeof(l),s,a);va_end(a);
+    std::strncat(gDiario,l,sizeof(gDiario)-std::strlen(gDiario)-2);std::strcat(gDiario,"\n");
+}
 extern "C" int Mods360_Ativo(void) {return ativo;}
 extern "C" int Mods360_Preparar(void) {return resultado;}
 extern "C" unsigned Mods360_Avisos(void) {return avisos;}
 extern "C" int Mods360_Confirmar(void) {confirmados++;return 1;}
+/* A conversão não roda aqui: só a pergunta própria de iso_tela.cpp é usada. */
+extern "C" int IsoInstalar_Hibrido(void) {return 0;}
+extern "C" const char *IsoInstalar_Recusado(void) {return "";}
+int IsoInstalar_Limpar(const char *) {TesteExigir(false,"conversão iniciada pela tela de mods");return 0;}
+extern "C" int IsoInstalar_Executar(const char *) {TesteExigir(false,"conversão iniciada pela tela de mods");return 0;}
+extern "C" void IsoInstalar_Progresso(int *fase,unsigned *pc) {*fase=0;*pc=0;}
+extern "C" void IsoInstalar_Contas(IcContas *c) {std::memset(c,0,sizeof(*c));c->atual=-1;}
 int main(int argc,char **argv) {
     TesteExigir(argc==2,"caso ausente");
+    const char *c=argv[1];
+    /* Roteiro da pergunta: Cancel é o selecionado; '.L.A' escolhe OK. Depois dela, a tela dos soltos usa AAA.B.A. */
+    const char *pergunta=".L.A";
+    bool soltos=false,pacote=false,cancela=false,recusa=false;
     gRoteiro="AAA.B.A";
-    if(!std::strcmp(argv[1],"nenhum"))ativo=0;
-    if(!std::strcmp(argv[1],"visto")){resultado=1;avisos=0;gRoteiro="";}
-    if(!std::strcmp(argv[1],"pacote"))avisos=1;
-    if(!std::strcmp(argv[1],"ambos")){avisos=3;gRoteiro="AAA.B.A.A";}
-    if(!std::strcmp(argv[1],"outra-porta"))gPorta=3;
-    if(!std::strcmp(argv[1],"outra-base"))resultado=-2;
-    if(!std::strcmp(argv[1],"recusado"))resultado=0;
-    if(!std::strcmp(argv[1],"sem-thread"))gThreadFalha=1;
+    if(!std::strcmp(c,"nenhum"))ativo=0;
+    if(!std::strcmp(c,"visto")){resultado=1;avisos=0;gRoteiro="";}
+    if(!std::strcmp(c,"soltos")){avisos=2;soltos=true;}
+    if(!std::strcmp(c,"pacote")){avisos=1;pacote=true;gRoteiro=pergunta;}
+    if(!std::strcmp(c,"pacote-ja-apertado")){avisos=1;pacote=true;gRoteiro="AAA.L.A";} /* o A da abertura não vale */
+    if(!std::strcmp(c,"pacote-cancel")){avisos=1;pacote=true;cancela=true;gRoteiro=".A";}
+    if(!std::strcmp(c,"pacote-cancel-b")){avisos=1;pacote=true;cancela=true;gRoteiro=".B";}
+    if(!std::strcmp(c,"ambos")){avisos=3;pacote=true;soltos=true;gRoteiro=".L.AAAA.B.A";}
+    if(!std::strcmp(c,"ambos-cancel")){avisos=3;pacote=true;cancela=true;gRoteiro=".A";}
+    if(!std::strcmp(c,"outra-porta")){avisos=2;soltos=true;gPorta=3;}
+    if(!std::strcmp(c,"pacote-outra-porta")){avisos=1;pacote=true;gPorta=3;gRoteiro=pergunta;}
+    if(!std::strcmp(c,"outra-base")){resultado=-2;recusa=true;gRoteiro="";}
+    if(!std::strcmp(c,"recusado")){resultado=0;recusa=true;gRoteiro="";}
+    if(!std::strcmp(c,"sem-thread")){gThreadFalha=1;avisos=0;gRoteiro="";}
+    TestePermiteCaixa()=recusa;
     D3DDevice dev;
     int r=ModsTela_Executar(&dev);
-    bool recusa=resultado<=0 || gThreadFalha;
-    TesteExigir(r==!recusa,"retorno da tela");
-    TesteExigir(confirmados==(ativo && !recusa && avisos?1:0),"confirmação ausente ou antecipada");
+    TesteCaixaReg &cx=TesteCaixa();
+    bool sair=recusa || gThreadFalha || cancela;
+    TesteExigir(r==!sair,"retorno da tela");
+    TesteExigir(confirmados==(ativo && !sair && avisos?1:0),"confirmação ausente ou antecipada");
     TesteExigir(gCriadas==(unsigned)(ativo && !gThreadFalha),"sem mods criou auxiliar");
     if(ativo && !gThreadFalha)TesteExigir(gApresentados>=3,"auxiliar bloqueou a apresentação");
-    if(ativo && !recusa && avisos)TesteExigir(gLidos==std::strlen(gRoteiro),"A preso ou B confirmou");
-    if(ativo && !recusa && (avisos&2))TesteExigir(TesteVermelhos()>100,"aviso solto sem letras vermelhas");
-    if(ativo && !recusa && avisos==1)TesteExigir(!TesteVermelhos(),"aviso pacote mudou de cor");
+    /* a janela do sistema: só nas recusas, uma vez, com o texto aprovado sem "Press A to exit." */
+    TesteExigir(cx.chamadas==(unsigned)(recusa?1:0),"janela do sistema usada fora da recusa, ou ausente nela");
+    if(recusa) {
+        TesteExigir(!std::wcscmp(cx.titulo,MODS_RECUSA_TITULO),"título da recusa");
+        TesteExigir(!std::wcscmp(cx.texto,resultado==-2?
+            L"Mod package was made for a different base ISO.":
+            L"Mod files could not be verified. Check the package and storage."),"texto da recusa");
+        TesteExigir(!std::wcscmp(cx.botao0,L"OK") && cx.botoes==1 && cx.icone==XMB_ERRORICON,"botão ou ícone da recusa");
+        TesteExigir(gLidos==0,"recusa desenhou a tela própria à espera de A");
+    }
+    /* a pergunta própria do pacote: aberta, com a escolha no diário; Cancel não confirma e deixa o aviso para depois */
+    if(pacote) {
+        TesteExigir(std::strstr(gDiario,"pergunta 'mods-pacote' aberta")!=NULL,"pergunta do pacote não apareceu");
+        TesteExigir((std::strstr(gDiario,"mods: aviso cancelado")!=NULL)==cancela,"diário do cancelamento");
+        if(!cancela)TesteExigir(std::strstr(gDiario,"seleção OK (esquerda")!=NULL,"seleção do OK sem o rótulo OK no diário");
+    }
+    if(ativo && !sair && avisos)TesteExigir(gLidos==std::strlen(gRoteiro),"A preso ou B confirmou");
+    if(cancela)TesteExigir(gLidos==2,"cancelar leu além da pergunta");
+    if(soltos && !cancela)TesteExigir(TesteVermelhos()>100,"aviso soltos sem letras vermelhas");
+    if(!soltos || cancela)TesteExigir(!TesteVermelhos(),"tela vermelha fora dos soltos");
     std::puts("tela de mods: tudo certo");return 0;
 }
