@@ -13,7 +13,25 @@ extern int Port_PadConnected(int);
 extern void Font_PushStyle(void),Font_PopStyle(void),Font_SetScaleXY(f32,f32),Font_SetScale(f32);
 extern void Font_SetColor(u32),Font_SetAlign(s32),Font_PrintAsciiAt(s32,s32,char *),Font_FlushAll(void);
 extern s32 Font_GetWidthAscii(char *);
+#ifdef _XBOX
+/* O cl do XDK em C89 não tem snprintf (o link do 360 caía num stub que encerra o jogo ao formatar as opções do
+   Tag Team): _vsnprintf com o terminador garantido, como o resto do port/x360 faz com _snprintf. */
+#include <stdarg.h>
+#include <stdio.h>
+static int local_snprintf(char *out, unsigned size, const char *fmt, ...) {
+    va_list a;
+    int n;
+    if (size < 1) return -1;
+    va_start(a, fmt);
+    n = _vsnprintf(out, size - 1, fmt, a);
+    va_end(a);
+    out[size - 1] = 0;
+    return n;
+}
+#define snprintf local_snprintf
+#else
 extern int snprintf(char *,unsigned,const char *,...);
+#endif
 static s32 options[TAG_OPT_COUNT],loaded,checking,players;
 static TagHudState hud;
 static void load(void) {
