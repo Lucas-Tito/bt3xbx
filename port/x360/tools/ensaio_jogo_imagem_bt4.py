@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 import headless
@@ -24,12 +25,17 @@ def main(a):
     for alvo in ('x86','ppc'):
         if (RAIZ/f'port/build/{alvo}/CARIMBO').read_text() != carimbo:
             raise ValueError('build de outra origem: '+alvo)
+    # o leitor de roteiros junta o "inclui" com a pasta do roteiro: caminho absoluto não abre.
+    # O boot.txt não inclui outro arquivo (conferido abaixo); a cópia fica ao lado do roteiro.
     boot = RAIZ/'port/x360/roteiros/boot.txt'
+    if any(l.split('#')[0].split()[:1] == ['inclui'] for l in boot.read_text().splitlines()):
+        raise ValueError('boot.txt passou a incluir outro arquivo: copiar a cadeia inteira')
+    shutil.copy(boot, a.saida/'boot.txt')
     if a.modo == 'menu':
-        roteiro = f'inclui {boot}\nquadros 90\nmarca bt4_menu\nquadros 60\nfim\n'
+        roteiro = f'inclui boot.txt\nquadros 90\nmarca bt4_menu\nquadros 60\nfim\n'
         lista = 'titulo 16 tela 1\nmenu 16 marca bt4_menu\n'
     elif a.modo == 'duelo':
-        roteiro = f'''inclui {boot}
+        roteiro = f'''inclui boot.txt
 quadros 90
 aperta BAIXO 3
 aperta X ate tela 38
@@ -65,13 +71,15 @@ fim
         (p/'lista.txt').write_text(lista)
         env = {k:v for k,v in os.environ.items() if not k.startswith('BT3_')}
         env.update(BT3_ISO=str(a.imagem.resolve()), BT3_IMAGEM_TESTE='1',
-                   BT3_DATA=str(a.saida.resolve()/'raiz-inexistente'), BT3_GS='1', BT3_GS_FROM='100000000',
+                   BT3_DATA=str(a.saida.resolve()/'raiz-inexistente'), BT3_GS='1', BT3_GS_FROM='1000000000',
                    BT3_IMAGENS=str((p/'lista.txt').resolve()), BT3_IMAGENS_JANELA='8',
                    BT3_WIDE='1', BT3_SETTINGS='', BT3_SOUND_TICKS='1', BT3_NOMOVIE='1',
                    BT3_MENU_ITEM4='0', BT3_DESBLOQUEIO='1', BT3_ROTEIRO=str(r),
                    BT3_SAVES=str((p/'saves').resolve()), BT3_LEU='1', SEMMAPA='1')
         if a.modo == 'equipe':
-            env.update(BT3_DEMO='1', BT3_TAG_TEAM='1', BT3_TAG_PLAY='2', BT3_TAG_VIEWS='2', BT3_TAG_ROSTER='2,2')
+            # a fila rápida de carga usa o relógio do host (2 ms por atualização): x86 e qemu
+            # divergem em vblanks. O passo legado dá quadros iguais (f9_equipes_imagens.sh).
+            env.update(BT3_TAG_LEGACY_LOADING='1', BT3_DEMO='1', BT3_TAG_TEAM='1', BT3_TAG_PLAY='2', BT3_TAG_VIEWS='2', BT3_TAG_ROSTER='2,2')
         if alvo == 'x86':
             env['BT3_ISO_REFERENCIA'] = str(a.referencia.resolve())
         cmd = (['qemu-ppc'] if alvo == 'ppc' else [])+[str(RAIZ/f'port/build/{alvo}/bt3_{alvo}')]
