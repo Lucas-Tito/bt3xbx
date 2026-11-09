@@ -207,6 +207,7 @@ void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_CenarioRebaseTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioReparoDiagBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PoseVistasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_AnimacoesBancoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -382,6 +383,7 @@ static const Formato sFormatos[] = {
     {"bt4_cenario_rebase", Conv_CenarioRebaseBT4},
     {"bt4_cenario_teste", Conv_CenarioTesteBT4},               /* TESTE, nunca release */
     {"bt4_cenario_rebase_teste", Conv_CenarioRebaseTesteBT4},  /* TESTE, nunca release */
+    {"bt4_cenario_reparo_diag", Conv_CenarioReparoDiagBT4},  /* DIAGNÓSTICO, nunca release */
     /* historia-luta.md: os arquivos da luta de um episódio da História (F4, etapa 9a) */
     {"roteiro_luta", Conv_RoteiroLuta},        /* 2: o roteiro de evento (GSCF, Gsc_LoadFile) */
     {"bt4_roteiro_luta", Conv_RoteiroLutaBT4}, /* GSCF B14, com pool compartilhado e setores nulos */

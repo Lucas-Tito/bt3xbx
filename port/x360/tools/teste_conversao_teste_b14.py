@@ -6,7 +6,8 @@ Uso: teste_conversao_teste_b14.py DADOS [--imagem] [--iso ISO] [--pasta PASTA] [
 Sem dados do jogo no git: DADOS é a pasta extraída (fora do git). Prova, nesta ordem:
   1. positivo da câmera (pzs4us2/02209): contagem 158 trocada como u32 e só as chaves completas convertidas;
   2. positivo das quatro arenas (01533, 01568, 01632, 01667): a lista aliasada deixa de ser a recusa e, se a
-     receita converter por inteiro, os bytes batem com a conversão como dois u16 e com as marcas;
+     receita converter por inteiro, os bytes batem com a conversão como dois u16 e com as marcas (pela receita com
+     rebase, a referência é o arquivo reparado como o Port_TagStageRepair nativo);
   3. negativos vistos recusando (metades diferentes na lista aliasada; receita de teste em recurso bom dá os bytes da
      base; a base continua recusando os cinco), cada um com o positivo restaurado depois;
   4. controle: cenários 1522..1719 e efeitos 2000..2249 com os mesmos bytes, marcas e mensagens na base e no teste,
@@ -132,7 +133,13 @@ def positivo_arenas(cv, D):
         ok = [r for r in res if r[0] == 'ok']
         if ok:
             _, saida, marcas = ok[0]
-            conferir_marcas(bruto, saida, marcas, rel)
+            # a receita com rebase antecipa o Port_TagStageRepair (malhas removidas e zonas redirecionadas): a
+            # referência de cada palavra é o arquivo reparado, provado igual ao nativo em teste_reparo_nativo_b14.py
+            if res[0][0] == 'ok':
+                ref = bruto
+            else:
+                ref = cv.converter(bruto, 'bt4_cenario_reparo_diag', rel)[0]
+            conferir_marcas(ref, saida, marcas, rel)
             exigir(marcas[l] == 2 and marcas[l+2] == 2, f'{rel}: lista aliasada sem marca u16')
             exigir(saida[l:l+4] == bruto[l:l+2][::-1]+bruto[l+2:l+4][::-1], f'{rel}: lista aliasada difere de dois u16')
             print(f'  [ok] {rel}: converteu; lista 0x{l:X} igual a dois u16', flush=True)
@@ -231,7 +238,8 @@ def controle(cv, D):
         if rel not in exce:
             exigir(r1[1] != 'teste', f'{rel}: estado teste fora dos cinco')
     print(f'  [ok] decidir_entrada sem e com teste nos {len(pares)} recursos: só mudam {mudou}', flush=True)
-    exigir(mudou == [(f'pzs4us2/{EFEITO:05d}.bin', 'teste')], f'esperava mudar só a 02209: {mudou}')
+    esperado = sorted([(f'pzs4us1/{i:05d}.bin', 'teste') for i in ARENAS] + [(f'pzs4us2/{EFEITO:05d}.bin', 'teste')])
+    exigir(sorted(mudou) == esperado, f'esperava mudar só os cinco: {mudou}')
 
 
 def imagem(D, iso, pasta, manter):
