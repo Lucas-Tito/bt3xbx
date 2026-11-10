@@ -976,3 +976,12 @@ inválido ou de outra base bloqueia o jogo, sem fallback silencioso. Não muda
 BT4 nem amplia as famílias cruas aprovadas pelo piloto. A implementação WSL
 não constitui aprovação de imagem, texto novo de recusa ou custo no Xenon;
 a revisão do console continua pendente.
+
+**Revisão no console, 9/11/2026 (branch `mods-telas`).** O aviso desenhado à mão esperava um A sem dizer nada e
+parecia travado. Fica decidido: o aviso "Unsupported" do pacote usa a mesma pergunta da conversão da ISO (OK e Cancel
+selecionáveis, Cancel ao abrir, B cancela); Cancel volta ao dashboard sem registrar o aviso como visto. As recusas do
+pacote (outra base, falha de verificação) são erros e usam a janela do sistema, como as recusas da ISO no boot, com os
+textos aprovados sem a frase "Press A to exit.". A tela vermelha dos arquivos soltos fica como estava. Títulos
+"Load mods" e "Cannot load mods" propostos, pendentes de aprovação. A frase "Press A to continue or B to exit." foi
+recusada. Fica para o lançamento das próximas versões: o Bad Avatar sem DashLaunch fecha a janela do sistema sozinho
+(motivo da pergunta própria da conversão), o que afeta todas as recusas e a caixa de queda.
