@@ -186,6 +186,19 @@ class Conversor:
             raise ValueError('cobertura incompleta do conversor')
         return buf.raw[:len(corpo)]+cauda, marcas.raw[:len(corpo)]+bytes([1])*len(cauda)
 
+    def icones360(self, dados):
+        """Troca a arte dos botões do PS2 pela do Xbox no pzs4us1/00004.bin já convertido (big-endian), com a
+        mesma Conv_Icones360 e a mesma arte do BT3. Devolve os bytes novos, do mesmo tamanho; recusa com
+        ValueError (e sem devolver nada) se a folha não for a esperada."""
+        buf = ctypes.create_string_buffer(bytes(dados), len(dados))
+        msg = ctypes.create_string_buffer(512)
+        fn = self.lib.Conv_Icones360Padrao
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_char_p]
+        fn.restype = ctypes.c_int
+        if fn(buf, len(dados), msg) != 1:
+            raise ValueError(msg.value.decode('utf-8', errors='replace') or 'ícones 360 recusados')
+        return buf.raw[:len(dados)]
+
 
 # Sem leitor no SLUS nem no DBZP do BT3 e do B14 (levantamento de 08/11): copiados crus, como a USA faz com o
 # arquivo 0 e com o roteiro do modo online (decisão do Lucas, 08/11). Cada um conferido pelo SHA-256, para que outro

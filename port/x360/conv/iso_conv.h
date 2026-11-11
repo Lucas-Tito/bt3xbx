@@ -49,6 +49,9 @@ typedef struct IsoConvIO {
        cada entrada convertida. Pode ser NULL. */
     void (*categorias)(void *, const IcContas *);
 } IsoConvIO;
+/* Conv_Icones360 com a arte dos botões do Xbox embutida (a de icones360_arte.h): boot já big-endian, msg com pelo
+   menos 128 bytes, retorno 1 ou -1 sem escrita parcial. É o que o imagem_bt4.py chama para o pzs4us1/00004.bin. */
+int Conv_Icones360Padrao(conv_u8 *buf, conv_ofs tam, char *msg);
 int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned n);
 /* SHA256 portátil, sem acesso desalinhado nem dependência da ordem do host. */
 typedef struct IsoSha {

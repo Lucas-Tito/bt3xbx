@@ -400,6 +400,9 @@ rodada (11/11) a PPC leu tudo pela ISO e saiu igual à x86 em rastro, lidos, lut
 todo ponto no mesmo bloco, 9.321 bytes de `00004.bin+0x1c260` a `+0x2203f`. A prova usa então uma ISO convertida com
 `--sem-icones360` (só desenvolvimento), e uma conferência à parte mostra que ela difere da ISO do console só dentro
 do `00004.bin`, na faixa dos ícones: o que passa pelo leitor com a ISO de prova vale para a do console.
+No BT4 a imagem também leva os ícones do Xbox no `pzs4us1/00004.bin` (mesma folha, mesma arte, `imagem_bt4.py`).
+Expectativa a confirmar na rodada: a x86 lê a mesma imagem pelo mapa de referência e vê os mesmos ícones, então a
+prova do BT4 não precisa do `--sem-icones360` do BT3.
 
 ### Achar o que depende da ordem dos bytes
 

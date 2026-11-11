@@ -118,6 +118,11 @@ static int inventario(IsoConvIO *io, Entrada *e, unsigned *cont) {
             return 0;
     return *cont == 3366;
 }
+/* Troca com a arte embutida deste arquivo (a mesma do conv_tool). Fica aqui porque iso_conv.c já inclui a arte e
+   entra na build do 360 e na biblioteca do censo do BT4 (que a chama pela ctypes); outro arquivo duplicaria o vetor. */
+int Conv_Icones360Padrao(conv_u8 *buf, conv_ofs tam, char *msg) {
+    return Conv_Icones360(buf, tam, icones360, sizeof(icones360) / sizeof(icones360[0]), msg);
+}
 static int converter(const Entrada *e, conv_u8 *buf, conv_u8 *feito) {
     conv_u32 i;
     char msg[240];

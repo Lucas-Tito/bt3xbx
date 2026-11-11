@@ -216,6 +216,24 @@ def identificar_revisao(iso):
     return blobs
 
 
+ENTRADA_ICONES = 'pzs4us1/00004.bin'
+
+
+def trocar_icones(conversor, rel, dados):
+    """No BT3 a ISO do console troca a arte dos botões do PS2 pela do Xbox (`convert_iso.py`); o BT4 tem a mesma
+    folha no mesmo lugar, então a imagem faz a mesma troca, sempre (normal e teste), sobre os dados convertidos.
+    Qualquer outra entrada passa sem mudança. Folha inesperada: ValueError, e a imagem é recusada."""
+    if rel != ENTRADA_ICONES:
+        return dados
+    try:
+        novos = conversor.icones360(dados)
+    except ValueError as e:
+        raise ValueError(f'{rel}: troca dos ícones do Xbox recusada: {e}') from None
+    if len(novos) != len(dados):
+        raise ValueError(f'{rel}: a troca dos ícones mudou o tamanho')
+    return novos
+
+
 def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True), teste=False):
     """Constrói a imagem e as partes. Devolve um dicionário de resumo. ValueError/Pendencias recusam
     sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita)."""
@@ -265,6 +283,9 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                             pendentes.append((rel, formato, estado, motivo))
                         elif estado in ('convertido', 'teste'):
                             if dados is None or len(dados) != tam:
+                                raise ValueError(f'{rel}: a conversão não preservou o tamanho')
+                            dados = trocar_icones(conversor, rel, dados)
+                            if len(dados) != tam:
                                 raise ValueError(f'{rel}: a conversão não preservou o tamanho')
                             os.pwrite(fd, dados, pos)
                         elif estado not in ('cru', 'vazio'):

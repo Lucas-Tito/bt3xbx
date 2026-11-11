@@ -152,7 +152,8 @@ def comparar_entradas(p, volumes, dados, conversor, fim_modelos, limite=None):
             rel = f'pzs4us{v}/{i:05d}.bin'
             formato, estado, motivo, conv = censo.decidir_entrada(ler, v, i, fim_modelos, conversor)
             pos, tam = volumes.desloc[v][i]
-            esperado = conv if estado == 'convertido' else ler(rel)
+            # O 00004.bin do volume 1 leva a troca dos ícones do Xbox por cima da conversão do censo.
+            esperado = im.trocar_icones(conversor, rel, conv) if estado == 'convertido' else ler(rel)
             exigir(len(esperado) == tam, f'{rel}: tamanho')
             exigir(p.ler(pos, tam) == esperado, f'{rel}: bytes da imagem diferem ({estado})')
             if estado in ('recusado', 'sem_receita'):

@@ -114,6 +114,12 @@ seu conteúdo esparso nunca vai ao console. Na referência x86, o adaptador
 consumir diretamente os números BE dos recursos convertidos. A prova de
 jogo pela imagem nas duas arquiteturas continua pendente.
 
+Ícones do Xbox: depois de converter `pzs4us1/00004.bin`, na imagem normal e na de teste, o `imagem_bt4.py`
+(`trocar_icones`) troca pixels e CLUT das texturas 10 a 27 da folha da entrada 8, com a mesma `Conv_Icones360` e a
+mesma arte (`icones360_arte.h`) do BT3, pela biblioteca do censo (`Conv_Icones360Padrao`, em `iso_conv.c`). A folha
+(0x19a40, 0x8640 bytes, 28 texturas) é idêntica byte a byte à do BT3, e o tamanho da entrada não muda. Folha
+inesperada recusa a imagem sem deixar arquivo. Prova isolada: `teste_icones360_bt4.py`.
+
 `teste_imagem_bt4.py` roda sobre a ISO real, fora do git: recusas, imagem de
 diagnóstico conferida pelo índice (regiões fora dos volumes, cada entrada
 contra `decidir_entrada`, pendentes cruas, rodapé e cauda) e mutantes do
