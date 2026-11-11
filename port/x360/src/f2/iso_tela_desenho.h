@@ -246,21 +246,29 @@ static void telaBotoes(char *out, const char *b0, const char *b1, int sel) {
         sprintf(out + n, sel == 1 ? "> %s <" : "  %s  ", b1);
     }
 }
-/* b1 nulo: caixa de um botão (a ajuda é só "A: OK"). Não apresenta: quem chama faz o Present. */
-static void telaPergunta(D3DDevice *dev, const char *versao, const wchar_t *titulo, const wchar_t *msg,
-                         const wchar_t *b0, const wchar_t *b1, int sel) {
+/* b1 nulo: caixa de um botão (a ajuda é só "A: OK"). destaque nulo: sem a frase em vermelho; se houver, vem antes da
+   mensagem, quebrada nas mesmas colunas, em TELA_FALHA, e os dois juntos cabem em TELA_P_LINHAS (a mensagem perde o que
+   passar). Não apresenta: quem chama faz o Present. */
+static void telaPergunta(D3DDevice *dev, const char *versao, const wchar_t *titulo, const wchar_t *destaque,
+                         const wchar_t *msg, const wchar_t *b0, const wchar_t *b1, int sel) {
     char buf[256], t[TELA_P_COLUNAS * 2 + 2], m[512], x0[32], x1[32], linhas[TELA_P_LINHAS][TELA_P_COLUNAS + 1];
-    int i, n, l = 0;
+    int i, n, nd = 0, l = 0;
     dev->Clear(0, NULL, D3DCLEAR_TARGET, TELA_FUNDO, 1, 0);
     sprintf(buf, ISO_CONV_T_TITULO, versao);
     texto(dev, buf, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
     l++;
     telaAscii(t, (int)sizeof(t), titulo);
     texto(dev, t, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+    if (destaque) {
+        telaAscii(m, (int)sizeof(m), destaque);
+        nd = telaQuebrar(linhas, TELA_P_LINHAS - 1, m);
+        for (i = 0; i < nd; i++)
+            texto(dev, linhas[i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_FALHA);
+    }
     telaAscii(m, (int)sizeof(m), msg);
-    n = telaQuebrar(linhas, TELA_P_LINHAS, m);
+    n = telaQuebrar(linhas + nd, TELA_P_LINHAS - nd, m);
     for (i = 0; i < n; i++)
-        texto(dev, linhas[i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+        texto(dev, linhas[nd + i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
     l++;
     telaAscii(x0, (int)sizeof(x0), b0);
     if (b1)

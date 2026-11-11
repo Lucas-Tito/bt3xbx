@@ -54,7 +54,7 @@ static unsigned padLer(DWORD porta) {
 /* Resultado: 0 = primeiro botão (o rótulo dado: Convert na conversão, OK no aviso dos mods), 1 = Cancel. Cancel é o selecionado ao abrir. Um botão só vale
    depois de visto solto em algum quadro desde a abertura, por porta: o A que já estava apertado nunca confirma. */
 static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *msg, bool dois,
-                 const wchar_t *primeiro, const char *nomePrimeiro) {
+                 const wchar_t *primeiro, const char *nomePrimeiro, const wchar_t *destaque = NULL) {
     unsigned armado[PAD_PORTAS] = {0, 0, 0, 0};
     int sel = dois ? 1 : 0, escolha = -1;
     DWORD inicio = GetTickCount();
@@ -85,7 +85,7 @@ static int caixa(D3DDevice *dev, const char *nome, const wchar_t *titulo, const 
                 Diario_Escrever("tela: '%s' botão B (porta %u)", nome, (unsigned)p);
             }
         }
-        telaPergunta(dev, kVersaoTela, titulo, msg, dois ? primeiro : ISO_CONV_OK, dois ? ISO_CONV_NAO : NULL,
+        telaPergunta(dev, kVersaoTela, titulo, destaque, msg, dois ? primeiro : ISO_CONV_OK, dois ? ISO_CONV_NAO : NULL,
                      sel);
         dev->Present(NULL, NULL, NULL, NULL);
     }
@@ -169,4 +169,9 @@ int IsoTela_Converter(D3DDevice *dev, const char *origem) {
 /* O aviso do pacote de mods usa a mesma pergunta da conversão, com OK e Cancel. 0 = OK, 1 = Cancel (também o B). */
 int IsoTela_Pergunta(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *msg) {
     return caixa(dev, nome, titulo, msg, true, ISO_CONV_OK, "OK");
+}
+/* A mesma pergunta com uma frase em destaque (vermelha) antes da mensagem: o aviso dos arquivos de mods soltos. */
+int IsoTela_PerguntaAviso(D3DDevice *dev, const char *nome, const wchar_t *titulo, const wchar_t *destaque,
+                          const wchar_t *msg) {
+    return caixa(dev, nome, titulo, msg, true, ISO_CONV_OK, "OK", destaque);
 }

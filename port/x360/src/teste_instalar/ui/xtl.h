@@ -35,7 +35,16 @@ struct XOVERLAPPED {
 extern unsigned gApresentados, gCriadas, gConvertidas, gLimpas;
 extern int gLimpar, gConverter, gThreadFalha;
 void TesteExigir(bool ok, const char *msg);
-inline unsigned &TesteVermelhos() {static unsigned n;return n;}
+/* As cores por linha de texto (linha = (y-90)/32, a grade da tela própria) no quadro em desenho e no último apresentado.
+   Bit 0: TELA_TEXTO (0xffc0c0c0); bit 1: TELA_FALHA, o vermelho (0xffd04040); bit 2: qualquer outra cor. */
+#define TESTE_LINHAS 32
+struct TesteQuadro {
+    unsigned char cor[TESTE_LINHAS];
+};
+inline TesteQuadro &TesteDesenhando() {static TesteQuadro q;return q;}
+inline TesteQuadro &TesteApresentado() {static TesteQuadro q;return q;}
+inline unsigned &TesteVermelhasAcumulado() {static unsigned m;return m;} /* linhas já desenhadas em vermelho, em qualquer quadro */
+inline unsigned &TesteQuadrosApresentados() {static unsigned n;return n;}
 struct D3DDevice {
     unsigned desenho;
     D3DDevice() : desenho(0) {}
@@ -43,7 +52,15 @@ struct D3DDevice {
         TesteExigir(n == 0 || (n == 1 && r && r->x1 >= 0 && r->x2 <= 1280 && r->y1 >= 0 && r->y2 <= 720 &&
                                r->x1 <= r->x2 && r->y1 <= r->y2),
                     "retângulo inválido");
-        if(n && cor==0xffff3030U)TesteVermelhos()++;
+        if (!n)
+            std::memset(&TesteDesenhando(), 0, sizeof(TesteQuadro));
+        else {
+            int linha = (r->y1 - 90) / 32;
+            if (linha >= 0 && linha < TESTE_LINHAS && cor == 0xffd04040u)
+                TesteVermelhasAcumulado() |= 1u << linha;
+            if (linha >= 0 && linha < TESTE_LINHAS)
+                TesteDesenhando().cor[linha] |= cor == 0xffc0c0c0u ? 1 : cor == 0xffd04040u ? 2 : 4;
+        }
         if (!n)
             desenho = 0;
         else {
@@ -55,6 +72,8 @@ struct D3DDevice {
     }
     void Present(void *, void *, void *, void *) {
         gApresentados++;
+        TesteApresentado() = TesteDesenhando();
+        TesteQuadrosApresentados()++;
     }
 };
 inline DWORD GetTickCount() {

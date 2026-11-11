@@ -10,7 +10,6 @@
 #define MOD_LIMITE 0xfff00000U
 #define MOD_RECEITA 1U
 #define MOD_INDICE "bt3-mods.idx"
-#define MOD_SOLTO_AVISO "WARNING: unconverted mod files detected. This game is loading files that were not converted or verified for Xbox 360. Crashes, freezes and broken saves are likely. Do not report problems from this setup on the official bt3xbx repo. Press A to continue."
 typedef struct ModPacote {
     IsoArquivos *io;
     conv_u8 *idx;

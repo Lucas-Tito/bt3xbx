@@ -1,5 +1,5 @@
-/* Controle determinístico da tela real: pergunta própria do pacote (OK/Cancel), tela dos soltos com A preso, B, outra
-   porta e espera da auxiliar, e a recusa na janela nativa do sistema. */
+/* Controle determinístico da tela real: pergunta própria do pacote e a dos soltos (OK/Cancel, a dos soltos com a frase
+   principal em vermelho e só ela), A preso, B, outra porta e espera da auxiliar, e a recusa na janela nativa do sistema. */
 #include <xtl.h>
 #include <cstdio>
 #include <cstdlib>
@@ -35,21 +35,23 @@ extern "C" void IsoInstalar_Contas(IcContas *c) {std::memset(c,0,sizeof(*c));c->
 int main(int argc,char **argv) {
     TesteExigir(argc==2,"caso ausente");
     const char *c=argv[1];
-    /* Roteiro da pergunta: Cancel é o selecionado; '.L.A' escolhe OK. Depois dela, a tela dos soltos usa AAA.B.A. */
+    /* Roteiro de cada pergunta: Cancel é o selecionado; '.L.A' escolhe OK; '.A' é o A com Cancel selecionado. */
     const char *pergunta=".L.A";
-    bool soltos=false,pacote=false,cancela=false,recusa=false;
-    gRoteiro="AAA.B.A";
+    bool soltos=false,pacote=false,cancelaPacote=false,cancelaSoltos=false,recusa=false;
+    gRoteiro=pergunta;
     if(!std::strcmp(c,"nenhum"))ativo=0;
     if(!std::strcmp(c,"visto")){resultado=1;avisos=0;gRoteiro="";}
     if(!std::strcmp(c,"soltos")){avisos=2;soltos=true;}
-    if(!std::strcmp(c,"pacote")){avisos=1;pacote=true;gRoteiro=pergunta;}
+    if(!std::strcmp(c,"soltos-cancel")){avisos=2;soltos=true;cancelaSoltos=true;gRoteiro=".A";}
+    if(!std::strcmp(c,"soltos-cancel-b")){avisos=2;soltos=true;cancelaSoltos=true;gRoteiro=".B";}
+    if(!std::strcmp(c,"pacote")){avisos=1;pacote=true;}
     if(!std::strcmp(c,"pacote-ja-apertado")){avisos=1;pacote=true;gRoteiro="AAA.L.A";} /* o A da abertura não vale */
-    if(!std::strcmp(c,"pacote-cancel")){avisos=1;pacote=true;cancela=true;gRoteiro=".A";}
-    if(!std::strcmp(c,"pacote-cancel-b")){avisos=1;pacote=true;cancela=true;gRoteiro=".B";}
-    if(!std::strcmp(c,"ambos")){avisos=3;pacote=true;soltos=true;gRoteiro=".L.AAAA.B.A";}
-    if(!std::strcmp(c,"ambos-cancel")){avisos=3;pacote=true;cancela=true;gRoteiro=".A";}
+    if(!std::strcmp(c,"pacote-cancel")){avisos=1;pacote=true;cancelaPacote=true;gRoteiro=".A";}
+    if(!std::strcmp(c,"pacote-cancel-b")){avisos=1;pacote=true;cancelaPacote=true;gRoteiro=".B";}
+    if(!std::strcmp(c,"ambos")){avisos=3;pacote=true;soltos=true;gRoteiro=".L.A.L.A";}
+    if(!std::strcmp(c,"ambos-cancel")){avisos=3;pacote=true;soltos=true;cancelaSoltos=true;gRoteiro=".L.A.A";}
     if(!std::strcmp(c,"outra-porta")){avisos=2;soltos=true;gPorta=3;}
-    if(!std::strcmp(c,"pacote-outra-porta")){avisos=1;pacote=true;gPorta=3;gRoteiro=pergunta;}
+    if(!std::strcmp(c,"pacote-outra-porta")){avisos=1;pacote=true;gPorta=3;}
     if(!std::strcmp(c,"outra-base")){resultado=-2;recusa=true;gRoteiro="";}
     if(!std::strcmp(c,"recusado")){resultado=0;recusa=true;gRoteiro="";}
     if(!std::strcmp(c,"sem-thread")){gThreadFalha=1;avisos=0;gRoteiro="";}
@@ -57,7 +59,8 @@ int main(int argc,char **argv) {
     D3DDevice dev;
     int r=ModsTela_Executar(&dev);
     TesteCaixaReg &cx=TesteCaixa();
-    bool sair=recusa || gThreadFalha || cancela;
+    bool cancela=cancelaPacote || cancelaSoltos,sair=recusa || gThreadFalha || cancela;
+    bool veSoltos=soltos && !cancelaPacote; /* a pergunta dos soltos só abre se o pacote não foi cancelado */
     TesteExigir(r==!sair,"retorno da tela");
     TesteExigir(confirmados==(ativo && !sair && avisos?1:0),"confirmação ausente ou antecipada");
     TesteExigir(gCriadas==(unsigned)(ativo && !gThreadFalha),"sem mods criou auxiliar");
@@ -72,15 +75,23 @@ int main(int argc,char **argv) {
         TesteExigir(!std::wcscmp(cx.botao0,L"OK") && cx.botoes==1 && cx.icone==XMB_ERRORICON,"botão ou ícone da recusa");
         TesteExigir(gLidos==0,"recusa desenhou a tela própria à espera de A");
     }
-    /* a pergunta própria do pacote: aberta, com a escolha no diário; Cancel não confirma e deixa o aviso para depois */
-    if(pacote) {
-        TesteExigir(std::strstr(gDiario,"pergunta 'mods-pacote' aberta")!=NULL,"pergunta do pacote não apareceu");
+    /* as perguntas próprias, abertas com a escolha no diário; Cancel não confirma e deixa o aviso para depois */
+    TesteExigir((std::strstr(gDiario,"pergunta 'mods-pacote' aberta")!=NULL)==pacote,"pergunta do pacote ausente ou fora de hora");
+    TesteExigir((std::strstr(gDiario,"pergunta 'mods-soltos' aberta")!=NULL)==veSoltos,"pergunta dos soltos ausente ou fora de hora");
+    TesteExigir((std::strstr(gDiario,"mods: tela soltos")!=NULL)==veSoltos,"diário da tela dos soltos");
+    if(pacote || soltos) {
         TesteExigir((std::strstr(gDiario,"mods: aviso cancelado")!=NULL)==cancela,"diário do cancelamento");
         if(!cancela)TesteExigir(std::strstr(gDiario,"seleção OK (esquerda")!=NULL,"seleção do OK sem o rótulo OK no diário");
     }
-    if(ativo && !sair && avisos)TesteExigir(gLidos==std::strlen(gRoteiro),"A preso ou B confirmou");
-    if(cancela)TesteExigir(gLidos==2,"cancelar leu além da pergunta");
-    if(soltos && !cancela)TesteExigir(TesteVermelhos()>100,"aviso soltos sem letras vermelhas");
-    if(!soltos || cancela)TesteExigir(!TesteVermelhos(),"tela vermelha fora dos soltos");
+    if(ativo && !recusa && !gThreadFalha && avisos)TesteExigir(gLidos==std::strlen(gRoteiro),"A preso, B confirmou, ou leu além/aquém da pergunta");
+    /* as cores: o vermelho é só da frase principal dos soltos (linha 3: título, branco, "Load mods", destaque); a mensagem
+       (linhas 4 a 6) e tudo o mais em TELA_TEXTO; nenhuma cor estranha. Fora dos soltos nada é vermelho. */
+    TesteExigir(TesteVermelhasAcumulado()==(veSoltos?(1u<<3):0u),"vermelho fora do destaque dos soltos, ou destaque sem vermelho");
+    if(veSoltos) {
+        const TesteQuadro &q=TesteApresentado();
+        TesteExigir(q.cor[3]==2,"destaque dos soltos não é só vermelho");
+        TesteExigir(q.cor[4]==1 && q.cor[5]==1 && q.cor[6]==1,"mensagem dos soltos fora de TELA_TEXTO");
+        for(int i=0;i<TESTE_LINHAS;i++)TesteExigir(!(q.cor[i]&4),"cor estranha na tela dos soltos");
+    }
     std::puts("tela de mods: tudo certo");return 0;
 }

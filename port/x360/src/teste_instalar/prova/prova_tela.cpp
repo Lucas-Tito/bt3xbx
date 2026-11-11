@@ -79,13 +79,13 @@ int main(int argc, char **argv) {
         e.c.total[0] = e.c.total[1] = e.c.total[2] = e.c.total[3] = e.c.total[4] = 0;
         telaDesenhar(&gA, e, v);
         ppm(argv[2], "tela-0-conferindo", gA);
-        telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
+        telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
         ppm(argv[2], "pergunta-1-cancel", gA);
-        telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
+        telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
         ppm(argv[2], "pergunta-2-convert", gA);
-        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, ISO_CONV_FALHA, ISO_CONV_OK, NULL, 0);
+        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_FALHA, ISO_CONV_OK, NULL, 0);
         ppm(argv[2], "pergunta-3-falha", gA);
-        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, ISO_CONV_DESTINO, ISO_CONV_OK, NULL, 0);
+        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_DESTINO, ISO_CONV_OK, NULL, 0);
         ppm(argv[2], "pergunta-4-destino", gA);
         return 0;
     }
@@ -206,8 +206,8 @@ int main(int argc, char **argv) {
                 for (int i = 0; t[i]; i++)
                     exigir(t[i] == ' ' || indiceLetra(t[i]) >= 0, "caractere de botão ou ajuda sem desenho na fonte");
             }
-            telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
-            telaPergunta(&gB, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
+            telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
+            telaPergunta(&gB, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
             exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a seleção não aparece");
             for (int i = 0; i < 1280 * 720; i++)
                 exigir((gA.px[i] == TELA_FUNDO || gA.px[i] == TELA_TEXTO) && (gB.px[i] == TELA_FUNDO || gB.px[i] == TELA_TEXTO),

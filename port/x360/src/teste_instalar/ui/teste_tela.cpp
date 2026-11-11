@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
     r = IsoTela_Converter(&dev, "game:\\bt3.iso");
     if (!std::strcmp(c->nome, "tamanho")) {
         D3DDevice esperado;
-        telaPergunta(&esperado, "DEV", ISO_CONV_FALHA_TITULO, ISO_CONV_TAMANHO, ISO_CONV_OK, NULL, 0);
+        telaPergunta(&esperado, "DEV", ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_TAMANHO, ISO_CONV_OK, NULL, 0);
         TesteExigir(dev.desenho == esperado.desenho, "aviso de tamanho não orientou usar o PC e copiar partes");
     }
     TesteExigir(r == c->retorno, "reinício incorreto");

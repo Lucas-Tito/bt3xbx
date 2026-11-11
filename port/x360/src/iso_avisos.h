@@ -24,6 +24,10 @@ static const wchar_t *const MODS_T_TITULO = L"Load mods";
 static const wchar_t *const MODS_RECUSA_TITULO = L"Cannot load mods";
 static const wchar_t *const MODS_RECUSA_BASE = L"Mod package was made for a different base ISO.";
 static const wchar_t *const MODS_RECUSA_VERIFICACAO = L"Mod files could not be verified. Check the package and storage.";
+/* O aviso dos arquivos de mods soltos (OK e Cancel; só o destaque sai em vermelho). PROPOSTA, pendente da auditoria do
+   mantenedor: troca a MOD_SOLTO_AVISO anterior, sem o "Press A to continue." que não vale com OK e Cancel. */
+static const wchar_t *const MODS_SOLTOS_DESTAQUE = L"WARNING: unconverted mod files detected.";
+static const wchar_t *const MODS_SOLTOS_MENSAGEM = L"This game is loading files that were not converted or verified for Xbox 360. Crashes, freezes and broken saves are likely. Do not report problems from this setup on the official bt3xbx repo.";
 /* Propostas em uso para mods e partes, pendentes da revisão do Lucas. */
 static const wchar_t *const ISO_CONV_ARQUIVO = L"Unsupported file: ";
 static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.";
