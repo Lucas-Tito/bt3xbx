@@ -4064,6 +4064,14 @@ literal sobre dado do disco tem de ser antecipado na receita, antes da troca, co
 banco: x86 e PPC saem da mesma receita e concordariam no erro. O `teste_reparo_corpo_bt4.py` refaz o reparo do jogo
 sobre o original e exige a receita, desfeita a troca, igual a ele; visto falhando em +0xE0 antes da correção.
 
+### As recusas de teste no banco pela imagem (F9, parte A, 11/11/2026)
+
+A imagem de teste converte as cinco recusas por receitas sem equivalência, então o banco acha diferença nelas (a arena
+11 dividida, `pzs4us1/01533`, em `0x2796A0`). O banco não as aprova nem as esconde: um caso só vale como "teste" se
+toda diferença da lista completa for número numa entrada que o censo confirma como de teste (a normal recusa, a de
+teste converte); objeto, animação só de zeros ou qualquer entrada normal reprovam. A consolidação confere cada entrada
+declarada pelo censo e recusa a declaração falsa; a regra tem autoteste com quatro casos que precisam reprovar.
+
 ### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
 
 A costura não precisa estar colada à última malha. O B14 conserva de

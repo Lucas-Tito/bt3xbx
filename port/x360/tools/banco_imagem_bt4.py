@@ -52,6 +52,8 @@ def manifesto(dados):
 
 
 def marcas_regioes(dumps, pasta, conv, dados, fim):
+    """Grava as marcas de cada arquivo dos retratos e devolve as entradas que só a receita de teste converte."""
+    teste = set()
     for dump in dumps:
         for nome, _, conteudo in banco.ler(dump):
             tipo, _, rel = nome.partition('=')
@@ -59,6 +61,8 @@ def marcas_regioes(dumps, pasta, conv, dados, fim):
                 continue
             destino = pasta/(rel.replace('/', '_')+'.marcas')
             if destino.exists():
+                if destino.with_suffix('.teste').exists():
+                    teste.add(rel)
                 continue
             if tipo in ('anim', 'camada'):
                 # bt4_pose usa o leitor B14 da animação descomprimida, incluindo vãos.
@@ -76,16 +80,59 @@ def marcas_regioes(dumps, pasta, conv, dados, fim):
                     lambda n: (dados/n).read_bytes(), v, i, fim, conv, teste=True)
                 if estado not in ('convertido', 'teste') or conv.ultima is None:
                     raise ValueError(f'sem marcas provadas: {rel}, {estado}, {motivo}')
+                if estado == 'teste':
+                    # receita de teste, sem equivalência (uma das cinco recusas): julgada à parte, nunca escondida
+                    teste.add(rel); destino.with_suffix('.teste').write_text(formato+'\n')
                 ultimo_rel, ultimo_convertido, marcas = conv.ultima
                 if ultimo_rel != rel or ultimo_convertido != convertido or len(marcas) != len(conteudo):
                     raise ValueError('marcas não correspondem à entrada inteira: '+rel)
             destino.write_bytes(marcas)
+    return teste
+
+
+def classificar_teste(texto, teste):
+    """As entradas de teste de um caso recusado, se TODA diferença listada estiver numa delas; senão None.
+    Só diferença de número pela marca ("+0x... : fora") conta: objeto, região só de zeros, região desconhecida, marcação
+    de outro tamanho ou regiões diferentes reprovam o caso como antes."""
+    linhas = [l.strip() for l in texto.splitlines() if l.startswith('  ')]
+    if not linhas or 'regiões diferentes' in texto:
+        return None
+    achadas = set()
+    for l in linhas:
+        nome = l.split()[0]
+        tipo, _, rel = nome.partition('=')
+        if tipo == 'obj' or not rel or not re.fullmatch(r'\S+ \+0x[0-9A-F]+ \(\d bytes, marca 0x[0-9a-f]+\): fora', l) \
+                or rel not in teste:
+            return None
+        achadas.add(rel)
+    return sorted(achadas)
+
+
+def autoteste_classificar():
+    """A regra vista falhando: só diferença em entrada de teste passa como teste."""
+    t = {'pzs4us1/01533.bin'}
+    ok = 'banco: 2 regiões, fora 2\n  estagio=pzs4us1/01533.bin +0x2796A0 (2 bytes, marca 0x2): fora\nDIFERENÇA: 2\n'
+    assert classificar_teste(ok, t) == ['pzs4us1/01533.bin']
+    for ruim in (ok.replace('01533', '01580'),
+                 ok + '  obj +0xB40 (4 bytes, ptr): fora\n',
+                 ok + '  anim=pzs4us2/01750.bin@0x6F0#bpe: só zeros nas duas builds\n',
+                 'DIFERENÇA: regiões diferentes (1 na x86, 2 na PPC)\n'):
+        assert classificar_teste(ruim, t) is None, ruim
+    return 5
 
 
 def julgar(x, p, saida, marcas, tipos):
     a = argparse.Namespace(x86_dump=str(x), ppc_dump=str(p), marcas=str(marcas),
                            x86=str(RAIZ/'port/build/banco/x86/banco_x86'),
                            ppc=str(RAIZ/'port/build/banco/ppc/banco_ppc'), tipos=str(tipos), max=12)
+    with saida.open('w') as f, contextlib.redirect_stdout(f):
+        return banco.compara(a)
+
+
+def julgar_tudo(x, p, saida, marcas, tipos):
+    a = argparse.Namespace(x86_dump=str(x), ppc_dump=str(p), marcas=str(marcas),
+                           x86=str(RAIZ/'port/build/banco/x86/banco_x86'),
+                           ppc=str(RAIZ/'port/build/banco/ppc/banco_ppc'), tipos=str(tipos), max=10**9)
     with saida.open('w') as f, contextlib.redirect_stdout(f):
         return banco.compara(a)
 
@@ -155,11 +202,38 @@ def conferir_grupos(dados, pasta, grupos):
             raise ValueError('negativos incompletos: '+str(g))
         if [c['pedido'] for c in casos] != esperadas or [c['caso'] for c in casos] != list(range(len(esperadas))):
             raise ValueError('casos faltantes, repetidos ou fora de ordem: '+str(g))
-        if any(c['resultado'] != 0 or not all(re.fullmatch('[0-9a-f]{64}', c[n]) for n in ('x86', 'ppc')) for c in casos):
+        if any(c['resultado'] not in (0, 'teste') or not all(re.fullmatch('[0-9a-f]{64}', c[n]) for n in ('x86', 'ppc'))
+               for c in casos):
             raise ValueError('caso sem aprovação ou hash: '+str(g))
+        for c in casos:
+            if c['resultado'] == 'teste' and not c.get('teste'):
+                raise ValueError('caso de teste sem entradas: '+str(g))
+            if c['resultado'] == 0 and c.get('teste'):
+                raise ValueError('caso aprovado com entradas de teste: '+str(g))
         totais.extend(casos)
-    print(f'Banco B14: tudo certo; {len(totais)} casos, {grupos} grupos, todos os pedidos conferidos')
+    teste = sorted({r for c in totais for r in c.get('teste', [])})
+    confirmar_teste(dados, teste)
+    n_teste = sum(1 for c in totais if c['resultado'] == 'teste')
+    print(f'Banco B14: tudo certo; {len(totais)} casos, {grupos} grupos, todos os pedidos conferidos; '
+          f'{n_teste} casos só com receita de teste (sem equivalência): {", ".join(teste) or "nenhum"}')
     return len(totais)
+
+
+def confirmar_teste(dados, rels):
+    """Cada entrada declarada de teste: a receita normal recusa e a de teste converte (censo, independente do retrato)."""
+    if not rels:
+        return
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='bt4-banco-teste-', dir=Path.home()) as t:
+        lib = Path(t)/'conv.so'; censo.construir(lib); cv = censo.Conversor(lib)
+        ler = lambda n: (dados/n).read_bytes()
+        fim = censo.fim_dos_modelos(censo.trajes_da_tabela(ler('pzs4us1/00003.bin')))
+        for rel in rels:
+            v, i = map(int, re.fullmatch(r'pzs4us(\d)/(\d+)\.bin', rel).groups())
+            normal = censo.decidir_entrada(ler, v, i, fim, cv)[1]
+            teste = censo.decidir_entrada(ler, v, i, fim, cv, teste=True)[1]
+            if normal != 'recusado' or teste != 'teste':
+                raise ValueError(f'entrada declarada de teste sem ser: {rel} (normal {normal}, teste {teste})')
 
 
 def negativos_grupos(dados, pasta, grupos):
@@ -175,7 +249,8 @@ def negativos_grupos(dados, pasta, grupos):
         p = raiz/'grupo0/casos.json'; original = p.read_bytes()
         casos = json.loads(original)
         for nome, ruim in [('falta', casos[1:]), ('repete', casos+casos[:1]),
-                           ('falha', [dict(casos[0], resultado=1)]+casos[1:])]:
+                           ('falha', [dict(casos[0], resultado=1)]+casos[1:]),
+                           ('teste-falso', [dict(casos[0], resultado='teste', teste=['pzs4us2/03805.bin'])]+casos[1:])]:
             p.write_text(json.dumps(ruim))
             try: conferir_grupos(dados, raiz, grupos)
             except ValueError: print('RECUSOU consolidação: '+nome)
@@ -228,14 +303,23 @@ def executar(a):
                 raise ValueError(f'{alvo} sem todos os casos/fim: rc={rc}, {p}/output.txt')
             if sorted(q.name for q in p.glob('*.dump')) != [f'caso_{i:03d}.dump' for i in range(len(lote))]:
                 raise ValueError('retratos faltantes ou excedentes: '+str(p))
-        marcas_regioes(sorted((pasta/'x86').glob('*.dump')), marcas, conv, a.dados, fim)
+        teste = marcas_regioes(sorted((pasta/'x86').glob('*.dump')), marcas, conv, a.dados, fim)
         for i, linha in enumerate(lote):
             x, p = [pasta/n/f'caso_{i:03d}.dump' for n in ('x86', 'ppc')]
             rc = julgar(x, p, pasta/f'compara-{i:03d}.txt', marcas, tipos)
-            resultados.append(dict(caso=inicio+i, pedido=linha, resultado=rc,
-                                   x86=hashlib.sha256(x.read_bytes()).hexdigest(), ppc=hashlib.sha256(p.read_bytes()).hexdigest()))
+            caso = dict(caso=inicio+i, pedido=linha, resultado=rc,
+                        x86=hashlib.sha256(x.read_bytes()).hexdigest(), ppc=hashlib.sha256(p.read_bytes()).hexdigest())
+            if rc == 1 and teste:
+                # a lista inteira, não as 12 primeiras, para classificar
+                completo = pasta/f'compara-{i:03d}-completo.txt'
+                julgar_tudo(x, p, completo, marcas, tipos)
+                achadas = classificar_teste(completo.read_text(), teste)
+                if achadas:
+                    caso.update(resultado='teste', teste=achadas)
+            resultados.append(caso)
             (a.saida/'casos.json').write_text(json.dumps(resultados, indent=2)+'\n')
-            if rc: raise ValueError(f'comparação recusada: {pasta}/compara-{i:03d}.txt')
+            if caso['resultado'] not in (0, 'teste'):
+                raise ValueError(f'comparação recusada: {pasta}/compara-{i:03d}.txt')
             if not vistos_falhando:
                 vistos_falhando = negativos(x, p, pasta, marcas, tipos)
         # Limite de disco: conserva os retratos só do último lote.
@@ -257,6 +341,7 @@ if __name__ == '__main__':
     p.add_argument('--conferir', action='store_true'); p.add_argument('--piloto', action='store_true'); p.add_argument('--desenvolvimento', action='store_true')
     a = p.parse_args()
     if not 0 <= a.grupo < a.grupos or a.lote < 1: p.error('grupo ou tamanho do lote inválido')
+    autoteste_classificar()
     if a.conferir:
         conferir_grupos(a.dados, a.saida, a.grupos)
         negativos_grupos(a.dados, a.saida, a.grupos)
