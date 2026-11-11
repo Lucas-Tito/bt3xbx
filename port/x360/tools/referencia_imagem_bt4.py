@@ -5,6 +5,9 @@ Uso: referencia_imagem_bt4.py ISO_ORIGINAL IMAGEM.idx SAIDA
 Só para provas sem janela. Não faz parte do pacote de console. Cada entrada
 da imagem tem de coincidir com decidir_entrada; os hashes BE e LE vinculam
 as larguras aos bytes. Preserva os reparos offline, inclusive animações BPE.
+Formato V2: além das larguras 2/4/8, a largura 1 é substituição (os bytes vêm
+inline no mapa). As entradas cujas receitas recomprimem conteúdo BE (menus)
+voltam inteiras aos bytes originais da ISO, que a troca de bytes não alcança.
 """
 import argparse
 import array
@@ -20,11 +23,29 @@ import bt4_censo_formatos as censo
 import imagem_bt4 as im
 from teste_imagem_bt4 import Partes
 
-MAGIA = b'BT4-REF-LE-V1\0\0\0'
+MAGIA = b'BT4-REF-LE-V2\0\0\0'
+RAIZ = Path(__file__).resolve().parents[3]
 CAB = struct.Struct('<16sII32sQ')
 REG = struct.Struct('<QII32s32s')
 TRECHO = struct.Struct('<III')
 NUMEROS = re.compile(b'(?:\x02\x80)+|(?:\x04\x80{3})+|(?:\x08\x80{7})+')
+
+
+def recomprime_be():
+    """Formatos cujas receitas recomprimem conteúdo BE, lidos das fontes na hora."""
+    menus = (RAIZ/'port/x360/conv/menus_iso.c').read_text(encoding='utf-8')
+    conv = (RAIZ/'port/x360/conv/conv.c').read_text(encoding='utf-8')
+    funcoes = set()
+    for m in re.finditer(r'^[ \t\w\*]+?\b(\w+)\s*\([^;{}/]*\)\s*\{(.*?)^\}', menus, re.M | re.S):
+        if 'menu_bt4(' in m.group(2) or 'conteudo(' in m.group(2):
+            funcoes.add(m.group(1))
+    tabela = re.search(r'sFormatos\[\]\s*=\s*\{(.*?)\n\};', conv, re.S)
+    if not tabela:
+        raise ValueError('tabela sFormatos não encontrada em conv.c')
+    nomes = {nome for nome, fn in re.findall(r'\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}', tabela.group(1)) if fn in funcoes}
+    if not nomes or 'bt4_menu_boot' not in nomes:
+        raise ValueError(f'conjunto RECOMPRIME_BE inválido: {sorted(nomes)}')
+    return nomes
 
 
 def projetar(dados, marcas):
@@ -50,6 +71,57 @@ def projetar(dados, marcas):
     if marcas[anterior:].strip(b'\x01'):
         raise ValueError('marcas finais inválidas')
     return bytes(saida), bytes(trechos)
+
+
+def substituir(convertido, marcas, original):
+    """Projeção mais trechos de largura 1 que devolvem os bytes originais.
+
+    Elegíveis a substituição: as marcas 0x01 e os trechos de número cuja projeção difere do original (o tamanho
+    comprimido do contêiner BPE é número marcado, que a receita regrava ao recomprimir); esses trechos de número
+    são descartados. Só as sub-corridas que diferem; lacunas iguais de até 12 bytes se juntam (um trecho custa 12),
+    sempre dentro de uma corrida elegível. Fora delas, o resultado tem de ser o original.
+
+    Devolve (final, trechos, quantidade de trechos, trechos de substituição, bytes substituídos, números trocados).
+    """
+    proj, bruto = projetar(convertido, marcas)
+    base = bytearray(proj)
+    elegivel = bytearray(m == 1 for m in marcas)
+    lista = []
+    trocados = 0
+    for a, c, w in TRECHO.iter_unpack(bruto):
+        fim = a+c*w
+        if proj[a:fim] == original[a:fim]:
+            lista.append((a, c, w, None))
+        else:
+            base[a:fim] = convertido[a:fim]
+            elegivel[a:fim] = b'\x01'*(fim-a)
+            trocados += 1
+    subs = []
+    for m in re.finditer(rb'\x01+', bytes(elegivel)):
+        i, fim = m.start(), m.end()
+        ini = ultimo = None
+        while i < fim:
+            if base[i] != original[i]:
+                ini = i if ini is None else ini
+                ultimo = i
+            elif ini is not None and i - ultimo > 12:
+                subs.append((ini, ultimo+1)); ini = None
+            i += 1
+        if ini is not None:
+            subs.append((ini, ultimo+1))
+    final = bytearray(base)
+    for a, b in subs:
+        final[a:b] = original[a:b]
+        lista.append((a, b-a, 1, original[a:b]))
+    if bytes(final) != original:
+        raise ValueError('resultado difere do original fora dos trechos substituíveis')
+    lista.sort(key=lambda t: t[0])
+    saida = bytearray()
+    for a, b, c, blob in lista:
+        saida.extend(TRECHO.pack(a, b, c))
+        if blob is not None:
+            saida.extend(blob)
+    return bytes(final), bytes(saida), len(lista), len(subs), sum(b-a for a, b in subs), trocados
 
 
 class Captura(censo.Conversor):
@@ -81,6 +153,8 @@ def construir(iso, idx, saida):
 
         fim = censo.fim_dos_modelos(censo.trajes_da_tabela(ler('pzs4us1/00003.bin')))
         total = sum(censo.CONTAGENS)
+        conjunto = recomprime_be()
+        com_subs = trechos_subs = bytes_subs = numeros_trocados = 0
         saida.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='bt4-ref-', dir=saida.parent) as d:
             lib = Path(d)/'conv.so'
@@ -95,7 +169,7 @@ def construir(iso, idx, saida):
                     for i in range(count):
                         rel = f'pzs4us{v}/{i:05d}.bin'
                         cv.ultima = None
-                        _, estado, motivo, convertido = censo.decidir_entrada(ler, v, i, fim, cv, teste=bool(flags & 2))
+                        _formato, estado, motivo, convertido = censo.decidir_entrada(ler, v, i, fim, cv, teste=bool(flags & 2))
                         if estado not in ('convertido', 'teste', 'cru', 'vazio'):
                             raise ValueError(f'{rel}: {estado}: {motivo}')
                         p, n = volumes.entrada(rel)
@@ -107,20 +181,33 @@ def construir(iso, idx, saida):
                             if cv.ultima is None or cv.ultima[:2] != (rel, convertido):
                                 raise ValueError(f'{rel}: marcas não são da decisão final')
                             marcas = cv.ultima[2]
-                        le, trechos = projetar(convertido, marcas)
-                        registros.extend(REG.pack(f.tell(), n, len(trechos)//TRECHO.size,
+                        if _formato in conjunto and estado in ('convertido', 'teste'):
+                            try:
+                                le, trechos, qtd, ns, bs, nt = substituir(convertido, marcas, ler(rel))
+                            except ValueError as erro:
+                                raise ValueError(f'{rel}: {erro}')
+                            com_subs += bool(ns)
+                            trechos_subs += ns
+                            bytes_subs += bs
+                            numeros_trocados += nt
+                        else:
+                            le, trechos = projetar(convertido, marcas)
+                            qtd = len(trechos)//TRECHO.size
+                        registros.extend(REG.pack(f.tell(), n, qtd,
                                                   hashlib.sha256(convertido).digest(), hashlib.sha256(le).digest()))
                         f.write(trechos)
-                        corridas += len(trechos)//TRECHO.size
+                        corridas += qtd
                         feitos += 1
                         if feitos % 10000 == 0:
                             print(f'referência: {feitos}/{total} entradas ({time.monotonic()-t0:.0f} s)', flush=True)
                 tamanho = f.tell()
                 f.seek(0)
-                f.write(CAB.pack(MAGIA, 1, total, hashlib.sha256(rodape).digest(), tamanho))
+                f.write(CAB.pack(MAGIA, 2, total, hashlib.sha256(rodape).digest(), tamanho))
                 f.write(registros)
         temp.rename(saida)
         resumo = dict(entradas=feitos, trechos=corridas, bytes=tamanho, flags=flags,
+                      entradas_com_substituicao=com_subs, trechos_substituicao=trechos_subs,
+                      bytes_substituidos=bytes_subs, numeros_trocados_por_substituicao=numeros_trocados, recomprime_be=sorted(conjunto),
                       sha256=hashlib.sha256(saida.read_bytes()).hexdigest())
         saida.with_suffix(saida.suffix+'.json').write_text(json.dumps(resumo, indent=2)+'\n')
         print('Referência PC: tudo certo; '+json.dumps(resumo), flush=True)

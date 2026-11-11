@@ -4738,3 +4738,14 @@ adaptador headless, com SHA-256 antes/depois e vínculo ao rodapé. A PPC
 e o console continuam lendo os bytes BE. O mapa não entra no pacote do
 console e não substitui a comparação independente do banco. Formato e
 limites em `formatos/referencia-bt4-headless.md`.
+
+**Referência por troca de bytes não alcança o que a receita recomprime.**
+Sintoma: o piloto pela imagem B14 caía na x86, em menu e duelo, com SIGSEGV em
+`Dialog_Init` (`src/sys/dialog.c:248`) lendo `pzs4us1/00473.bin`. Causa: as
+receitas de menu BT4 abrem o contêiner BPE, convertem o conteúdo para BE e
+recomprimem no lugar, regravando também o tamanho comprimido; a referência V1
+só desfazia números marcados e a x86 descomprimia conteúdo BE. Regra: o mapa V2
+substitui pelo original da ISO as entradas das receitas que recomprimem
+(`RECOMPRIME_BE`, lido das fontes) e o gerador exige resultado igual ao
+original. Ao criar receita que recomprime, conferir a referência contra o
+original, não só contra a imagem.

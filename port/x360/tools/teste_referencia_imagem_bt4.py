@@ -4,6 +4,8 @@
 Uso: teste_referencia_imagem_bt4.py ISO IMAGEM.idx REFERENCIA SAIDA
 Os negativos alteram uma cópia privada do mapa; a imagem fica só para leitura.
 Não roda o jogo nem substitui banco, combate ou comparação independente.
+Exige a referência V2 (largura 1 de substituição): um mapa V1 de rodada
+anterior é recusado no cabeçalho e o teste não passa, é preciso gerar o V2.
 """
 import argparse
 import hashlib
@@ -23,7 +25,10 @@ RAIZ = Path(__file__).resolve().parents[3]
 RECURSOS = ('pzs4us1/00003.bin', 'pzs4us2/00750.bin', 'pzs4us0/50002.bin',
             'pzs4us0/50252.bin', 'pzs4us1/00738.bin', 'pzs4us1/01533.bin',
             'pzs4us1/01568.bin', 'pzs4us1/01632.bin', 'pzs4us1/01667.bin',
-            'pzs4us2/02209.bin', 'pzs4us2/01896.bin', 'pzs4us3/00000.bin')
+            'pzs4us2/02209.bin', 'pzs4us2/01896.bin', 'pzs4us3/00000.bin',
+            'pzs4us1/00473.bin')
+# Sem reparo nem recompressão LE: a referência tem de devolver o original da ISO.
+ORIGINAIS = RECURSOS[:4]+('pzs4us1/00473.bin',)
 
 
 def exigir(ok, msg):
@@ -127,10 +132,13 @@ int main(int argc, char **argv) {
                 f.seek(off)
                 for _ in range(n):
                     ini, count, w = TRECHO.unpack(f.read(TRECHO.size))
+                    if w == 1:
+                        saida[ini:ini+count] = f.read(count)
+                        continue
                     for k in range(ini, ini+count*w, w):
                         saida[k:k+w] = saida[k:k+w][::-1]
                 exigir(hashlib.sha256(saida).digest() == sha_le, rel+': referência independente por trecho')
-                if rel in RECURSOS[:4]:
+                if rel in ORIGINAIS:
                     exigir(saida == o.ler(pos, real), rel+': LE difere do original sem reparo')
                 ref = a.saida/(rel.replace('/','_'))
                 ref.write_bytes(saida)
@@ -148,7 +156,7 @@ int main(int argc, char **argv) {
                    f'positivo rc={r.returncode}: {r.stdout}\n{r.stderr}')
 
         positivo()
-        print('Positivo: doze recursos da imagem, perfil, trajes, vozes e metadados; tudo certo',flush=True)
+        print('Positivo: treze recursos da imagem (com 00473, de menu), perfil, trajes, vozes e metadados; tudo certo',flush=True)
 
         def negar(nome, arquivo, pos, ruim, mensagem=None):
             with arquivo.open('r+b') as f:
@@ -184,6 +192,25 @@ int main(int argc, char **argv) {
             f.seek(off+8); largura = struct.unpack('<I',f.read(4))[0]
         negar('largura válida mas errada', a.referencia, off+8,
               struct.pack('<I',2 if largura != 2 else 4))
+        # Menu recomprimido em BE: o 00473 só vira o original pelos trechos de largura 1.
+        id_ = censo.CONTAGENS[0]+473
+        with a.referencia.open('rb') as f:
+            f.seek(CAB.size+REG.size*id_)
+            off473, tam473, n473, _, _ = REG.unpack(f.read(REG.size))
+            f.seek(off473)
+            cabeca = None
+            for _ in range(n473):
+                aqui = f.tell()
+                ini, count, w = TRECHO.unpack(f.read(TRECHO.size))
+                if w == 1:
+                    cabeca = (aqui, count)
+                    break
+            exigir(cabeca is not None, '00473 sem trecho de substituição')
+        negar('verificador: byte de dentro do bloco de substituição', a.referencia, cabeca[0]+TRECHO.size,
+              bytes([0xff ^ a.referencia.read_bytes()[cabeca[0]+TRECHO.size]]), 'SHA LE')
+        negar('trecho de largura 1 além do fim da entrada', a.referencia, cabeca[0]+4,
+              struct.pack('<I',tam473+1), 'intervalo')
+        negar('mapa V1', a.referencia, 12, b'1', 'cabeçalho')
         ref = a.saida/'pzs4us2_00750.bin'
         negar('verificador: referência adulterada', ref, 0, bytes([ref.read_bytes()[0]^1]))
         env['BT3_ISO_REFERENCIA'] += '.ausente'
