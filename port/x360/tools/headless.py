@@ -323,23 +323,8 @@ def construir(alvo):
     ligar(alvo, objs)
 
 
-def ligar(alvo, objs):
-    # O pow de double do replay (port/x360/headless/ponte_pow.c, F4 tarefa 9c-2): o ligador recebe uma cópia do objeto
-    # do menu_za_d.c com a chamada renomeada para a ponte de inteiros; o objeto compilado (o que se compara com a base)
-    # não muda, e os outros que chamam pow, de float em hardware (o som do GS), continuam com o da libm, por isso não um
-    # --wrap=pow, que desviaria todos.
-    za = alvo.obj / "menu_menu_za_d.o"
-    if za in objs:
-        copia = alvo.b / "ligar" / za.name  # (fora de obj/, que se compara com a base)
-        copia.parent.mkdir(exist_ok=True)
-        objcopy = "powerpc-linux-gnu-objcopy" if alvo.nome == "ppc" else "objcopy"
-        r = run([objcopy, "--redefine-sym", "pow=Port_PowDuplo", za, copia])
-        if r.returncode:
-            print("FALHOU objcopy do menu_za_d.o:", r.stderr.strip()[:200])
-            sys.exit(1)
-        objs = [copia if o == za else o for o in objs]
-    # 0x20000000: longe das regiões do PS2 (0x100000.., 0x10000000, 0x12000000, 0x70000000), como a build de 64 bits.
-    base = alvo.ld + ["-no-pie", "-w", "-o", alvo.exe] + objs
+def flags_ligacao(alvo):
+    # As mesmas opções servem à ligação do banco de carga, sem duplicar a lista.
     resto = ["-lm", "-lpthread", "-Wl,-Ttext-segment=0x20000000", "-Wl,--defsym=D_3BE71C=0x3BE71C",
              "-Wl,--wrap=BtlPool_Alloc", "-Wl,--wrap=BtlPool_Free", "-Wl,--wrap=BtlPool_Reset", "-Wl,--wrap=BtlPool_Init",
              "-Wl,--wrap=BtlPool_Term", "-Wl,--wrap=Port_StateLog",
@@ -375,6 +360,27 @@ def ligar(alvo, objs):
         resto += ["-Wl,--wrap=memcpy", "-Wl,--wrap=memmove", "-Wl,--wrap=memset"]
     if alvo.rastreio or alvo.nome == "ppc":  # o rastreio marca a origem; a PowerPC inverte os bytes (inverter.c)
         resto += ["-Wl,--wrap=Port_FileReadAt", "-Wl,--wrap=Bpe_Decode"]
+    return resto
+
+
+def ligar(alvo, objs):
+    # O pow de double do replay (port/x360/headless/ponte_pow.c, F4 tarefa 9c-2): o ligador recebe uma cópia do objeto
+    # do menu_za_d.c com a chamada renomeada para a ponte de inteiros; o objeto compilado (o que se compara com a base)
+    # não muda, e os outros que chamam pow, de float em hardware (o som do GS), continuam com o da libm, por isso não um
+    # --wrap=pow, que desviaria todos.
+    za = alvo.obj / "menu_menu_za_d.o"
+    if za in objs:
+        copia = alvo.b / "ligar" / za.name  # (fora de obj/, que se compara com a base)
+        copia.parent.mkdir(exist_ok=True)
+        objcopy = "powerpc-linux-gnu-objcopy" if alvo.nome == "ppc" else "objcopy"
+        r = run([objcopy, "--redefine-sym", "pow=Port_PowDuplo", za, copia])
+        if r.returncode:
+            print("FALHOU objcopy do menu_za_d.o:", r.stderr.strip()[:200])
+            sys.exit(1)
+        objs = [copia if o == za else o for o in objs]
+    # 0x20000000: longe das regiões do PS2 (0x100000.., 0x10000000, 0x12000000, 0x70000000), como a build de 64 bits.
+    base = alvo.ld + ["-no-pie", "-w", "-o", alvo.exe] + objs
+    resto = flags_ligacao(alvo)
     r = run(base + resto)
     faltam = sorted(set(re.findall(r"undefined reference to `(\w+)'", r.stderr)) - {"__real_memcpy", "__real_memmove", "__real_memset"})
     stubs = alvo.b / "stubs.c"

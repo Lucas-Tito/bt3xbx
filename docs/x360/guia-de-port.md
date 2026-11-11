@@ -4044,6 +4044,17 @@ usado como banco. Preservar a falha, sem a atribuir ao conversor do modelo
 e sem inventar um banco substituto. O catálogo completo ainda deve unir
 as grades dos outros modos e distinguir modelos normais e divididos.
 
+### O banco pela imagem comparava zeros (F9, parte A, 11/11/2026)
+
+No BT4, o `BtlObjAnim_Load` troca o buffer recebido pela camada nativa (`PortGame_AnimationBuffer`) antes do
+`Bpe_Decode` e devolve a camada. O banco gravava o próprio `sAnim`, que nunca recebia nada: as 361 animações do
+retrato eram só zeros nas duas builds e saíam "conformes". Grave sempre o que a função de carga devolve, não o buffer
+que se passou a ela, e faça o comparador recusar o que não pode ser verdade (um movimento descomprimido só de zeros):
+a guarda nova acusou os 361 casos nos retratos antigos antes de valer. No mesmo piloto, metadados diretos e camadas do
+jogador moram em buffers do host, em outro endereço em cada build; o jogo grava neles e no objeto ponteiros absolutos
+para dentro deles. Ponteiro que cai na mesma região do host com o mesmo deslocamento é conforme, contado à parte, e o
+negativo `ponteiro-host` (o mesmo ponteiro deslocado em 4 bytes) prova que a regra recusa o resto.
+
 ### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
 
 A costura não precisa estar colada à última malha. O B14 conserva de
