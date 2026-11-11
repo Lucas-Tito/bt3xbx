@@ -297,6 +297,11 @@ void *PortGame_Metadata(int c,int kind) {
     return data;
 }
 
+#ifdef PORT_BIG_ENDIAN
+/* plat_mc.c: gravação do complemento com a troca de nomes do cartão (o rename do 360 não substitui) */
+extern int PortMc_GravaArquivo(const char *path, const void *data, long size);
+extern void PortMc_RecuperaArquivo(const char *path);
+#endif
 static void custom_path(char *path,size_t capacity,const char *suffix) {
     const char *root=getenv("BT3_SAVES");
     snprintf(path,capacity,"%s/native-bt4-custom%s",root?root:"saves",suffix);
@@ -306,7 +311,11 @@ void *PortGame_CustomSlot(void *original,int slot) {
     if(slot<97) return (unsigned char *)original+slot*56;
     if(!customLoaded) {
         char path[1600],header[8];FILE *f;
-        custom_path(path,sizeof(path),".bin");f=fopen(path,"rb");
+        custom_path(path,sizeof(path),".bin");
+#ifdef PORT_BIG_ENDIAN
+        PortMc_RecuperaArquivo(path);
+#endif
+        f=fopen(path,"rb");
         if(f) {
             if(fread(header,1,8,f)!=8 || memcmp(header,"BT4CUST1",8) ||
                fread(extraCustom,1,sizeof(extraCustom),f)!=sizeof(extraCustom) || fgetc(f)!=EOF)
@@ -328,6 +337,15 @@ void PortGame_OnlineCustom(int enter) {
         memcpy(extraCustom,offlineCustom,sizeof(extraCustom));customLoaded=offlineCustomLoaded;onlineCustom=0;
     }
 }
+#ifdef PORT_BIG_ENDIAN
+int PortGame_SaveCustom(void) {
+    char path[1600];static unsigned char file[8+sizeof(extraCustom)];
+    if(!PortGame_IsBT4() || !customLoaded || onlineCustom) return 1;
+    custom_path(path,sizeof(path),".bin");
+    memcpy(file,"BT4CUST1",8);memcpy(file+8,extraCustom,sizeof(extraCustom));
+    return PortMc_GravaArquivo(path,file,(long)sizeof(file))==0;
+}
+#else
 int PortGame_SaveCustom(void) {
     char path[1600],temporary[1600];FILE *f;int good;
     if(!PortGame_IsBT4() || !customLoaded || onlineCustom) return 1;
@@ -342,6 +360,7 @@ int PortGame_SaveCustom(void) {
     return rename(temporary,path)==0;
 #endif
 }
+#endif
 
 /* BT4 has motions larger than the original 48 KiB work layer. Keep the game's
    object layout intact; give its decoded layers separate, reusable native

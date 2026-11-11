@@ -179,7 +179,7 @@ static void mc_recover(const char *path) {
 }
 
 /* The whole file to the disk under its name, or nothing changed: 0, or -5 (libmc: the card refused the write). */
-static int mc_commit(const char *path, const unsigned char *data, long size) {
+static int mc_commit_arq(const char *path, const unsigned char *data, long size, int exporta) {
     char tmp[620], fresh[620], line[700];
     const char *step = NULL;
     long n = mc_fail("escrita", path) ? size / 2 : size;
@@ -240,9 +240,29 @@ static int mc_commit(const char *path, const unsigned char *data, long size) {
     snprintf(line, sizeof(line), "mc: gravou %s (%ld bytes): ok", mc_name(path), size);
     MC_LOG(line);
 #ifdef PORT_X360
-    Port_X360SaveGravado(path); /* exportação do .psu: o retorno não existe, uma falha dela nunca é do save */
+    if (exporta) {
+        Port_X360SaveGravado(path); /* exportação do .psu: o retorno não existe, uma falha dela nunca é do save */
+    }
+#else
+    (void)exporta;
 #endif
     return 0;
+}
+
+static int mc_commit(const char *path, const unsigned char *data, long size) {
+    return mc_commit_arq(path, data, size, 1);
+}
+
+/* O complemento de equipamentos do BT4 (native-bt4-custom.bin, plat_game.c) não é arquivo do cartão: grava com a mesma
+   troca de nomes do cartão, sem a exportação do .psu (o rename do CRT do 360 não substitui um arquivo que já existe, e
+   o complemento é regravado a cada salvar). PortMc_RecuperaArquivo termina ou desfaz uma gravação interrompida antes
+   da leitura. */
+int PortMc_GravaArquivo(const char *path, const void *data, long size) {
+    return mc_commit_arq(path, (const unsigned char *)data, size, 0);
+}
+
+void PortMc_RecuperaArquivo(const char *path) {
+    mc_recover(path);
 }
 
 static void mc_drop(int fd) {
@@ -462,8 +482,13 @@ int func_002A1FB8(int fd) {
     }
 #ifdef PORT_MC_ATOMIC
     if (MC_BUFFERED(fd)) {
+        int r;
         sMc[fd].open = 0;
-        return request(3, mc_close(fd));
+        r = mc_close(fd);
+        if (r == 0 && !PortGame_SaveCustom()) { /* o complemento do BT4 (cada arquivo do save fecha aqui) */
+            r = -5;
+        }
+        return request(3, r);
     }
 #endif
     if (sHost[fd] != NULL) {
