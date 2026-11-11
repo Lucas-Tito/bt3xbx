@@ -972,9 +972,46 @@ void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     personagem(c, base, tam, 0);
 }
 
+/* Antecipação no PC do PortGame_RepairModelBody (port/src/plat_game.c, Tag Team nativo, AGPL-3.0): o corpo do Majin
+   Time Patroller no traje 2 (modelos 7205 e 7207) tem um prefixo relocado por engano no disco. O jogo o repara na
+   carga só se o FNV-1a do corpo little-endian bater; no 360 o corpo chega big-endian e o reparo não rodava (banco B14,
+   11/11/2026). Mesmo teste e mesma conta, antes da troca; depois dela o FNV do jogo não bate e a carga não repara de
+   novo, nas duas builds. Prova: tools/teste_reparo_corpo_bt4.py. */
+static void reparo_corpo_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const char *const nomes[] = {"pzs4us2/03805.bin", "pzs4us2/03807.bin"};
+    conv_u32 a, b, h = 2166136261u, i, v;
+    size_t n;
+    unsigned k;
+    int alvo = 0;
+    if (c->nome == NULL || tam < 16) return;
+    n = strlen(c->nome);
+    for (k = 0; k < 2; k++) {
+        if (n >= strlen(nomes[k]) && strcmp(c->nome + n - strlen(nomes[k]), nomes[k]) == 0) alvo = 1;
+    }
+    if (!alvo) return;
+    a = Conv_Ler32(c, base + 8) & ~3u;
+    b = Conv_Ler32(c, base + 12) & ~3u;
+    if (c->erro || b < a || b - a != 9792 || b > tam) return;
+    for (i = 0; i < 9792; i++) h = (h ^ c->buf[base + a + i]) * 16777619u;
+    if (h != 0x855116AFu) return;
+    for (i = 0; i < 0x314; i += 4) {
+        v = Conv_Ler32(c, base + a + i) - 0x1E450u;
+        c->buf[base + a + i] = (conv_u8)v;
+        c->buf[base + a + i + 1] = (conv_u8)(v >> 8);
+        c->buf[base + a + i + 2] = (conv_u8)(v >> 16);
+        c->buf[base + a + i + 3] = (conv_u8)(v >> 24);
+    }
+    v = Conv_Ler32(c, base + a + 0x2B4) ^ 0x80000000u;
+    c->buf[base + a + 0x314] = (conv_u8)v;
+    c->buf[base + a + 0x315] = (conv_u8)(v >> 8);
+    c->buf[base + a + 0x316] = (conv_u8)(v >> 16);
+    c->buf[base + a + 0x317] = (conv_u8)(v >> 24);
+}
+
 void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     /* B14 também conserva 252 posições em alguns modelos. Os dados das
        posições 26 e 52 continuam seguindo a receita B14. */
+    reparo_corpo_bt4(c, base, tam);
     personagem(c, base, tam, 1);
 }
 

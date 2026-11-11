@@ -4055,6 +4055,15 @@ jogador moram em buffers do host, em outro endereço em cada build; o jogo grava
 para dentro deles. Ponteiro que cai na mesma região do host com o mesmo deslocamento é conforme, contado à parte, e o
 negativo `ponteiro-host` (o mesmo ponteiro deslocado em 4 bytes) prova que a regra recusa o resto.
 
+### Reparo do jogo condicionado a hash nunca roda no 360 (F9, parte A, 11/11/2026)
+
+O `PortGame_RepairModelBody` do Tag Team nativo só repara o corpo do Majin Time Patroller (traje 2, modelos 7205 e
+7207) se o FNV-1a dos bytes little-endian bater. No 360 o corpo chega convertido e o reparo nunca acontecia; o banco
+pela imagem achou (x86 com 3, PPC com 0x1e453 em +0xE0). Todo reparo de carga que confere hash, assinatura ou valor
+literal sobre dado do disco tem de ser antecipado na receita, antes da troca, como os das arenas. A prova não pode ser o
+banco: x86 e PPC saem da mesma receita e concordariam no erro. O `teste_reparo_corpo_bt4.py` refaz o reparo do jogo
+sobre o original e exige a receita, desfeita a troca, igual a ele; visto falhando em +0xE0 antes da correção.
+
 ### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
 
 A costura não precisa estar colada à última malha. O B14 conserva de
