@@ -4046,3 +4046,11 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   adaptador: depois da correção o boot lê só cabeçalho e índice, qualquer que
   seja o total do payload. As sondas recusam boot que lê um byte de payload
   e cache que reconfere; ambas são vistas falhando com cópias sabotadas.
+
+**Ramo do Xbox que só o console exercita (mods, 11/11/2026).** A varredura da pasta `mods` tem um ramo POSIX (o que os
+testes do WSL rodam) e um ramo `FindFirstFile` só do Xbox. Com a pasta base terminando em `\`, o ramo do Xbox montava
+`mods\\pzs3us2\*`: na raiz (`mods\\*`) passava, na subpasta o `FindFirstFile` recusava, e o boot mostrava "Cannot load
+mods" com `mods: nenhum`. Nenhum teste via isso, porque o POSIX aceita barra dupla. A separação no console foi barata (um
+arquivo solto na raiz, depois o mesmo numa subpasta, sem roteiro). Agora a junção é uma função pura testada nos dois
+estilos de separador e o diário diz o caminho e o erro de qualquer falha da varredura (`mods: varredura: ...`). Lição:
+código com ramo próprio do Xbox precisa de uma prova no console logo na primeira build, e falha nele tem de dizer onde.
