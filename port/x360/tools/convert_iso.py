@@ -167,12 +167,13 @@ def selecionados(tool, entradas):
     return sorted(set(nomes) & entradas.keys())
 
 
-def converter(tool, dados, saida, nomes):
-    """O mesmo --saida público usado pela referência, com cobertura integral obrigatória."""
+def converter(tool, dados, saida, nomes, icones=True):
+    """O mesmo --saida público usado pela referência, com cobertura integral obrigatória.
+    icones=False (--sem-icones360, só desenvolvimento) mantém a arte dos botões do PS2."""
     saida.mkdir()
     for i in range(0, len(nomes), 200):
         lote = nomes[i:i + 200]
-        r = subprocess.run([tool, "--icones360", "--saida", str(saida), str(dados), *lote],
+        r = subprocess.run([tool, *(["--icones360"] if icones else []), "--saida", str(saida), str(dados), *lote],
                            check=True, capture_output=True, text=True)
         linhas = r.stdout.splitlines()
         exigir(len(linhas) == len(lote), "conv_tool: missing results for a batch")
@@ -271,7 +272,7 @@ def executar(args):
                     arq.parent.mkdir(parents=True, exist_ok=True)
                     arq.write_bytes(ler(origem, a, t))
             ref = trabalho / "convertidos"
-            converter(tool, dados, ref, nomes)
+            converter(tool, dados, ref, nomes, icones=not args.sem_icones360)
             destino = saida if args.conferir else trabalho / "convertida.iso"
             if not args.conferir:
                 origem.seek(0)
@@ -292,6 +293,8 @@ def executar(args):
             print(f"original untouched: md5 {antes[0]}", flush=True)
             if not args.conferir:
                 publicar(destino, saida)
+    if args.sem_icones360:
+        print("developer ISO: PS2 button art kept (--sem-icones360); do not use it on the console", flush=True)
     print("all done", flush=True)
 
 
@@ -302,6 +305,10 @@ def main():
     p.add_argument("--conv-tool", type=Path, default=RAIZ / "port/build/conv_tool")
     p.add_argument("--conferir", action="store_true", help="reopen the output and compare it with the converter output of extracted data (developer check)")
     p.add_argument("--dados", type=Path, help="extracted original data, required with --conferir")
+    # (só desenvolvimento) a prova do leitor de ISO contra a x86, que lê a arte original dos botões: sem isso a troca
+    # dos ícones aparece como diferença no 00004.bin (guia, "A prova do leitor de ISO no BT3")
+    p.add_argument("--sem-icones360", action="store_true", help="developer check only: keep the PS2 button art; "
+                   "never for the console")
     args = p.parse_args()
     if args.conferir and args.dados is None:
         p.error("--conferir requires --dados")

@@ -394,6 +394,12 @@ sem mapa (principal, memória, imagens, ppca do som) com `BT3_ISO` e `BT3_DATA` 
 (`$O/raiz-inexistente`), sem `BT3_CONVERTIDOS`, e exige em cada log da PPC a linha `iso: ...; os arquivos com conversor
 já vêm convertidos`. Sem a raiz inexistente, o arquivo que o leitor não achasse na ISO cairia calado na pasta e a rodada
 "pela ISO" provaria a pasta. O negativo é `estraga_iso.py` (inverte bytes no meio de uma entrada de uma cópia da ISO).
+A ISO do console não serve tal qual para essa prova: o `convert_iso.py` troca a arte dos botões do PS2 pela do Xbox
+(`--icones360`, texturas 10 a 27 da entrada 8 do `00004.bin`), e a pasta do `roteiros.sh` não troca. Na primeira
+rodada (11/11) a PPC leu tudo pela ISO e saiu igual à x86 em rastro, lidos, luta e imagens, mas a memória reprovou em
+todo ponto no mesmo bloco, 9.321 bytes de `00004.bin+0x1c260` a `+0x2203f`. A prova usa então uma ISO convertida com
+`--sem-icones360` (só desenvolvimento), e uma conferência à parte mostra que ela difere da ISO do console só dentro
+do `00004.bin`, na faixa dos ícones: o que passa pelo leitor com a ISO de prova vale para a do console.
 
 ### Achar o que depende da ordem dos bytes
 
