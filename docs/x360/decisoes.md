@@ -982,6 +982,6 @@ parecia travado. Fica decidido: o aviso "Unsupported" do pacote usa a mesma perg
 selecionáveis, Cancel ao abrir, B cancela); Cancel volta ao dashboard sem registrar o aviso como visto. As recusas do
 pacote (outra base, falha de verificação) são erros e usam a janela do sistema, como as recusas da ISO no boot, com os
 textos aprovados sem a frase "Press A to exit.". A tela vermelha dos arquivos soltos fica como estava. Títulos
-"Load mods" e "Cannot load mods" propostos, pendentes de aprovação. A frase "Press A to continue or B to exit." foi
+"Load mods" e "Cannot load mods" aprovados em 11/11/2026. A frase "Press A to continue or B to exit." foi
 recusada. Fica para o lançamento das próximas versões: o Bad Avatar sem DashLaunch fecha a janela do sistema sozinho
 (motivo da pergunta própria da conversão), o que afeta todas as recusas e a caixa de queda.
