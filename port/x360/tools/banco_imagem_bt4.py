@@ -198,6 +198,8 @@ def conferir_grupos(dados, pasta, grupos):
             raise ValueError('grupo de outra origem ou desenvolvimento: '+str(g))
         if resumo['grupo'] != g or resumo['grupos'] != grupos or resumo['casos'] != len(esperadas):
             raise ValueError('denominador divergente: '+str(g))
+        if resumo.get('recusados'):
+            raise ValueError(f'grupo {g} com casos recusados: {len(resumo["recusados"])}')
         if len(resumo['negativos']) != 7 or len(set(resumo['negativos'])) != 7:
             raise ValueError('negativos incompletos: '+str(g))
         if [c['pedido'] for c in casos] != esperadas or [c['caso'] for c in casos] != list(range(len(esperadas))):
@@ -279,7 +281,7 @@ def executar(a):
     lib = a.saida/'conv.so'; censo.construir(lib); conv = Captura(lib)
     fim = censo.fim_dos_modelos(censo.trajes_da_tabela((a.dados/'pzs4us1/00003.bin').read_bytes()))
     marcas = a.saida/'marcas'; marcas.mkdir()
-    resultados = []; vistos_falhando = []
+    resultados = []; vistos_falhando = []; recusados = []
     for inicio in range(0, len(selecionadas), a.lote):
         lote = selecionadas[inicio:inicio+a.lote]
         pasta = a.saida/f'lote-{inicio:04d}'; pasta.mkdir()
@@ -319,17 +321,25 @@ def executar(a):
             resultados.append(caso)
             (a.saida/'casos.json').write_text(json.dumps(resultados, indent=2)+'\n')
             if caso['resultado'] not in (0, 'teste'):
-                raise ValueError(f'comparação recusada: {pasta}/compara-{i:03d}.txt')
+                # segue até o fim do grupo: uma recusa não esconde as seguintes (11/11: 110 casos ficaram sem rodar)
+                recusados.append(f'{pasta}/compara-{i:03d}.txt')
+                print(f'banco imagem: caso {inicio+i} recusado ({linha}): {pasta}/compara-{i:03d}.txt', flush=True)
+                continue
             if not vistos_falhando:
                 vistos_falhando = negativos(x, p, pasta, marcas, tipos)
-        # Limite de disco: conserva os retratos só do último lote.
-        if inicio+a.lote < len(selecionadas):
+        # Limite de disco: conserva os retratos só do último lote e dos lotes com recusa.
+        if inicio+a.lote < len(selecionadas) and not any(r.startswith(str(pasta)+'/') for r in recusados):
             for n in ('x86', 'ppc'):
                 for d in (pasta/n).glob('*.dump'): d.unlink()
         print(f'banco imagem: grupo {a.grupo}, {len(resultados)}/{len(selecionadas)} casos conformes', flush=True)
     (a.saida/'resumo.json').write_text(json.dumps(dict(carimbo=carimbo.strip(), grupo=a.grupo,
         grupos=a.grupos, casos=len(resultados), cobertura=cobertura, negativos=vistos_falhando,
-        imagem=str(a.imagem.resolve()), referencia=str(a.referencia.resolve()), desenvolvimento=a.desenvolvimento), indent=2)+'\n')
+        imagem=str(a.imagem.resolve()), referencia=str(a.referencia.resolve()), desenvolvimento=a.desenvolvimento,
+        recusados=recusados), indent=2)+'\n')
+    if recusados:
+        raise SystemExit(f'banco.sh: {len(recusados)} casos recusados no grupo {a.grupo}: ' + ', '.join(recusados))
+    if not vistos_falhando:
+        raise SystemExit('banco.sh: nenhum caso conforme para ver os negativos falhando')
     print('banco.sh: tudo certo; mesma imagem no leitor x86/PPC, negativos e restaurações')
 
 
