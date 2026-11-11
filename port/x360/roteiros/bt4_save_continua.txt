@@ -1,0 +1,6 @@
+# BT4, com o cartão do bt4_save_cria.txt (e o complemento que a prova pôs): Continue até o menu, painel do slot 113 (lê o
+# complemento; um complemento recusado para o programa aqui) e salvar pelas Opções, que regrava o complemento.
+inclui save_continua.txt
+inclui bt4_painel.txt
+inclui bt4_salva.txt
+fim

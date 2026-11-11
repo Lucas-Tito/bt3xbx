@@ -4808,3 +4808,23 @@ substitui pelo original da ISO as entradas das receitas que recomprimem
 (`RECOMPRIME_BE`, lido das fontes) e o gerador exige resultado igual ao
 original. Ao criar receita que recomprime, conferir a referência contra o
 original, não só contra a imagem.
+
+### O complemento de save do BT4 não nascia na PPC (F9, parte A, 11/11/2026)
+
+O `native-bt4-custom.bin` (equipamento dos slots 97 a 249) só é gravado por `PortGame_SaveCustom`, e o
+fechamento do cartão no caminho atômico (`PORT_MC_ATOMIC`, PPC e 360) voltava antes de chamá-la: a x86 criava o
+arquivo e a PPC nunca. Nenhum teste enxergava, porque o complemento só é lido quando o painel de itens abre para uma
+célula acima de 96 (o Broly SSJ3, personagem 209, é a célula 113: linha 16, coluna 1) e só é gravado no salvar
+seguinte. O rename do CRT do 360 não substitui um arquivo existente, e o complemento é regravado a cada salvar:
+a gravação agora usa a troca de nomes do cartão (`PortMc_GravaArquivo`, `_tmp` e `_new`, sem a exportação do .psu).
+Regras que valem para provas de save do BT4:
+- Pela imagem, o save do BT4 mora em `saves/bt4/card1` e o do BT3 em `saves/card1`. O passo `desbloqueia` do
+  `roteiro.c` olha só `saves/card1/<dados>` ao decidir se o cartão está vazio, mesmo no perfil BT4: a sessão que
+  cria o save leva o cartão do BT3 inventado sem o arquivo de dados.
+- O ícone do save do BT4 na PPC tem o tamanho da seção B14 (26176 bytes) e na x86 os 0x9C9A bytes do BT3
+  (`McFlow_SetupRequest`): é diferença do código, não do formato; comparar a PPC como começo da x86.
+- Semente de complemento precisa ser um save possível: números de item de 1 a 60 e nível de 0 a 6. Com valores
+  arbitrários (0x0102 nos u16) o painel cai em SIGSEGV nas duas builds, e o jogo não valida o complemento além do
+  cabeçalho e do tamanho. Recusa de complemento ruim é `fail` (saída 2, "native disc: Invalid BT4 equipment save"):
+  o arquivo ruim fica como está, para o usuário restaurar uma cópia.
+- `ensaio_save_bt4.py` roda tudo (cria, continua, ausente, isolamento BT3/BT4, sete estragos e 28 mutantes).

@@ -1,0 +1,6 @@
+# BT4, do cartão vazio: New Game (o save do jogo nasce), painel do slot 113 (carrega o complemento, que não existe: zeros)
+# e salvar pelas Opções, que grava o cartão e o complemento. Provas: ensaio_save_bt4.py.
+inclui boot.txt
+inclui bt4_painel.txt
+inclui bt4_salva.txt
+fim
