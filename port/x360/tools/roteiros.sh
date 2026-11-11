@@ -57,6 +57,14 @@
 #               de mudar só conversores, ganchos (em PORT_BIG_ENDIAN) ou o port/x360, com a .text da x86 conferida igual
 #   REUSA_ORIGEM=pasta com REUSA=1, builds arquivadas que gravaram os logs. Confere oito variantes, objetos e .text
 #               antes de usar o carimbo antigo na F5. Os logs e a exigência de builds atuais limpas são preservados.
+#   ISO=arquivo (com SEMMAPA=1) a PPC sem mapa, e toda execução da PPC dela (memória, imagens, telas, ppca do som), lê
+#               pela ISO convertida (convert_iso.py), pelo leitor do produto (port/x360/src/iso360.c, ligado nas builds sem
+#               janela por headless/iso_stdio.c): BT3_ISO=arquivo e BT3_DATA numa pasta que não existe ($O/raiz-inexistente),
+#               sem BT3_CONVERTIDOS (os arquivos com conversor já vêm convertidos na ISO). A x86 continua na pasta (ela não
+#               lê a ISO convertida do BT3, que é big-endian e não tem o mapa de referência little-endian do BT4): o
+#               critério é o mesmo, e a rodada prova os roteiros pelo leitor. Cada log da PPC sem mapa tem de trazer a
+#               linha "iso: ...; os arquivos com conversor já vêm convertidos" e nenhuma "imagem: recusada". Recusa, com
+#               saída 1 antes de compilar qualquer coisa: ISO sem SEMMAPA=1, ISO com PPC=1, arquivo ilegível.
 #   O=pasta     onde ficam as saídas (port/build/roteiros); REFS=pasta, as referências (~/referencias)
 # RAPIDO=0 conserva as rodadas separadas para a prova de equivalência.
 # O padrão junta as memórias e as imagens na PPC normal e numa passagem adicional da x86.
@@ -64,6 +72,38 @@ set -uo pipefail
 # Toda simbolização usa o DWARF da build local, sem consultar servidores de depuração do host.
 export DEBUGINFOD_URLS=
 B=port/build; O=${O:-$B/roteiros}; REFS=${REFS:-~/referencias}
+# ISO=: recusas antes de qualquer coisa (compilar, criar pastas); ISO_ABS e a raiz que não existe valem o script todo
+RAIZ_INEXISTENTE=
+if [ -n "${ISO:-}" ]; then
+    [ -n "${SEMMAPA:-}" ] || { echo "ISO=$ISO exige SEMMAPA=1 (só a PPC sem mapa lê pela ISO)"; exit 1; }
+    [ -z "${PPC:-}" ] || { echo "ISO=$ISO não vale com PPC=1 (a PPC com mapa não passa pelo leitor)"; exit 1; }
+    [ -f "$ISO" ] && [ -r "$ISO" ] || { echo "ISO=$ISO: arquivo inexistente ou ilegível"; exit 1; }
+    ISO_ABS=$(realpath "$ISO")
+    case $O in /*) O_ABS=$O ;; *) O_ABS=$PWD/$O ;; esac
+    RAIZ_INEXISTENTE=${O_ABS%/}/raiz-inexistente
+    [ ! -e "$RAIZ_INEXISTENTE" ] && [ ! -L "$RAIZ_INEXISTENTE" ] ||
+        { echo "$RAIZ_INEXISTENTE existe: apague, é a raiz que o leitor não pode achar na pasta"; exit 1; }
+fi
+# A fonte dos arquivos da PPC sem mapa, para rodar num subshell antes do comando: sem ISO, a pasta do conv_tool --saida
+# com os convertidos (como sempre); com ISO, o leitor sobre a ISO convertida, a raiz que não existe e sem BT3_CONVERTIDOS.
+fonte_ppc() {
+    if [ -n "${ISO:-}" ]; then
+        unset BT3_CONVERTIDOS
+        export BT3_ISO=$ISO_ABS BT3_DATA=$RAIZ_INEXISTENTE
+    else
+        export BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt
+    fi
+}
+# Com ISO, o log da PPC tem de ter a linha do leitor e nenhuma recusa da imagem
+confere_iso() {
+    local log=$1 linha
+    linha=$(grep -a -m1 '^iso: .*; os arquivos com conversor já vêm convertidos' "$log" 2>/dev/null)
+    if [ -z "$linha" ] || grep -aq 'imagem: recusada' "$log"; then
+        falhou "PPC não leu pela ISO ($log)"
+    else
+        echo "   leitor: $log: $linha"
+    fi
+}
 FALHAS=()
 falhou() { FALHAS+=("$n: $*"); echo "   >> FALHA: $*"; }
 export BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0 BT3_DESBLOQUEIO=1
@@ -296,10 +336,10 @@ for n in "${NOMES[@]}"; do
             rm -rf $D/hm.txt* $D/hq.txt* $D/sq $D/sm
             [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_ppc.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_ppc.txt)
             [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/ppc/lista.txt)
-            env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_LEU=1 \
+            ( fonte_ppc; env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_LEU=1 \
                 BT3_ROTEIRO=$R BT3_SAVES=$D/sq BT3_HASH=$D/hq.txt BT3_HASH_AT=$V \
                 /usr/bin/time -a -o "$D/tempos.tsv" -f 'ppcsm\t%e' timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc \
-                > $D/ppcsm.txt 2>&1
+                > $D/ppcsm.txt 2>&1 )
             mede memoria
             COLETA=()
             [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_x86.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_x86.txt)
@@ -350,9 +390,9 @@ for n in "${NOMES[@]}"; do
             # (rede 4) a ppca com o gravador, nos mesmos arquivos convertidos, contra a x86a
             if roda_ppc; then
                 rm -rf $D/sqa
-                BT3_SOUND=1 BT3_GRAVADOR=$D/grav_p.bin BT3_SOM=$D/som_pa.txt BT3_DATA=$D/dados \
-                    BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$D/sqa BT3_HASH=$D/hqa.txt \
-                    timeout ${TP:-3600} qemu-ppc $B/ppca/bt3_ppca > $D/ppca.txt 2>&1
+                ( fonte_ppc; BT3_SOUND=1 BT3_GRAVADOR=$D/grav_p.bin BT3_SOM=$D/som_pa.txt \
+                    BT3_ROTEIRO=$R BT3_SAVES=$D/sqa BT3_HASH=$D/hqa.txt \
+                    timeout ${TP:-3600} qemu-ppc $B/ppca/bt3_ppca > $D/ppca.txt 2>&1 )
             fi
             echo "   ppca (gravador): $(grep -a '^roteiro: .* fim \|FALHA\|guarda' $D/ppca.txt | head -1 | cut -c1-80)"
             cmp -s $D/som_p.txt $D/som_pa.txt || falhou "som: a PPC com o gravador com outro rastro de som"
@@ -397,9 +437,9 @@ for n in "${NOMES[@]}"; do
                 M=$D/mem_$t
                 if [ "$JUNTA" != 1 ] && roda_ppc; then
                     rm -rf $M; mkdir -p $M
-                    BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$M/sq \
+                    ( fonte_ppc; BT3_ROTEIRO=$R BT3_SAVES=$M/sq \
                         BT3_HASH=$M/hq.txt BT3_HASH_AT=$VT BT3_MEMORIA_SAIR=1 timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc > $M/ppc.txt 2>&1 \
-                        < /dev/null
+                        < /dev/null )
                     BT3_ROTEIRO=$R BT3_SAVES=$M/sm BT3_HASH=$M/hm.txt BT3_HASH_AT=$VT BT3_MEMORIA_SAIR=1 timeout 900 $B/x86/bt3_x86 \
                         > /dev/null 2>&1 < /dev/null
                 fi
@@ -445,9 +485,8 @@ for n in "${NOMES[@]}"; do
                     env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_ROTEIRO=$R BT3_SAVES=$I/$b/s /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-x86\t%e' timeout 900 \
                         $B/x86/bt3_x86 > $I/$b/output.txt 2>&1 < /dev/null
                 else
-                    env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_DATA=$D/dados \
-                        BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt BT3_ROTEIRO=$R BT3_SAVES=$I/$b/s \
-                        /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-ppc\t%e' timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc > $I/$b/output.txt 2>&1 < /dev/null
+                    ( fonte_ppc; env "${IMGENV[@]}" BT3_IMAGENS=$I/$b/lista.txt BT3_ROTEIRO=$R BT3_SAVES=$I/$b/s \
+                        /usr/bin/time -a -o "$D/tempos.tsv" -f 'imagem-ppc\t%e' timeout ${TP:-3600} qemu-ppc $B/ppc/bt3_ppc > $I/$b/output.txt 2>&1 < /dev/null )
                 fi
             fi
             python3 port/x360/tools/roteiros.py telas $I/$b/output.txt > $I/$b/telas.txt
@@ -460,6 +499,16 @@ for n in "${NOMES[@]}"; do
         r=$?
         sed 's/^/   /' $D/imagens_compara.txt
         [ $r = 0 ] || falhou "imagens das telas diferentes entre a x86 e a PPC"
+    fi
+    if [ -n "${ISO:-}" ]; then
+        # (a PPC leu pela ISO: a linha do leitor em cada log da PPC sem mapa que a rodada produziu)
+        for log in $D/ppcsm.txt $D/img/ppc/output.txt $D/ppca.txt; do
+            [ ! -e "$log" ] || confere_iso "$log"
+        done
+        if [ "${JUNTA:-0}" != 1 ]; then
+            for log in $D/mem_*/ppc.txt; do [ ! -e "$log" ] || confere_iso "$log"; done
+        fi
+        [ -e $D/ppcsm.txt ] || falhou "PPC não leu pela ISO ($D/ppcsm.txt não existe)"
     fi
     mede fim
     rm -f bt3_crash.txt
@@ -477,7 +526,7 @@ if [ ${#FALHAS[@]} -gt 0 ]; then
     exit 1
 fi
 if [ ${#ORIGEM[@]} -gt 0 ]; then
-    echo "== tudo certo, mas NÃO VALE COMO CRITÉRIO (DESENVOLVIMENTO=1): $(printf '%s; ' "${ORIGEM[@]}")"
+    echo "== tudo certo, mas NÃO VALE COMO CRITÉRIO (DESENVOLVIMENTO=1)${ISO:+, pela ISO $ISO_ABS}: $(printf '%s; ' "${ORIGEM[@]}")"
     exit 0
 fi
-echo "== tudo certo"
+echo "== tudo certo${ISO:+ pela ISO $ISO_ABS}"

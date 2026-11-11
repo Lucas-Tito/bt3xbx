@@ -386,6 +386,15 @@ linha de todo log é "passos: origem COMMIT diff:HASH", o carimbo da build (`hea
 `roteiros.py f5` e `passos.py` recusam o log de outra build (pelo commit e pelo hash da diferença; o sufixo
 "(N alterados, M apagados)" do `wsl.sh enviar` só passa com zero e zero: `passos.py mesma_origem`). O aceite do console é `passos.py LOG... --console`.
 
+**A prova do leitor de ISO no BT3 é a PPC pela ISO contra a x86 pela pasta.** A x86 não lê a ISO convertida do BT3: ela é
+big-endian e o BT3 não tem o mapa de referência little-endian que o BT4 tem (`formatos/referencia-bt4-headless.md`).
+Então só a PPC passa pelo leitor (`port/x360/src/iso360.c`, ligado nas builds sem janela por `headless/iso_stdio.c`) e
+a x86 continua na pasta, com os mesmos critérios de sempre: `ISO=arquivo SEMMAPA=1 roteiros.sh` roda toda execução da PPC
+sem mapa (principal, memória, imagens, ppca do som) com `BT3_ISO` e `BT3_DATA` numa pasta que não existe
+(`$O/raiz-inexistente`), sem `BT3_CONVERTIDOS`, e exige em cada log da PPC a linha `iso: ...; os arquivos com conversor
+já vêm convertidos`. Sem a raiz inexistente, o arquivo que o leitor não achasse na ISO cairia calado na pasta e a rodada
+"pela ISO" provaria a pasta. O negativo é `estraga_iso.py` (inverte bytes no meio de uma entrada de uma cópia da ISO).
+
 ### Achar o que depende da ordem dos bytes
 
 | Ferramenta | O que faz |
