@@ -244,13 +244,14 @@ for n in "${NOMES[@]}"; do
     echo "   x86r contra x86: $(python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_r.txt | tr '\n' ' ')"
     python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_r.txt > /dev/null || falhou "x86r com outro rastro"
     # (o rastreio.py guarda tudo na memória, e os 13 milhões de posições da Ultimate Battle não cabem nos 8 GB do WSL:
-    # o rastreio vai em partes, cada arquivo inteiro numa só, e os mapas das partes se juntam; e um roteiros.sh por vez)
+    # o rastreio vai em partes, cada arquivo inteiro numa só, e os mapas das partes se juntam. Com os roteiros repartidos
+    # nas vagas, só um rastreio.py mapa roda por vez no WSL (a trava abaixo); o resto do roteiro segue em paralelo)
     mede mapa
     if roda_x86; then
         rm -rf $D/partes; python3 port/x360/tools/roteiros.py partes $D/rastreio.tsv $D/partes | sed 's/^/   /'
         ok=1; : > $D/mapa.txt
         for p in $D/partes/parte_*.tsv; do
-            python3 port/x360/tools/rastreio.py mapa $p -o ${p%.tsv}.mapa --prog $B/x86r/bt3_x86r >> $D/mapa.txt 2>&1 || ok=
+            flock "${TMPDIR:-/tmp}/bt3-rastreio-mapa.lock" python3 port/x360/tools/rastreio.py mapa $p -o ${p%.tsv}.mapa --prog $B/x86r/bt3_x86r >> $D/mapa.txt 2>&1 || ok=
         done
         if [ -z "$ok" ]; then falhou "rastreio.py mapa saiu com erro (memória?): $(tail -1 $D/mapa.txt)"; continue; fi
         cat $D/partes/*.mapa | LC_ALL=C sort -t$'\t' -k1,1 -k2,2n > $D/mapa.tsv

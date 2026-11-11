@@ -846,6 +846,11 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
     as do mesmo arquivo: `roteiros.py partes` corta o rastreio em partes de até 4 milhões de posições, cada arquivo
     inteiro numa só, e os mapas das partes, juntos e ordenados, são o mapa inteiro (conferido no Duelo, cortado em
     partes de 1 milhão: `mapa.tsv` e conflitos idênticos).
+    Com as quatro vagas (11/11), três roteiros repartidos chegaram juntos ao mapa (uns 7 milhões de posições cada) e o
+    OOM do WSL matou o serviço inteiro, os quatro grupos, aos sete minutos. Desde então o `roteiros.sh` passa só o
+    `rastreio.py mapa` por uma trava (`flock` em `$TMPDIR/bt3-rastreio-mapa.lock`): o resto do roteiro roda em
+    paralelo e o mapa, um por vez. E o serviço que reparte sai com `-p OOMPolicy=continue`, para uma morte por memória
+    reprovar um grupo e não derrubar os outros.
   - **Ler a estrutura do jogo fora do jogo pede os tipos do jogo.** O `confere som` lê `gSaveData->soundMode` pelo
     `include/sys/save.h`, e o `roteiro.c` compilado só com `-Iinclude` pegou o `s64` do `types.h` (um `long`, 4 bytes
     na x86 de 32 bits): o `SaveData` saiu com 16.368 bytes e o campo em 0x1694, lendo outra opção (o roteiro acusou
