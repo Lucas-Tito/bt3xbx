@@ -952,3 +952,9 @@ Nenhum corte pode mudar a luta. Efeitos que usam `rand()` têm de consumir os
 mesmos sorteios sem desenhar ou usar gerador próprio, com a luta comparada pelos
 roteiros. As cinco etapas e os limites desta integração estão em
 [plano/F9/01-base.md](plano/F9/01-base.md).
+
+**11/11/2026, objetos de estágio sem definição (decisão do mantenedor, opção 1 de três):** o estágio 58 do B14 tem 19
+objetos e 11 definições; o `StgObj_LoadDef` lia além da tabela e o 360 tirava dali outros valores que o PS2 e o PC
+(o banco pela imagem recusou). No perfil BT4, objeto sem definição recebe vida 0, tipo 0 e nenhum pai (-1), nas duas
+builds. Deixa de copiar o lixo do PS2 nesses objetos; o BT3 não muda. Alternativas recusadas: reproduzir os bytes do
+PS2 na receita, ou recusar o estágio.

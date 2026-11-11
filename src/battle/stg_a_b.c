@@ -13,6 +13,9 @@
 #include "battle/stg_a.h"
 #include "battle/tag_team.h"
 #include "battle/tag_position.h"
+#ifdef PORT
+#include "plat_game.h"
+#endif
 
 extern void *memset(void *dst, s32 c, u32 n);
 extern s32 rand(void);
@@ -988,6 +991,17 @@ void StgObj_LoadDef(StgObj *obj, s32 idx) {
     BtlStage *stg = gBtlStage;
 
     if (stg == NULL || stg->data != NULL) {
+#ifdef PORT
+        /* B14: the stage at 58 has 19 objects and 11 definitions; the original read past the table and took
+           whatever followed as hp, type and parent (on a big-endian port, different bytes again). An object
+           without a definition gets neutral values: no hit points, no type flags, no parent. */
+        if (PortGame_IsBT4() && stg != NULL && !(idx < stg->data->objCount)) {
+            obj->hp = 0;
+            obj->type = 0;
+            obj->parent = -1;
+            return;
+        }
+#endif
         def = (StgObjDef *)(idx * (s32)sizeof(StgObjDef) + (s32)stg->data->objDefs);
         obj->hp = def->hp;
         obj->type = def->type;

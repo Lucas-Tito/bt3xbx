@@ -4072,6 +4072,14 @@ toda diferença da lista completa for número numa entrada que o censo confirma 
 teste converte); objeto, animação só de zeros ou qualquer entrada normal reprovam. A consolidação confere cada entrada
 declarada pelo censo e recusa a declaração falsa; a regra tem autoteste com quatro casos que precisam reprovar.
 
+### Bytes iguais num campo de 4 bytes são valor diferente (F9, parte A, 11/11/2026)
+
+O banco recusou a arena 58 em seis palavras com os bytes iguais nas duas builds, e a primeira leitura foi "campos de
+um byte, falso positivo". Errado: um watchpoint no x86 (o arquivo do estágio fica no heap do PS2, endereço fixo) mostrou
+o `StgObj_LoadDef` gravando `hp`, `type` e `parent`, todos s32; bytes iguais num s32 são valores trocados entre x86 e
+PPC. A causa era leitura fora da tabela (19 objetos, 11 definições), lixo diferente em cada ordem de bytes. Antes de
+afrouxar o comparador, ache quem escreve e com que tipo; o watchpoint em endereço fixo resolve em uma rodada.
+
 ### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
 
 A costura não precisa estar colada à última malha. O B14 conserva de
