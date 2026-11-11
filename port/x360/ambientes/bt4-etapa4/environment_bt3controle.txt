@@ -1,0 +1,5 @@
+# bt3controle: o BT3 USA como ele roda hoje (controle da rodada do BT4). Sem roteiro, sem demonstracao.
+BT3_LOG=1
+BT3_NOMOVIE=1
+BT3_ISO=game:\bt3-x360.iso
+BT3_SAVES=game:\sv_b4e4bt3controle
