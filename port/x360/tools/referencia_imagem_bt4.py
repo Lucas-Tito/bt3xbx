@@ -173,14 +173,17 @@ def construir(iso, idx, saida):
                         if estado not in ('convertido', 'teste', 'cru', 'vazio'):
                             raise ValueError(f'{rel}: {estado}: {motivo}')
                         p, n = volumes.entrada(rel)
-                        if imagem.ler(p, n) != convertido:
-                            raise ValueError(f'{rel}: bytes da imagem diferem da decisão no PC')
                         if estado in ('cru', 'vazio'):
                             marcas = b'\x01'*n
                         else:
                             if cv.ultima is None or cv.ultima[:2] != (rel, convertido):
                                 raise ValueError(f'{rel}: marcas não são da decisão final')
                             marcas = cv.ultima[2]
+                            # a mesma troca dos ícones do Xbox que a imagem faz (imagem_bt4.trocar_icones): pixels e
+                            # paleta são bytes, então a projeção LE os leva iguais e a x86 vê os mesmos ícones da PPC
+                            convertido = im.trocar_icones(cv, rel, convertido)
+                        if imagem.ler(p, n) != convertido:
+                            raise ValueError(f'{rel}: bytes da imagem diferem da decisão no PC')
                         if _formato in conjunto and estado in ('convertido', 'teste'):
                             try:
                                 le, trechos, qtd, ns, bs, nt = substituir(convertido, marcas, ler(rel))
