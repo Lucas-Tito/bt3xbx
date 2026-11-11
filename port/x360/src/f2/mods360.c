@@ -31,7 +31,10 @@ int Mods360_Preparar(void) {
     ok=Mod_Preparar(&sMods,&sPacote,&sSaves,sPasta,base);
     Mod_Marca(sMarca,sMods.pacote.n,sMods.pacote.sem_receita,sMods.soltos);
     Diario_Escrever("%s",sMarca);
-    if(!ok)Diario_Escrever("mods: preparação recusada (%d)",sMods.erro);
+    if(!ok) {
+        Diario_Escrever("mods: preparação recusada (%d)",sMods.erro);
+        if(sMods.erro==-1 && Mod_VarreduraErro())Diario_Escrever("mods: varredura: %s",Mod_VarreduraErro());
+    }
     if(ok && !sMods.avisos) {Mod_Limpar(&sMods.vistos);Mod_Limpar(&sMods.atuais);}
     return ok?(sMods.avisos?2:1):(sMods.erro==-2?-2:0);
 }
