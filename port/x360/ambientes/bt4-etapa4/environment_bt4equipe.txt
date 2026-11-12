@@ -3,5 +3,5 @@
 BT3_LOG=1
 BT3_NOMOVIE=1
 BT3_IMAGEM_TESTE=1
-BT3_ISO=game:\bt3-x360.iso.idx
+BT3_ISO=game:\bt4-x360.idx
 BT3_SAVES=game:\sv_b4e4bt4equipe

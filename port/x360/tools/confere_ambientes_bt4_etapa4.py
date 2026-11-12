@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Confere os ambientes de port/x360/ambientes/bt4-etapa4 e, com --imagem, o tamanho do que vai por FTP.
 
-Uso: confere_ambientes_bt4_etapa4.py [--imagem PASTA_COM_bt3-x360.iso.idx] [--autoteste]
+Uso: confere_ambientes_bt4_etapa4.py [--imagem PASTA_COM_bt4-x360.idx] [--autoteste]
 
 Regras (as do environment.txt do console, port/x360/src/f2/posix360.c): uma chave por linha, NOME=VALOR ou -NOME, '#'
 é comentário, linha de até 255 caracteres. Cada ambiente: log ligado, sem filme, save próprio e inédito (nome de até 42
@@ -53,8 +53,8 @@ def julga(nome, texto, ja_usados):
     if bt4:
         if chaves.get('BT3_IMAGEM_TESTE') != '1':
             erros.append('falta BT3_IMAGEM_TESTE=1')
-        if chaves.get('BT3_ISO') != 'game:\\bt3-x360.iso.idx':
-            erros.append('BT3_ISO tem de apontar game:\\bt3-x360.iso.idx')
+        if chaves.get('BT3_ISO') != 'game:\\bt4-x360.idx':
+            erros.append('BT3_ISO tem de apontar game:\\bt4-x360.idx')
     else:
         if chaves.get('BT3_ISO') != 'game:\\bt3-x360.iso':
             erros.append('BT3_ISO tem de apontar game:\\bt3-x360.iso')
@@ -94,8 +94,8 @@ def confere_pasta(pasta):
 
 def tamanho(imagem):
     """O que vai por FTP: as partes que o .idx nomeia (56 bytes: o índice é a entrada do transporte)."""
-    idx = Path(imagem) / 'bt3-x360.iso.idx'
-    partes = sorted(p for p in Path(imagem).iterdir() if re.fullmatch(r'bt3-x360\.iso\.\d{3}', p.name))
+    idx = Path(imagem) / 'bt4-x360.idx'
+    partes = sorted(p for p in Path(imagem).iterdir() if re.fullmatch(r'bt4-x360\.\d{3}', p.name))
     total = idx.stat().st_size + sum(p.stat().st_size for p in partes)
     erros = [] if idx.stat().st_size == 56 else [f'.idx com {idx.stat().st_size} bytes (esperado 56)']
     for p in partes:
@@ -111,7 +111,7 @@ def autoteste():
         'com roteiro': lambda t: t + 'BT3_ROTEIRO=game:\\x.txt\n',
         'com demonstração': lambda t: t + 'BT3_DEMO=1\n',
         'sem a imagem de teste': lambda t: t.replace('BT3_IMAGEM_TESTE=1\n', ''),
-        'ISO errada': lambda t: t.replace('.iso.idx', '.iso').replace('bt3-x360.iso\n', 'x.iso\n'),
+        'ISO errada': lambda t: t.replace('bt4-x360.idx', 'bt3-x360.iso.idx').replace('bt3-x360.iso\n', 'x.iso\n'),
         'save de outro': lambda t: re.sub(r'sv_b4e4\w+', 'sv_b4e4outro', t),
         'save longo': lambda t: re.sub(r'sv_b4e4(\w+)', lambda m: 'sv_b4e4' + 'x' * 40, t),
         'linha sem igual': lambda t: t + 'BT3_LOG\n',
@@ -127,13 +127,13 @@ def autoteste():
                 print(f'FALHA: o estrago "{rotulo}" passou em {nome}')
                 falhas += 1
     with tempfile.TemporaryDirectory() as d:
-        (Path(d) / 'bt3-x360.iso.idx').write_bytes(bytes(56))
-        (Path(d) / 'bt3-x360.iso.000').write_bytes(b'')
-        with open(Path(d) / 'bt3-x360.iso.000', 'r+b') as f:
+        (Path(d) / 'bt4-x360.idx').write_bytes(bytes(56))
+        (Path(d) / 'bt4-x360.000').write_bytes(b'')
+        with open(Path(d) / 'bt4-x360.000', 'r+b') as f:
             f.truncate(QUATRO_GIB)
         if not tamanho(d)[3]:
             print('FALHA: parte de 4 GiB passou'); falhas += 1
-        (Path(d) / 'bt3-x360.iso.idx').write_bytes(bytes(55))
+        (Path(d) / 'bt4-x360.idx').write_bytes(bytes(55))
         if not tamanho(d)[3]:
             print('FALHA: .idx de 55 bytes passou'); falhas += 1
     print(f'autoteste: {"todos os estragos foram recusados" if not falhas else str(falhas) + " passaram"}')

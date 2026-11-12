@@ -246,13 +246,13 @@ def imagem(D, iso, pasta, manter):
     import imagem_bt4 as im
     import teste_imagem_bt4 as ti
     t0 = time.time()
-    base = pasta/'bt4.iso'
+    base = pasta/'bt4-x360'
     origem = im.Origem(iso)
     try:
         # sem --diagnostico: recusa se sobrar pendente, e não deixa arquivo
         sem_diag = None
         try:
-            im.construir_imagem(origem, pasta/'sem-diag'/'bt4.iso', log=lambda m: None, teste=True)
+            im.construir_imagem(origem, pasta/'sem-diag'/'bt4-x360', log=lambda m: None, teste=True)
         except im.Pendencias as e:
             sem_diag = sorted(rel for rel, *_ in e.pendentes)
         print(f'  sem --diagnostico: {"zero pendentes" if sem_diag is None else "recusou com pendentes " + str(sem_diag)}', flush=True)
@@ -304,7 +304,7 @@ def imagem(D, iso, pasta, manter):
     finally:
         origem.fechar()
         if not manter:
-            for f in pasta.glob('bt4.iso.*'):
+            for f in pasta.glob('bt4-x360.*'):
                 f.unlink()
     return sem_diag
 

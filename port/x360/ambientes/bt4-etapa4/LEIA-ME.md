@@ -11,18 +11,22 @@ estrago ser recusado.
 
 | Arquivo (em `game:\`) | Bytes | Observação |
 |---|---|---|
-| `bt3-x360.iso.000` | 4.294.965.248 | parte 1 da imagem de teste do BT4: 2.048 bytes abaixo de 4 GiB (FATX: arquivo até 4 GB) |
-| `bt3-x360.iso.001` | 1.622.558.720 | parte 2 |
-| `bt3-x360.iso.idx` | 56 | índice: o leitor deriva os nomes das partes dele |
+| `bt4-x360.000` | 4.294.965.248 | parte 1 da imagem de teste do BT4: 2.048 bytes abaixo de 4 GiB (FATX: arquivo até 4 GB) |
+| `bt4-x360.001` | 1.622.558.720 | parte 2 |
+| `bt4-x360.idx` | 56 | índice: o leitor deriva os nomes das partes dele |
 | `environment_*.txt` | 190 + 206 + 351 + 338 | os quatro ambientes (1.085 bytes) |
 | `default.dat`, `default.swap` | 38.224 e 56.504 | da build PPC deste commit (`bt3_ppc.dat`, `bt3_ppc.swap`) |
 | `default.xex` | não medido | só existe na build do XDK (revisão no Linux); o ELF PPC tem 16.810.628 bytes e o `.xex` sai comprimido, então até uns 17 MB |
 
+- Nome novo (decisão 40, 11/11/2026): a imagem do BT4 se chama `bt4-x360.*`, sem "bt3" no nome. O conteúdo é o mesmo:
+  o índice não guarda nome, e o leitor deriva as partes dele (tira `.idx`, acrescenta `.000`). Quem já enviou a imagem como
+  `bt3-x360.iso.000`, `.001` e `.idx` pode renomear as três no console (as partes e o índice juntos) ou reenviar; o leitor ainda
+  acha o nome antigo (`bt3-x360.iso.idx` é o nome das partes do BT3), mas os ambientes novos apontam o `bt4-x360.idx`.
 - Imagem de teste: **5.917.524.024 bytes (5,511 GiB)** em 3 arquivos. Nenhuma parte passa de 4 GiB (a maior fica 2.048
   bytes abaixo). Pede 5,6 GiB livres no disco, fora a ISO do BT3 (`game:\bt3-x360.iso`), que já está lá e não se reenvia.
 - Os dados do BT4 não ficam em `game:\gamedata`: a imagem tem tudo (perfil, elenco, arenas), e o leitor escolhe o perfil
-  pelo `native-disc.json` dela. A ISO do BT3 e a imagem do BT4 convivem na mesma pasta porque o leitor prefere
-  `game:\bt3-x360.iso` quando nada manda, e os ambientes do BT4 mandam: `BT3_ISO=game:\bt3-x360.iso.idx`.
+  pelo `native-disc.json` dela. A ISO do BT3 e a imagem do BT4 convivem na mesma pasta porque o leitor procura os dois nomes (`bt3-x360.iso` e `bt4-x360.idx`) e,
+  com os dois presentes e nada mandando, fica com o do BT3; os ambientes do BT4 mandam: `BT3_ISO=game:\bt4-x360.idx`.
 - Entradas em `game:\` depois de tudo: `default.xex`, `.dat`, `.swap`, `bt3-x360.iso`, três da imagem, o
   `environment.txt`, `output.txt`, `bt3xbx.log` e quatro pastas de save: 14 itens na pasta do jogo (FATX aguenta poucas
   centenas por pasta). Cada save do BT4 cria `bt4\card1\BASLUS-21678DBZT3` (3 arquivos) e `native-bt4-custom.bin` dentro da

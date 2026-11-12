@@ -186,7 +186,7 @@ class OrigemEstragada(im.Origem):
 
 
 def recusa(nome, origem, pasta, trecho, **kw):
-    base = pasta/'neg'/'bt4.iso'
+    base = pasta/'neg'/'bt4-x360'
     try:
         im.construir_imagem(origem, base, **kw, log=lambda m: None)
     except ValueError as e:
@@ -225,28 +225,28 @@ def main():
         recusa('ISO com tamanho fora de setores', OrigemEstragada(a.iso, tamanho=origem.tamanho-1), pasta,
                'setores inteiros', diagnostico=True)
         (pasta/'neg').mkdir()
-        (pasta/'neg/bt4.iso.idx').write_bytes(b'x')
+        (pasta/'neg/bt4-x360.idx').write_bytes(b'x')
         try:
-            im.construir_imagem(origem, pasta/'neg/bt4.iso', True, log=lambda m: None)
+            im.construir_imagem(origem, pasta/'neg/bt4-x360', True, log=lambda m: None)
             raise Falha('saída existente aceita')
         except ValueError as e:
             exigir('já existe' in str(e), f'mensagem: {e}')
             print(f'  [negativo ok] saída existente: {e}', flush=True)
-        sem_arquivos(pasta/'neg', ['bt4.iso.idx'])
-        (pasta/'neg/bt4.iso.idx').unlink()
-        (pasta/'neg/bt4.iso.imagem.tmp').write_bytes(b'x')
+        sem_arquivos(pasta/'neg', ['bt4-x360.idx'])
+        (pasta/'neg/bt4-x360.idx').unlink()
+        (pasta/'neg/bt4-x360.imagem.tmp').write_bytes(b'x')
         try:
-            im.construir_imagem(origem, pasta/'neg/bt4.iso', True, log=lambda m: None)
+            im.construir_imagem(origem, pasta/'neg/bt4-x360', True, log=lambda m: None)
             raise Falha('temporário existente aceito')
         except ValueError as e:
             exigir('já existe' in str(e), f'mensagem: {e}')
             print(f'  [negativo ok] temporário existente: {e}', flush=True)
-        sem_arquivos(pasta/'neg', ['bt4.iso.imagem.tmp'])
+        sem_arquivos(pasta/'neg', ['bt4-x360.imagem.tmp'])
         shutil.rmtree(pasta/'neg')
 
         print('== negativo: modo normal com pendências (CLI, conversão completa)', flush=True)
         ini = time.time()
-        r = subprocess.run([sys.executable, str(AQUI/'imagem_bt4.py'), str(a.iso), str(pasta/'normal'/'bt4.iso')],
+        r = subprocess.run([sys.executable, str(AQUI/'imagem_bt4.py'), str(a.iso), str(pasta/'normal'/'bt4-x360')],
                            capture_output=True, text=True)
         exigir(r.returncode == 1, f'modo normal devia sair com 1, saiu com {r.returncode}')
         exigir('RECUSADO' in r.stderr and r.stderr.count('pzs4us') == 5, 'modo normal: lista de 5 pendências')
@@ -256,14 +256,14 @@ def main():
         resumo['normal_segundos'] = round(time.time()-ini)
 
         print('== positivo: --diagnostico (CLI)', flush=True)
-        base = pasta/'diag'/'bt4.iso'
+        base = pasta/'diag'/'bt4-x360'
         ini = time.time()
         r = subprocess.run([sys.executable, str(AQUI/'imagem_bt4.py'), str(a.iso), str(base), '--diagnostico'],
                            capture_output=True, text=True)
         resumo['construcao_segundos'] = round(time.time()-ini)
         print(r.stdout, r.stderr, sep='', end='', flush=True)
         exigir(r.returncode == 0, f'diagnóstico saiu com {r.returncode}')
-        exigir(sorted(x.name for x in base.parent.iterdir()) == ['bt4.iso.000', 'bt4.iso.001', 'bt4.iso.idx'],
+        exigir(sorted(x.name for x in base.parent.iterdir()) == ['bt4-x360.000', 'bt4-x360.001', 'bt4-x360.idx'],
                'arquivos da saída: '+str(sorted(x.name for x in base.parent.iterdir())))
         resumo['saida_stdout'] = r.stdout
 

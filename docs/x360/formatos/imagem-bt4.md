@@ -7,7 +7,10 @@ de `iso-partes.md`: a imagem lógica é dividida por `dividir_imagem.py`.
 
 `python3 port/x360/tools/imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste]` gera
 `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx` (3 arquivos; FATX aguenta poucas
-centenas por pasta e nomes de até 42 caracteres). Nada do jogo entra no
+centenas por pasta e nomes de até 42 caracteres). **No console a imagem se chama `bt4-x360.*`** (decisão 40, 11/11/2026):
+use `SAIDA_BASE` = `<pasta>/bt4-x360`, o que dá `bt4-x360.000`, `bt4-x360.001` e `bt4-x360.idx`, e o leitor
+(`iso360.c`) acha a imagem sozinho por esse nome, ao lado do `default.xex` (ver `iso-partes.md`). Com outra base
+o leitor só a acha pelo `BT3_ISO` (`game:\<base>.idx`); o construtor avisa no fim. Nada do jogo entra no
 repositório: a ISO é a do jogador e a saída fica fora do git.
 
 Os volumes não são AFS: são fluxos de setores. O tamanho de cada entrada, em

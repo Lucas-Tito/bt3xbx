@@ -5,7 +5,8 @@ Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste]
 
 Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes pelo mesmo
 caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
-resultado em `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx`. Sem `--diagnostico`, qualquer
+resultado em `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx`. Para o console, use SAIDA_BASE = <pasta>/bt4-x360 (o nome
+que o leitor procura sozinho, sem o jogador do BT4 ter arquivo com "bt3" no nome; decisão 40). Sem `--diagnostico`, qualquer
 entrada recusada ou sem receita impede a imagem. Contrato: docs/x360/formatos/imagem-bt4.md.
 Nenhum byte do jogo vai para o repositório: a saída fica fora do git.
 """
@@ -358,7 +359,7 @@ def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp, entrada
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('iso', type=Path)
-    p.add_argument('saida', type=Path, help='base dos arquivos: gera BASE.000, BASE.001 e BASE.idx')
+    p.add_argument('saida', type=Path, help='base dos arquivos: gera BASE.000, BASE.001 e BASE.idx (no console: bt4-x360)')
     p.add_argument('--diagnostico', action='store_true',
                    help='aceita pendências (entradas cruas, bit parcial): nunca vai para o console')
     p.add_argument('--teste', action='store_true',
@@ -388,6 +389,9 @@ def main():
     print(f"arquivos na pasta de destino: {r['arquivos']} (FATX: nome até 42 caracteres, poucas centenas por pasta)")
     print('entradas: ' + ', '.join(f'{k}={v}' for k, v in sorted(r['contagem'].items())))
     print(f"tempo: {r['segundos']:.0f} s")
+    if a.saida.name != 'bt4-x360':
+        print(f"aviso: o leitor do 360 só acha a imagem sozinho se a base se chamar bt4-x360 (aqui: {a.saida.name}); com este "
+              f"nome, aponte BT3_ISO=game:\\{a.saida.name}.idx")
     return 0
 
 
