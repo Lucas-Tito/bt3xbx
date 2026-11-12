@@ -694,6 +694,14 @@ Delimitação conferida no WSL (sem trazer bytes): nas 6 ocorrências o arranjo 
 fica coberta. As palavras 0x0C..0x1B das chaves têm cara de f32 e 0x1C é zero: sem leitor, a largura é "não
 determinada pelo código", mas tudo ali é palavra de 4 bytes, então inverter como u32 é seguro.
 
+**Arrays de chaves de canais vizinhos se sobrepõem (BT4 B14).** A contagem declarada (`keyCount`) é um máximo, não o
+número de chaves reais: na 02209 todos os canais declaram 158 chaves, os reais têm de 114 a 158, e o array de um canal
+começa depois das chaves reais do anterior, então o declarado invade o vizinho (o canal 1 declara 158, tem 156, e as
+duas últimas "chaves" declaradas são as duas primeiras do canal 2; o canal 3 tem 134 reais e invade 24 do canal 4). O laço de `DemoCam_EvalAnim` para na última chave real (o
+tempo final) e nunca lê o excedente, mas o conversor tem de trocar **toda palavra de toda chave declarada que cabe no
+bloco, uma vez**: pular o array quando o primeiro byte já estava marcado deixava 284 chaves alcançáveis da 02209 (canais 2 e 4) e
+143 chaves da 02149 em little-endian (`Conv_Camera`, corrigido em `camera_chaves`).
+
 ### 5.13 Entradas 0x2D..0x34 (e 0x2C): roteiro da lista de golpes (texto u16)
 
 `u16 *`: o leitor pula a primeira palavra e percorre palavras u16 até uma palavra 0 ou a marca `'@'`

@@ -4869,3 +4869,51 @@ gcc do sistema não traz o `32/libstdc++.a`; aponte `BT3_LIBSTDCXX32` para um (n
 `~/bt4-tagteam-toolchain/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a`). A cadeia `x86 && x86 --rastreio && ppc && ...`
 para na primeira falta, e só a x86 normal sai refeita (os carimbos dos outros alvos ficam do commit antigo): conferir os
 cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
+
+### Câmera meio convertida: o array declarado de um canal invade o do vizinho (F9, pendência 33, 12/11/2026)
+
+A técnica 4 do Broly SSJ3 (personagem 209) na arena 01568 caía no console em `ColNode_TestBox` (leitura de
+`6B91BA08`, `r3 = r30 = r31 = 00000001_6B91B9FC`). A causa **não estava na árvore de colisão** (conferida nó a nó: 138
+malhas, 243004 palavras, todas trocadas; `teste_colisao_arvore_b14.py`), e sim na câmera da técnica, `pzs4us2/02209`:
+
+- `Conv_Camera` pulava o array de chaves de um canal quando o **primeiro byte já estava marcado**. Os canais declaram 158
+  chaves, mas têm de 114 a 158 reais, e o array de cada um começa depois das chaves reais do anterior: o declarado do
+  canal 1 invade as duas primeiras chaves do canal 2, e o canal 2 inteiro (a posição z da câmera) ficava em
+  little-endian, assim como o canal 4. Na PPC a câmera ia para z = -4.6e19 a partir do tempo 4.0, **na x86 nunca**.
+  O mesmo defeito estava numa entrada que a receita **normal** dava como convertida, a 02149 (143 chaves).
+- Com a câmera longe de tudo, `BtlStage_FindZoneNear` não acha zona (`BtlStage_FindZone` dá -1) e devolve **a zona 0**.
+  Na 01568 as zonas 0, 7, 55, 56 e 63 têm malha no deslocamento 0, que o `BtlStage_Relocate` aponta para o cabeçalho
+  do próprio cenário: `ColMesh_WalkBox` lê `nodeCount = 0x12` e `nodeOfs = -1` (o `unkC` do cabeçalho) e calcula a raiz
+  como `base - 4`. A hipótese para o console (não observada, a base do arquivo no console não foi medida): a conta em
+  64 bits sem sinal, `0x6B91BA00 + 0xFFFFFFFC = 0x1_6B91B9FC`, que é o `r3` do crash, com a base alinhada a 0x80 (com
+  GCC de 32 bits o mesmo cálculo dá `base - 4` e nada cai, por isso o qemu-ppc nunca reproduziu a queda). Provado está o
+  caminho até a zona 0: 271 vezes com a imagem antiga e nenhuma com a nova; a queda em si não foi reproduzida. O jogo original nunca consulta a zona 0 nessa câmera,
+  porque a câmera nunca sai das zonas: o dado errado é que fazia isso.
+
+Aprendizados que custaram rodada:
+
+- **Um array declarado não é um array próprio.** Contagem declarada é máximo; arrays de canais vizinhos podem se
+  sobrepor. Converta **palavra a palavra, ainda livre** (`camera_chaves`), nunca "o array inteiro se o primeiro byte está
+  livre". O mesmo vale para qualquer lista de registros que o leitor percorre só até um terminador.
+- **O verificador por marcas não vê esse erro**: `conferir_marcas` olha só se cada byte saiu trocado conforme a marca que
+  o conversor pôs, e as marcas descreviam o mesmo erro. `teste_camera_chaves_b14.py` ignora as marcas: acha a assinatura
+  `CMAn` nos bytes originais, segue os canais e exige que toda chave **alcançável** (tempo crescente até o tempo final)
+  tenha as oito palavras invertidas na saída. Visto falhando com o mutante (o comportamento antigo): acha 284 chaves na
+  02209 e 143 na 02149, e só nelas, das 919 entradas com câmera do disco (142056 chaves). Uma assinatura `CMAn` solta
+  (a 02059, na sobra do bloco da segunda câmera, fora das tabelas do pacote) fica toda em bytes por desenho da receita e
+  o verificador a reporta à parte.
+- **Mudou a receita, regere a referência da x86.** A x86 com `BT3_ISO_REFERENCIA` confere o SHA de cada entrada
+  convertida da imagem contra a referência; com a imagem nova e a referência velha ela recusa a 02209 (`SHA BE da
+  entrada`, `rc 2`) e a rodada parece quebrada. Ordem: `imagem_bt4.py --teste`, depois `referencia_imagem_bt4.py`.
+- **Prova da câmera sem depuração no jogo:** o passo `rastreia camera` do roteiro (`headless/roteiro.c`) põe no rastro, por
+  quadro, o tempo e a pose da `DemoCam` **em bits** (o `printf` de float da PPC soft-float sai embaralhado). A x86 e a PPC
+  têm de dar as mesmas 704 linhas; com a imagem antiga 271 linhas diferem (a partir de z = `e01f3543`). Para ver o
+  caminho até a zona 0 foi preciso um `fprintf` temporário em `BtlStage_FindZoneNear` (não commitado).
+- **`roda.sh` com `set -u` e variável opcional** (`EXTRA`): `${EXTRA:-}`, senão a rodada morre no começo e a espera da
+  vaga do emulador vai junto.
+- **Sparking! na luta de teste** pede ki cheio **e** estoque de Blast (condição `blast 0 100000`), depois a carga até o
+  poder máximo (condição `poder 0 30000`); a ação 0x36 é animação, não ação do lutador. O COM mata o lutador durante a
+  carga: use 1P contra 2P com o lado 2 parado.
+- **Não resolvido, decisão do Lucas:** uma guarda no jogo (`#ifdef PORT_BIG_ENDIAN`: malha de zona com deslocamento 0 é
+  malha vazia) tiraria a queda de qualquer câmera que saia das zonas, mas o PS2 lê o cabeçalho como malha; a correção
+  feita é só a dos dados.

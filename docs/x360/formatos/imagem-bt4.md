@@ -41,7 +41,8 @@ receitas de TESTE, sem prova de equivalencia com o leitor do jogo (decisão pend
   lista de partes de uma célula que cai sobre cabeçalhos de parte já convertidos, desde que cada entrada (4 bytes)
   já esteja convertida como dois u16 e as duas metades sejam iguais; não convertem de novo nem seguem as entradas;
 - `bt4_personagem_efeitos_teste`: num canal de câmera cuja contagem declarada de chaves passa do fim do bloco,
-  converte só as chaves completas que cabem, sem mudar a contagem declarada.
+  converte só as chaves completas que cabem, sem mudar a contagem declarada (e, como em toda câmera, cada palavra de
+  chave uma vez, mesmo quando o array declarado de um canal invade o do vizinho: `camera_chaves`, pendência 33).
 
 As entradas convertidas só pela receita de teste entram no rodapé como convertidas, e o json da cauda ganha, dentro
 de `image`, `"test": true` e `"test_entries": [caminhos]`. As demais entradas ficam idênticas às do modo normal, e

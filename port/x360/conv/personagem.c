@@ -488,6 +488,27 @@ void Conv_Cortes(ConvCtx *c, conv_ofs a, conv_ofs b) {
    decisao pendente do Lucas. Fora do modo teste nada muda. */
 static int sTesteCameraBT4 = 0;
 
+/* Chaves de um canal de camera: converte so as palavras ainda livres. O array declarado de um canal pode invadir o do
+   canal seguinte (a contagem declarada e o maximo, nao o numero de chaves reais: na 02209 do BT4 o canal 1 declara 158
+   chaves e tem 156, e as 2 ultimas sao as 2 primeiras do canal 4). Pular o array inteiro quando o primeiro byte ja
+   estava marcado deixava o resto do array sem trocar: o canal 2 inteiro da 02209 saia little-endian e a camera ia para
+   -3e19, de onde o traçado de colisao caia no console (pendencia 33). Palavra ja marcada como u32 = convertida pelo
+   canal vizinho; qualquer outra marca e conflito de verdade. */
+static void camera_chaves(ConvCtx *c, conv_ofs ini, conv_ofs palavras) {
+    conv_ofs w;
+    if (!Conv_Cabe(c, ini, palavras * 4, "chaves de camera")) {
+        return;
+    }
+    for (w = 0; w < palavras && !c->erro; w++) {
+        conv_u8 m = Conv_Marca(c, ini + w * 4);
+        if (m == CONV_LIVRE) {
+            Conv_U32(c, ini + w * 4);
+        } else if (!c->bits && m != 4) {
+            Conv_Erro(c, "chave de camera em 0x%lX ja marcada como %u", (unsigned long)(ini + w * 4), (unsigned)m);
+        }
+    }
+}
+
 /* §5.12, §6.5: animação de câmera (deslocamentos a partir de a) */
 void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 canais, n, pose, i;
@@ -513,17 +534,15 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
         if (sTesteCameraBT4 && k <= 4096 && a + chaves <= b && a + chaves + k * 0x20 > b) {
             /* modo teste: so as chaves completas que cabem no bloco; a contagem declarada nao muda */
             conv_u32 kfis = (conv_u32)((b - (a + chaves)) / 0x20);
-            if (kfis != 0 && Conv_Marca(c, a + chaves) == CONV_LIVRE) {
-                Conv_U32s(c, a + chaves, kfis * 8);
-            }
+            camera_chaves(c, a + chaves, kfis * 8);
             continue;
         }
         if (k > 4096 || a + chaves + k * 0x20 > b) {
             Conv_Erro(c, "câmera em 0x%lX: canal %lu com %lu chaves", (unsigned long)a, (unsigned long)i, (unsigned long)k);
             break;
         }
-        if (k != 0 && Conv_Marca(c, a + chaves) == CONV_LIVRE) {
-            Conv_U32s(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
+        if (k != 0) {
+            camera_chaves(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
         }
     }
     Conv_RestoBytes(c, a, b); /* o bloco unk1C (nunca lido; version 0) e o alinhamento ficam como estão */
