@@ -231,3 +231,7 @@ Defeitos conhecidos que o mantenedor mandou deixar para o fim do plano, para nã
     `c89.py`, `rastreio.c`, `stg_c.c` e ferramentas de teste). Por pedido do mantenedor, começa já, num branch novo
     `bt4-integracao`, para os próximos testes de console serem sobre a base certa; a sessão de console do BT4 de 12/11
     roda sobre o `bt4-etapas34` como está.
+    **Feito no `bt4-integracao`** (12/11): um commit de merge (`111ec140`) do `dev` (`0d784420`) sobre o
+    `bt4-etapas34` (`80bf35be`), sem rebase nem squash, e dois ajustes de verificadores achados depois da fusão. Os 16
+    conflitos e as provas estão no relatório da tarefa; falta a revisão do mantenedor e a build do XDK (do Claude) antes
+    de o branch virar a base do console.
