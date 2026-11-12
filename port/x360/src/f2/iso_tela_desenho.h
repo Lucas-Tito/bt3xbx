@@ -257,8 +257,11 @@ static void telaPergunta(D3DDevice *dev, const char *versao, const wchar_t *titu
     sprintf(buf, ISO_CONV_T_TITULO, versao);
     texto(dev, buf, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
     l++;
-    telaAscii(t, (int)sizeof(t), titulo);
-    texto(dev, t, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+    /* sem título (o aviso dos soltos, pedido do mantenedor em 12/11/2026), a tela começa pelo destaque */
+    if (titulo && titulo[0]) {
+        telaAscii(t, (int)sizeof(t), titulo);
+        texto(dev, t, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+    }
     if (destaque) {
         telaAscii(m, (int)sizeof(m), destaque);
         nd = telaQuebrar(linhas, TELA_P_LINHAS - 1, m);

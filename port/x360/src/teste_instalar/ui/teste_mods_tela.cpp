@@ -84,13 +84,14 @@ int main(int argc,char **argv) {
         if(!cancela)TesteExigir(std::strstr(gDiario,"seleção OK (esquerda")!=NULL,"seleção do OK sem o rótulo OK no diário");
     }
     if(ativo && !recusa && !gThreadFalha && avisos)TesteExigir(gLidos==std::strlen(gRoteiro),"A preso, B confirmou, ou leu além/aquém da pergunta");
-    /* as cores: o vermelho é só da frase principal dos soltos (linha 3: título, branco, "Load mods", destaque); a mensagem
-       (linhas 4 a 6) e tudo o mais em TELA_TEXTO; nenhuma cor estranha. Fora dos soltos nada é vermelho. */
-    TesteExigir(TesteVermelhasAcumulado()==(veSoltos?(1u<<3):0u),"vermelho fora do destaque dos soltos, ou destaque sem vermelho");
+    /* as cores: o vermelho é só da frase principal dos soltos (linha 2: título da tela, branco, destaque; sem o "Load mods",
+       pedido do mantenedor em 12/11/2026); a mensagem (linhas 3 a 5) e tudo o mais em TELA_TEXTO; nenhuma cor estranha.
+       Fora dos soltos nada é vermelho. */
+    TesteExigir(TesteVermelhasAcumulado()==(veSoltos?(1u<<2):0u),"vermelho fora do destaque dos soltos, ou destaque sem vermelho");
     if(veSoltos) {
         const TesteQuadro &q=TesteApresentado();
-        TesteExigir(q.cor[3]==2,"destaque dos soltos não é só vermelho");
-        TesteExigir(q.cor[4]==1 && q.cor[5]==1 && q.cor[6]==1,"mensagem dos soltos fora de TELA_TEXTO");
+        TesteExigir(q.cor[2]==2,"destaque dos soltos não é só vermelho");
+        TesteExigir(q.cor[3]==1 && q.cor[4]==1 && q.cor[5]==1,"mensagem dos soltos fora de TELA_TEXTO");
         for(int i=0;i<TESTE_LINHAS;i++)TesteExigir(!(q.cor[i]&4),"cor estranha na tela dos soltos");
     }
     std::puts("tela de mods: tudo certo");return 0;

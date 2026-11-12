@@ -39,7 +39,7 @@ int ModsTela_Executar(D3DDevice *dev) {
     if(avisos&2) {
         /* A mesma pergunta do pacote, com a frase principal em vermelho (textos propostos, pendentes da auditoria). */
         Diario_Escrever("mods: tela soltos");
-        if(IsoTela_PerguntaAviso(dev,"mods-soltos",MODS_T_TITULO,MODS_SOLTOS_DESTAQUE,MODS_SOLTOS_MENSAGEM)!=0) {
+        if(IsoTela_PerguntaAviso(dev,"mods-soltos",NULL,MODS_SOLTOS_DESTAQUE,MODS_SOLTOS_MENSAGEM)!=0) {
             Diario_Escrever("mods: aviso cancelado");
             return 0;
         }
