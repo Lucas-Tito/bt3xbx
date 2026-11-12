@@ -302,6 +302,23 @@ Defeitos conhecidos que o mantenedor mandou deixar para o fim do plano, para nã
     idêntica entre a x86 e a PPC (704 linhas), zona 0 nunca mais chamada; mutantes acusados. Falta o console (imagem de
     teste regerada, a técnica 4 na arena 46) e levar o branch à integração. Uma guarda no jogo para malha de zona no
     deslocamento 0 não foi aplicada (o PS2 lê igual; esconderia o próximo defeito de dados).
+    **Aprovado no console em 12/11/2026, à noite:** com a imagem de teste regerada pelo conversor corrigido e a mesma build
+    da queda (`2ec1e4ea`, só a imagem mudou), a técnica 4 do Broly SSJ3 saiu e as lutas foram até o fim nas arenas 46
+    (`01568`) e 11 (`01533`), sem queda nem travamento. As arenas 11 e 46 divididas (`01632`, `01667`) não foram jogadas no
+    console. A decisão 40 (as receitas de teste viram normais depois do teste do mantenedor) fica com o mantenedor.
+    **Luta em equipe dividida (Tag Team, dois controles), 12/11 à noite:** as duas arenas carregaram e as lutas foram até
+    o fim, mas o jogo abriu os arquivos normais (`01568`, `01533`), não as variantes divididas (`01632`, `01667`, que são
+    `1622 + id`): falta achar o modo que as carrega (o catálogo `plano/F9/05-arenas.md` só dá o endereço do mapeamento,
+    SLUS `0x127340..0x127384`) e testá-las. Proposta ao mantenedor: aprovar as três que passaram (`01533`, `01568`,
+    `02209`) e manter as duas divididas recusadas até o teste.
+    **Duelo 1P contra 2P com a tela dividida** (12/11 à noite, o mantenedor confirmou a tela em duas metades): as lutas
+    nas arenas 46 e 11 foram até o fim, e o BT4 abriu de novo os arquivos normais (`01568`, `01533`), não as variantes
+    `01632` e `01667`. Nos três modos que usam essas arenas (Duelo, Duelo dividido, equipe do Tag Team) elas nunca foram
+    carregadas. As normais são `1522 + id` (46 e 11); as duas "divididas" da lista dão `1622 + id` com 45 e 10, um a menos:
+    não se sabe o que são. Ficam recusadas (se um modo ainda não visto as abrir, a recusa aparece clara). A dúvida vai para
+    a leitura do executável do BT4 no WSL (o mapeamento em SLUS `0x127340..0x127384`, `plano/F9/05-arenas.md`), sem console.
+35. **Texturas que somem e ficam transparentes às vezes** (mantenedor, console, 12/11/2026): visto desde o começo do port,
+    em todos os modos, não só no Tag Team. Fica para depois.
 34. **Engasgos na seleção de personagens e de arenas: leitura de disco na thread do jogo** (console, 12/11/2026,
     `BT3_PICOS=20`, build `2ec1e4ea`, BT3): cada movimento do cursor lê do disco um arquivo novo de 27 a 60 KB
     (retrato, prévia), e a thread do jogo para esperando. Normalmente a leitura sai em 1 a 2 ms (91 MB/s), mas às vezes
@@ -317,3 +334,12 @@ Defeitos conhecidos que o mantenedor mandou deixar para o fim do plano, para nã
     20 ms, até 114 ms). Custo: a entrada na seleção passou de 366 para 749 ms, uma vez, na transição. Os quadros lentos que
     sobram são das transições (depois de escolher, os modelos e a arena; o começo da luta), fora do cursor. Falta a
     rodada dos roteiros no WSL (x86 contra PPC) e levar ao BT4 (outros caminhos de arquivo, `pzs4us`).
+36. **O "2D filtering" do upstream (v0.1.37) no 360** (12/11/2026; decisão do mantenedor: fica para depois desta release).
+    A configuração `smooth_2d` (`sSmooth2d` em `port/src/gs/gs_draw.c`), ligada por padrão no upstream, manda toda peça 2D
+    pelo caminho do retângulo da peça (`misc[3]` negativo), que antes só servia às texturas substituídas. O desenho da 1.1.0
+    (`gs_d3d.cpp`) trata esse sinal como substituição: o afiado (`BT3_AFIADO`) amostrava fora do lugar e o estreitamento do
+    16:9 só vale no caminho por pixel do GS, então a integração do BT4 saiu com a arte 2D torta, roxa, as logos brancas e os
+    menus em 4:3. Achado no console por bisseção (o desenho da build do BT4 corrigia; mipmap, VU0 nativa e tela larga
+    descartados; `BT3_AFIADO=0` tirava as cores erradas e deixava os menus em 4:3; `BT3_2D_SMOOTH=0` deixou tudo certo).
+    Na `bt4-integracao` (`991e7932`) o padrão no 360 é desligado e `BT3_2D_SMOOTH=1` liga. Falta, no futuro: fazer o
+    desenho do 360 entender o caminho novo (o afiado e o 16:9 com `misc[3]` negativo sem substituição) e testar no console.
