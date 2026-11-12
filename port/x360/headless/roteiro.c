@@ -41,6 +41,7 @@
 #include "menu/menu_d.h"
 #include "menu/menu_h.h"
 #include "battle/btl_cam.h"
+#include "battle/btl_demo_cam.h" /* gDemoCam: o rastro da câmera de técnica ("rastreia camera") */
 #include "battle/battle.h" /* BattleWork (Battle_GetWork): a regra, os lados, o resultado e as bandeiras da luta */
 
 /* O campo do "confere som" onde o jogo o tem (save.h: 0x16A4). Este arquivo compila com os tipos do jogo
@@ -90,6 +91,7 @@ extern struct { int count; unsigned char *chars; } *gBtlChars;
 #define LUT_VIDA 0x40
 #define LUT_KI 0x4C
 #define LUT_BLAST 0x54 /* BtlMemberGauge.blast em membro +0x40 */
+#define LUT_PODER 0x5C /* BtlMemberGauge.maxPower (+0x1C), o poder máximo (Sparking!), em membro +0x40 */
 
 #ifdef PORT_X360
 void Diario_Escrever(const char *formato, ...);
@@ -294,6 +296,31 @@ static int familia(int acao) {
 
 static void diz(const char *linha);
 
+/* "rastreia camera": a pose que a animação de câmera de técnica (DemoCam) produz a cada quadro, em bits (o printf de
+   float da PPC soft-float sai errado), para comparar a x86 com a PPC campo a campo. Só lê gDemoCam. Pendência 33: a
+   02209 convertida com canais sobrepostos dava posição -3e19 na PPC e a x86 nunca. */
+static int sRastroCamera;
+static void camera_quadro(void) {
+    static unsigned antes[8];
+    unsigned v[8];
+    char s[300];
+    int i;
+    if (!sRastroCamera || gDemoCam == NULL || (gDemoCam->flags & DEMO_CAM_PLAYING) == 0 || gDemoCam->anim == NULL) {
+        return;
+    }
+    memcpy(&v[0], &gDemoCam->time, 4);
+    for (i = 0; i < 7; i++) {
+        memcpy(&v[1 + i], (const char *)&gDemoCam->pose + i * 4, 4);
+    }
+    if (memcmp(v, antes, sizeof(v)) == 0) {
+        return;
+    }
+    memcpy(antes, v, sizeof(v));
+    sprintf(s, "roteiro: camera tempo %08x pos %08x %08x %08x rot %08x %08x %08x quadro %u", v[0], v[1], v[2], v[3],
+            v[4], v[5], v[6], sQuadro);
+    diz(s);
+}
+
 /* a matriz do combate que terminou (ou que o "fim" do roteiro cortou) no rastro */
 static void diz_matriz(void) {
     char s[400];
@@ -314,6 +341,7 @@ static void diz_matriz(void) {
 static void luta_quadro(void) {
     char s[300];
     int lado, seq = seq_atual();
+    camera_quadro();
     if (seq == BTL_SEQ_LUTANDO && sSeqVista != BTL_SEQ_LUTANDO) {
         memset(sMatriz, 0, sizeof(sMatriz));
         sAcaoVista[0] = sAcaoVista[1] = -1;
@@ -574,7 +602,7 @@ int Roteiro_Cameras(unsigned *v) {
 
 enum { P_ESPERA, P_QUADROS, P_APERTA, P_SEGURA, P_DESBLOQUEIA, P_MARCA, P_FIM, P_REPETE, P_VOLTA, P_CONFERE, P_TERMINA,
        P_FUNDE, P_DESEJO, P_RASTREIA, P_GIRA, P_MISSOES, P_RECEITA, P_JUNTOS };
-enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME };
+enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME, C_PODER };
 
 typedef struct Passo {
     int tipo;
@@ -742,6 +770,13 @@ static int condicao(Passo *p, char **pal, int n, int i) {
         p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
         if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "forma/blast L N: lado 0 ou 1, N >= 0", NULL);
         i += 3;
+    } else if (i < n && igual(pal[i], "poder")) {
+        /* poder L N: o poder máximo (a barra do Sparking!, até 30000) do lado L chegou a N */
+        p->cond = C_PODER;
+        p->lado = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
+        if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "poder L N: lado 0 ou 1, N >= 0", NULL);
+        i += 3;
     } else if (i < n && igual(pal[i], "time")) {
         /* (F7, etapa 4) time L CAMPO N: a seleção de times (TeamSel) do lado L; CAMPO chara (o personagem sob o
            cursor), estado (o passo da escolha, TEAMSEL_ST_*), cor (o traje no membro em escolha), celula (a célula sob
@@ -899,11 +934,11 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         i = 2;
     } else if (igual(pal[0], "rastreia")) { /* (F5, etapa 3) rastreia luta: a luta no rastro (sRastroLuta) */
         /* (F7, etapa 4) rastreia elenco: as cargas de personagem da luta no rastro (sRastroElenco) */
-        if (n != 2 || !(igual(pal[1], "luta") || igual(pal[1], "elenco"))) {
-            erro_linha(onde, "rastreia luta|elenco", NULL);
+        if (n != 2 || !(igual(pal[1], "luta") || igual(pal[1], "elenco") || igual(pal[1], "camera"))) {
+            erro_linha(onde, "rastreia luta|elenco|camera", NULL);
         }
         p = novo(onde, P_RASTREIA);
-        p->valor = igual(pal[1], "elenco");
+        p->valor = igual(pal[1], "elenco") ? 1 : igual(pal[1], "camera") ? 2 : 0;
         i = 2;
     } else if (igual(pal[0], "prepara") && n == 3 && igual(pal[1], "missoes")) {
         p = novo(onde, P_MISSOES);
@@ -1183,6 +1218,8 @@ static int cumprida(Passo *p) {
         return membro_de(p->lado, 0) == p->valor;
     case C_BLAST:
         return membro_de(p->lado, LUT_BLAST) >= p->valor;
+    case C_PODER:
+        return membro_de(p->lado, LUT_PODER) >= p->valor;
     case C_KI:
         a = barra_de(p->lado, LUT_KI);
         return a >= p->valor;
@@ -1218,6 +1255,8 @@ static void cond_texto(const Passo *p, char *s) {
     } else if (p->cond == C_FORMA || p->cond == C_BLAST) {
         sprintf(s, "%s %d %d (%d)", p->cond == C_FORMA ? "forma" : "blast", p->lado, p->valor,
                 membro_de(p->lado, p->cond == C_FORMA ? 0 : LUT_BLAST));
+    } else if (p->cond == C_PODER) {
+        sprintf(s, "poder %d %d (%d)", p->lado, p->valor, membro_de(p->lado, LUT_PODER));
     } else if (p->cond == C_KI) {
         sprintf(s, "ki %d %d (%d)", p->lado, p->valor, barra_de(p->lado, LUT_KI));
     } else if (p->cond == C_JANELA) {
@@ -1669,12 +1708,15 @@ static unsigned quadro(void) {
             proximo();
             continue;
         case P_RASTREIA:
-            if (p->valor) {
+            if (p->valor == 2) {
+                sRastroCamera = 1;
+            } else if (p->valor) {
                 sRastroElenco = 1;
             } else {
                 sRastroLuta = 1;
             }
-            sprintf(s, "roteiro: %s rastreia %s vblank %u quadro %u", p->onde, p->valor ? "elenco" : "luta",
+            sprintf(s, "roteiro: %s rastreia %s vblank %u quadro %u", p->onde,
+                    p->valor == 2 ? "camera" : p->valor ? "elenco" : "luta",
                     gPortVBlanks, sQuadro);
             diz(s);
             proximo();
