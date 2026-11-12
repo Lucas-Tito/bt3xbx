@@ -3694,6 +3694,10 @@ marca de saída automática faz a cópia falhar. teste_saida360.py --mutantes
 confere separadamente a desmontagem e os tetos. Ainda é preciso provocar a
 recusa no XDK/console para provar as APIs reais e a volta ao dashboard.
 
+(Atualização da integração com o dev, 12/11: a decisão 43 trocou o "sem caixa de aviso" por Port_Sair(7) e a caixa do
+sistema com o motivo; a versão em que a main saía direto por um `sFalhaVideo` deixou de existir, e o
+teste_inicio_video360.py é o do dev.)
+
 
 ### A captura do pulo da apresentação precisa cobrir a tela larga (F9, etapa 2)
 
@@ -5225,10 +5229,14 @@ cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
   Nas duas declarações, PORT_X360 usa o protótipo da CRT; o #else conserva o
   original. Conferir a pasta inteira com o verificador, além de preparar os fontes,
   antes de armar os roteiros. Não ignorar o conflito nem retirar o protótipo do prelúdio.
+- (Na integração com o BT4, 12/11, a base passa a ter o campo do Tag Team: GsDraw tem 132 bytes e o negativo do
+  layout troca 132 por 128; os negativos de inicializador C89 valem para `Vtx` e para `WallPt`.)
 - GsDraw desta base tem 128 bytes. Os 132 do Tag Team incluem um campo que não
   entra nesta release. Ao trazer confere_limites_xdk.py, adaptar também os negativos
   ao tipo Vtx que existe nesta base; não aceitar uma falha por tipo desconhecido
   como prova de inicializador C89 recusado.
+- (Na integração com o BT4, 12/11, volta o Port_pow, a conta em double da lista de replays que o upstream trouxe na
+  v0.1.37: o confere_limites_xdk.py exige as três, Port_sinf, Port_powf e Port_pow, com provedor no 360.)
 - A base usa Port_powf pela newlib e pow duplo pela CRT no 360, sem Port_pow.
   O negativo desta integração retira Port_FastMtxApply e depois Vn_MtxApply;
   a conferência combina float360 e o núcleo nativo, nunca plat_libm como provedor.
@@ -5243,3 +5251,20 @@ cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
 - Não confundir GsGpu_Init recusado com CreateDevice recusado. No primeiro ainda
   existe o dispositivo da main para apresentar o aviso. No segundo não há como
   tornar visível uma caixa do sistema; sair diretamente evita o laço sem Present.
+
+### Integrar o dev no branch do BT4 (bt4-integracao, 12/11/2026)
+
+- Duas frentes que corrigem o mesmo defeito em separado (a origem da leitura no anel do rastreio; a saída por falha
+  de vídeo) dão conflito de código e, pior, **negativos que quebram sem conflito**: os mutantes de um verificador são
+  trocas de texto do código de um lado só. O `teste_rastreio_origem.py` do dev trocava `sAnel[i].original`, que não
+  existe na versão do BT4; ele passava a recusar o mutante por "nada mudou" (`assert s != fonte`), não por achar o erro.
+  Ao escolher um lado, rode os testes dos dois e reescreva os mutantes sobre o código que ficou.
+- Escolher o lado inteiro de uma função nem sempre vale: o `StgBlur_DrawAll` ficou com o gancho do diagnóstico do
+  desfoque (dev) **antes** do ramo do Tag Team (BT4), para o diagnóstico valer também nas vistas do Tag Team.
+- A máscara de `fx_off` mudou de lado a lado (63 no PC com o borrão de movimento do upstream; 255 nas builds
+  big-endian com os bits de desfoque do dev). Os dois usam o bit 32 para o borrão de movimento; o dev o liga ao
+  `Port_DesfoqueOff(1)`, o upstream a `Port_FxOff(32)`, e os dois ficam em `gfxm_a.c`, sem se atrapalhar.
+- `c89.py` escreve a saída com `relative_to(ROOT)`: a pasta de saída tem de ficar dentro do repositório
+  (`port/build/c89`), senão o preparo termina e dá `ValueError` só no resumo.
+- A build `x86` num clone novo pede `BT3_LIBSTDCXX32` (ver acima); a `ppc` lê o `CARIMBO` da x86, então a cadeia
+  x86, x86r, ppc, x86a, ppca tem de rodar nessa ordem.
