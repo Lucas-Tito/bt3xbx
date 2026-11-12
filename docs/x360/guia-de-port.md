@@ -4856,3 +4856,8 @@ busca na pasta de `TESTE_GAME` (que faz de `game:\`). Quem usa: `ensaio_jogo_ima
 se chamar `bt4-x360.idx`) e `roteiros.sh` com `ISO=arquivo ISO_BUSCA=1` (a ISO vira `bt3-x360.iso` num link em
 `$O/game-busca`); os dois exigem no log a linha `iso: game:\<nome>;` do nome certo, senão falham (log de rodada com
 `BT3_ISO` explícito não conta como prova da busca).
+Build sem janela x86 de 32 bits num clone novo: o `headless.py` para com "falta libstdc++ estática de 32 bits" quando o
+gcc do sistema não traz o `32/libstdc++.a`; aponte `BT3_LIBSTDCXX32` para um (no WSL do projeto,
+`~/bt4-tagteam-toolchain/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a`). A cadeia `x86 && x86 --rastreio && ppc && ...`
+para na primeira falta, e só a x86 normal sai refeita (os carimbos dos outros alvos ficam do commit antigo): conferir os
+cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
