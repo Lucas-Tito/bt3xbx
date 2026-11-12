@@ -25,8 +25,10 @@ estrago ser recusado.
 - Imagem de teste: **5.917.524.024 bytes (5,511 GiB)** em 3 arquivos. Nenhuma parte passa de 4 GiB (a maior fica 2.048
   bytes abaixo). Pede 5,6 GiB livres no disco, fora a ISO do BT3 (`game:\bt3-x360.iso`), que já está lá e não se reenvia.
 - Os dados do BT4 não ficam em `game:\gamedata`: a imagem tem tudo (perfil, elenco, arenas), e o leitor escolhe o perfil
-  pelo `native-disc.json` dela. A ISO do BT3 e a imagem do BT4 convivem na mesma pasta porque o leitor procura os dois nomes (`bt3-x360.iso` e `bt4-x360.idx`) e,
-  com os dois presentes e nada mandando, fica com o do BT3; os ambientes do BT4 mandam: `BT3_ISO=game:\bt4-x360.idx`.
+  pelo `native-disc.json` dela. A ISO do BT3 e a imagem do BT4 convivem na mesma pasta porque o leitor procura os dois nomes (`bt4-x360.idx` e `bt3-x360.iso`) e,
+  com os dois presentes e bons e nada mandando, fica com o do BT4 (decisão do mantenedor, 12/11/2026; antes ficava com o do
+  BT3); os ambientes do BT4 mandam do mesmo jeito: `BT3_ISO=game:\bt4-x360.idx`. O `bt3controle` manda o BT3
+  (`BT3_ISO=game:\bt3-x360.iso`), então segue abrindo o BT3 com as duas na pasta.
 - Entradas em `game:\` depois de tudo: `default.xex`, `.dat`, `.swap`, `bt3-x360.iso`, três da imagem, o
   `environment.txt`, `output.txt`, `bt3xbx.log` e quatro pastas de save: 14 itens na pasta do jogo (FATX aguenta poucas
   centenas por pasta). Cada save do BT4 cria `bt4\card1\BASLUS-21678DBZT3` (3 arquivos) e `native-bt4-custom.bin` dentro da
