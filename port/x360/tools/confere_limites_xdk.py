@@ -87,7 +87,10 @@ def matematica(pasta, fonte, nativo=None):
             raise ValueError(r.stderr)
         requeridos = simbolos([obj], True) | simbolos([nucleo], True) | simbolos(objetos, True)
         locais = simbolos([obj, nucleo])
-        faltam_nativos = {n for n in requeridos if n.startswith(('Vn_', 'Port_Fast'))} - locais
+        # Só o que o float360.c e o núcleo nativo prometem: o resto de Port_Fast* (por exemplo Port_FastFileQueue, do
+        # tagteam_trace.c) tem outro provedor, que já entra nos objetos.
+        vu0 = {'Port_FastAdd', 'Port_FastMul', 'Port_FastMtxApply'}
+        faltam_nativos = {n for n in requeridos if n.startswith('Vn_') or n in vu0} - locais
         if faltam_nativos:
             raise ValueError('VU0 sem provedor: ' + ', '.join(sorted(faltam_nativos)))
         print('VU0 nativa: referências entre núcleo e float360 resolvidas, sem stub')

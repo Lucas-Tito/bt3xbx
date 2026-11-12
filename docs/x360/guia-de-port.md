@@ -5268,3 +5268,8 @@ cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
   (`port/build/c89`), senão o preparo termina e dá `ValueError` só no resumo.
 - A build `x86` num clone novo pede `BT3_LIBSTDCXX32` (ver acima); a `ppc` lê o `CARIMBO` da x86, então a cadeia
   x86, x86r, ppc, x86a, ppca tem de rodar nessa ordem.
+- Achado sem conflito, só rodando o `teste_limites_xdk.py` sobre a fusão: o `confere_limites_xdk.py matematica` do dev
+  tratava todo `Port_Fast*` como da VU0 e acusava "sem provedor: Port_FastFileQueue", que é do `tagteam_trace.c` (BT4) e
+  já está nos objetos. O verificador agora cobra só `Vn_*` e `Port_FastAdd/Mul/MtxApply`, o que o `float360.c` e o núcleo
+  nativo prometem. Prefixo de nome não é contrato: ao somar frentes, liste os símbolos.
+
