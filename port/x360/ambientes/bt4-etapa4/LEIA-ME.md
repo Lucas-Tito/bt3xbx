@@ -11,8 +11,8 @@ estrago ser recusado.
 
 | Arquivo (em `game:\`) | Bytes | Observação |
 |---|---|---|
-| `bt4-x360.000` | 4.294.965.248 | parte 1 da imagem de teste do BT4: 2.048 bytes abaixo de 4 GiB (FATX: arquivo até 4 GB) |
-| `bt4-x360.001` | 1.622.558.720 | parte 2 |
+| `bt4-x360.000` | 4.026.531.840 | parte 1 da imagem de teste do BT4: 0xF0000000 bytes (o FTP do console truncou a de 4.294.965.248 em 0xFFF00000, 12/11/2026) |
+| `bt4-x360.001` | 1.890.992.128 | parte 2 |
 | `bt4-x360.idx` | 56 | índice: o leitor deriva os nomes das partes dele |
 | `environment_*.txt` | 190 + 206 + 351 + 338 | os quatro ambientes (1.085 bytes) |
 | `default.dat`, `default.swap` | 38.224 e 56.504 | da build PPC deste commit (`bt3_ppc.dat`, `bt3_ppc.swap`) |

@@ -35,7 +35,7 @@ Todos os inteiros do índice estão em little-endian:
 | 16 | u32 | versão 1 |
 | 20 | u32 | quantidade N, de 1 a 16 |
 | 24 | u64 | tamanho lógico total |
-| 32 | u32 | tamanho nominal de parte, múltiplo de 2048, até 0xFFFFF800 |
+| 32 | u32 | tamanho nominal de parte, múltiplo de 2048, até 0xFFFFF800 (o `dividir_imagem.py` usa 0xF0000000: o console trunca acima de 0xFFF00000) |
 | 36 | u32 | CRC32 do índice inteiro, com este campo zerado |
 | 40 + 8 * i | u32 | tamanho exato da parte i |
 | 44 + 8 * i | u32 | reserva obrigatoriamente zero |

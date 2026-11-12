@@ -14,7 +14,10 @@ import zlib
 MAGIA = b'BT3X360-PARTES'.ljust(16, b'\0')
 MAX_PARTES = 16
 MAX_PARTE = 0xfffff800
-PADRAO = MAX_PARTE
+# O formato aceita partes até MAX_PARTE, mas o console grava menos: em 12/11/2026 o FTP da FreeStyle aceitou a parte de
+# 0xFFFFF800 bytes da imagem do BT4, respondeu ok e deixou 0xFFF00000 no disco (1 MB a menos, md5 diferente na
+# releitura). O padrão fica com folga abaixo disso; o leitor lê o tamanho nominal do índice.
+PADRAO = 0xf0000000
 BLOCO = 4 * 1024 * 1024
 
 

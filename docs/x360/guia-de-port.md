@@ -4549,6 +4549,14 @@ Mutante tem de compilar: a primeira cópia que retirava o teste do CRC
 parou em -Werror por variável sem uso. O mutante final conserva o uso,
 compila e é acusado na execução, com o positivo restaurado.
 
+**O console grava menos do que o formato aceita** (12/11/2026, primeira subida da imagem do BT4): a parte `.000` de
+0xFFFFF800 bytes (2.048 abaixo de 4 GiB) subiu pelo FTP da FreeStyle, o servidor respondeu ok ao `STOR`, e o disco
+ficou com 0xFFF00000 bytes, 1 MB a menos; só a releitura com md5 acusou. O `dividir_imagem.py` passou a cortar em
+0xF0000000 por padrão (o índice guarda o tamanho nominal e o leitor aceita qualquer múltiplo de 2.048, então não muda
+nada no 360). Para a sessão daquele dia bastou juntar as partes e redividir com `--parte 4026531840`: o conteúdo lógico
+é o mesmo, e o md5 da soma das partes conferiu igual. E o envio das partes tem de parar no primeiro md5 errado, antes do
+`.idx`: a primeira subida mandou o índice por cima da parte truncada, e ele foi renomeado no console antes de alguém abrir.
+
 
 ### O fim da técnica B14 pode ocupar a contagem de seu modelo
 
