@@ -150,7 +150,15 @@ void Gs_HoldFrame(void) {
     gsVuIdxCount = vuIdx;
     gsVuUniCount = vuUni;
 }
-static int sSmooth2d = 1; /* the setting "2D filtering" (smooth_2d; BT3_2D_SMOOTH=0/1 wins): 1 smooth */
+/* The 360 (bt3xbx) keeps the setting off by default: its back end (gs_d3d.cpp, BT3_AFIADO) already samples the 2D art
+   sharply at every output pixel and narrows it for 16:9 only on the per-GS-pixel path; with this on, every 2D piece took
+   the replacement's path (misc[3] < 0) and came out skewed, purple and 4:3 (12/11/2026). BT3_2D_SMOOTH=1 still turns it on. */
+#ifdef PORT_X360
+#define SMOOTH_2D_DEFAULT 0
+#else
+#define SMOOTH_2D_DEFAULT 1
+#endif
+static int sSmooth2d = SMOOTH_2D_DEFAULT; /* the setting "2D filtering" (smooth_2d; BT3_2D_SMOOTH=0/1 wins): 1 smooth */
 static int sWholeFrame; /* the draw being set up shows a frame the game read back (the cross-fade) */
 
 /* The one window both back ends share: shape (aspect), full screen and display are the renderer's, not a
@@ -3668,7 +3676,7 @@ int GsGpu_Init(void) {
     MenuText_SetBattleFontId(Port_Setting("battle_font_id", 0));
     MenuText_SetSharedFontId(Port_Setting("text_font_id", 0));
     sTexPackOn = Port_Setting("texture_pack", 1) != 0;
-    sSmooth2d = getenv("BT3_2D_SMOOTH") != NULL ? atoi(getenv("BT3_2D_SMOOTH")) != 0 : Port_Setting("smooth_2d", 1) != 0;
+    sSmooth2d = getenv("BT3_2D_SMOOTH") != NULL ? atoi(getenv("BT3_2D_SMOOTH")) != 0 : Port_Setting("smooth_2d", SMOOTH_2D_DEFAULT) != 0;
     gPortMusicPercent = Port_Setting("music", 100);
     gPortSePercent = Port_Setting("effects", 100);
 
