@@ -5,7 +5,8 @@ DWORD agora, atual = 1, hardware = 0;
 std::string caso, registro, relatorio;
 std::vector<std::string> eventos;
 bool filtroAtivo;
-static unsigned presents, caixas, recusas;
+static unsigned presents, caixas, recusas, consultasPad;
+static bool Complemento() { return caso.compare(0, 11, "complemento") == 0; }
 static DWORD proximo = 10;
 static std::vector<HANDLE> alcas;
 void Exigir(bool ok, const char *m) { if (!ok) throw std::runtime_error(m); }
@@ -56,10 +57,17 @@ void D3DDevice::Clear(unsigned, void *, unsigned, DWORD cor, float, unsigned) {
 void D3DDevice::Present(void *, void *, void *, void *) { ++presents; ++agora; }
 int IDirect3D9::CreateDevice(unsigned,unsigned,void *,unsigned,D3DPRESENT_PARAMETERS *,D3DDevice **d) { *d=new D3DDevice; return 0; }
 IDirect3D9 *Direct3DCreate9(unsigned) { return new IDirect3D9; }
-DWORD XInputGetState(unsigned, XINPUT_STATE *s) { static unsigned consultas; s->Gamepad.wButtons=consultas++>=4 ? 1 : 0; return 0; }
+DWORD XInputGetState(unsigned, XINPUT_STATE *s) { s->Gamepad.wButtons=consultasPad++>=4 ? 1 : 0; return 0; }
 void SetUnhandledExceptionFilter(LONG (*)(LPEXCEPTION_POINTERS)) {}
 DWORD XShowMessageBoxUI(unsigned,LPCWSTR titulo,LPCWSTR texto,unsigned n,const wchar_t **b,unsigned,unsigned,MESSAGEBOX_RESULT *,XOVERLAPPED *) {
     Exigir(presents>0,"caixa sem apresentação");
+    if(Complemento()) { /* o complemento do BT4 corrompido: a caixa da recusa, sem relatório de queda */
+        Exigir(relatorio.empty(),"relatório de queda no aviso do complemento");
+        Exigir(wcscmp(titulo,L"Equipment save damaged")==0 && n==1 && wcscmp(b[0],L"OK")==0,"título ou botão errado do complemento");
+        Exigir(wcsstr(texto,L"native-bt4-custom.bin")!=NULL && wcsstr(texto,L"saves folder")!=NULL,"texto errado do complemento");
+        if(caso=="complemento-caixa-falhou")return 8;
+        ++caixas; Evento("caixa"); return ERROR_IO_PENDING;
+    }
     Exigir(relatorio.find("Version: 9.8.7\r\nBuild: teste-123 diff:limpo")!=std::string::npos,"caixa antes do relatório");
     Exigir(wcscmp(titulo,L"Unexpected error")==0 && n==1 && wcscmp(b[0],L"OK")==0,"título ou botão errado");
     Exigir(wcscmp(texto,L"The game ran into an unexpected error and needs to close. A report was saved to crash.txt in the game folder. Press OK to return to the dashboard.")==0,"texto errado");
@@ -72,6 +80,7 @@ DWORD XGetOverlappedResult(XOVERLAPPED *,DWORD *,int) { return caso=="resultado-
 #define main TituloMain
 #include "main360.cpp"
 #undef main
+void ImportaTela_Executar(D3DDevice *) {} /* a tela SAVE IMPORT não entra neste ensaio */
 extern "C" {
 int gX360Log;
 void Diario_Abrir(const char *) { Evento("diário aberto"); }
@@ -108,6 +117,12 @@ void Som360_MarcarQueda() {}
 void Iso_Iniciar() {}
 int Iso_Recusada() { return 0; }
 int __real_main(int,char **) {
+    if(Complemento()) { /* o gancho real do plat_game.c: a thread do jogo pede a caixa e sai por Port_Sair */
+        gPortStage="menu";
+        Port_X360ComplementoBT4Corrompido();
+        Evento("jogo seguiu depois do gancho");
+        return 0;
+    }
     CONTEXT c={}; EXCEPTION_RECORD er={0xC0000005,2,{1,0x12345678}};
     c.Iar=0x82001234;c.Lr=0x82005678;c.Gpr1=1;c.Gpr3=0x123456789ABCDEF0ull;
     EXCEPTION_POINTERS p={&er,&c};
@@ -125,6 +140,22 @@ int main(int argc,char **argv) {
         Exigir(argc==2,"informe o caso");caso=argv[1];
         setenv("BT3_GS","gpu",1);
         try { TituloMain(); } catch(const Dashboard &) {}
+        if(Complemento()) {
+            bool caixa=caso=="complemento";
+            Exigir(caixas==(caixa?1u:0u),"resultado da caixa do complemento");
+            for(const auto &e:eventos)Exigir(e!="criou relatório" && e!="jogo seguiu depois do gancho","relatório de queda ou retorno do gancho");
+            Exigir(Pos("cargas")<Pos("dashboard") && Pos("som")<Pos("dashboard"),"desmontagem antes do dashboard");
+            if(caixa) { /* a caixa só com as threads e o áudio desmontados, e o OK leva direto ao dashboard (sem botão) */
+                Exigir(Pos("cargas")<Pos("caixa") && Pos("som")<Pos("caixa"),"caixa antes da desmontagem");
+                Exigir(Pos("caixa")<Pos("OK") && Pos("OK")<Pos("dashboard"),"dashboard sem o OK");
+                Exigir(presents>=4,"main parou durante a caixa");
+                Exigir(consultasPad==0,"o dashboard esperou um botão depois da caixa");
+            } else Exigir(consultasPad>=5,"sem caixa, a saída tem de esperar um botão");
+            printf("%s: tudo certo (%u apresentações, %u caixas)\n",caso.c_str(),presents,caixas);
+            for(const auto &e:eventos)printf("  %s\n",e.c_str());
+            for(HANDLE h:alcas)delete h;
+            return 0;
+        }
         Exigir(Pos("criou relatório")<Pos("dashboard"),"painel antes do relatório");
         bool disco=caso=="disco-falhou" || caso=="escrita-curta" || caso=="flush-falhou";
         bool caixa= !disco && caso!="caixa-falhou" && caso!="caixa-negada";

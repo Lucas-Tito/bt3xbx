@@ -4828,3 +4828,21 @@ Regras que valem para provas de save do BT4:
   cabeçalho e do tamanho. Recusa de complemento ruim é `fail` (saída 2, "native disc: Invalid BT4 equipment save"):
   o arquivo ruim fica como está, para o usuário restaurar uma cópia.
 - `ensaio_save_bt4.py` roda tudo (cria, continua, ausente, isolamento BT3/BT4, sete estragos e 28 mutantes).
+
+### Complemento do BT4 corrompido no 360: a caixa e o dashboard (F9, parte A, 12/11/2026)
+
+Decisão 40 (11/11, à noite): no 360 o `native-bt4-custom.bin` ruim não é mais `exit(2)` (tela vermelha e botão), é a caixa
+de erro do sistema e a volta ao dashboard, como a recusa dos mods. Como ficou e o que custou entender:
+- **A recusa dos mods acontece na `main`, antes do jogo; o complemento é lido no meio do menu, pela thread do jogo.** A
+  caixa não pode abrir dali (a thread de desenho e a Guide). O gancho `Port_X360ComplementoBT4Corrompido`
+  (`main360.cpp`, chamado por `PortGame_CustomSlot` sob `PORT_X360`/`PORT_TEST_X360`) só marca o motivo
+  (`ISO_COMPLEMENTO_BT4`, em `iso360.h`) e sai por `Port_Sair(2)`, como a queda. A `main` desmonta threads e áudio como
+  em toda saída, e com o D3D de volta chama a mesma `MostrarRecusa`; o OK vai direto ao dashboard. Se a caixa não abrir,
+  vale o de sempre: tela parada e um botão.
+- **Prova sem XDK: `teste_queda360.py` compila a `main360.cpp` de verdade** contra uma API de mentira (`teste_queda/`).
+  Ganhou os casos `complemento` e `complemento-caixa-falhou` e cinco mutantes (sem caixa, gancho que volta, texto de outra
+  recusa, caixa antes da desmontagem, sem o botão). Ele estava sem compilar desde que a `main` ganhou o
+  `ImportaTela_Executar` (faltava o stub): **rode-o quando mexer na `main360.cpp`**, não só quando mexer na queda.
+- `teste_complemento_bt4.py` prova o lado do jogo: o `plat_game.c` real com o complemento íntegro e ausente (nunca chegam
+  ao gancho, save novo não é erro) e com oito defeitos (chegam), nas duas compilações (com a macro: gancho; sem: `exit(2)`
+  do upstream). O que só o XDK confere: o `cl.exe` compilar o trecho novo da `main360.cpp` e a caixa de verdade no console.

@@ -87,6 +87,11 @@ static void Iso_Aviso(int motivo, const wchar_t **titulo, const wchar_t **texto)
     } else if (motivo == ISO_AUSENTE) {
         *titulo = L"ISO not found";
         *texto = L"No ISO in the game folder. Copy your original USA ISO next to default.xex.";
+    } else if (motivo == ISO_COMPLEMENTO_BT4) {
+        /* Mesmo estilo das duas caixas acima: o que está errado, onde, e o que fazer. Proposta, a revisar pelo Lucas. */
+        *titulo = L"Equipment save damaged";
+        *texto = L"The file native-bt4-custom.bin in your saves folder is damaged. Restore a good copy or delete it, "
+                 L"then start the game again.";
     }
 }
 #endif

@@ -169,6 +169,18 @@ extern "C" void Port_FalhaVideo360(void) {
     Port_Sair(7);
 }
 
+/* O complemento de equipamentos do BT4 (native-bt4-custom.bin) está corrompido (plat_game.c, no lugar do exit(2) do
+   upstream). Quem chama é a thread do jogo, no meio do menu: ela só marca o motivo e sai por Port_Sair, como a queda.
+   A main desmonta as threads e o áudio como em toda saída e, com o D3D de volta, mostra a caixa do sistema
+   (MostrarRecusa, a mesma da recusa dos mods) e vai ao dashboard por XLaunchNewImage numa thread nova. */
+static volatile LONG sRecusaJogo;
+extern "C" void Port_X360ComplementoBT4Corrompido(void) {
+    Diario_Escrever("complemento do BT4 (native-bt4-custom.bin) corrompido: caixa do sistema e volta ao dashboard");
+    Diario_Descarregar();
+    InterlockedExchange(&sRecusaJogo, ISO_COMPLEMENTO_BT4);
+    Port_Sair(2);
+}
+
 /* Checkpoint sem trava: uma queda do desenho não deixa o jogo alimentando um GS já parado. */
 extern "C" void Port_GsInterromperJogo360(void) {
     if (gTerminou && GetCurrentThreadId() == gThreadJogo) Port_Sair(5);
@@ -365,7 +377,7 @@ void __cdecl main() {
     D3DPRESENT_PARAMETERS pp;
     D3DDevice *dev = NULL;
     HANDLE t, auxiliar;
-    bool desmontado = false, liberarVideo = true, quedaMostrada = false;
+    bool desmontado = false, liberarVideo = true, quedaMostrada = false, recusaJogoMostrada = false;
     static SaidaVideo video;
     int local;
     int motivo;
@@ -476,6 +488,13 @@ void __cdecl main() {
         }
         if (sFalhaVideo) { /* threads desmontadas e posse recuperada, sem esperar botão */
             break;
+        }
+        if (sRecusaJogo != 0 && !recusaJogoMostrada) { /* o jogo pediu a caixa (complemento do BT4): threads já desmontadas */
+            recusaJogoMostrada = true;
+            if (MostrarRecusa(dev, (int)sRecusaJogo)) {
+                saidaDireta = true;
+                break;
+            }
         }
         if (sQuedaTomada && !quedaMostrada) {
             quedaMostrada = true;

@@ -302,6 +302,10 @@ void *PortGame_Metadata(int c,int kind) {
 extern int PortMc_GravaArquivo(const char *path, const void *data, long size);
 extern void PortMc_RecuperaArquivo(const char *path);
 #endif
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+/* port/x360/src/f2/main360.cpp: pede a caixa do sistema e a volta ao dashboard (Port_Sair, não volta) */
+extern void Port_X360ComplementoBT4Corrompido(void);
+#endif
 static void custom_path(char *path,size_t capacity,const char *suffix) {
     const char *root=getenv("BT3_SAVES");
     snprintf(path,capacity,"%s/native-bt4-custom%s",root?root:"saves",suffix);
@@ -317,9 +321,21 @@ void *PortGame_CustomSlot(void *original,int slot) {
 #endif
         f=fopen(path,"rb");
         if(f) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            /* No 360 o complemento corrompido não é exit(2) (tela vermelha e botão): é a caixa de erro do sistema e a
+               volta ao dashboard, como a recusa dos mods (decisão 40). O gancho não volta no console. */
+            if(fread(header,1,8,f)!=8 || memcmp(header,"BT4CUST1",8) ||
+               fread(extraCustom,1,sizeof(extraCustom),f)!=sizeof(extraCustom) || fgetc(f)!=EOF) {
+                fprintf(stderr,"native disc: Invalid BT4 equipment save; restore a known-good copy before continuing.\n");
+                fclose(f);
+                Port_X360ComplementoBT4Corrompido();
+                fail("Invalid BT4 equipment save; restore a known-good copy before continuing.");
+            }
+#else
             if(fread(header,1,8,f)!=8 || memcmp(header,"BT4CUST1",8) ||
                fread(extraCustom,1,sizeof(extraCustom),f)!=sizeof(extraCustom) || fgetc(f)!=EOF)
                 fail("Invalid BT4 equipment save; restore a known-good copy before continuing.");
+#endif
             fclose(f);
         }
         customLoaded=1;

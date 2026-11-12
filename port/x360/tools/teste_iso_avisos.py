@@ -231,6 +231,11 @@ int main(void) {
         wcscmp(texto, L"The ISO in the game folder is unreadable, incomplete or damaged.")) return 1;
     Iso_Aviso(1, &titulo, &texto);
     if (wcscmp(titulo, L"ISO conversion required")) return 1;
+    /* O complemento de equipamentos do BT4 corrompido (12/11/2026): o arquivo, onde está e o que fazer, sem citar ISO. */
+    Iso_Aviso(ISO_COMPLEMENTO_BT4, &titulo, &texto);
+    if (wcscmp(titulo, L"Equipment save damaged") ||
+        wcscmp(texto, L"The file native-bt4-custom.bin in your saves folder is damaged. Restore a good copy or delete it, then start the game again.") ||
+        wcsstr(texto, L"ISO")) return 1;
     puts("textos: tudo certo");
     return 0;
 }
@@ -252,7 +257,10 @@ int main(void) {
                                   ('L"Convert ISO"', 'L"Prepare ISO"'),
                                   ("? It needs 3 GB", "? This takes up to 40 minutes and needs 3 GB"),
                                   ("The ISO could not be converted.", "The ISO could not be prepared."),
-                                  ("Rename your original ISO to bt3.iso and try again.", "Keep your original as bt3.iso.")]):
+                                  ("Rename your original ISO to bt3.iso and try again.", "Keep your original as bt3.iso."),
+                                  ("Equipment save damaged", "Save damaged"),
+                                  ("Restore a good copy or delete it", "Restore a good copy of the ISO"),
+                                  ("in your saves folder", "in the game folder")]):
         if de not in fonte:
             raise ValueError("mutação dos textos: trecho ausente: "+de)
         d = pasta / f"texto{j}"
