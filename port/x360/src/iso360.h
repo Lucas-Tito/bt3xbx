@@ -14,6 +14,9 @@ enum {
     ISO_COMPLEMENTO_BT4 = 5 /* não é da ISO: o complemento de equipamentos do BT4 corrompido, pela mesma caixa (decisão 40) */
 };
 #define ISO_NOME "bt3-x360.iso"
+/* A imagem do BT4 em partes (decisão 40, 11/11/2026): bt4-x360.000, bt4-x360.001 e este índice. O leitor deriva os nomes das
+   partes do índice (tira .idx, acrescenta .000), então o jogador do BT4 não precisa de arquivo com "bt3" no nome. */
+#define ISO_NOME_BT4_IDX "bt4-x360.idx"
 #define ISO_MARCA_VERSAO 4
 void Iso_Iniciar(void);
 int Iso_Recusada(void);

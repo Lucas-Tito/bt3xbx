@@ -1,5 +1,6 @@
 /* O leitor do produto sobre POSIX nas provas sem janela. Sem BT3_ISO,
-   as chamadas originais de stdio continuam na libc. O cookie exercita
+   as chamadas originais de stdio continuam na libc, salvo com BT3_ISO_BUSCA=1: aí o leitor faz a busca automática
+   pelos nomes públicos (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx) na pasta de TESTE_GAME, como no console. O cookie exercita
    fread/fseek/fgets reais, inclusive os metadados abertos pelo perfil.
    BT3_ISO_REFERENCIA habilita a referência LE preparada no PC só na x86. */
 #define _GNU_SOURCE
@@ -57,14 +58,14 @@ static int iso_cookie_fechar(void *ctx) { return Iso_Fechar(ctx); }
 
 FILE *__real_fopen(const char *caminho, const char *modo);
 FILE *__wrap_fopen(const char *caminho, const char *modo) {
-    const char *imagem = getenv("BT3_ISO"), *raiz = getenv("BT3_DATA");
+    const char *imagem = getenv("BT3_ISO"), *raiz = getenv("BT3_DATA"), *busca = getenv("BT3_ISO_BUSCA");
     size_t n;
     void *v;
     FILE *f;
     cookie_io_functions_t funcoes;
     if (raiz == NULL) raiz = "gamedata";
     n = strlen(raiz);
-    if (imagem == NULL || !*imagem || n == 0 || strncmp(caminho, raiz, n) || caminho[n] != '/' ||
+    if (((imagem == NULL || !*imagem) && !(busca != NULL && busca[0] == '1')) || n == 0 || strncmp(caminho, raiz, n) || caminho[n] != '/' ||
         modo[0] != 'r' || strchr(modo, '+') != NULL) return __real_fopen(caminho, modo);
     Iso_Iniciar();
     if (Iso_Recusada()) {

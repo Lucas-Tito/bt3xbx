@@ -317,7 +317,8 @@ static int tentar(const char *caminho) {
     return motivo;
 }
 
-/* Todas as .iso da pasta do .xex até achar uma convertida compatível. BT3_ISO é explícito: sem outra tentativa.
+/* Os nomes públicos (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx), depois todas as .iso da pasta do .xex até achar uma
+   convertida compatível. BT3_ISO é explícito: sem outra tentativa.
    Sem convertida, prefere o diagnóstico da USA original, que permite orientar a conversão. */
 void Iso_Iniciar(void) {
     WIN32_FIND_DATA d;
@@ -347,6 +348,15 @@ void Iso_Iniciar(void) {
         if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {
             sRecusada = motivo;
             strcpy(sNomeIso, "game:\\" ISO_NOME ".idx");
+            if (motivo == ISO_OK) goto carregar;
+        }
+        /* Imagem do BT4 em partes, pelo nome próprio dela. Depois das duas do BT3: com as duas imagens na pasta e sem
+           BT3_ISO, o leitor segue escolhendo o BT3 como sempre escolheu (o BT4 pede o seu por BT3_ISO). Mesma regra de
+           diagnóstico: a recusa da imagem que está lá vale mais que a ausência de outra. */
+        motivo = tentar("game:\\" ISO_NOME_BT4_IDX);
+        if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {
+            sRecusada = motivo;
+            strcpy(sNomeIso, "game:\\" ISO_NOME_BT4_IDX);
             if (motivo == ISO_OK) goto carregar;
         }
         h = FindFirstFile("game:\\*.iso", &d);

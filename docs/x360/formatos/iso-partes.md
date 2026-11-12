@@ -13,9 +13,14 @@ partes. Cada nome final precisa caber em 42 caracteres. O índice só é
 publicado depois de fechar e sincronizar todas as partes. Uma saída
 existente é recusada e a origem nunca é escrita.
 
-O `BT3_ISO` recebe o caminho do `.idx`. A busca automática também tenta
-`game:\bt3-x360.iso.idx`, depois do nome público da imagem inteira e antes
-das demais `.iso`. Os nomes de partes derivam estritamente do caminho do
+O `BT3_ISO` recebe o caminho do `.idx`. A busca automática procura, nesta ordem, os nomes públicos
+`game:\bt3-x360.iso` (a imagem inteira do BT3), `game:\bt3-x360.iso.idx` (partes do BT3) e
+`game:\bt4-x360.idx` (a imagem do BT4: `bt4-x360.000`, `bt4-x360.001` e o índice, decisão 40), e só depois as demais
+`.iso`. O jogador do BT4 não precisa de arquivo com "bt3" no nome. Com mais de uma imagem pública na pasta e sem
+`BT3_ISO`, vale a primeira da ordem (o BT3, como sempre valeu); `BT3_ISO` é explícito e nunca procura outra. Entre
+recusas, a de uma imagem que está na pasta vale mais que a ausência de outra: com só o `bt4-x360.idx` adulterado a
+recusa é "ilegível", não "sem ISO". Sem nenhum dos nomes e sem outra `.iso`, a recusa é a de ISO ausente (caixa
+"ISO not found"), sem queda. Os nomes de partes derivam estritamente do caminho do
 índice: tira-se `.idx` e acrescenta-se `.000`, `.001`, etc. O índice não
 pode redirecionar leituras para outro caminho.
 

@@ -6,6 +6,7 @@ Os controles negativos exigem falha em execução, com compilação bem-sucedida
 """
 import argparse
 import os
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -58,6 +59,93 @@ def imagem(p, marca=True, volume=b"SLUS_21678", cnf=CNF, setores=TAMANHO // SETO
         if marca:
             f.seek(MARCA)
             f.write(struct.pack("<16sIIQ", b"BT3X360-ISO", 4, 512, TAMANHO).ljust(512, b"\0"))
+
+
+def partes(pasta, idx, base=None, parte=1024 ** 3):
+    """Imagem inventada em partes esparsas: <base>.000, .001, .002 e o índice `idx` (nome inteiro). Só o começo (cabeçalho,
+    SYSTEM.CNF, AFS e marca, até 4 MiB) tem conteúdo; o resto é buraco. Devolve os caminhos das partes e do índice."""
+    from dividir_imagem import indice
+    base = base or idx[:-4]
+    fonte = pasta / "fonte.iso"
+    imagem(fonte)
+    caminhos = []
+    for i in range(3):
+        c = pasta / f"{base}.{i:03}"
+        with c.open("wb") as f:
+            f.truncate(min(parte, TAMANHO - i * parte))
+        caminhos.append(c)
+    with fonte.open("rb") as src, caminhos[0].open("r+b") as dst:
+        dst.write(src.read(4 * 1024 * 1024))
+    fonte.unlink()
+    (pasta / idx).write_bytes(indice(TAMANHO, parte))
+    return caminhos, pasta / idx
+
+
+def nomes_das_imagens(exe, pasta):
+    """A busca automática pelos nomes públicos (decisão 40, 11/11/2026): o do BT3 e o do BT4, em pastas novas."""
+    casos = []
+    BT3 = "game:\\bt3-x360.iso"
+    BT4 = "game:\\bt4-x360.idx"
+
+    def nova(nome):
+        d = pasta / nome
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir()
+        return d
+
+    d = nova("so_bt4")
+    partes(d, "bt4-x360.idx")
+    casos.append(("só a imagem do BT4 (bt4-x360.*): achada pelo nome", conferir(exe, d, 0, BT4)))
+    d = nova("so_bt3_partes")
+    partes(d, "bt3-x360.iso.idx")
+    casos.append(("só as partes do BT3 (bt3-x360.iso.idx): ainda achadas", conferir(exe, d, 0, BT3 + ".idx")))
+    d = nova("so_bt3")
+    imagem(d / "bt3-x360.iso")
+    casos.append(("só a ISO do BT3: ainda achada", conferir(exe, d, 0, BT3)))
+    d = nova("nenhuma")
+    casos.append(("nenhum dos dois nomes: recusa de ISO ausente", conferir(exe, d, 2, BT3)))
+    d = nova("nenhuma_outras")
+    partes(d, "bt5-x360.idx")
+    casos.append(("nome parecido (bt5-x360.idx): não vale, ausente", conferir(exe, d, 2, BT3)))
+    d = nova("as_duas")
+    imagem(d / "bt3-x360.iso")
+    partes(d, "bt4-x360.idx")
+    casos.append(("as duas presentes sem BT3_ISO: o leitor escolhe o BT3", conferir(exe, d, 0, BT3)))
+    casos.append(("as duas presentes com BT3_ISO do BT4: o BT4", conferir(exe, d, 0, BT4, BT4)))
+    casos.append(("as duas presentes com BT3_ISO do BT3: o BT3", conferir(exe, d, 0, BT3, BT3)))
+    d = nova("as_duas_partes")
+    partes(d, "bt3-x360.iso.idx")
+    partes(d, "bt4-x360.idx")
+    casos.append(("partes do BT3 e do BT4 presentes: o BT3", conferir(exe, d, 0, BT3 + ".idx")))
+    d = nova("bt4_estragado")
+    _, idx = partes(d, "bt4-x360.idx")
+    b = bytearray(idx.read_bytes())
+    b[36] ^= 1
+    idx.write_bytes(b)
+    casos.append(("índice do BT4 adulterado: recusa de ilegível, não de ausente", conferir(exe, d, 4, BT4)))
+    d = nova("bt4_sem_parte")
+    c, _ = partes(d, "bt4-x360.idx")
+    c[1].unlink()
+    casos.append(("parte do BT4 faltando: recusa de ilegível", conferir(exe, d, 4, BT4)))
+    d = nova("bt3_original_bt4_bom")
+    imagem(d / "bt3-x360.iso", marca=False)
+    partes(d, "bt4-x360.idx")
+    casos.append(("BT3 por converter e BT4 bom: o BT4 (a recusa do BT3 não esconde a imagem boa)", conferir(exe, d, 0, BT4)))
+    d = nova("bt3_original_bt4_ruim")
+    imagem(d / "bt3-x360.iso", marca=False)
+    _, idx = partes(d, "bt4-x360.idx")
+    b = bytearray(idx.read_bytes())
+    b[36] ^= 1
+    idx.write_bytes(b)
+    casos.append(("BT3 por converter e BT4 ruim: segue o pedido de conversão do BT3", conferir(exe, d, 1, BT3)))
+    d = nova("bt4_e_outra_iso")
+    imagem(d / "x.iso")
+    casos.append(("sem nome público, uma .iso qualquer ainda vale", conferir(exe, d, 0, "game:\\x.iso")))
+    shutil.rmtree(pasta / "so_bt4")
+    for n in ("so_bt3_partes", "so_bt3", "nenhuma", "nenhuma_outras", "as_duas", "as_duas_partes", "bt4_estragado",
+              "bt4_sem_parte", "bt3_original_bt4_bom", "bt3_original_bt4_ruim", "bt4_e_outra_iso"):
+        shutil.rmtree(pasta / n, ignore_errors=True)
+    return casos
 
 
 def troca(p, pos, b):
@@ -176,6 +264,7 @@ def rodada(exe, pasta, anunciar=True):
     nome_publico.unlink()
     b.unlink()
     a.unlink()
+    casos += nomes_das_imagens(exe, pasta)
     for nome, r in casos:
         if anunciar:
             exigir(r, nome)
@@ -305,6 +394,13 @@ def main():
             ("nome público ignorado", 'tentar("game:\\\\" ISO_NOME)', 'ISO_AUSENTE'),
             ("marca dispensada", 'marca > 0 ? ISO_OK', 'marca >= 0 ? ISO_OK'),
             ("busca para na primeira", 'while (FindNextFile(h, &d))', 'while (0 && FindNextFile(h, &d))'),
+            ("nome do BT4 ignorado", 'tentar("game:\\\\" ISO_NOME_BT4_IDX)', 'ISO_AUSENTE'),
+            ("BT4 antes do BT3", 'sRecusada = tentar("game:\\\\" ISO_NOME);\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME);',
+             'sRecusada = tentar("game:\\\\" ISO_NOME_BT4_IDX);\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
+            ("recusa do BT4 escondida", 'if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);',
+             'if (motivo == ISO_OK) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
+            ("BT4 apaga a recusa do BT3", 'if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);',
+             'if (1) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
         ]
         for i, (nome, de, para) in enumerate(mutantes):
             if fonte.count(de) != 1:

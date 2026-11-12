@@ -55,7 +55,7 @@ def corrigir_crc(b):
     return bytes(b)
 
 
-def preparar(pasta):
+def preparar(pasta, base='bt3-x360.iso'):
     # A ISO lógica inventada preserva o contrato USA da identificação.
     # Partes esparsas evitam escrever 3 GiB de zeros a cada negativo.
     original = pasta/'fonte.iso'
@@ -63,7 +63,7 @@ def preparar(pasta):
     parte = 1024**3
     partes = []
     for i in range(3):
-        p = pasta/f'bt3-x360.iso.{i:03}'
+        p = pasta/f'{base}.{i:03}'
         with p.open('wb') as f:
             f.truncate(min(parte, TAMANHO-i*parte))
         partes.append(p)
@@ -73,16 +73,16 @@ def preparar(pasta):
         with p.open('r+b') as f:
             f.seek(off)
             f.write(b)
-    idx = pasta/'bt3-x360.iso.idx'
+    idx = pasta/f'{base}.idx'
     idx.write_bytes(indice(TAMANHO, parte))
     original.unlink()
     return idx, partes
 
 
-def rodar(exe, prefixo, idx, pasta, motivo=0, mensagem=None, auto=False):
+def rodar(exe, prefixo, idx, pasta, motivo=0, mensagem=None, auto=False, nome_auto='game:\\bt3-x360.iso.idx'):
     env = {k:v for k,v in os.environ.items() if k != 'BT3_ISO'}
     env['TESTE_GAME'] = str(pasta)
-    nome = 'game:\\bt3-x360.iso.idx' if auto else str(idx)
+    nome = nome_auto if auto else str(idx)
     if not auto:
         env['BT3_ISO'] = str(idx)
     r = subprocess.run(prefixo+[str(exe), str(motivo), nome], env=env, capture_output=True, text=True, timeout=30)
@@ -106,6 +106,14 @@ def main():
         rodar(exe, prefixo, idx, t)
         rodar(exe, prefixo, idx, t, auto=True)
         print('CONFORME explícita, busca automática, duas vias, fronteira e limites', flush=True)
+        # A imagem do BT4 pelo nome próprio (decisão 40): bt4-x360.000 .. .002 e bt4-x360.idx, achada sozinha, com as duas
+        # vias, a fronteira e os limites; e a explícita pelo mesmo caminho.
+        t4 = t/'bt4'
+        t4.mkdir()
+        idx4, _ = preparar(t4, 'bt4-x360')
+        rodar(exe, prefixo, idx4, t4, auto=True, nome_auto='game:\\bt4-x360.idx')
+        rodar(exe, prefixo, idx4, t4)
+        print('CONFORME imagem bt4-x360.*: busca automática e explícita, duas vias, fronteira e limites', flush=True)
         estragos = [('CRC', 28, '<I', 1, False, 'adulterado'),
                     ('versão', 16, '<I', 2, True, 'versão'),
                     ('contagem', 20, '<I', 17, True, 'contagem'),
