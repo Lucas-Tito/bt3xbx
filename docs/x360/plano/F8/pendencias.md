@@ -197,8 +197,10 @@ Defeitos conhecidos que o mantenedor mandou deixar para o fim do plano, para nã
     do XDK do `dev` pronta (`1c042253`). Falta: o console, com a falha vista na build velha e o mesmo replay carregado
     na nova (`local/console/replay/`). **Aprovado no console em 12/11/2026:** na build gravorig (sem o conserto) o replay
     assistido no fim da partida funciona (vem da memória) e o carregado pelo Data Center falha; na build do `dev`
-    (`1c042253`, com o conserto) o mesmo replay, do mesmo cartão, carrega certo. Da mesma classe, a conferir:
-    `src/battle/eft_g.c:499` testa o bit `0x100` de um `*(u64 *)` sem macro.
+    (`1c042253`, com o conserto) o mesmo replay, do mesmo cartão, carrega certo. O `src/battle/eft_g.c:499`, anotado
+    como da mesma classe, foi conferido em 12/11 e não é defeito: o campo em `0x19F0` é `u64 flags`
+    (`include/battle/battle.h:257`) e todo acesso a ele usa a mesma largura (`eft_g.c:499`, `eft_r.c:497`,
+    `gfxm_b.c:934`, `gfxm_e_b.c:702`), então a ordem dos bytes não muda o bit.
 22. **Mods no console, rodada de 11/11/2026 (build `mods-telas`, `ee205cdb`)**: controle e pacote aprovados (o pacote
     não avisa na reabertura; o pacote novo avisa uma vez e segue). **Defeito:** com arquivos soltos em subpastas
     (`mods\pzs3us1\...`) o boot registra `mods: nenhum` e `mods: preparação recusada (-1)` e mostra a caixa "Cannot
@@ -235,3 +237,83 @@ Defeitos conhecidos que o mantenedor mandou deixar para o fim do plano, para nã
     `bt4-etapas34` (`80bf35be`), sem rebase nem squash, e dois ajustes de verificadores achados depois da fusão. Os 16
     conflitos e as provas estão no relatório da tarefa; falta a revisão do mantenedor e a build do XDK (do Claude) antes
     de o branch virar a base do console.
+27. **Menu "MODDED MODES" do Tag Team deixa a entrada passar para o menu do jogo** (console, 12/11/2026, build do
+    `bt4-etapas34` `2ec1e4ea`, ambiente `bt3controle`): com a lista de modos do mod aberta (o botão que a abre e fecha
+    pelo menu principal; textos em `port/src/gs/tag_text_*.inc`), mexer nela também mexe o menu principal do jogo por
+    baixo. O menu do mod tem de ficar com a entrada só para ele enquanto estiver aberto. Anotado pelo mantenedor como
+    importante; corrigir antes da release com BT4. Confirmado também no BT4 (ambiente `bt4menu`, 12/11).
+28. **Gravação de origem: opção 2** (decisão do mantenedor, 12/11/2026, depois da gravorig2): adotar com a cópia das
+    páginas de textura feita no envio (lado da gravação, que ficou com folga) em vez de na primeira leitura do desenho.
+    Antes de mexer, confirmar a causa: build com um contador por quadro de páginas materializadas e de `Gs_PageHash`
+    junto da linha dos cortes, C10 e C11 de novo, e a correlação com a diferença da classe `vu0`. Se confirmar, a mudança
+    e depois B (c, o, o, c), C10/C11 e um A rápido. Análise em `local/console/gravorig2/LEIA-ME.md` (fora do git).
+29. **BT4: a luta trava numa técnica por falta de memória de textura** (console, 12/11/2026, build `bt4-etapas34`
+    `2ec1e4ea`, ambiente `bt4menu`, Gogeta Blue contra Goku Black SSJ, no golpe do meteoro): no quadro 13794 o golpe
+    pediu de uma vez texturas e alvos grandes; o `gs_d3d` descartou mais de 700 texturas (uns 63 MB), ficou com 29 MB
+    livres (piso 32), 90 MB pendentes e 118 protegidas, devolveu 20 texturas brancas e, no pedido de um alvo de 896x672,
+    esperou a GPU e nunca voltou (o vigia registra a thread do jogo parada a partir dali; saída pela Guide). Dois
+    defeitos: a demanda das técnicas do BT4 passa do teto de textura do 360, e o backend trava em vez de seguir quando a
+    memória acaba. Log em `local/console/bt4e34/logs/bt4menu_bt3xbx.log` (fora do git). Bloqueia a release com BT4.
+    **Segundo travamento** (ambiente `bt4equipe`, luta em equipe com tela dividida, no agarrão): a thread do jogo parou
+    sem nenhuma pressão de memória. Nos dois casos ela parou logo depois da primeira vibração da luta (o primeiro
+    impacto pesado); a chamada da vibração voltou normal (`XInputSetState 0`, a linha é escrita depois dela), e no BT3
+    (`bt3controle`) o primeiro impacto passou. O vigia diz que a thread do jogo parou, mas não onde: próximo passo, o
+    vigia registrar o `Iar` e o `Lr` da thread do jogo parada (resolvidos pelo `.map`), e repetir o agarrão em equipe,
+    que reproduziu. **Vibração descartada** (12/11, terceira abertura): com a vibração desligada nas opções, o mesmo
+    agarrão em equipe travou igual, sem nenhuma linha de vibração e sem pressão de memória. O agarrão em equipe trava
+    sempre que tentado (2 de 2); a falta de memória do primeiro caso pode ser outro defeito no mesmo golpe.
+    O mantenedor duvida da hipótese da memória: o golpe final do Gogeta Blue passou sem travar na `bt4complemento`,
+    e o agarrão, que trava, não é um golpe pesado. A thread do jogo presa na lógica do golpe é mais provável.
+30. **Menu do Tag Team no 360: tradução incompleta e nome de botão do PS2** (console, 12/11/2026, `bt4equipe`): parte
+    dos textos do menu do mod não está traduzida, e a página pede "Cross" (nome do botão do PS2) em vez do botão do
+    controle do Xbox. Os nomes de botão no 360 seguem a tabela do port (X do jogo = A, círculo = B, quadrado = X,
+    triângulo = Y, Select = Back).
+31. **HUD da luta em equipe com tela dividida** (console, 12/11/2026, `bt4equipe`): cada vista desenha um HUD diferente,
+    quatro barras de vida no total. O mantenedor achou estranho; conferir contra o Tag Team de PC se é o desenho
+    pretendido (cada metade com as barras da sua luta) ou duplicação.
+    **Resolvida sem mudança (mantenedor, 12/11):** os HUDs a mais fazem sentido no Tag Team com mais lutadores; nada a fazer.
+32. **Complemento do BT4 no console: a caixa não apareceu, e o diário não mostra leitura nem gravação** (12/11/2026,
+    `bt4complemento`, build `2ec1e4ea`): com um `native-bt4-custom.bin` truncado de propósito (o cabeçalho e 100 bytes
+    zerados, sem dados do jogo) na raiz de `game:\sv_b4e4bt4menu`, o mantenedor jogou com o Gogeta Blue (personagem do
+    BT4) e nada aconteceu; em nenhuma abertura do BT4 o diário registra o complemento lido, e nenhum save do BT4 tem o
+    arquivo gravado. Duas hipóteses: o `PortGame_CustomSlot` não foi chamado para um personagem acima de 96, ou o
+    `fopen` do 360 não acha o caminho com barras misturadas (`game:\sv_b4e4bt4menu/native-bt4-custom.bin`, de
+    `custom_path` em `plat_game.c`) e o trata como ausente (então ele também nunca seria gravado no console, e o
+    `3e986921` só vale no emulador). Próximo passo junto com o da pendência 29: uma build com o diário dizendo o caminho, o
+    resultado do `fopen` e a gravação do complemento.
+33. **As cinco recusas do BT4: as receitas de teste não passaram no console** (12/11/2026, `bt4recusas`, build
+    `2ec1e4ea`): as arenas carregam, os lutadores pisam e os modelos aparecem normais, mas a técnica 4 do Broly SSJ3 caiu
+    com a caixa de queda (`crash.txt`: `C0000005`, leitura de `6B91BA08`). Cadeia pelo `.map`: `DemoCam_Update` (a câmera
+    da técnica) → `BtlCam_TraceStage` → `StgCol_TraceSphere` → `StgCol_QueryZone` → `ColMesh_WalkBox` →
+    `ColMesh_WalkNode` → `ColNode_TestBox+0x8`, lendo um nó da árvore de colisão do cenário num endereço com lixo na
+    metade de cima (`r3`, `r30`, `r31` = `00000001_6B91B9FC`). Logo antes, a imagem abriu `pzs4us2/02209` (a câmera) e
+    `pzs4us1/01568` (a arena), os dois por receita de teste. Hipótese: um campo da árvore de colisão da arena que a
+    receita do cenário não converte (o andar dos lutadores não usa esse caminho, e a câmera da técnica sim). Pela decisão
+    40, as receitas de teste **não** viram normais: a imagem de release continua recusando as cinco. Próximo passo:
+    reproduzir na PPC (a técnica 4 do Broly SSJ3 na arena da `01568`, com um roteiro) e achar o campo.
+    **Causa achada em 12/11/2026 (branch `bt4-colisao`, `f516c1e2`, no troca):** não era a árvore de colisão (conferida
+    nó a nó, toda trocada), e sim a câmera da técnica, `pzs4us2/02209`: o `Conv_Camera` pulava o array de chaves de um
+    canal quando o primeiro byte já estava marcado, e os arrays de canais vizinhos se sobrepõem; os canais 2 e 4 ficavam
+    em little-endian e, na PPC, a câmera ia a z = -4,6e19. Fora das zonas, o `BtlStage_FindZoneNear` devolve a zona 0; na
+    01568 (a arena 46, normal) a zona 0 tem malha no deslocamento 0 (o cabeçalho lido como malha), e a raiz `base - 4` em
+    64 bits dá o `r3` do crash (hipótese coerente com os registros; o qemu não cai, a conta dele é de 32 bits). **A receita
+    normal tinha o mesmo defeito na `02149`**: as imagens do BT4 geradas antes têm de ser refeitas. Correção: converter
+    toda chave declarada; censo das 116678 entradas: só 02149 e 02209 mudam, sem recusa nova; BT3 igual; câmera da técnica
+    idêntica entre a x86 e a PPC (704 linhas), zona 0 nunca mais chamada; mutantes acusados. Falta o console (imagem de
+    teste regerada, a técnica 4 na arena 46) e levar o branch à integração. Uma guarda no jogo para malha de zona no
+    deslocamento 0 não foi aplicada (o PS2 lê igual; esconderia o próximo defeito de dados).
+34. **Engasgos na seleção de personagens e de arenas: leitura de disco na thread do jogo** (console, 12/11/2026,
+    `BT3_PICOS=20`, build `2ec1e4ea`, BT3): cada movimento do cursor lê do disco um arquivo novo de 27 a 60 KB
+    (retrato, prévia), e a thread do jogo para esperando. Normalmente a leitura sai em 1 a 2 ms (91 MB/s), mas às vezes
+    passa de 60 ms (8 de 24 leituras acima de 20 ms, pior 113,8 ms) e o quadro inteiro espera junto: quadro 2306 com o
+    jogo em 116 ms e o `00816.bin` (48 KB) lido em 113,8 ms; 2275 e `00761` em 96 ms; 2437 e `00921` em 90 ms. A gravação
+    e a GPU ficaram ociosas nesses quadros. No BT4 os picos são maiores (66 a 196 ms) pelo mesmo caminho. Causa provável
+    da lentidão ocasional: a disputa pelo HD com a leitura da música. **Decisão do mantenedor (12/11): opção 1**, ler de
+    uma vez os arquivos da grade ao entrar na seleção (uns 8 MB de personagens e 2 a 3 MB de arenas, ~0,3 s na transição de
+    tela, nada na abertura do jogo), e o cursor não toca mais o disco. Log em `local/console/picos-menu/` (fora do git).
+    **Feito e aprovado no console em 12/11/2026** (`efb7e8c1`, só código do 360: `iso360.c` e `estado360.c`; `BT3_PRECARGA=0`
+    volta ao jeito antigo): a entrada na tela 39 lê o bloco 761 a 960 do `pzs3us1` (200 arquivos, 16,6 MB, 324 ms); ao
+    mover o cursor, 29 de 29 arquivos vieram da memória e nenhum quadro passou de 40 ms (antes, 8 de 24 leituras acima de
+    20 ms, até 114 ms). Custo: a entrada na seleção passou de 366 para 749 ms, uma vez, na transição. Os quadros lentos que
+    sobram são das transições (depois de escolher, os modelos e a arena; o começo da luta), fora do cursor. Falta a
+    rodada dos roteiros no WSL (x86 contra PPC) e levar ao BT4 (outros caminhos de arquivo, `pzs4us`).
