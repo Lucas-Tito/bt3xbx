@@ -65,6 +65,10 @@
 #               critério é o mesmo, e a rodada prova os roteiros pelo leitor. Cada log da PPC sem mapa tem de trazer a
 #               linha "iso: ...; os arquivos com conversor já vêm convertidos" e nenhuma "imagem: recusada". Recusa, com
 #               saída 1 antes de compilar qualquer coisa: ISO sem SEMMAPA=1, ISO com PPC=1, arquivo ilegível.
+#   ISO_BUSCA=1 (com ISO=) a PPC não recebe BT3_ISO: o leitor acha a ISO sozinho pelo nome público, como no console. A ISO vai
+#               para a pasta $O/game-busca como bt3-x360.iso (link), e a PPC roda com BT3_ISO_BUSCA=1 e TESTE_GAME nela (o
+#               iso_stdio.c faz game: valer essa pasta). Cada log da PPC tem de dizer "iso: game:\bt3-x360.iso;" (a escolha
+#               do leitor pelo nome), senão falha. O resto é como em ISO=.
 #   O=pasta     onde ficam as saídas (port/build/roteiros); REFS=pasta, as referências (~/referencias)
 # RAPIDO=0 conserva as rodadas separadas para a prova de equivalência.
 # O padrão junta as memórias e as imagens na PPC normal e numa passagem adicional da x86.
@@ -83,13 +87,20 @@ if [ -n "${ISO:-}" ]; then
     RAIZ_INEXISTENTE=${O_ABS%/}/raiz-inexistente
     [ ! -e "$RAIZ_INEXISTENTE" ] && [ ! -L "$RAIZ_INEXISTENTE" ] ||
         { echo "$RAIZ_INEXISTENTE existe: apague, é a raiz que o leitor não pode achar na pasta"; exit 1; }
+    PASTA_BUSCA=${O_ABS%/}/game-busca
+elif [ -n "${ISO_BUSCA:-}" ]; then
+    echo "ISO_BUSCA=1 exige ISO= (a ISO que a busca vai achar pelo nome)"; exit 1
 fi
 # A fonte dos arquivos da PPC sem mapa, para rodar num subshell antes do comando: sem ISO, a pasta do conv_tool --saida
 # com os convertidos (como sempre); com ISO, o leitor sobre a ISO convertida, a raiz que não existe e sem BT3_CONVERTIDOS.
 fonte_ppc() {
     if [ -n "${ISO:-}" ]; then
         unset BT3_CONVERTIDOS
-        export BT3_ISO=$ISO_ABS BT3_DATA=$RAIZ_INEXISTENTE
+        if [ -n "${ISO_BUSCA:-}" ]; then
+            unset BT3_ISO; export BT3_ISO_BUSCA=1 TESTE_GAME=$PASTA_BUSCA BT3_DATA=$RAIZ_INEXISTENTE
+        else
+            export BT3_ISO=$ISO_ABS BT3_DATA=$RAIZ_INEXISTENTE
+        fi
     else
         export BT3_DATA=$D/dados BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt
     fi
@@ -100,6 +111,8 @@ confere_iso() {
     linha=$(grep -a -m1 '^iso: .*; os arquivos com conversor já vêm convertidos' "$log" 2>/dev/null)
     if [ -z "$linha" ] || grep -aq 'imagem: recusada' "$log"; then
         falhou "PPC não leu pela ISO ($log)"
+    elif [ -n "${ISO_BUSCA:-}" ] && ! grep -aq '^iso: game:.bt3-x360\.iso; os arquivos com conversor' "$log"; then
+        falhou "PPC não achou a ISO pelo nome público bt3-x360.iso ($log: $linha)"
     else
         echo "   leitor: $log: $linha"
     fi
@@ -111,6 +124,9 @@ NOMES=("$@"); [ ${#NOMES[@]} -gt 0 ] || NOMES=(duelo duelo_time treino opcoes)
 [ "${NOMES[0]}" != todos ] || NOMES=(duelo duelo_time treino opcoes historia historia_novo historia_perde ultimate missao sobrevivencia simdragon discfusion torneio evolution datacenter \
     referencia shenlong)
 mkdir -p $O $REFS
+if [ -n "${ISO_BUSCA:-}" ]; then # a pasta que faz de game: para a busca pelo nome público
+    rm -rf "$PASTA_BUSCA"; mkdir -p "$PASTA_BUSCA"; ln -s "$ISO_ABS" "$PASTA_BUSCA/bt3-x360.iso"
+fi
 gcc -std=c89 -O2 -w -o $O/conv_tool $(ls port/x360/conv/*.c | grep -v conv_jogo) || exit 1
 cat > $O/unpack.gdb <<'G'
 set pagination off

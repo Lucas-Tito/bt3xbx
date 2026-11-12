@@ -4846,3 +4846,13 @@ de erro do sistema e a volta ao dashboard, como a recusa dos mods. Como ficou e 
 - `teste_complemento_bt4.py` prova o lado do jogo: o `plat_game.c` real com o complemento íntegro e ausente (nunca chegam
   ao gancho, save novo não é erro) e com oito defeitos (chegam), nas duas compilações (com a macro: gancho; sem: `exit(2)`
   do upstream). O que só o XDK confere: o `cl.exe` compilar o trecho novo da `main360.cpp` e a caixa de verdade no console.
+
+### A busca da imagem pelo nome público também se prova nas builds sem janela (F9, parte A, 12/11/2026)
+
+`BT3_ISO=caminho` pula a busca automática do `iso360.c`, então rodadas com `BT3_ISO` nunca provam que o leitor acha a
+imagem pelo nome (`bt3-x360.iso`, `bt3-x360.iso.idx`, `bt4-x360.idx`, nesta ordem; com mais de uma na pasta vale a
+primeira, e o `BT3_ISO` do BT4 é o que manda). O `iso_stdio.c` ganhou `BT3_ISO_BUSCA=1`: sem `BT3_ISO`, o leitor faz a
+busca na pasta de `TESTE_GAME` (que faz de `game:\`). Quem usa: `ensaio_jogo_imagem_bt4.py ... --busca` (a imagem tem de
+se chamar `bt4-x360.idx`) e `roteiros.sh` com `ISO=arquivo ISO_BUSCA=1` (a ISO vira `bt3-x360.iso` num link em
+`$O/game-busca`); os dois exigem no log a linha `iso: game:\<nome>;` do nome certo, senão falham (log de rodada com
+`BT3_ISO` explícito não conta como prova da busca).
