@@ -317,16 +317,21 @@ static int tentar(const char *caminho) {
     return motivo;
 }
 
-/* Os nomes públicos (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx), depois todas as .iso da pasta do .xex até achar uma
-   convertida compatível. BT3_ISO é explícito: sem outra tentativa.
-   Sem convertida, prefere o diagnóstico da USA original, que permite orientar a conversão. */
+/* Os nomes públicos, nesta ordem: bt4-x360.idx, bt3-x360.iso, bt3-x360.iso.idx (decisão do mantenedor, 12/11/2026: com as
+   duas imagens boas na pasta, abre o BT4; quem instala o BT4 por cima de uma pasta do BT3 cai no BT4). Depois, todas as
+   .iso da pasta do .xex até achar uma convertida compatível. A primeira imagem boa vence, e uma recusada não esconde a
+   boa que vem depois. BT3_ISO é explícito: sem outra tentativa.
+   Sem nenhuma boa, a recusa mostrada não depende da ordem das tentativas: é a da primeira que não é ausente na precedência
+   de antes (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx), e a USA original, que permite orientar a conversão, vale mais
+   que qualquer outra recusa das .iso. */
 void Iso_Iniciar(void) {
     WIN32_FIND_DATA d;
     HANDLE h = INVALID_HANDLE_VALUE;
     char caminho[512];
     const char *escolhido = getenv("BT3_ISO");
     int pedida = escolhido != NULL && escolhido[0] != '\0';
-    int i, motivo;
+    int i, m_bt4 = ISO_AUSENTE, m_iso = ISO_AUSENTE, m_idx = ISO_AUSENTE;
+    int motivo;
     LARGE_INTEGER t0;
 
     if (sIniciado) {
@@ -339,25 +344,26 @@ void Iso_Iniciar(void) {
     if (pedida) {
         strncpy(caminho, escolhido, sizeof(caminho) - 1);
     } else {
-        /* Nome público preferido, mesmo com outras imagens na pasta. */
-        sRecusada = tentar("game:\\" ISO_NOME);
+        /* Imagem do BT4 em partes, pelo nome próprio dela, antes das do BT3. */
+        m_bt4 = tentar("game:\\" ISO_NOME_BT4_IDX);
+        if (m_bt4 == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME_BT4_IDX); goto carregar; }
+        /* O nome público do BT3, mesmo com outras imagens na pasta. */
+        m_iso = tentar("game:\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME); goto carregar; }
+        /* Partes do BT3 preparadas no PC: o índice é a entrada do transporte. */
+        m_idx = tentar("game:\\" ISO_NOME ".idx");
+        if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME ".idx"); goto carregar; }
+        /* Nenhuma boa: a recusa que já se mostrava. A primeira que não é ausente, na ordem BT3, partes do BT3, BT4;
+           a recusa da imagem que está lá vale mais que a ausência de outra. */
+        sRecusada = m_iso;
         strcpy(sNomeIso, "game:\\" ISO_NOME);
-        if (sRecusada == ISO_OK) goto carregar;
-        /* Partes preparadas no PC: o índice é a entrada do transporte. */
-        motivo = tentar("game:\\" ISO_NOME ".idx");
-        if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {
-            sRecusada = motivo;
+        if (m_idx != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_idx;
             strcpy(sNomeIso, "game:\\" ISO_NOME ".idx");
-            if (motivo == ISO_OK) goto carregar;
         }
-        /* Imagem do BT4 em partes, pelo nome próprio dela. Depois das duas do BT3: com as duas imagens na pasta e sem
-           BT3_ISO, o leitor segue escolhendo o BT3 como sempre escolheu (o BT4 pede o seu por BT3_ISO). Mesma regra de
-           diagnóstico: a recusa da imagem que está lá vale mais que a ausência de outra. */
-        motivo = tentar("game:\\" ISO_NOME_BT4_IDX);
-        if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {
-            sRecusada = motivo;
+        if (m_bt4 != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_bt4;
             strcpy(sNomeIso, "game:\\" ISO_NOME_BT4_IDX);
-            if (motivo == ISO_OK) goto carregar;
         }
         h = FindFirstFile("game:\\*.iso", &d);
         if (h == INVALID_HANDLE_VALUE) return;

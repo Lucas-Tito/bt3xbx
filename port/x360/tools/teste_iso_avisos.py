@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 
 RAIZ = Path(__file__).resolve().parents[3]
+# --ppc: o leitor compilado para PowerPC big-endian e rodado no qemu-ppc (chamar dentro de ~/vez.sh).
+PPC = False
 SETOR = 2048
 TAMANHO = 3020816384
 MARCA = 0x3DF400
@@ -110,13 +112,13 @@ def nomes_das_imagens(exe, pasta):
     d = nova("as_duas")
     imagem(d / "bt3-x360.iso")
     partes(d, "bt4-x360.idx")
-    casos.append(("as duas presentes sem BT3_ISO: o leitor escolhe o BT3", conferir(exe, d, 0, BT3)))
+    casos.append(("as duas presentes sem BT3_ISO: o leitor escolhe o BT4 (decisão de 12/11)", conferir(exe, d, 0, BT4)))
     casos.append(("as duas presentes com BT3_ISO do BT4: o BT4", conferir(exe, d, 0, BT4, BT4)))
     casos.append(("as duas presentes com BT3_ISO do BT3: o BT3", conferir(exe, d, 0, BT3, BT3)))
     d = nova("as_duas_partes")
     partes(d, "bt3-x360.iso.idx")
     partes(d, "bt4-x360.idx")
-    casos.append(("partes do BT3 e do BT4 presentes: o BT3", conferir(exe, d, 0, BT3 + ".idx")))
+    casos.append(("partes do BT3 e do BT4 presentes: o BT4", conferir(exe, d, 0, BT4)))
     d = nova("bt4_estragado")
     _, idx = partes(d, "bt4-x360.idx")
     b = bytearray(idx.read_bytes())
@@ -138,12 +140,52 @@ def nomes_das_imagens(exe, pasta):
     b[36] ^= 1
     idx.write_bytes(b)
     casos.append(("BT3 por converter e BT4 ruim: segue o pedido de conversão do BT3", conferir(exe, d, 1, BT3)))
+    # A ordem das tentativas (BT4 primeiro) não muda a recusa mostrada sem nenhuma imagem boa, nem esconde a boa.
+    def estragar(idx):
+        b = bytearray(idx.read_bytes())
+        b[36] ^= 1
+        idx.write_bytes(b)
+    d = nova("bt3_iso_e_partes")
+    imagem(d / "bt3-x360.iso")
+    partes(d, "bt3-x360.iso.idx")
+    casos.append(("ISO e partes do BT3 presentes (sem BT4): a ISO", conferir(exe, d, 0, BT3)))
+    d = nova("bt4_ruim_bt3_bom")
+    imagem(d / "bt3-x360.iso")
+    estragar(partes(d, "bt4-x360.idx")[1])
+    casos.append(("BT4 ruim e BT3 bom: abre o BT3", conferir(exe, d, 0, BT3)))
+    d = nova("bt4_ruim_bt3_partes_bom")
+    partes(d, "bt3-x360.iso.idx")
+    estragar(partes(d, "bt4-x360.idx")[1])
+    casos.append(("BT4 ruim e partes do BT3 boas: abre as partes do BT3", conferir(exe, d, 0, BT3 + ".idx")))
+    d = nova("bt3_ilegivel_bt4_bom")
+    imagem(d / "bt3-x360.iso")
+    troca(d / "bt3-x360.iso", 16 * SETOR, b"X")
+    partes(d, "bt4-x360.idx")
+    casos.append(("BT3 ilegível e BT4 bom: abre o BT4", conferir(exe, d, 0, BT4)))
+    d = nova("duas_ruins_ilegiveis")
+    imagem(d / "bt3-x360.iso")
+    troca(d / "bt3-x360.iso", 16 * SETOR, b"X")
+    estragar(partes(d, "bt4-x360.idx")[1])
+    casos.append(("as duas ruins (ilegíveis): a recusa do BT3, como antes", conferir(exe, d, 4, BT3)))
+    d = nova("partes_ruins_bt4_ruim")
+    estragar(partes(d, "bt3-x360.iso.idx")[1])
+    estragar(partes(d, "bt4-x360.idx")[1])
+    casos.append(("partes do BT3 e BT4 ruins: a recusa das partes do BT3, como antes", conferir(exe, d, 4, BT3 + ".idx")))
+    d = nova("so_bt3_original")
+    imagem(d / "bt3-x360.iso", marca=False)
+    casos.append(("só o BT3 por converter: pedido de conversão", conferir(exe, d, 1, BT3)))
+    d = nova("partes_original_bt4_ruim")
+    imagem(d / "x.iso", marca=False)
+    estragar(partes(d, "bt4-x360.idx")[1])
+    casos.append(("BT4 ruim e uma .iso original qualquer: o pedido de conversão passa na frente", conferir(exe, d, 1, "game:\\x.iso")))
     d = nova("bt4_e_outra_iso")
     imagem(d / "x.iso")
     casos.append(("sem nome público, uma .iso qualquer ainda vale", conferir(exe, d, 0, "game:\\x.iso")))
     shutil.rmtree(pasta / "so_bt4")
     for n in ("so_bt3_partes", "so_bt3", "nenhuma", "nenhuma_outras", "as_duas", "as_duas_partes", "bt4_estragado",
-              "bt4_sem_parte", "bt3_original_bt4_bom", "bt3_original_bt4_ruim", "bt4_e_outra_iso"):
+              "bt4_sem_parte", "bt3_original_bt4_bom", "bt3_original_bt4_ruim", "bt3_iso_e_partes", "bt4_ruim_bt3_bom", "bt4_ruim_bt3_partes_bom",
+              "bt3_ilegivel_bt4_bom", "duas_ruins_ilegiveis", "partes_ruins_bt4_ruim", "so_bt3_original",
+              "partes_original_bt4_ruim", "bt4_e_outra_iso"):
         shutil.rmtree(pasta / n, ignore_errors=True)
     return casos
 
@@ -156,7 +198,8 @@ def troca(p, pos, b):
 
 def compilar(raiz, pasta, fonte=None):
     exe = pasta / "teste_iso"
-    subprocess.run([os.environ.get("CC", "gcc"), "-std=gnu89", "-Wdeclaration-after-statement",
+    cc = ["powerpc-linux-gnu-gcc", "-static", "-fsigned-char"] if PPC else [os.environ.get("CC", "gcc")]
+    subprocess.run(cc + ["-std=gnu89", "-Wdeclaration-after-statement",
                     "-Wall", "-Wextra", "-Werror", "-Wno-stringop-truncation", "-O2",
                     "-I" + str(raiz / "port/x360/src/som/teste/xtl"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
@@ -172,7 +215,7 @@ def conferir(exe, pasta, motivo, nome, explicita=None):
     env["TESTE_GAME"] = str(pasta)
     if explicita is not None:
         env["BT3_ISO"] = str(explicita)
-    return subprocess.run([str(exe), str(motivo), str(nome)], env=env, capture_output=True, text=True, timeout=10)
+    return subprocess.run((["qemu-ppc"] if PPC else []) + [str(exe), str(motivo), str(nome)], env=env, capture_output=True, text=True, timeout=10)
 
 
 def exigir(r, caso):
@@ -364,7 +407,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--raiz", type=Path, default=RAIZ)
     ap.add_argument("--conferir", type=Path, help="confere uma imagem sintética já criada, esperando convertida")
+    ap.add_argument("--ppc", action="store_true", help="PowerPC no qemu-ppc (dentro de ~/vez.sh)")
     args = ap.parse_args()
+    global PPC
+    PPC = args.ppc
     with tempfile.TemporaryDirectory(prefix="f8-avisos-") as t:
         pasta = Path(t)
         exe = compilar(args.raiz, pasta)
@@ -378,7 +424,8 @@ def main():
         p = pasta / "estragada.iso"
         imagem(p)
         troca(p, 16 * SETOR, b"X")
-        r = subprocess.run([os.sys.executable, __file__, "--raiz", str(args.raiz), "--conferir", str(p)],
+        r = subprocess.run([os.sys.executable, __file__, "--raiz", str(args.raiz), "--conferir", str(p)] +
+                           (["--ppc"] if PPC else []),
                            capture_output=True, text=True, timeout=30)
         if r.returncode != 1 or "FALHA:" not in r.stderr:
             raise ValueError("o verificador não recusou a cópia estragada em execução")
@@ -395,12 +442,33 @@ def main():
             ("marca dispensada", 'marca > 0 ? ISO_OK', 'marca >= 0 ? ISO_OK'),
             ("busca para na primeira", 'while (FindNextFile(h, &d))', 'while (0 && FindNextFile(h, &d))'),
             ("nome do BT4 ignorado", 'tentar("game:\\\\" ISO_NOME_BT4_IDX)', 'ISO_AUSENTE'),
-            ("BT4 antes do BT3", 'sRecusada = tentar("game:\\\\" ISO_NOME);\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME);',
-             'sRecusada = tentar("game:\\\\" ISO_NOME_BT4_IDX);\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
-            ("recusa do BT4 escondida", 'if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);',
-             'if (motivo == ISO_OK) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
-            ("BT4 apaga a recusa do BT3", 'if (motivo == ISO_OK || (motivo != ISO_AUSENTE && sRecusada == ISO_AUSENTE)) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);',
-             'if (1) {\n            sRecusada = motivo;\n            strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX);'),
+            ("BT3 antes do BT4", """m_bt4 = tentar("game:\\\\" ISO_NOME_BT4_IDX);
+        if (m_bt4 == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX); goto carregar; }
+        /* O nome público do BT3, mesmo com outras imagens na pasta. */
+        m_iso = tentar("game:\\\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME); goto carregar; }
+""", """m_iso = tentar("game:\\\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME); goto carregar; }
+        m_bt4 = tentar("game:\\\\" ISO_NOME_BT4_IDX);
+        if (m_bt4 == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME_BT4_IDX); goto carregar; }
+"""),
+            ("partes do BT3 antes da ISO do BT3", """m_iso = tentar("game:\\\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME); goto carregar; }
+        /* Partes do BT3 preparadas no PC: o índice é a entrada do transporte. */
+        m_idx = tentar("game:\\\\" ISO_NOME ".idx");
+        if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME ".idx"); goto carregar; }
+""", """m_idx = tentar("game:\\\\" ISO_NOME ".idx");
+        if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME ".idx"); goto carregar; }
+        m_iso = tentar("game:\\\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\\\" ISO_NOME); goto carregar; }
+"""),
+            ("partes do BT3 ignoradas", 'm_idx = tentar("game:\\\\" ISO_NOME ".idx");', 'm_idx = ISO_AUSENTE;'),
+            ("BT4 recusado esconde as imagens do BT3", 'if (m_bt4 == ISO_OK) { sRecusada', 'if (m_bt4 != ISO_AUSENTE) { sRecusada'),
+            ("recusa do BT4 escondida", 'if (m_bt4 != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {', 'if (0) {'),
+            ("BT4 apaga a recusa do BT3", 'if (m_bt4 != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {', 'if (m_bt4 != ISO_AUSENTE) {'),
+            ("recusa das partes do BT3 escondida", 'if (m_idx != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {', 'if (0) {'),
+            ("recusa segue a ordem das tentativas (BT4 na frente)", 'sRecusada = m_iso;\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME);',
+             'sRecusada = m_bt4 != ISO_AUSENTE ? m_bt4 : m_iso;\n        strcpy(sNomeIso, m_bt4 != ISO_AUSENTE ? "game:\\\\" ISO_NOME_BT4_IDX : "game:\\\\" ISO_NOME);'),
         ]
         for i, (nome, de, para) in enumerate(mutantes):
             if fonte.count(de) != 1:

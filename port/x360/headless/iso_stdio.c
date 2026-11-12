@@ -1,6 +1,7 @@
 /* O leitor do produto sobre POSIX nas provas sem janela. Sem BT3_ISO,
    as chamadas originais de stdio continuam na libc, salvo com BT3_ISO_BUSCA=1: aí o leitor faz a busca automática
-   pelos nomes públicos (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx) na pasta de TESTE_GAME, como no console. O cookie exercita
+   pelos nomes públicos (bt4-x360.idx, bt3-x360.iso, bt3-x360.iso.idx, nesta ordem: com as duas imagens boas, o BT4) na pasta de
+   TESTE_GAME, como no console. O cookie exercita
    fread/fseek/fgets reais, inclusive os metadados abertos pelo perfil.
    BT3_ISO_REFERENCIA habilita a referência LE preparada no PC só na x86. */
 #define _GNU_SOURCE
