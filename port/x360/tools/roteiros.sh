@@ -38,7 +38,7 @@
 #      compara_imagens; a diferença diz a tela, o quadro e quantos pixels). As imagens ficam em $O/NOME/img (no WSL,
 #      nunca no repositório). JANELA=8: quadros pintados antes de cada imagem (port/x360/headless/imagens.c).
 #      A luta entra também, desde a F5, etapa 4 (idêntica desde a correção das cores dos efeitos, plano/F5/04.md;
-#      decisão do Lucas, 16/10/2026); IMG=menus deixa a luta de fora, como até a F4 (IMG=luta continua aceito)
+#      decisão do mantenedor, 16/10/2026); IMG=menus deixa a luta de fora, como até a F4 (IMG=luta continua aceito)
 #   7. (F5, etapa 3) nos roteiros f5_*: roteiros.py f5 (o que a F5 exige: a luta montada, cada ação confirmada no
 #      estado do jogo e na matriz, o resultado e a volta ao menu, a janela contínua, os pontos) e passos.py (a medida de
 #      tempo por passo) no log da x86 e no da PPC sem mapa, os dois do commit de agora
@@ -123,6 +123,21 @@ export BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=
 NOMES=("$@"); [ ${#NOMES[@]} -gt 0 ] || NOMES=(duelo duelo_time treino opcoes)
 [ "${NOMES[0]}" != todos ] || NOMES=(duelo duelo_time treino opcoes historia historia_novo historia_perde ultimate missao sobrevivencia simdragon discfusion torneio evolution datacenter \
     referencia shenlong)
+# Com SOM=1 e SEMMAPA=1 a rede 4 compara a gravação da x86a com a da ppca (som.py mixer). Com REUSA a x86a não roda, e a
+# gravação dela só existe se a rodada que a fez guardou (GUARDA_SOM=1): sem isso o mixer falhava no meio da rodada, depois
+# de uma hora de PPC. Recusa antes de rodar qualquer coisa (com REUSA=1 a da ppca também tem de estar guardada).
+if [ -n "${REUSA:-}" ] && [ -n "${SOM:-}" ] && [ -n "${SEMMAPA:-}" ]; then
+    FALTA=()
+    for n in "${NOMES[@]}"; do
+        [ -s $O/$n/grav_x.bin ] || FALTA+=("$O/$n/grav_x.bin")
+        [ "$REUSA" != 1 ] || [ -s $O/$n/grav_p.bin ] || FALTA+=("$O/$n/grav_p.bin")
+    done
+    if [ ${#FALTA[@]} -gt 0 ]; then
+        printf '   >> falta: %s\n' "${FALTA[@]}"
+        echo "== REUSA=$REUSA com SOM=1 precisa das gravações da rodada anterior (feita com GUARDA_SOM=1): rode sem REUSA, ou sem SOM"
+        exit 1
+    fi
+fi
 mkdir -p $O $REFS
 if [ -n "${ISO_BUSCA:-}" ]; then # a pasta que faz de game: para a busca pelo nome público
     rm -rf "$PASTA_BUSCA"; mkdir -p "$PASTA_BUSCA"; ln -s "$ISO_ABS" "$PASTA_BUSCA/bt3-x360.iso"

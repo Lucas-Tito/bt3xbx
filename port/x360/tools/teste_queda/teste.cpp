@@ -52,7 +52,7 @@ int WriteFile(HANDLE h, const void *p, DWORD n, DWORD *escritos, void *) {
 }
 int FlushFileBuffers(HANDLE h) { Evento("flush relatório"); fflush(h->arquivo); return caso!="flush-falhou"; }
 void D3DDevice::Clear(unsigned, void *, unsigned, DWORD cor, float, unsigned) {
-    if(!gX360Log) Exigir(cor==0xFF010101 || cor==0xFF000000,"cor de fase no release");
+    if(!BT3_TESTE_FALHAS) Exigir(cor==0xFF010101 || cor==0xFF000000,"cor de fase no release");
 }
 void D3DDevice::Present(void *, void *, void *, void *) { ++presents; ++agora; }
 int IDirect3D9::CreateDevice(unsigned,unsigned,void *,unsigned,D3DPRESENT_PARAMETERS *,D3DDevice **d) { *d=new D3DDevice; return 0; }
@@ -97,6 +97,10 @@ void Ambiente_Carregar(const char *caminho) {
     gX360Log=caso=="log-ligado";
 }
 void Estado_Resumo() {}
+void Vn_Configurar(const char *) {}
+void Amostra_Preparar() {}
+void Amostra_Comecar(HANDLE, DWORD) {}
+void Amostra_Parar() {}
 const char *volatile gPortStage="starting";
 void GsD3d_Soltar() {}
 void Port_GsPararJa() { Evento("parar gravação"); }

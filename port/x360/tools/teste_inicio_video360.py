@@ -29,7 +29,7 @@ PRE = r'''
 typedef long LONG;
 #define pthread_attr_t AtributoSimulado
 typedef int pthread_attr_t;
-static LONG sFalhaVideo;
+
 static int sGpu, sInitResult, sThreaded, sThread, gGsFrameJogo, gGsFrame;
 static int sDrawFrom, sDumpFrame, sProbeX, sProbeY, iniciou, esperou, logou, descarregou;
 static int resultado;
@@ -61,9 +61,9 @@ int main(int argc, char **argv) {
     if (setjmp(saida)==0) {
         gs_on();
         assert(!(falha & 1));
-        assert(!sFalhaVideo && !logou && !descarregou);
+        assert(!logou && !descarregou);
     } else {
-        assert((falha & 1) && sFalhaVideo && logou==1 && descarregou==1);
+        assert((falha & 1) && logou==1 && descarregou==1);
         assert(!sThreaded || esperou==1);
     }
     if (!strcmp(argv[2],"gpu")) assert(iniciou==1);
@@ -82,7 +82,7 @@ def main():
     falha = falha.replace('extern "C" ', '')
     # A decisão de sair fica depois da desmontagem, antes da espera por botão.
     a = principal.index('if (gTerminou && !desmontado)')
-    b = principal.index('if (sFalhaVideo)', a)
+    b = principal.index('if (gTerminou && !BT3_TESTE_FALHAS)', a)
     assert principal.index('gpu = false;', a) < b
     c = principal.index('if (gTerminou) {', b)
     assert a < b < c
@@ -91,7 +91,7 @@ def main():
         ('íntegro', on, falha, False),
         ('falha ignorada', on.replace('if (!sGpu)', 'if (0)'), falha, True),
         ('diário sem descarregar', on, falha.replace('Diario_Descarregar();',''), True),
-        ('sem saída automática', on, falha.replace('InterlockedExchange(&sFalhaVideo, 1);',''), True),
+        ('sem saída automática', on, falha.replace('Port_Sair(7);',''), True),
     ]
     with tempfile.TemporaryDirectory(prefix='bt4-video-', dir=Path.home()) as tmp:
         pasta = Path(tmp)

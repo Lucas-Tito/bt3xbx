@@ -18,7 +18,7 @@ existe no WSL; ela é feita e conferida no Linux, na revisão).
 
 - Tudo em português. **Nunca use travessão** (o caractere U+2014) em texto, comentário ou mensagem de commit.
 - **Nenhuma atribuição** em commit: nada de `Co-authored-by`, nada que cite Codex, ChatGPT, OpenAI, Cursor, Claude ou
-  qualquer ferramenta. A identidade do commit é a do repositório (Lucas Tito Sampaio).
+  qualquer ferramenta. A identidade do commit é a do repositório.
 - **Nenhum byte do jogo no repositório** (ISO, ELF, AFS, dados extraídos, imagens capturadas). Os dados ficam fora
   do git (`gamedata/`, `disc/`, `port/build/`, `~/`).
 - O código vindo do upstream (`src/`, `include/`, `port/` fora de `port/x360/`) só muda **dentro de
@@ -28,11 +28,32 @@ existe no WSL; ela é feita e conferida no Linux, na revisão).
   objetos iguais sem a depuração (`objcopy --strip-debug` e `cmp` contra a base). A referência atual está no índice
   do plano ou no arquivo da última etapa.
 - **Roteiros na PPC: `SEMMAPA=1`, nunca `PPC=1`.**
-- **Um ciclo de emulador por vez** (dois `roteiros.sh` ou dois `qemu-ppc` juntos travam o WSL). Antes de rodar, confira
-  `pgrep -af "qemu|roteiros"`.
+- **Emulador só pela vez: `~/vez.sh COMANDO`, até 4 juntos** (o número vale de `~/vagas`; não fixe outro). O `vez.sh`
+  espera uma vaga livre (a vaga 1 é a antiga `~/wsl.lock`) e devolve o código do comando. Nada de `qemu-ppc` ou
+  `roteiros.sh` solto fora dele: dois sem controle já travaram o WSL. Script de rodada não pode recusar outro `qemu`
+  rodando nem recusar uma vaga que o `vez.sh` deu (nada de `BT3_VAGAS=3` ou guarda "só vagas 1 a 3").
+- **Rodada do tamanho da mudança, repartida entre as vagas** (mantenedor, 07/11):
+  - **reparta:** roteiros independentes vão em grupos, uma chamada do `~/vez.sh` por grupo, em paralelo (cada grupo
+    com a sua pasta de saída). Nada de uma fila única de horas numa vaga com as outras livres;
+  - **não refaça o lado provado igual:** se a comparação dos objetos sem depuração mostrar a x86 idêntica à da última
+    rodada aprovada (do mesmo roteiro e da mesma referência), rode só a PPC (`REUSA=x86` sobre uma cópia das saídas
+    aprovadas, numa pasta nova; veja no guia as armadilhas do `REUSA=x86`) e cite a rodada de onde veio a x86;
+  - **correção localizada, rodada localizada:** mudança em um arquivo de produto pede os roteiros que passam por ele
+    mais dois ou três de controle, não os 19. A regressão completa fica para quando o produto mudou em vários pontos
+    desde a última completa aprovada, e mesmo assim repartida;
+  - se a ferramenta não permitir algum desses cortes, diga no relatório o que faltou nela em vez de rodar tudo.
 - **Todo verificador novo tem de ser visto falhando de propósito** (entrada estragada numa cópia) antes de valer.
 - Todo aprendizado que custou uma rodada entra no guia, no mesmo commit da correção.
 - Processo longo: rode com `tee` para um log em `~/` (o `/tmp` do WSL some quando a distribuição para).
+- **Disco: limpe as suas rodadas sem esperar ninguém** (mantenedor, 06/11). O disco do WSL mora no C: do Windows; as filas
+  param abaixo de 40 GB livres no C:. Ao armar uma rodada nova, e sempre que o C: passar abaixo de 60 GB:
+  - **pode apagar** as saídas das **suas** rodadas já julgadas e superadas por uma posterior, guardando antes os
+    pequenos (logs, tabelas, resumos, carimbos) e apagando os pesados (ISOs, imagens, bancos, dumps, builds);
+  - **mantém sempre** a última rodada, as referências aprovadas e toda rodada citada como pendência aberta no
+    relatório ou numa decisão;
+  - **nunca toca** em `/srv/bt3/dados`, nas saídas e worktrees de outra frente, nem no Windows;
+  - mede o C: antes e depois e lista no relatório o que apagou e quanto liberou.
+  Compactar o `ext4.vhdx` exige desligar o WSL: não é com você.
 - **Esperar é com o shell, não com você** (para esperas curtas; as longas, veja o item seguinte). Para esperar a trava, um serviço ou um processo, rode **um único
   comando bloqueante** em primeiro plano, com o maior tempo limite que a ferramenta aceitar, que só devolve quando
   acabar e imprime só o fim: o próprio `flock ~/wsl.lock <comando>`, ou um laço como
@@ -51,6 +72,21 @@ existe no WSL; ela é feita e conferida no Linux, na revisão).
 - Não mexa no console (FTP) sem a tarefa pedir.
 - Arquivos de diagnóstico do projeto: `environment.txt` (entrada), `output.txt` (saída) e `bt3xbx.log`.
   Modelos para copiar ao console usam `environment_*.txt`; não há leitura alternativa dos nomes anteriores.
+- **Modelos de ambiente para o console** (erros que já custaram rodadas no console, o último em 06/11):
+  - **Roteiro só quando a prova precisa dele** (mantenedor, 11/11): medir, comparar aberturas entre si ou chegar a um
+    ponto que a mão não alcança. Tela, aviso, recusa ou caixa do sistema se confere à mão, sem `BT3_ROTEIRO`: o
+    roteiro só alonga a abertura e ainda exige cartão vazio (o `opcoes.txt` dos ambientes de mods não servia para as
+    telas e travou a 2ª abertura do pacote no título, com o save da 1ª no cartão). Diga no LEIA-ME por que cada
+    ambiente leva roteiro.
+  - A ISO convertida no console é `game:\bt3-x360.iso`. O nome `bt3_convertida.iso` dos modelos antigos (F5, F6, F8)
+    não existe mais: não copie a linha `BT3_ISO` deles (sem ela, o título acha a ISO sozinho).
+  - Os roteiros ficam na raiz da pasta do jogo: `BT3_ROTEIRO=game:\f5_duelo.txt`, não `game:\roteiros\...` (essa
+    pasta não existe no console). Os incluídos (`boot.txt`, `f7_dois_inicio.txt`...) vão junto, na raiz; liste-os.
+  - **Roteiro que não mede a abertura não espera por ela**: `BT3_NOMOVIE=1` em todo ambiente de roteiro (nunca
+    `-BT3_NOMOVIE`), salvo quando a pergunta é o próprio vídeo de abertura.
+  - **Roteiro que inclui o `boot.txt` passa pelo `desbloqueia`**: o ambiente leva `BT3_DESBLOQUEIO=1` e uma pasta de
+    saves vazia. Sem a variável, o roteiro para na tela vermelha de falha (`boot.txt:19`; custou a rodada do pacote de
+    mods em 09/11).
 
 ## Como entregar
 

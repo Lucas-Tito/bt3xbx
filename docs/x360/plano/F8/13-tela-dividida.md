@@ -4,7 +4,7 @@
 
 Legenda: **[medido]** no console, **[lido]** no código, **[estimado]** conta.
 
-## 1. O que o Lucas viu (31/10/2026)
+## 1. O que o mantenedor viu (31/10/2026)
 
 Na luta dividida (dois jogadores), a build da release funciona mas fica lenta, e a imagem parece mais nítida que a do
 jogo de um jogador. A vibração e o resto da etapa 3 da F7 passaram na mesma sessão.
@@ -60,6 +60,7 @@ ela deixar de ser a mais lenta.
 | D3. Otimização entre arquivos (LTCG) só nos objetos do GS | 1 a 4 ms, incerto | Makefile e uma medida | 1.0 ou 1.1 |
 | D1. Atalhos por "nada mudou" entre lotes seguidos (`draw_state_vu`, `est_acerta`, `vu_uniforme_igual`, `same_state_vu`, `date_snapshot`, `vu_fecho`) | 3 a 6 ms | 3 a 5 dias | 1.1 |
 | D4. Não regravar na VRAM um envio idêntico ao anterior (`envio_faixa32`, hash de página) | 1 a 3 ms | médio | 1.1 |
+| G. A heap do PS2 em páginas de 64 KB (`0x40000000+`), a pergunta que a [decisão 5](../../decisoes.md#5-resultados-da-sonda-da-f0-no-console-09102026) deixou aberta. Vale para a gravação e para o jogo: o que a gravação lê por quadro (1,8 MB de modelos e 2,2 MB de texturas) passa do que o TLB cobre em 4 KB, e as cópias da F5 deram uns 440 ns por chamada, perto de uma falta com 4 KB (345 ns contra 120 com 64 KB). O 2,9x é da sonda, não do jogo: o ganho é faltas de TLB por quadro vezes uns 225 ns, sem medida (os contadores do XDK exigem xbdm). Antes de implementar: (1) inventário estático do que depende do endereço no código do jogo (apelidos `\| 0x20000000` e `0x30000000`, máscaras como `& 0x0FFFFFFF`, constantes como o `DMA_TAG_END` que é `0x70000000` e não ponteiro); (2) teto no console por uma build de diagnóstico que repete o padrão de acesso da gravação sobre uma cópia em páginas de 64 KB. A prova depois exige a heap no alto também nos roteiros do WSL | incerto, sem medida | inventário de agente no Linux; build de teste; mover a heap e provar em todos os roteiros | candidata registrada em 11/11/2026; entra na escolha da próxima otimização junto da rodada C do gravorig |
 | D5. Reaproveitar entre as duas vistas os vértices da mesma origem | 2 a 5 ms | mais de 300 linhas | 1.1 ou 1.2 |
 | E. Gravação em duas etapas em linha de montagem (corte H; a etapa nova no núcleo do som) | 6 a 9 ms | 1.000 a 1.600 linhas, 2 a 3 semanas, risco de travamento entre as etapas | último recurso |
 
@@ -113,3 +114,31 @@ passos, `BT3_PICOS=34`; coletas em `build/sessao_dividida/coleta/` (fora do git)
 A velocidade no roteiro (92,5% na base) é maior que na luta à mão (85%): só defesa tem menos efeito na tela. O som nas
 duas do núcleo do áudio: faltas 0, BuffersQueued mínimo 3, pior bloco 0. O duelo de um jogador com o desenho na hw5
 (`dh5duelo`) ficou igual ao da build anterior (`i1`). O C1 e a hw5 viraram o padrão (decisão 39); o D2 ficou de fora.
+
+## 7. Quatro vistas: cortes a retomar depois do Tag Team [estimado, 08/11/2026]
+
+Conversa com o mantenedor para reabrir nas otimizações, depois de medir no console os custos do BT4 e do Tag Team (as
+otimizações D3, H e D5 ficaram adiadas até essa medida).
+
+**Onde cortar.** Com 2 vistas a gravação (cerca de 40 ms) é a thread mais lenta, e cresce com cada lote de estágio e
+de efeito desenhado em cada vista (estágio 2,9 vezes e lutadores 2,2 vezes os lotes do duelo). Tirar elemento visual
+corta direto o gargalo; com 4 vistas o peso deve crescer de novo. Alavancas, na ordem da decisão 40:
+
+1. Reaproveitar ossos e matrizes entre as vistas.
+2. Limitar efeitos pelo número de vistas.
+3. Simplificar o estágio: com 4 vistas, esconder por vista os objetos decorativos, a névoa, o brilho e as camadas
+   distantes, além do `BTL_FILE_STAGE_SPLIT` que o jogo já usa na dividida (seção 4). O recorte justo por vista (C1)
+   deve render mais com 4, porque cada vista é um quarto da tela e o jogo recorta com a largura da tela cheia.
+4. Simplificar os lutadores distantes por vista.
+5. Alternar a atualização das vistas (por último).
+
+**O limite.** Nenhum corte pode mudar a luta (decisão 40). Pode sair o que é só visual; não podem sair colisão nem
+objeto destrutível do estágio, e efeito que consome `rand()` continua sorteando os mesmos números mesmo sem desenhar.
+Baixar a resolução não ajuda: a GPU não é o limite (seção 3, recusados). Estágio mais leve e recorte por vista são as
+apostas de melhor relação entre ganho e risco, mas só a medida de 4 vistas no console diz quanto cada corte rende.
+
+**O 1 contra 1 original.** A etapa 2 do Tag Team só foi aceita com os roteiros do BT3 dando as mesmas saídas de antes,
+o duelo `f5_duelo` e a Referência inclusive: a luta, o save e o comportamento do duelo são os do jogo original e o modo
+de equipe é acréscimo. Falta provar a escolha pelo menu entre o duelo normal e as equipes: hoje as equipes de 2 e 4
+jogadores entram por roteiros direto na luta (`f9_equipe1`, `f9_equipe2`, `f9_equipe4`); a seleção pelo menu e o HUD
+das equipes são da parte B do BT4.

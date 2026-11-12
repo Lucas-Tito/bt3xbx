@@ -1,3 +1,6 @@
+#ifdef PORT_X360 /* diagnóstico do desfoque */
+extern int Port_DesfoqueOff(int efeito);
+#endif
 #include "common.h"
 #include "battle/battle.h"
 #include "battle/btl_cam.h"
@@ -455,7 +458,14 @@ void StgHaze_Draw(StgHaze *haze, s32 split, s32 view) {
     s8 *cx;
     s8 *cy;
 
+#ifdef PORT_X360 /* diagnóstico do desfoque */
+    if (Port_DesfoqueOff(3)) {
+        return;
+    }
     width = 0x200;
+#else
+    width = 0x200;
+#endif
     widthPx = 0x200;
     xOffset = 0;
     cols = haze->cols;
@@ -1261,6 +1271,11 @@ void StgBlur_Draw(s32 split, s32 view, Mtx44 *viewMtx) {
 
 /* Draws the blur for whatever views are on screen. */
 void StgBlur_DrawAll(void) {
+#ifdef PORT_X360 /* diagnóstico do desfoque */
+    if (Port_DesfoqueOff(2)) {
+        return;
+    }
+#endif
     if (TagTeam_Active() && TagPost_Split()) {
         s32 i;
         for(i=0;i<TagTeam_ViewCount();i++) if(TagTeam_ViewVisible(i))

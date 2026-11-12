@@ -13,7 +13,7 @@ BT3, 04 é onde ficam os ícones dos botões e o custo de trocá-los, 05 é o es
 Mantido vivo: cada aprendizado que custou uma rodada entra aqui (seção 6) no mesmo commit da
 correção.
 
-Em **29/10/2026**, por decisão do Lucas, os arquivos de configuração e de saída do projeto passaram a
+Em **29/10/2026**, por decisão do mantenedor, os arquivos de configuração e de saída do projeto passaram a
 se chamar `environment.txt` e `output.txt`; `bt3xbx.log` continua com o mesmo nome. Não há leitura
 alternativa. Modelos para copiar ao console usam `environment_*.txt`. Referências aos nomes anteriores
 nos registros de rodadas descrevem os artefatos daquela época; os exemplos reutilizáveis usam os nomes
@@ -28,11 +28,16 @@ Três máquinas, cada uma com um papel. Ninguém edita código fora da máquina 
 | Máquina | Papel | O que tem |
 | --- | --- | --- |
 | Linux de trabalho | edita, compila o `.xex`, sobe no console, analisa texto | repositório, Docker com o XDK, `gh`, Python |
-| Windows do Lucas (192.168.0.5) | roda os testes com os dados do jogo | OpenSSH Server, WSL Ubuntu 24.04, o ISO, os builds de teste |
+| PC Windows com o WSL (`<IP do PC>`) | roda os testes com os dados do jogo | OpenSSH Server, WSL Ubuntu 24.04, o ISO, os builds de teste |
 | Xbox 360 E RGH | o alvo | kernel 2.0.17150, FreeStyle 3.0.780, DashLaunch (hiddriver, usbsecpatch), **sem xbdm**, rede por cabo |
 
 ### 1.1 Linux de trabalho
 
+- **Pastas: tudo dentro do repo.** Cada frente ganhava um worktree irmão (`~/Documentos/bt3xbx-<frente>`) e nenhum
+  saía depois do merge: em 12/11/2026 eram 96 (7,3 GB), mais uma pasta solta de artefatos do console. Agora os
+  worktrees ficam em `.worktrees/<frente>` e os artefatos fora do git em `local/` (`local/console/<rodada>/` com
+  ambientes, logs e capturas), os dois ignorados. Worktree cujo branch já está no `dev` e sem alteração se remove
+  com `git worktree remove` (sem `--force`: ele recusa o que tiver algo por salvar).
 - XDK 2.0.21256 extraído em `~/Documentos/CollectionUI/sdk/XDK`. Nunca vai para o repositório.
 - Imagem Docker `collectionui-xdk:light`: wine 11.18 e o `cl.exe` 16.00.11886 (PowerPC). A receita
   está em `~/Documentos/CollectionUI/toolchain`. O wine veio do master sem tag, então faça backup
@@ -45,8 +50,12 @@ Três máquinas, cada uma com um papel. Ninguém edita código fora da máquina 
 ### 1.2 Windows + WSL (decisão 6)
 
 Este Linux não pode receber o ISO nem rodar o jogo. O Windows tem o OpenSSH Server (porta 22 só
-para a rede local), e o comando chega daqui por SSH (`Host bt3win` em `~/.ssh/config`, chave
-própria só para isso). Para cá só volta texto.
+para a rede local), e o comando chega daqui por SSH (`Host <host do WSL>` em `~/.ssh/config`, chave
+própria só para isso). Para cá só volta texto. Os scripts `wsl.sh` e `status_wsl.sh` leem o host de
+`BT3_WSL_HOST` e `wsl.sh` o usuário do WSL de `BT3_WSL_USER`, sem valor padrão no código: os valores de cada
+máquina ficam fora do git, em `~/.config/bt3xbx/maquinas.env` (modelo em `port/x360/maquinas.env.example`, lido por
+`port/x360/tools/maquinas.sh`; variável já definida no ambiente vence). Ali também se anotam IPs, apelidos e pastas
+da rede de quem desenvolve, que não entram no repositório público.
 
 - Preparo versionado e idempotente: `port/x360/tools/preparar-wsl.sh`. Ele instala o cross
   `gcc-powerpc-linux-gnu`, o `qemu-user`, o clang/LLVM 22 do apt.llvm.org e o SDL3 compilado do
@@ -64,10 +73,10 @@ própria só para isso). Para cá só volta texto.
   Nem um serviço do systemd (`systemd-run`) escapa: o WSL desliga a distribuição inteira uns segundos depois de fechar
   a última sessão aberta pelo Windows (o journal mostra "The system will power off now!"). Na 9c-1, o Codex disparado
   num serviço morreu em 26 s, quando o `!` que o disparou terminou. Para um processo que não fica preso a uma sessão,
-  deixe uma sessão aberta só para segurar o WSL (`ssh bt3win "wsl -d Ubuntu-24.04 -u lucas -- sleep 43200"` em segundo
+  deixe uma sessão aberta só para segurar o WSL (`ssh <host do WSL> "wsl -d Ubuntu-24.04 -u <usuário do WSL> -- sleep 43200"` em segundo
   plano daqui) e confira pelo `uptime -s` que o boot não mudou.
 - **Agente no WSL (Codex):** roda como o usuário `codex` (sem sudo, dados só leitura em `/srv/bt3/dados`, sem ver
-  `/home/lucas` nem `/mnt/c`, que o `wsl.conf` monta com `umask=077`), sem o isolamento dele, que bloqueia a x86 de
+  `/home/<usuário do WSL>` nem `/mnt/c`, que o `wsl.conf` monta com `umask=077`), sem o isolamento dele, que bloqueia a x86 de
   32 bits (SIGSYS), o `ptrace` do gdb e os sockets. A troca de código é pelo repositório local `/srv/bt3/bt3xbx.git`
   (remoto `troca`); o GitHub só recebe o que passou pela revisão. Regras dele no `AGENTS.md`.
 - **Cursor CLI no mesmo usuário** (`cursor-agent`, desde 17/10/2026, substituto do Codex quando a cota semanal dele
@@ -78,6 +87,12 @@ própria só para isso). Para cá só volta texto.
   matou o serviço inteiro. Dispare com `--property=MemoryMax=5G` no `systemd-run` e peça processamento arquivo por
   arquivo. A retomada é `cursor-agent --resume <uuid>`, com o UUID da pasta em `~/.cursor/chats/<hash>/` (o hash
   sozinho é recusado).
+- **O agente não espera processo com `pgrep -f` sobre um texto da tarefa** (12/11/2026): a linha de comando do
+  `cursor-agent` leva a tarefa inteira, então `while pgrep -f "roteiros.sh replay"; do sleep 60; done` achava o próprio
+  agente e nunca acabava. A rodada tinha terminado às 10h02, e o agente ficou parado até 12h15, quando o laço foi
+  encerrado de fora. A tarefa diz para esperar em primeiro plano ou pelo PID guardado (`wait $!`, `kill -0`). Quem
+  vigia: o agente parado com o serviço ativo e nenhum emulador por muitos minutos é o sinal; o último comando dele
+  se lê no `store.db` da conversa (`~/.cursor/chats/<hash>/<uuid>/`, tabela `blobs`).
 - **O disco do WSL mora no C: do Windows e só cresce** (`ext4.vhdx`): em 17/10/2026 o C: encheu (456 MB livres), o
   WSL passou a dar erro de E/S (até o `getpwnam` falhava, "User not found") e o Cursor caiu no meio da etapa 8. As
   saídas das rodadas (`port/build/roteiros`, os dumps de memória por tela) e as pastas de trabalho dos agentes tinham
@@ -86,11 +101,20 @@ própria só para isso). Para cá só volta texto.
   `attach vdisk readonly`, `compact vdisk`, `detach vdisk`, numa sessão de administrador; o vhdx não pode estar
   esparso: `wsl --manage <distro> --set-sparse false` antes). Devolveu 77 GB. Apague as saídas de uma rodada depois
   de conferida e confira o espaço do C: antes de rodadas longas.
+  Em 06/11 o C: caiu para 31 GB com ~200 GB de rodadas julgadas dentro do WSL (convdub r3..r18), duas filas pararam
+  na guarda de 40 GB e a limpeza esperava o aceite humano, o que parava a madrugada. Desde então a limpeza das
+  próprias rodadas é do agente de cada frente, sem pedir, pela regra do `AGENTS.md`; só a compactação (que desliga o
+  WSL) fica com quem orquestra. Apagar dentro do WSL não devolve o C: com o vhdx não esparso, mas as rodadas seguintes
+  reusam boa parte dos blocos liberados em vez de crescer o arquivo.
+  Compactação de 08/11 (num intervalo entre duas filas, ~22 min): `fstrim -v /` dentro do WSL, desabilitar e parar a
+  tarefa `bt3-wsl-sempre` (senão ela religa o WSL em até 15 min), `wsl --shutdown`, `diskpart /s` com as quatro linhas
+  acima, reabilitar e iniciar a tarefa, conferir `wsl -l -v` e `/home/codex/vagas`. O vhdx foi de 502 para 394 GB
+  (405 GB usados por dentro) e o C: de 63 para 173 GB livres. A sessão ssh do Windows já é de administrador.
 
 ### 1.2b Steam Deck: a segunda fila de emulador (16/10/2026)
 
 Dois emuladores juntos travam o WSL, então uma segunda máquina é a única forma de rodar dois roteiros ao mesmo tempo.
-O Deck do Lucas (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/config` daqui (chave própria):
+Um Steam Deck (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/config` daqui (chave própria):
 
 - **Contêiner, não o sistema:** o SteamOS tem a raiz só leitura e as atualizações apagam o que se instala nela. O
   `distrobox` (já vem no SteamOS) cria `bt3`, um Ubuntu 24.04, e o mesmo `preparar-wsl.sh` o prepara (sem a linha do
@@ -101,7 +125,7 @@ O Deck do Lucas (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/c
 - **Dados copiados direto do WSL** por `tar` entre dois `ssh` (WSL → aqui → Deck), conferidos por um manifesto de
   sha1 dos dois lados (68.611 arquivos do `gamedata` iguais; o manifesto estragado foi recusado).
 - **O `port/build/gen` não se copia:** os `.s` gerados pelo `port/tools/gen_data.py` guardam o caminho absoluto dos
-  dados (`.incbin "/home/lucas/..."`), e a build x86 do Deck caiu no `vu1_micro.data.s`. Gere de novo lá
+  dados (`.incbin "/home/<usuário do WSL>/..."`), e a build x86 do Deck caiu no `vu1_micro.data.s`. Gere de novo lá
   (`gen_data.py --asm ~/bt3xbx/asm`); os 72 arquivos saíram iguais aos do WSL, fora o caminho.
 - **A prova antes de valer:** no commit da rodada da F4, a `.text` da x86 do Deck saiu igual à do WSL
   (`e0af7e67…`), e o `SEMMAPA=1 IMG=1 roteiros.sh duelo` deu "tudo certo", com as 16 imagens idênticas byte a byte às
@@ -137,6 +161,10 @@ O Deck do Lucas (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/c
   (`port/x360/src/f2/posix360.c`): o `getenv` do 360 é aquela tabela mais o `environment.txt`, não o da CRT nem o
   `port/x360/src/ambiente.c` da F1. O estudo da F6 deu o `BT3_SOUND_TICKS` como ausente, a primeira rodada da VU1 da
   F5 o pôs no `ambiente.txt` para provar, e ele já era padrão desde a F2: a rodada não separou nada.
+- **O valor de uma chave do `environment.txt` corta em 159 caracteres, sem aviso** (`sValor[...][160]` com
+  `strncpy` no `posix360.c`; o nome corta em 47). Lista longa de quadros, caminho fundo ou várias imagens numa
+  chave só chegam truncados ao `getenv` e o título segue como se estivesse tudo certo. Conferir o tamanho antes de
+  subir o ambiente e, no diário, a linha `ambiente: CHAVE=valor` que o título grava ao carregar.
 
 ---
 
@@ -154,6 +182,7 @@ O Deck do Lucas (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/c
 | `c89.py` | rebaixa o C do jogo e do port para o C89 do `cl` pelo AST do clang (literal composto, declaração no meio do bloco, `typeof`, expressão-comando, case com intervalo), com os headers mínimos de `port/x360/shim` |
 | `coff.py` | as tabelas do executável (esqueleto `port/data/*.s`) como objetos COFF do 360; `--absoluto NOME=VALOR` faz o papel do `--defsym` |
 | `dat360.py` | `default.dat` e `default.swap` ao lado do `.xex`, pelo `.map` da Microsoft (o `esqueleto()` do `headless.py` para o 360) |
+| `abertura_console.py proxima ATUAL PROXIMO --pasta RODADA` | sessões de várias aberturas em série: baixa o log e a saída da abertura ATUAL para `RODADA/logs` (com `--capturas`, a pasta de capturas), põe `RODADA/environment_PROXIMO.txt` como `environment.txt` com md5 conferido e avisa o que falta no log (`fim`, `FALHA`, `ERRO`, o `BT3_SAVES` e o lado `c`/`o`; o prefixo `sv_g2` é o da gravorig2). Tenta de novo quando o FTP perde a conexão de dados. Não renomeia para `.lido`: só com o jogo fechado e o console na FreeStyle. `--autoteste` prova contra um FTP local com quedas e md5 errado de propósito |
 | `subir.py --baixar-pasta shots --para DIR` | baixa uma pasta inteira do console (as capturas do `BT3_SHOT`); só no WSL, porque são imagens do jogo |
 | `compara_quadros.py` | capturas do console (`gpu_NNNNN.ppm`) contra as do rasterizador de software (`frame_NNNNN.ppm`), por fase e pelos piores quadros: pixels iguais, até 2 e até 8 de diferença, erro médio, PSNR, imagens pretas. Roda no WSL; só números voltam |
 | `ppm_stats.py` | triagem de capturas sem PIL nem numpy (o WSL só tem a biblioteca padrão): `png` (converte, recorta e amplia, para ver a imagem), `patch` (luminância de um retângulo), `stats` (luminância média, % saturado, % escuro, gradiente horizontal = nitidez da área 3D). Recusa arquivo truncado ou que não seja P6 |
@@ -404,6 +433,17 @@ No BT4 a imagem também leva os ícones do Xbox no `pzs4us1/00004.bin` (mesma fo
 Expectativa a confirmar na rodada: a x86 lê a mesma imagem pelo mapa de referência e vê os mesmos ícones, então a
 prova do BT4 não precisa do `--sem-icones360` do BT3.
 
+**Achar a posição de um item de menu de luta sem chutar** (roteiro `replay`, 12/11): os menus da pausa e do resultado
+são dados (`gPauseMenu*`, `BtlMenu` em `include/battle/hud_0.h`: itens de 0x30 bytes, `id` em +4, `type` em +0x14,
+`disabled` em +0x1C), e na x86 o endereço sai do `nm`. Um gdb com `break PauseMenu_GetMenu` e um bloco `python` que
+lê `items` (+0) e `count` (+4) de cada menu lista tudo numa rodada de segundos (o roteiro corre até a primeira
+pausa ou resultado): o item 0 é o "voltar" desabilitado, o cursor começa no primeiro habilitado (índice 1) e o
+número de BAIXO é o índice do item menos 1. O palpite do roteiro escrito sem rodar (um BAIXO para "Salvar replay")
+caía na revanche (id 0x13), porque o menu do replay gravado tem seis itens e o "Salvar replay" (id 0x17) é o último.
+Para só a x86, sem o `roteiros.sh` (cada volta em uns 10 s): o mesmo ambiente (`BT3_GS=none BT3_SETTINGS=
+BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0 BT3_DESBLOQUEIO=1`), `BT3_ROTEIRO=roteiro.txt`, `BT3_SAVES=` uma
+pasta nova e vazia e `port/build/x86/bt3_x86`.
+
 ### Achar o que depende da ordem dos bytes
 
 | Ferramenta | O que faz |
@@ -512,6 +552,23 @@ o que foi recusado. Hipótese que se provou errada não se apaga: ganha uma nota
 
   Rodadas curtas de desenvolvimento (uma build, um roteiro durante a investigação) continuam dentro do agente.
 
+- **Passagem de chat (04/11/2026).** Um chat longo perde o começo quando o contexto é resumido, e um chat novo só sabe o
+  que está escrito. O que só existe no contexto (o estado das filas do Codex, o que está no console, as perguntas em
+  aberto, uma decisão dita de passagem) some se não for escrito antes. Quando o contexto estiver grande, ou o mantenedor
+  pedir, ou antes de parar por muito tempo:
+  1. **Decisões** do mantenedor vão para o `docs/x360/decisoes.md` (ou para a tarefa do Codex que vai escrevê-las, dito
+     na passagem). **Aprendizados** que custaram rodada vão para a seção 6 deste guia. Os dois no mesmo commit da
+     passagem, com push pelo mantenedor.
+  2. **Estado** vai para a memória `passagem` (um arquivo só, sobrescrito a cada passagem, com a data no topo): as
+     frentes do Codex numa tabela (unidade, branch e tarefa, estado, o próximo passo meu), as entregas recebidas e
+     ainda não revisadas, o que está no console e o que sobrou de teste lá, as pendências e perguntas com o mantenedor, e os
+     ambientes ainda não conferidos. O que vale para sempre vai para a memória própria do assunto, não para a passagem.
+  3. **Conferir antes de escrever**: rodar `port/x360/tools/status_wsl.sh` e escrever o que ele mostra, não o que eu
+     lembro. Ao começar um chat novo, ler a memória `passagem` e rodar o mesmo script antes de agir.
+  4. Dizer ao mantenedor, numa lista curta, o que foi escrito e onde, e o que ficou fora (por exemplo, um teste em
+     andamento no console).
+  A passagem não substitui o relatório das tarefas: a verdade de cada frente continua no `~/entrega-*.md` dela.
+
 ---
 
 ## 5. Aprendizados de ordem de bytes (PS2 little-endian → 360 big-endian)
@@ -532,7 +589,12 @@ o que foi recusado. Hipótese que se provou errada não se apaga: ganha uma nota
    lida por metades. Correção no código, de dois jeitos:
    - quando é a leitura que muda: as macros `PS2_LOW(T, x)` e `PS2_LD64(x)` de `include/types.h`
      (na build de matching expandem para a expressão original; o port as redefine em
-     `port/include/port_compat.h`);
+     `port/include/port_compat.h`). Uma etiqueta de quatro letras comparada com uma palavra lida
+     (o `"btls"` do setup da luta contra o `*(u64 *)` do `BattleReplay_Load`) leva `PS2_TAG32(a, b, c, d)`:
+     o `PS2_LD64` mantém cada palavra na ordem do host, então a constante também tem de vir nela. Esse
+     caso deixou o replay sem funcionar no 360 em todas as releases até 12/11/2026 (pendência 21): a
+     comparação sempre falhava, quem chama ignora o retorno e a luta saía com o personagem 0. A
+     varredura dos casts só olhou o que a luta de demonstração executa, e nenhum roteiro passava pelo replay;
    - quando é o layout que muda: `#ifdef PORT_BIG_ENDIAN` trocando a ordem dos campos dentro da
      mesma palavra. Toda struct assim tem de constar em `layout.PERMUTADAS`, com o motivo;
    - pacotes da GPU (decisão 19): o valor de 64 bits fica como duas palavras, a baixa primeiro, com `PS2_PKT64` em
@@ -708,7 +770,7 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
     assim no quarto roteiro. Numa rodada de horas, confira antes que nenhuma das duas máquinas vai dormir, e depois de
     uma queda refaça do começo (as builds do HEAD e todos os roteiros), não a partir do meio.
 - **IP por DHCP:** o Windows e o console mudam de IP entre um dia e outro. Ache o Windows pela porta 22 e o console
-  pela porta 21 (`subir.py --achar`). No `~/.ssh/config`, o `HostKeyAlias bt3win` deixa a chave do host presa ao
+  pela porta 21 (`subir.py --achar`). No `~/.ssh/config`, um `HostKeyAlias` fixo deixa a chave do host presa ao
   nome, e uma troca de IP só muda o `HostName`.
 - **XInput com o hiddriver:** zere o `XINPUT_STATE` antes de cada `XInputGetState`. Com a Guide aberta, o hiddriver
   devolve sucesso sem preencher o estado dos controles que ele emula (decisão 21).
@@ -1044,7 +1106,9 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
   com 79 e 93 arquivos/provas equivalentes. A projeção dos roteiros da F6 é 13,71 para 9,79 h; da F5, 13,39 para
   9,46 h, sem contar os testes fixos. As faixas e os limites da extrapolação estão no inventário.
   Para controles com `SOM=1 REUSA=1`, colete e confira com `GUARDA_SOM=1`: os PCM são apagados por padrão,
-  e a primeira restauração da cópia reprovou por falta deles. Para controles específicos de memória e imagem,
+  e a primeira restauração da cópia reprovou por falta deles. O mesmo vale para `REUSA=x86` com `SOM=1 SEMMAPA=1`
+  (o `grav_x.bin` da x86a não se refaz, e o mixer só falhava depois da hora da PPC, nos cinco controles do BT4 de
+  11/11): o `roteiros.sh` agora recusa de saída quando falta a gravação. Para controles específicos de memória e imagem,
   retire `SOM` do ambiente e preserve o julgamento de áudio da rodada completa. Exija também a cópia restaurada
   com `tudo certo`. Uma mudança só de documentação não pede repetir o jogo: recompilar e comparar o código
   com a rodada aprovada conserva essa prova sem ocupar o emulador.
@@ -1279,7 +1343,7 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
   números da etapa 7 da F4: o `TEX1` pedido é 0x60 (bilinear); nitidez do fundo 35,6 no PC e 30,9 no console, o resto
   13,4 nos dois. Um protótipo do rasterizador que filtra como o GS (branch `investiga-filtro-gs`, commits `be5d764` e
   `1df9c3b`, fora da main) leva o fundo de 71,2% para 98,4% e as 36 imagens de 92,0% para 99,2% de média (mínimo
-  98,6%): a diferença era toda o filtro. O Lucas decidiu não ligar esse modo nas comparações; a regra é aceitar a tela
+  98,6%): a diferença era toda o filtro. O mantenedor decidiu não ligar esse modo nas comparações; a regra é aceitar a tela
   com textura reduzida por volta de 82% e medir a nitidez separada antes de procurar erro. A arte dos personagens vem
   sem o meio texel e pela fórmula estrita do GS sairia um pouco macia (anotado, sem decisão).
 - **Num efeito de alvo em alvo, o ponto do rasterizador não é só nitidez: ele muda o lugar do efeito** (F8, pendência 5,
@@ -1594,11 +1658,71 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
 
 ---
 
+### As filas e o console em 04/11/2026 (o dia das cinco frentes do Codex)
+
+- **O WSL desliga quando ninguém está conectado, e as filas do Codex morrem junto.** O que o mantinha ligado eram duas
+  tarefas agendadas do Windows de prazo fixo (`sleep` de 16 h e de 3 dias); expiraram em 03/11, e a fila do VU0 lançada
+  às 06:00 de 04/11 parou em 42 s sem ninguém ver. Agora a tarefa `bt3-wsl-sempre` (`sleep infinity`, no logon e a
+  cada 15 min, sem limite) faz isso; quem cria tarefa agendada no Windows é o mantenedor (o modo automático recusa). Depois
+  de lançar uma fila, confira numa conexão seguinte que ela segue rodando (`status_wsl.sh`); o `uptime -s` do WSL
+  escorrega com o acerto do relógio e não serve para isso.
+- **A `fila_espera.sh` encerrava a tarefa no meio** quando a sessão do Codex batia o teto de 4 h, e desistia depois de
+  20 tentativas de cota (uma cota semanal derrubaria tudo em menos de um dia). Agora continua nos dois casos e, na cota,
+  dorme até 5 min depois da hora da mensagem ("try again at 7:31 PM", com ou sem data). Fila já rodando usa a cópia
+  antiga do script (o `bash` segue lendo o arquivo velho; troque o script com `mv`, nunca editando no lugar); para
+  acordar uma fila dormindo na cota, mate só o `sleep` filho dela.
+- **Sem `BT3_LOG=1`, nenhuma chave de diagnóstico vale** (`diagnostico360.h`): nem `BT3_SHOT*`, nem o log, nem as medidas.
+  Os ambientes da rodada do desfoque não tinham a chave, e a primeira sessão no console não gravou nada. Todo
+  `environment_*.txt` de rodada de console leva `BT3_LOG=1`, e o pedido diz como conferir que as capturas saíram.
+- **Teste visual no console: jogar costuma render mais que assistir o roteiro.** O modo livre é o mesmo ambiente sem
+  `BT3_ROTEIRO`, com `BT3_SHOT=300` (uma captura a cada 300 quadros do GS, uns 10 s) no lugar da lista; as capturas não
+  se alinham entre sessões, então cada variante roda no mesmo estágio, e o veredito de quem joga vale como resultado. Foi assim
+  que o embaçado do cenário apareceu como o desfoque da distância (`StgFog_Draw`).
+- **O `link /dump /disasm /range` percorre o executável inteiro a cada faixa** (2 a 3 min por faixa no `default.exe` de
+  1,5 MB): junte as faixas numa chamada só, com tempo limite longo, ou desmonte o `.obj` da função.
+- **O `cl` do 360 com `-fp:precise` não funde `a*b + c` em `fmadds`** (testado em 04/11 com as opções da nossa build, com e
+  sem `#pragma fp_contract(off)`, que ele aceita). Separar as multiplicações numa função `noinline` para impedir a fusão
+  só acrescenta load-hit-store; confira a fusão na desmontagem, com uma guarda no build.
+- **Vez do emulador com 3 vagas (`~/vez.sh`, testada e adotada em 04/11; substitui o "um ciclo por vez").** Um emulador
+  usa uns 20 MB e pouco mais de uma thread; três juntos, com compilações, ficaram com o WSL respondendo em 0 a 1 s e a
+  memória em até 5,6 GB dos 7,8 do WSL. O que travava antes eram dois ciclos soltos, sem vaga controlando. A
+  trava antiga vira a vaga 1, então script que ainda faz `flock ~/wsl.lock` disputa só ela. Script de rodada não pode
+  ter guarda que recuse outro `qemu` rodando.
+- **Quatro vagas (testadas em 05/11, adotadas em 06/11).** O `vez.sh` lê o número de `~/vagas` a cada volta. Com quatro
+  juntas a PPC ficou 25 a 38% mais lenta por rodada (com rodadas no PC ao mesmo tempo), mas a vazão total sobe quando há
+  várias filas. Uma regra escrita com o número antigo prendeu a vaga nova por um dia: as rodadas do Codex recusavam a
+  vaga 4 (`BT3_VAGAS=3`, `vaga-ate3.sh`) porque o `AGENTS.md` ainda dizia 3. Ao mudar a capacidade, mude a regra junto,
+  e script de rodada não fixa o número: aceita a vaga que o `vez.sh` der.
+- **Rodada do tamanho da mudança (07/11).** A regressão final do Tag Team (e0cc340c) refez 19 roteiros, saves, equipes e
+  boot numa chamada só do `vez.sh`: uma vaga ocupada por umas 14 horas (estimativa no 8º roteiro, 6 horas depois do início), com duas livres, quando o produto tinha mudado
+  6 linhas de `battle_load.c` só na PPC (o banco da arena 34) e os objetos x86 eram idênticos aos da rodada aprovada,
+  provado pela própria rodada nos primeiros minutos. A banca de verificação estava certa; o tamanho, não. Desde então
+  (regra no `AGENTS.md`): roteiros repartidos entre as vagas, o lado provado igual reaproveitado (`REUSA=x86` numa cópia)
+  e correção localizada com rodada localizada, mais controles.
+- **O `ext4.vhdx` cresce mais do que se grava (07/11).** Com o C: em 76 GB livres, duas horas de três rodadas gravaram
+  uns 19 GB e o arquivo cresceu 36 GB (a hipótese é o ext4 ocupar blocos novos antes de reusar os liberados; não medida). Apagar 193 GB de rodadas
+  superadas devolveu na hora só uns 24 GB ao C:; o resto pede a compactação. Meça o C:, não o `df` de dentro.
+
+- **Cintilado no cenário só com a câmera em movimento é serrilhado de textura sem mipmap** (05/11). O sintoma que separa:
+  dentro das superfícies, não nas bordas, nunca nos lutadores (textura ampliada), parado não cintila. Seis rodadas de
+  console foram gastas descartando efeitos (distância, panorâmico, nitidez, antitremulação, profundidade, 16:9) antes de
+  perguntar onde e quando ele aparecia: pergunte isso primeiro. O BT3 nunca pede mipmap (sonda no `gs_core.c`: MXL 0 em
+  toda a luta); o PS2 escondia na saída entrelaçada e analógica, e a 720p digital mostra. O `BT3_MIPMAP` gera os níveis.
+- **Mipmap gerado só em textura que é imagem, nunca em tabela** (06/11). O lutador do BT3 é desenhado duas vezes: o
+  material e, por cima, a rampa do sombreado lida em (0,5 + 0,5 N.L, 0) e subtraída da cor (programa 0 da VU1,
+  `ALPHA_2 0x62`). Numa tabela o nível sai da variação de N.L na tela e muda por triângulo: listras na sombra que mudam com
+  o ângulo. Antes de gerar níveis para todas, separar as texturas pelo uso (no BT3, pelo bloco: `BtlObjMdl_BindFiles` fixa
+  os lutadores em 0x3480, paletas em 0x3C00, rampa e fade em 0x3D40) e lembrar que textura com paleta que muda na luta é
+  textura nova a cada troca, com a geração dos níveis junto.
+- **Uma worktree nova no WSL precisa preparar os dados antes da build sem janela**: `port/tools/gen_data.py --asm "$PWD/asm"`
+  e o `portsrc.prepare` de cada fonte, como os scripts das tarefas fazem; sem isso a x86 sai com 326 objetos e 450 stubs e
+  cai. E os links `asm`, `assets`, `disc` e `gamedata` vão no `info/exclude`, senão o carimbo tenta ler a pasta como arquivo.
+
 ## 7. Lista de passos para um port novo
 
 1. Fork da decomp (ou do port de PC dela, se existir), `upstream` como remote, merge só de
    propósito.
-2. `CLAUDE.md` com as regras do dono (idioma, commits sem atribuição, repositório privado, nada do
+2. `CLAUDE.md` com as regras do projeto (idioma, commits sem atribuição, visibilidade do repositório, nada do
    jogo no repositório), o console, a toolchain e o deploy. Use o deste repositório como modelo.
 3. Três agentes de estudo (seção 4) e `docs/<alvo>/pesquisa/`.
 4. F0: sonda no console (toolchain, log em arquivo, filtro de exceção com `Iar`/`Lr`, FPU,
@@ -1972,8 +2096,12 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
 - **Antes de cortar uma cópia, divida o tempo pelas vezes, não pelos bytes.** O `Unpack` parecia "2 MB a 0,6 GB/s, preso à
   banda"; dividido pelas chamadas (uns 9 mil por quadro, 264 bytes cada) dá uns 440 ns por chamada, perto de uma falta de memória
   com página de 4 KB (345 ns): o custo é a primeira linha de cada cópia, e o remédio é pedir adiante, não copiar menos.
+- **O `/range` do `link /dump` do XDK só aceita endereço com `0x`** (`/range:0x822468A8,0x82255154`); sem ele, `LNK1147:
+  invalid number` e saída 1. A guarda de fusão da VU0 (`guarda_vu0_fusao.py`) nasceu sem o `0x`, com o dump simulado no
+  autoteste, e reprovou a primeira build no XDK em 05/11; o dump simulado agora recusa endereço sem `0x`, como o real.
+  Ferramenta que chama o XDK e foi testada sem ele: o simulado tem de copiar as recusas do real.
 - **O código que o `cl` gerou se lê sem console:** monte o `bin/win32` do XDK no contêiner (`-v $XDK/bin/win32:/xbin:ro`) e rode
-  `wine /xbin/dumpbin.exe /disasm /range:INICIO,FIM build/x360/f2/default.exe`, com os endereços do `default.map` da mesma build
+  `wine /xbin/dumpbin.exe /disasm /range:0xINICIO,0xFIM build/x360/f2/default.exe`, com os endereços do `default.map` da mesma build
   (os de outra build não servem). Assim se viu que o `memcpy` do CRT escolhe o caminho pelo alinhamento (8 bytes, 4 bytes ou
   byte a byte), já faz `dcbt` até 8 linhas adiante só dentro da própria cópia, e que a `vu.mem` está em 4 módulo 8 (o endereço
   da estrutura sai do `lis`/`addi` do começo da função; variáveis `static` não aparecem no `.map`).
@@ -1997,7 +2125,7 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
   da referência do WSL** (`roteiro: janela K passos N`, `roteiro: resultado`) provam que o console jogou a mesma luta; os vblanks
   não precisam bater.
 - **Um bundle para o WSL vai dentro do script, em base64** (`base64 -d > ~/x.bundle <<'FIM'` ... `FIM`, e o script pelo stdin do
-  `wsl -- bash -s`): no `ssh bt3win "wsl ... bash -c 'cat > ~/x.bundle'"` o `>` é do `cmd` do Windows, que responde "The system cannot
+  `wsl -- bash -s`): no `ssh <host do WSL> "wsl ... bash -c 'cat > ~/x.bundle'"` o `>` é do `cmd` do Windows, que responde "The system cannot
   find the path specified".
 
 ### O estado e o fecho da VU1 (F5, etapa 8, `plano/F5/08-gravacao.md`, seção 15)
@@ -2390,6 +2518,9 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
 - O rateio de `BT3_CORTES=A,B` usa uma pilha de etapas exclusivas. A VU1 também chama o GIF; subtrair de tempos
   inclusivos sem considerar esse aninhamento conta envio duas vezes. A soma das etapas deve conservar o total.
   Os tempos incluem o relógio e a instrumentação por chamada; comparar ganhos com o perfil desligado também.
+- **Escrever sempre os dois números em `BT3_CORTES=A,B`.** Com um número só, o `sscanf` de `cortes_impl.h` troca o
+  A e deixa o B no padrão 7025 (e `1` volta o A a 6900): `BT3_CORTES=7100` dá uma janela vazia, sem erro, e a
+  abertura sai sem nenhuma parcela.
 - A comparação binária dos uniformes admite agrupar quatro palavras com XOR/OR sem mudar a igualdade. Não usar
   comparação numérica de floats: sinais de zero e NaNs precisam manter os bits. Os uniformes só garantem quatro
   bytes de alinhamento, portanto uma leitura de 64 bits seria uma hipótese adicional sobre o Xenon.
@@ -4869,3 +5000,246 @@ gcc do sistema não traz o `32/libstdc++.a`; aponte `BT3_LIBSTDCXX32` para um (n
 `~/bt4-tagteam-toolchain/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a`). A cadeia `x86 && x86 --rastreio && ppc && ...`
 para na primeira falta, e só a x86 normal sai refeita (os carimbos dos outros alvos ficam do commit antigo): conferir os
 cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
+
+### Diagnóstico do desfoque (F8, 14)
+
+- O texto inicial das etapas de escala e MSAA registra padrões históricos. Na 1.0.2, `area_init`, `msaa_init`,
+  `fxaa_init` e `afiado_init` dão escala 1,4, MSAA 2, FXAA 0 e afiado 1. Fixe esses valores nos ambientes da rodada.
+- Copiar `gen/data` de outra máquina pode trazer `.incbin` absoluto para `/home/<usuário do WSL>/...`. No clone de teste,
+  ajuste somente a cópia gerada ao caminho dos assets locais antes de montar `vu1_micro.data.s`; os assets
+  compartilhados continuam somente leitura. A primeira build do desfoque falhou justamente nesse arquivo.
+- `BT3_SHOT_FINAL=1` acrescenta `filtro` depois do FXAA e `tela` depois da cópia, nos mesmos números do GS da
+  captura normal. A segunda vê o filtro final, mas nenhuma captura interna vê o escalonador HDMI ou a TV.
+- Ao desligar uma distorção, preserve também os sorteios dela: `StgHaze_Step` consome o gerador do jogo. Cortar
+  `StgHaze_DrawAll` mudaria a luta, e a diferença deixaria de isolar o filtro. Corte só `StgHaze_Draw`, depois do
+  UpdateClut e do Step. Clima (`EftWeather`) e distorção de calor (`StgHaze`) são candidatos separados.
+- A cópia atual do PC exige API de PNG que a SDL 3.2.24 do WSL não possui. A compilação falha em `ui.cpp` e
+  `mods_ui.cpp`; uma ligação que crie stubs desses leitores não é prova da build completa. Para diagnóstico
+  dos alvos, uma cópia isolada pode desativar explicitamente só as cargas da interface, declarando esse limite.
+
+- Na coleta de desfoque, não duplique `conv_tool --mapa` exigindo zero bruto depois de `roteiros.sh` passar.
+  O critério aceita certas larguras somente após `roteiros.py larguras` conferir posições e leitores reais.
+  Reutilize a pasta `dados` que o critério acabou de converter e aprovar, sem ampliar exceções.
+- A âncora de `BT3_IMAGENS` não inclui `roteiro: arquivo:linha`: `Imagens_Evento` retira esse prefixo.
+  Valide as âncoras contra `eventos_rastro`/`quadro_esperado` antes de gastar a rodada. No ensaio do desfoque,
+  os GS 2969/3362/4590/4977/5357/5418 foram medidos; vblank e quadro do roteiro não são substitutos.
+- Na 1.0.2, `tex2Dgrad` não implica mipmaps no 360: `tex_create` ignora levels, o cabeçalho XG tem um nível,
+  `tex_upload` recusa level diferente de zero e o sampler desliga o filtro de mip. Investigue o bilinear
+  do nível base e os efeitos do cenário antes de atribuir a maciez a K/L ou viés de LOD.
+- Na coleta autorizada com três vagas, use `~/vez.sh` e não acrescente guarda global contra outro qemu:
+  ela anula as outras vagas. Cada ciclo continua serial dentro da vaga, com dados e saídas próprios.
+
+- Sem `BT3_LOG=1`, o filtro de diagnóstico do 360 ignora `BT3_SHOT*`. Incluir LOG em todo gerador
+  de ambientes de captura e conferir a existência dos arquivos na primeira abertura. A primeira base
+  do desfoque não gravou nada, impedindo uma diferença quantitativa contra o corte da distância.
+- O GL do PC abre `port/build/shots/gpu_*.ppm` com fopen e pode terminar com código 0 sem gravar
+  se a pasta não existir. Crie a pasta antes da coleta e exija o conjunto inteiro de PPM depois.
+  Na rodada de 4310e558, as 48 capturas x86/PPC passaram, mas o PC terminou sem nenhuma imagem.
+- O `Sharp stage blur` do PC só protege os passes fora das cadeias marcadas. As correções recentes
+  de distância recuperam força perdida ao aumentar a resolução e podem borrar mais. Não prometer
+  maior nitidez só por portar esse conjunto, nem usar números GS iguais como prova de pose/câmera iguais.
+- No 360, `gsScale` fica em 1 mesmo quando a resolução física é 1,4. A redução nativa precisa viajar
+  como estado de cada desenho e ser aplicada na reprodução D3D. Não mudar a página inteira por quadro:
+  a página 0x150 também recebe sombras, calor e lente fora das cadeias. Resolver e marcar sujo em pixels físicos.
+- Na build sem janela com backend falso, `--vu1` só vale na x86. A PPC já usa a otimização pelo
+  `PORT_BIG_ENDIAN`, e seus executáveis de diagnóstico são `ppcbg`, contra `x86bgv` na x86.
+  Compile todas as variantes antes do critério longo: a coleta de f2a1a7c5 passou no oficial e só
+  depois parou ao passar a opção incompatível para a PPC.
+- O PC atual usa `save_quick=1` por padrão. Reproduzir nele a gravação de um boot da 1.0.2 com cartão
+  vazio sem fixar `save_quick=0` abre outras telas: no ensaio, História substituiu Duelo.
+  Esse ajuste vem de `Port_Setting`, portanto use um `BT3_SETTINGS` exclusivo com `save_quick=0`.
+  Além de presença e tamanho dos PPM, registre modo e sequência da luta em cada captura e recuse
+  cenas incompatíveis antes de multiplicar as variantes. Isso ainda não prova pose, câmera ou HUD iguais.
+- Ao separar as opções de uma cadeia na cópia do PC, não condicione seus marcadores
+  à opção de resolução nativa: Sharp também consulta a presença da cadeia. A coleta
+  de fcf9986a deu c02 idêntica à base por retirar esses marcadores. Preserve-os sempre,
+  distinga brilho/distância e condicione somente `lowres_now`; teste as combinações
+  Sharp ligado com ambos os alvos nativos desligados antes de rodar a referência.
+- Sequência, GS e vblank iguais não garantem a mesma câmera na apresentação entre
+  versões: no desfoque, GS 4590/vblank 5142 tinha close de Kuririn no PC e câmera atrás
+  de Goku na x86. Inspecione as imagens e recuse esse par, mesmo após o preflight passar.
+  Meça variantes contra a própria base, mantendo recortes e resolução iguais.
+
+- Ao portar os marcadores para uma referência PC mais nova, confira o despacho
+  inteiro de `GsGpu_Native`, inclusive os retornos anteriores. No ensaio de Sharp,
+  `0x22/0x23` colidiram com as âncoras dos menus 16:9 (`0x22..0x2C`): o teste do
+  bloco isolado passou sem executar a cadeia de distância. A cópia descartável
+  usa `0x80/0x81`; o frontend antigo do 360 não tem essa colisão. Testar a função
+  real inteira, com o caso antigo visto falhando, e repetir também distância
+  nativa/média e conjunto completo; não aceitar a mudança do controle sem causa.
+
+- Na integração da decisão 42, os padrões aprovados no console são exclusivos de
+  `PORT_X360`. O diagnóstico `BT3_TESTE_DESFOQUE=1` abre também a chamada da força
+  em `StgFog_BuildClut`, mas mantém 100% e os tratamentos desligados por padrão.
+  Repetir a build e as capturas dessa variante, além da build plana: só a igualdade
+  da `.text` plana não exercita a chamada nova. O mipmap gerado após essa decisão
+  não existia na 1.0.2 analisada nos itens anteriores.
+
+
+### A VU0 nativa do 360 (F8, item 17, 04/11/2026)
+
+- **O diretório de fontes gerados precisa ser local e gravável.** Na certificação de
+  `vu0-registradores`, o link de todo `port/build/gen` para `/srv/bt3/dados/port_build/gen`
+  deixou passar os testes isolados, mas a reconstrução da base x86 parou com `PermissionError`
+  em `gen/src/src/sys/gfx_ot.c`: `portsrc.prepare` reescreve as cópias dos fontes.
+  Substituir somente o link da worktree por um diretório local, com `src/` gravável;
+  `gs/` pode continuar como link de leitura para os dados compartilhados.
+  Não mudar permissões nem escrever no destino compartilhado. Preparar todos os fontes
+  antes da rodada longa confirma essa condição sem iniciar o emulador.
+
+- **Os dados gerados também dependem do caminho da worktree.** A segunda rodada de
+  `vu0-registradores` chegou à base x86, mas o `vu1_micro.data.s` compartilhado continha
+  `.incbin "/home/<usuário do WSL>/bt3xbx/assets/..."`, inacessível ao usuário da tarefa. Como no Deck
+  (seção 1.2b), substituir somente o link `port/build/gen/data` por diretório local e rodar
+  `python3 port/tools/gen_data.py --asm "$PWD/asm"`. Os 72 arquivos regenerados ficaram
+  idênticos aos compartilhados, salvo esse caminho absoluto. O gerador montou os 72 objetos;
+  essa preparação deve preceder os testes longos. Não editar os insumos compartilhados nem
+  criar atalhos para a pasta privada de outro usuário.
+
+- **O recuo IEEE também precisa de prova de bits.** Acrescentar um ramo rápido ao corpo de `Vec4_Scale` mudou
+  a alocação de registradores do GCC x86 e a escolha de payload quando dois NaNs diferentes eram multiplicados
+  (caso 223680: `ffc57bb7` contra `ffd568fb`). Copiar os operandos antes do ramo não resolveu. Conservar o corpo
+  anterior inteiro em uma função `noinline` separada resolveu nos 2 milhões de casos dos modelos inteiro e 360.
+  Não normalizar NaNs no comparador para esconder a diferença. A escolha no XDK ainda exige a conferência dele.
+- **Ligar hardware na PPC não pode trocar a ABI do jogo.** A build sem janela chama a VU0 com a ABI soft-float;
+  recompilar o arquivo inteiro com hardware muda a passagem dos argumentos float. O teste
+  `BT3_TESTE_VU0_NATIVO=1` mantém os chamadores soft-float e usa núcleos de hardware com ponteiros/inteiros.
+  Só dentro desses núcleos muda e restaura o arredondamento. No 360 a thread já trunca e essa troca não entra.
+- **Mutante de denormal precisa conferir a desistência.** O header atual do 360 também usa a FPU: aceitar denormal
+  por engano pode produzir os mesmos bits nele e passar um comparador só de resultados. O teste da VU0 compara
+  também o retorno da guarda e exige saída intacta na recusa, além do oráculo inteiro.
+- **A contagem GCC não substitui a desmontagem do cl.** O GCC já elimina muitas conversões de bits do original,
+  e a guarda pode aumentar o código estático. Separar invólucros, recuos e núcleos chamados, declarar se os laços
+  foram expandidos e não somar tudo como se fosse o caminho aceito. A medida do Xenon continua no console.
+
+- **O fonte preparado não conserva `noinline` GCC.** O `c89.py` remove `__attribute__`; para os recuos da
+  VU0, os pares `#pragma auto_inline(off/on)` preservados no `.c` preparado impedem que o cl os reintegre.
+  Os núcleos compilados diretamente usam `__declspec(noinline)`. Headers de fontes diretos também precisam
+  do `__inline` e dos tipos locais, pois a CRT do XDK não tem `stdint.h`; não confundir com o shim do c89.
+
+- **Commit só de documentação também invalida os logs da F5.** Depois do aceite da VU0 em `2bcd1c05`,
+  as três builds de `936b632b` tiveram objetos sem depuração e `.text` iguais, exceto o carimbo de teste.
+  Mesmo assim `REUSA=1` falhou em `roteiros.py f5` e `passos.py`: os logs guardavam `2bcd1c05`, mas
+  o HEAD era `936b632b`. A igualdade de objetos não substitui a regra de origem dos logs. Congelar os
+  registros no Git antes da rodada oficial; reconstruir e executar o roteiro completo no commit final.
+  Depois do aceite, pôr o resultado final no relatório externo, sem criar outro commit documental
+  que obrigue uma terceira execução. Nunca reescrever o carimbo dos logs para fazê-los passar.
+
+- **A fronteira sem inlining pode conservar exatamente o custo que se quer tirar.** Na revisão XDK da
+  VU0 de `82ca99f7`, separar produtos e somas evitava fusão, mas forçava 16 produtos na pilha e a
+  releitura imediata deles. A revisão `vu0-registradores` reúne as contas com `fp_contract(off)` e
+  `/fp:precise`, publica escalares diretamente e verifica as quatro famílias fundidas no PE após o
+  link. A cobertura inclui todos os símbolos dos objetos receptores do inlining; não usar LTCG.
+- **Um mutante de arredondamento não pode contaminar o oráculo de hardware.** Mudar a FPU para
+  `FE_TONEAREST` sem restaurar fez o controle de 10 mil casos sobreviver no modelo 360: o oráculo
+  passou a calcular com o mesmo erro. O mutante agora muda o modo só dentro de um produto isolado,
+  conserva o arredondamento em float e restaura o modo antes de devolver. A recusa do controle
+  continua obrigatória nos dois modelos e nas duas arquiteturas.
+- **Contar só `stfs` e `lfs` esconde os laços PPC.** O auxiliar antigo da matriz usa `stfsu`, `lfsu`
+  e `lfsx`. O contador da VU0 agora mostra também as formas indexadas e com atualização; separar
+  contagem estática de operações executadas e distinguir stores no destino de temporários na pilha.
+
+### Relendo a coleta da VU0 (05/11/2026)
+
+- Um mapa preservado ao lado de duas coletas pode corresponder só a uma delas.
+  Nas entradas de `vu0-amostra`, o mapa de `0757ec25` confere para `coleta2` e
+  recusa `coleta` de `6b09afe1`. Não corrigir âncoras por deslocamento presumido.
+- Despejos cumulativos limitados ao topo não dão uma subtração exata por função.
+  Usar a união das entradas dos dois despejos, registrar o que ficou omitido e
+  não transformar soma de tempo próprio das funções alteradas em ganho garantido.
+- O amostrador antigo verifica a presença de `BT3_AMOSTRA`: valor `0` vira 100 us.
+  Remover a chave com `-BT3_AMOSTRA` para medir sem coleta. O boot do `f5_duelo`
+  também exige `BT3_DESBLOQUEIO=1`, mesmo usando as demais opções padrão do console.
+- Instrumentar só tipos escalares perde `mtx_apply`, que devolve `RefVec4f`.
+  O contador de teste precisa cobrir retorno de estrutura e funções inline;
+  conferir motivos pelo retorno efetivo e não apenas prever a guarda na entrada.
+- Testar isoladamente `float360.c` exige descartar seções não usadas ou ligar
+  também `Port_atan2f`. `teste_vu0_chave.py` usa `--gc-sections`, mantendo o gancho
+  real da matriz e sem substituir o código testado por uma reimplementação.
+
+- A PPC com contadores também precisa da build x86 normal antes dela. A primeira
+  rodada de `vu0-amostra` ligou x86vc e ppcvc, mas parou ao gerar o mapa das
+  tabelas: `elftipos.py` procura `port/build/x86/obj/*.i`, não os de x86vc.
+  `vu0_contar.sh` agora constrói primeiro a x86 sem as duas opções de teste,
+  depois x86vc e ppcvc. Os logs das builds também passam pelo log geral com
+  `tee`, para que a falha não deixe `contar.log` vazio. Nenhuma luta foi
+  executada na tentativa que revelou essa dependência.
+
+- Comparar todos os contadores x86/PPC por igualdade recusou a rodada `previa2`
+  só depois das quatro lutas. Os auxiliares escalares têm chamadas dependentes
+  do compilador/ABI, e os motivos de recuo excepcional também diferem. Exigir
+  as chamadas comuns por passo, as fronteiras e a passagem da matriz pelo gancho;
+  conservar todas as diferenças no JSON, sem substituir a prova de memória.
+  O hash bruto de todas as globais também difere entre as duas posições;
+  comparar vblank e resumo da luta, e exigir o normalizador de memória oficial.
+  Separar as janelas do rastro: o Duelo tem 684 passos antes da pausa e 2.334
+  depois; usar 3.018 como denominador da segunda janela mistura as medições.
+- `~/vez.sh` dá prioridade ao arquivo `~/vagas` sobre `BT3_VAGAS`. Se a tarefa
+  limita a três e o arquivo permite quatro, só definir a variável não basta.
+  Sem alterar o escalonador compartilhado, o lançador próprio deve recusar uma
+  vaga superior a três antes de executar qualquer build/emulador e tentar de novo
+  como serviço. Nunca acumular lançadores em segundo plano.
+
+### Integração da 1.1.0: política de falha e limites da base
+
+- A quarta rodada passou pelos quatro roteiros e parou no despacho de
+  `release110_confere.py imagens`: a função ainda se chamava `arquivos`.
+  Os negativos chamavam a função diretamente e não enxergavam esse erro.
+  Positivos e negativos de imagens, estado e referência dividida passam agora
+  pela linha de comando usada no serviço. Exigir código 1 com `FALHA:` nas
+  entradas estragadas; um traceback de despacho não prova que o comparador
+  examinou os dados. Ensaiar também os passos posteriores antes de repetir
+  os roteiros, sem reaproveitar seus carimbos na rodada do novo commit.
+- As imagens oficiais da blur-analise em decisao42-final foram capturadas em
+  4:3, enquanto seu diagnóstico usa BT3_WIDE=1. Na integração em 16:9, cinco
+  imagens do combate diferiram, com as mesmas âncoras e ações. Repetir a captura
+  da x86 com BT3_WIDE=0 reproduziu integralmente as 13 imagens aprovadas, sem
+  mudar fontes ou referências. Manter a regressão principal em 16:9 e comparar
+  capturas adicionais em 4:3 com aquela base. O diagnóstico precisa de BT3_GS=1,
+  BT3_GS_FROM=1000000000 e janela 8 como a referência, além de BT3_WIDE=1;
+  BT3_GS=none no lançador não exercita a imagem pelo rasterizador.
+- A terceira rodada passou por memória, som e 16 imagens da tela dividida, mas
+  recusou a referência de telas copiada de gravacao-atalhos: ela tinha sido feita
+  sem BT3_DOIS=1. A base aprovada 07bdf95b, reconstruída com os mesmos dados e
+  executada com a opção ligada, reproduziu as 193 linhas da integração. As 77
+  antigas continuam idênticas, na mesma ordem e com os mesmos vblanks; só entram
+  106 observações de pares e 10 de seletores. Antes de gastar outra rodada, gerar
+  a referência privada dessa base, nunca da candidata, e conferir a ampliação
+  com release110_confere.py referencia-dividido. Os negativos recusam vblank
+  alterado, evento ausente ou extra e falta de cada classe de observação.
+  O roteiro oficial continua comparando as 193 linhas integralmente; não filtrar
+  observadores para obter aprovação nem regravar a referência compartilhada.
+- A segunda rodada parou em História: o mapa acusou 00460 s2, 0xA95E2, como
+  leitura de quatro bytes sobre byte. Era FlashDraw_PutSprite lendo um FlashQuad
+  local na pilha. O anel do rastreio adiava o uso e consultava a origem só ao
+  retirar a leitura; nesse intervalo outra função já reutilizara o endereço.
+  O diagnóstico mostrou origem 0xC82F0 de outro conteúdo no instante da leitura
+  e 00460 s2 na retirada. Guardar a origem junto da leitura corrige a atribuição
+  na retirada, reescrita e descarga final. Não alargar a exceção de deslocamentos
+  ímpares nem trocar bytes do arquivo para acomodar esse falso positivo.
+  teste_rastreio_origem.py simula a reutilização com dados sintéticos e recusa
+  nas três saídas uma cópia que volta a consultar a origem tardia.
+- Preparar todos os fontes com c89.py não prova que o C gerado compila. A primeira
+  rodada parou no confere_limites_xdk: btl_act_h_b.c e hud_d_b.c declaravam memset
+  com tamanho s32, incompatível com unsigned int do prelúdio e da CRT do XDK.
+  Nas duas declarações, PORT_X360 usa o protótipo da CRT; o #else conserva o
+  original. Conferir a pasta inteira com o verificador, além de preparar os fontes,
+  antes de armar os roteiros. Não ignorar o conflito nem retirar o protótipo do prelúdio.
+- GsDraw desta base tem 128 bytes. Os 132 do Tag Team incluem um campo que não
+  entra nesta release. Ao trazer confere_limites_xdk.py, adaptar também os negativos
+  ao tipo Vtx que existe nesta base; não aceitar uma falha por tipo desconhecido
+  como prova de inicializador C89 recusado.
+- A base usa Port_powf pela newlib e pow duplo pela CRT no 360, sem Port_pow.
+  O negativo desta integração retira Port_FastMtxApply e depois Vn_MtxApply;
+  a conferência combina float360 e o núcleo nativo, nunca plat_libm como provedor.
+- Os ensaios da main precisam das APIs do amostrador, Vn_Configurar e ImportaTela_Executar
+  mesmo com esses recursos desarmados. Adaptadores de fases anteriores estavam
+  incompletos depois dos merges e não ligavam; esses stubs simulam apenas a plataforma.
+- BT3_LOG é uma chave de execução, não identifica build de teste. Usar só ela para
+  escolher vermelho permite cor ao público que ligou um log. BT3_TESTE_FALHAS é uma
+  opção de compilação, pública em 0. teste_falha_publica.py executa a main real nas
+  duas variantes, exige caixa com Present na pública e vermelho na de teste,
+  e recusa cópias sem cor, sem aviso, sem motivo e sem apresentação.
+- Não confundir GsGpu_Init recusado com CreateDevice recusado. No primeiro ainda
+  existe o dispositivo da main para apresentar o aviso. No segundo não há como
+  tornar visível uma caixa do sistema; sair diretamente evita o laço sem Present.

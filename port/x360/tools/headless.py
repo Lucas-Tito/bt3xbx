@@ -30,6 +30,11 @@
                  blocos pela thread de port/x360/src/som/fluxo.c       -> port/build/<alvo>tf/teste_som
 O rastro de som (port/x360/headless/som.c, F6 rede 2: BT3_SOM=arquivo) entra em todas as builds, por --wrap.
 
+Prova da VU0 nativa do 360: BT3_TESTE_VU0_NATIVO=1 com --alvo ppc liga
+PORT_X360 só nos dois arquivos da VU0 e troca o gancho da matriz. O restante
+conserva a ABI e a aritmética em software. Os núcleos nativos, em outro objeto,
+truncam só durante a conta e restauram o modo anterior. A x86 normal não muda.
+
 As duas usam a aritmética em software da build de PC (-msoft-float chama port/src/softfloat_ps2.c): uma
 diferença entre elas só pode vir da ordem dos bytes. Reaproveita portsrc e eeconst do upstream sem mudá-los;
 janela, controle e rede são trocados por port/x360/headless/sem_janela.c.
@@ -63,14 +68,22 @@ SEM_RASTREIO = {"state", "namefont"}
 class Alvo:
     def __init__(self, nome, rastreio, chamadas=False, gpu=False, vu1=False, gravador=False, teste_som=False, fluxo=False,
                  alfa=False, lotes=False):
+        self.desfoque = os.environ.get("BT3_TESTE_DESFOQUE") == "1"
         self.nome, self.rastreio, self.chamadas, self.gpu, self.vu1, self.alfa = nome, rastreio, chamadas, gpu, vu1, alfa
         self.gravador, self.teste_som, self.fluxo = gravador, teste_som, fluxo
         self.be = nome == "ppc"  # big-endian: campos de bits na ordem do PS2 (bitfields.py)
         # -O2 nas duas (em -O0 o jogo se comporta diferente: há comportamento indefinido no código e a luta
         # diverge no quadro 2755).
         self.opt = "-O2"
-        pasta = nome + ("r" if rastreio else "") + ("c" if chamadas else "") + ("g" if gpu else "") + ("v" if vu1 else "") + \
+        # Só para a prova da VU0: o jogo conserva a ABI soft-float, e os
+        # núcleos novos recebem apenas ponteiros/inteiros em outro objeto.
+        self.vu0_nativo = os.environ.get("BT3_TESTE_VU0_NATIVO") == "1"
+        self.vu0_conta = os.environ.get("BT3_VU0_CONTA") == "1"
+        if self.vu0_conta and not self.vu0_nativo:
+            raise ValueError("BT3_VU0_CONTA exige BT3_TESTE_VU0_NATIVO=1")
+        pasta = nome + ("b" if self.desfoque else "") + ("r" if rastreio else "") + ("c" if chamadas else "") + ("g" if gpu else "") + ("v" if vu1 else "") + \
             ("a" if gravador else "") + ("t" if teste_som else "") + ("f" if fluxo else "") + ("l" if alfa else "") + ("e" if lotes else "")
+        if self.vu0_conta: pasta += "vc"
         self.b = ROOT / "port/build" / pasta
         self.obj = self.b / "obj"
         self.exe = self.b / f"bt3_{pasta}"
@@ -102,8 +115,8 @@ class Alvo:
         # jogo, a newlib do PS2 e a camada do port). Sem ela o clang da x86 dobra, ao mais próximo, contas que só
         # aparecem depois de propagar variáveis ou desenrolar laços (o EftGlow_BuildTables), fora do modelo do PS2 que o
         # softfloat_ps2.c aplica em tempo de execução; o GCC da PPC e o compilador do PS2 fazem essas contas em tempo de
-        # execução. Ligada por padrão desde 29/10 (decisão do Lucas): muda a .text das duas builds; o aceite é o da pesquisa 06.
-        self.sem_dobra = os.environ.get("BT3_SEM_DOBRA", "1") != "0"  # ligada por padrão (decisão do Lucas, 29/10); BT3_SEM_DOBRA=0 desliga
+        # execução. Ligada por padrão desde 29/10 (decisão do mantenedor): muda a .text das duas builds; o aceite é o da pesquisa 06.
+        self.sem_dobra = os.environ.get("BT3_SEM_DOBRA", "1") != "0"  # ligada por padrão (decisão do mantenedor, 29/10); BT3_SEM_DOBRA=0 desliga
         if self.sem_dobra:
             self.soft += ["-frounding-math"]
         if alfa:  # (F5, seção 36) o alfa exato na origem, só nesta build (port/src/gs/gs_draw.h, GS_ALFA)
@@ -153,6 +166,14 @@ def jogo(args):
     alvo, f = args
     o = alvo.obj / (str(f.relative_to(ROOT / "src")).replace("/", "_")[:-2] + ".o")
     src, _, _ = portsrc.prepare(f)
+    if alvo.desfoque and "/* diagnóstico do desfoque */" in src.read_text():
+        # Só a variante de diagnóstico: abre os sete ganchos do console na cópia gerada.
+        # Não define PORT_X360 nos headers nem nos outros caminhos do jogo.
+        copia = alvo.b / "diagnostico" / f.name
+        copia.parent.mkdir(parents=True, exist_ok=True)
+        copia.write_text(src.read_text().replace("#ifdef PORT_X360 /* diagnóstico do desfoque */",
+                                                "#if 1 /* diagnóstico do desfoque */"))
+        src = copia
     # -fno-eliminate-unused-debug-types: todas as structs no DWARF (o clang só grava as que alguma variável usa), para
     # layout.py comparar todas
     cmd = alvo.cc + ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-eliminate-unused-debug-types", "-fno-strict-aliasing", "-ffp-contract=off", "-fcommon", "-w",
@@ -244,6 +265,14 @@ def construir(alvo):
         if f.stem in GS_SEM_SDL or (alvo.gpu and f.stem == "gs_draw"):
             o = alvo.obj / ("gs_" + f.stem + ".o")
             sdl360 = ["-Iport/x360/src/gs/sdl", "-include", "port/x360/headless/gpu_pivos.h"] if f.stem == "gs_draw" else []
+            fonte_gs = f
+            if alvo.desfoque and f.stem == "gs_draw":
+                fonte_gs = alvo.b / "diagnostico" / f.name
+                fonte_gs.parent.mkdir(parents=True, exist_ok=True)
+                fonte_gs.write_text(f.read_text().replace(
+                    "#ifdef PORT_BIG_ENDIAN /* tratamento do desfoque */",
+                    "#if 1 /* tratamento do desfoque */"))
+                sdl360 += ["-I" + str(f.parent)]
             # (--gpu: -DBT3_GPU_FALSO no gs_core.c, a medida dos bytes da cadeia por quadro, e no gs_draw.c, as chaves de teste
             # da divisão do degrau 2; as builds sem --gpu não a têm)
             if alvo.gravador and f.stem in GRAVA:  # (F6, rede 4: o mesmo arquivo, dentro do que o expõe ao gravador)
@@ -251,8 +280,12 @@ def construir(alvo):
                 continue
             junta(f, o, compile_ee(alvo.cc + ["-std=gnu99", "-c", alvo.opt, "-g", "-fno-pic", "-fno-strict-aliasing", "-w"] +
                                    (["-DBT3_GPU_FALSO"] if alvo.gpu and f.stem in ("gs_core", "gs_draw") else []) + alvo.hard + fma + (alvo.instr if f.stem not in SEM_RASTREIO else []) + sdl360 +
-                                   ["-Iport/x360/headless", f"-I{ROOT / 'port/build/gen/gs'}"], f, o, ee=False, be=alvo.be))
+                                   ["-Iport/x360/headless", f"-I{ROOT / 'port/build/gen/gs'}"], fonte_gs, o, ee=False, be=alvo.be))
 
+    conta = None
+    if alvo.vu0_conta:
+        from vu0_conta import Contador
+        conta = Contador(ROOT, alvo.b)
     # a camada do port: aritmética do PS2 em software, menos as duas pontes com a FPU (interface só de inteiros)
     for f in [ROOT / "src/port/vu0_a.c", ROOT / "src/port/vu0_b.c"] + sorted((ROOT / "port/src").glob("*.c")):
         if f.stem in PORT_PC:
@@ -262,14 +295,38 @@ def construir(alvo):
         ponte = f.name in ("plat_libm.c", "plat_fastvec.c")
         soft = alvo.hard if ponte else \
             alvo.soft + ["-DSF_FAST_CALLS", "-include", "math.h", "-include", "stdlib.h", "-include", "port_libm.h"]
+        if alvo.vu0_nativo and nomes:
+            nomes += ["-DPORT_X360", "-Iport/x360/include"]
+        if alvo.vu0_nativo and f.name == "plat_fastvec.c":
+            f = ROOT / "port/x360/headless/vu0_nativo_ponte.c"
+            nomes += ["-Iport/x360/include"]
         cmd = alvo.cc + ["-std=gnu99", "-c", alvo.opt, "-g", "-fno-pic", "-fno-strict-aliasing", "-ffp-contract=off",
                          "-fno-builtin", "-w", "-Iinclude", "-Iport/include", "-Iport/src", "-Iport/x360/headless"] + \
             soft + nomes + alvo.instr + \
             (["-finstrument-functions"] if alvo.chamadas and f.stem == "plat_sys" else [])  # rand/srand do jogo
+        if conta and (nomes or f.name == "softfloat_ps2.c" or ponte and f.name != "plat_libm.c"):
+            grupo = "pc_" + f.stem
+            if f.name == "vu0_nativo_ponte.c": grupo = "ponte"
+            f = conta.preparar(f, grupo)
+            cmd += ["-Iport/x360/headless"]
         junta(f, o, compile_ee(cmd, f, o, ee=not ponte and not nomes, be=alvo.be))
 
-    extras = ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
+    if alvo.vu0_nativo:
+        f = ROOT / "port/x360/src/f2/vu0_nativo.c"
+        o = alvo.obj / "x360_vu0_nativo.o"
+        cmd = alvo.cc + ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-pic", "-fno-strict-aliasing",
+                        "-ffp-contract=off", "-frounding-math", "-DBT3_TESTE_VU0_NATIVO",
+                        "-Iport/x360/include"] + alvo.hard
+        if conta:
+            f = conta.preparar(f, "vu0_nativo")
+            cmd += ["-Iport/x360/headless"]
+        junta(f, o, run(cmd + [f, "-o", o]))
+
+    extras = (["desfoque"] if alvo.desfoque else []) + ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
         (["chamadas"] if alvo.chamadas else []) + (["gpu_falso"] if alvo.gpu else []) + (["gravador"] if alvo.gravador else [])
+    if conta:
+        conta.escrever()
+        extras += ["vu0_conta"]
     for nome in extras:
         o = alvo.obj / f"x360_{nome}.o"
         # (o roteiro lê o save do jogo pela estrutura dele, include/sys/save.h, com os tipos do jogo: port_compat.h)
@@ -284,6 +341,8 @@ def construir(alvo):
             gpu_def += ["-D_FILE_OFFSET_BITS=64", "-Iport/x360/src/som/teste/xtl", "-Iport/x360/conv"]
             if not alvo.be:
                 gpu_def += ["-I/usr/include/x86_64-linux-gnu"]
+        if alvo.vu0_nativo and nome == "sem_janela": gpu_def += ["-DBT3_TESTE_VU0_NATIVO"]
+        if conta: gpu_def += ["-DBT3_VU0_CONTA", "-I"+str(conta.pasta)]
         # (F6, rede 4: o rastro de som com o relógio do gravador e os estragos de propósito; o gravador com a SDL de teste)
         if alvo.gravador and nome in ("som", "gravador"):
             gpu_def = ["-DBT3_GRAVADOR", "-Iport/x360/headless"]
