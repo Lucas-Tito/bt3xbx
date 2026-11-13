@@ -109,19 +109,7 @@ static f32 retarget_height(BobjObj *obj) {
        rather than the shared character parameter block. */
     if (PortGame_IsBT4()) {
         const u8 *rig = *(const u8 **)&obj->mdl;
-        if (rig != NULL) {
-#ifdef PORT_BIG_ENDIAN
-            /* (bt3xbx, pendência 29, 13/11/2026) O conversor do 360 deixa o modelo B14 de +0x74 em diante como bytes
-               (port/x360/conv/personagem.c, modelo_versao): este float segue little-endian. Lido direto no 360, a
-               razão das alturas do retarget saía absurda, e o agarrão (a vítima toca a animação do atacante,
-               BtlObjAnim_PlayFrom) levava o par para posições infinitas e prendia a thread do jogo. */
-            union { u32 u; f32 f; } v;
-            v.u = (u32)rig[0x74] | (u32)rig[0x75] << 8 | (u32)rig[0x76] << 16 | (u32)rig[0x77] << 24;
-            return v.f;
-#else
-            return *(const f32 *)(rig + 0x74);
-#endif
-        }
+        if (rig != NULL) return *(const f32 *)(rig + 0x74);
     }
 #endif
     return obj->mdl.param->height;

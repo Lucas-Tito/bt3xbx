@@ -227,7 +227,14 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         Conv_Erro(c, "modelo em 0x%lX: malhas em +0x%lX", (unsigned long)a, (unsigned long)malhas);
         return;
     }
-    Conv_Bytes(c, a + 0x74, malhas - 0x74);
+    if (bt4 && malhas >= 0x78) {
+        /* (13/11/2026) o B14 guarda em +0x74 a altura do esqueleto (f32), que o retarget do mod Tag Team lê
+           (src/battle/bobj_a.c, retarget_height); o BT3 não lê nada nesta faixa */
+        Conv_U32(c, a + 0x74);
+        Conv_Bytes(c, a + 0x78, malhas - 0x78);
+    } else {
+        Conv_Bytes(c, a + 0x74, malhas - 0x74);
+    }
     for (r = a + malhas; !c->erro;) {
         conv_u32 prox, ultimo, ligado;
         if (bt4 && (r > b || b - r < 0x40)) {

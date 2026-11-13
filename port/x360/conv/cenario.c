@@ -680,10 +680,18 @@ static const conv_u8 sTamLista[20] = {
     0x20, 0x18, 0x18, 0x04, 0x0C, 0x08, 0x04, 0x08, 0x04, 0x18,
 };
 
-static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r) {
+static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r, int bt4) {
     switch (k) {
     case 0: Conv_U32s(c, r, 16); break;                  /* objDefs (0x10..0x1B sem leitor: palavras) */
-    case 1: Conv_U32s(c, r, 4); break;                   /* env */
+    case 1: /* env; (13/11/2026) o B14 guarda o destino da troca de cenário como byte em +0xD (src/battle/stg_b.c,
+               BtlStage_GetChangeTarget) e não lê +0xC como palavra, que o BT3 lê (changeKind) */
+        if (bt4) {
+            Conv_U32s(c, r, 3);
+            Conv_Bytes(c, r + 0xC, 4);
+        } else {
+            Conv_U32s(c, r, 4);
+        }
+        break;
     case 2: Conv_U32s(c, r, 8); break;                   /* light */
     case 3: Conv_U32s(c, r, 4); break;                   /* points */
     case 4: case 5: case 6: Conv_U32s(c, r, 8); break;   /* starts, altStarts, places */
@@ -717,7 +725,7 @@ static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r) {
 }
 
 /* §5: StgDataA, cabeçalho de 0xA8 (unk0, unk4, 20 pares contagem / deslocamento em bytes a partir de a) */
-static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 n[20], o[20], k, i;
     if (b - a < 0xA8) {
         Conv_Erro(c, "entrada 2 em 0x%lX: menor que o cabeçalho", (unsigned long)a);
@@ -738,7 +746,7 @@ static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
             return;
         }
         for (i = 0; i < n[k] && !c->erro; i++) {
-            registro2(c, k, a + o[k] + i * sTamLista[k]);
+            registro2(c, k, a + o[k] + i * sTamLista[k], bt4);
         }
     }
     Conv_Zeros(c, a, b, "entrada 2");
@@ -1147,7 +1155,7 @@ static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
         }
         switch (i) {
         case 1: entrada1(c, a, b, bt4); break;
-        case 2: entrada2(c, a, b); break;
+        case 2: entrada2(c, a, b, bt4); break;
         case 3: case 4: case 5: Conv_Camera(c, a, b); break; /* §6: DemoCamAnim */
         case 6: case 10: case 11: case 14: case 18: case 20: case 21: /* §7.1 */
             if (bt4) {
