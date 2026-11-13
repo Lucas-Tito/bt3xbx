@@ -702,3 +702,105 @@ VuSaida vs_vu6(Vu0Entrada e) {
     s.stq = float3(st * texScale.xy, 1.0f);
     return s;
 }
+
+// ---- (pendência 28, BT3_TOON_UNICO) as duas camadas do programa 0 num desenho só (toon_par e desenha_vu_toon no
+// gs_d3d.cpp; o modelo das contas e do critério: port/x360/tools/teste_toon.c). Uma parte do lutador sai em dois desenhos
+// com a mesma geometria: A (camada 0, a textura do modelo, contexto 1) escreve a cor da fonte e B (camada 1, a rampa do
+// toon endereçada pela luz, contexto 2) a subtrai do que A deixou (ALPHA_2 0x62: Cd - Cs). O vs_vu0_toon dá as entradas
+// das duas: a posição, a cor e o uv de A pelo vs_vu0 com o uniforme de A (misc.w 0; o de B só difere no misc.w, e a posição
+// do vs_vu0 não depende dele entre 0 e 1), e a cor e o uv de B pelo texto do ramo da camada 1. O ps_gsz_toon calcula cada camada como o
+// ps_gsz_tex (o gs_rapido) a calcularia e devolve o que a sequência deixaria no alvo de 8 bits: A quantizado como o alvo
+// o guarda, menos B quantizado, preso em 0 (o REVSUBTRACT de fator 1 do D3D), com o alfa de A (B não escreve alfa).
+// O vs_vu0, o ps_gsz_tex e o resto do arquivo ficam como estavam.
+struct VuSaidaToon { float4 pos : POSITION; float4 cor : COLOR0; float3 stq : TEXCOORD0; float2 zw : TEXCOORD1;
+                     float4 corB : COLOR1; float3 stqB : TEXCOORD2; };
+VuSaidaToon vs_vu0_toon(Vu0Entrada e) {
+    // (o vs_vu0 inteiro, com o uniforme de A: o fxc dá a posição e as saídas de A com as mesmas instruções do vs_vu0, conferido
+    // na listagem do microcódigo; escrita à parte, a posição saía com as somas em outra ordem)
+    VuSaida s = vs_vu0(e);
+    VuSaidaToon o;
+    float4 light = vu0c[14], color1 = vu0c[16], misc = vu0c[17];
+    float w = misc.w == 4.0f ? 1.0f : e.pos.w;
+    o.pos = s.pos;
+    o.cor = s.cor;
+    o.stq = s.stq;
+    o.zw = s.zw;
+    // camada 1 (B): o ramo misc.w == 1 do vs_vu0
+    float na = dot(light.xyz, VU0_M3(VU0_BONEA, e.nrm.xyz)), nb = dot(light.xyz, VU0_M3(VU0_BONEB, e.nrm.xyz));
+    o.corB = color1 / 255.0f;
+    o.stqB = float3((lerp(nb, na, w) + light.w) * 0.5f + 0.5f, 0.0f, 1.0f);
+    return o;
+}
+
+// As constantes e a textura da camada B (as de A são as do gs_pixel: c0, c1 e s0). Só o ps_gsz_toon as lê.
+float4 modoB : register(c10); // o modo (c0) de B
+float4 miscB : register(c11); // o misc (c1) de B
+sampler2D texB : register(s5);
+
+// O gs_rapido com textura (o texto dele), lendo a camada B
+float4 gs_rapido_b(float4 cor, float3 stq) {
+    float k = 255.0f / 128.0f;
+    float3 rgb = cor.rgb;
+    float a = cor.a * k;
+    float4 t = tex2D(texB, stq.xy / stq.z);
+    t.a *= k;
+    if (modoB.y == 0.0f) {
+        rgb = t.rgb * cor.rgb * k;
+        if (modoB.z != 0.0f) a = t.a * a;
+    } else if (modoB.y == 1.0f) {
+        rgb = t.rgb;
+        if (modoB.z != 0.0f) a = t.a;
+    } else {
+        rgb = t.rgb * cor.rgb * k + cor.aaa;
+        if (modoB.z != 0.0f) a = (modoB.y == 2.0f) ? t.a + a : t.a;
+    }
+    if (miscB.z != 0.0f) {
+        a = 1.0f;
+    }
+    return float4(saturate(rgb), saturate(a));
+}
+
+// A composição (a mesma conta no ps_gsz_toon e no autoteste, ps_toon_f): o alvo guarda o byte mais perto (x * 255 + 0,5
+// truncado, a regra do D3D para UNORM); B sai da cor guardada, presa em 0. O resultado é um byte exato sobre 255.
+float4 toon_compoe(float4 a, float4 b) {
+    float3 qa = floor(a.rgb * 255.0f + 0.5f);
+    float3 qb = floor(b.rgb * 255.0f + 0.5f);
+    return float4(max(qa - qb, 0.0f) / 255.0f, a.a);
+}
+
+struct GsPixelToon { float4 cor : COLOR0; float3 stq : TEXCOORD0; float2 zw : TEXCOORD1; float4 corB : COLOR1; float3 stqB : TEXCOORD2; };
+GsSaidaZ ps_gsz_toon(GsPixelToon e) {
+    GsSaidaZ s;
+    s.cor = toon_compoe(gs_rapido(e.cor, e.stq, true), gs_rapido_b(e.corB, e.stqB));
+    s.z = saturate(e.zw.x / e.zw.y);
+    return s;
+}
+
+// O autoteste do BT3_TOON_UNICO (toon_autoteste no gs_d3d.cpp): num quadrado de 256 x 256, o valor de A e o de B de cada
+// pixel; o par varre o intervalo de dois jeitos (R e G) e, no azul, fica perto do meio de um byte (a 1/4096 de byte por
+// coluna; a coluna 128 é o meio exato). O ps_toon_a e o ps_toon_b vão com as misturas de verdade de A e de B; o ps_toon_q
+// é A quantizado pela conta do shader (a regra do arredondamento sozinha); o ps_toon_f é a composição.
+float4 toon_ta(float2 vpos) {
+    float2 p = floor(vpos);
+    float i = p.y * 256.0f + p.x;
+    return saturate(float4(i / 65535.0f, (p.x * 256.0f + p.y + 0.5f) / 65536.0f, (p.y + 0.5f + (p.x - 128.0f) / 4096.0f) / 255.0f,
+                           i / 65535.0f));
+}
+float4 toon_tb(float2 vpos) {
+    float2 p = floor(vpos);
+    return saturate(float4((p.x * 256.0f + p.y) / 65535.0f, (p.y * 256.0f + p.x + 0.5f) / 65536.0f,
+                           (p.x + 0.5f + (p.y - 128.0f) / 4096.0f) / 255.0f, 1.0f));
+}
+float4 ps_toon_a(float2 vpos : VPOS) : COLOR0 {
+    return toon_ta(vpos);
+}
+float4 ps_toon_b(float2 vpos : VPOS) : COLOR0 {
+    return toon_tb(vpos);
+}
+float4 ps_toon_q(float2 vpos : VPOS) : COLOR0 {
+    float4 a = toon_ta(vpos);
+    return float4(floor(a.rgb * 255.0f + 0.5f) / 255.0f, a.a);
+}
+float4 ps_toon_f(float2 vpos : VPOS) : COLOR0 {
+    return toon_compoe(toon_ta(vpos), toon_tb(vpos));
+}

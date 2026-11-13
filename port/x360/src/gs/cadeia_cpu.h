@@ -18,6 +18,7 @@ public:
 static void cadeia_inicio(unsigned) {}
 static void cadeia_fim(int) {}
 static void cadeia_tex_vu(uintptr_t) {}
+static void cadeia_toon(int) {}
 #else
 static const char *sCaGrupos[] = {"quadro", "comum", "vu0", "vu4", "vu6", "nativa"};
 static const char *sCaEtapas[] = {"resto", "alfa", "buffers", "plano", "edram", "prepara",
@@ -55,6 +56,18 @@ static void cadeia_tex_vu(uintptr_t t) {
     sCaTex.ult[0] = t;
 }
 
+/* (pendência 28, BT3_TOON_UNICO) os pares das duas camadas do programa 0 no quadro (toon_par no gs_d3d.cpp): fundidos, com B
+   pulado, e os não fundidos por motivo (toon_par.h). -1 não é par e não conta. */
+static struct {
+    unsigned pares, motivo[TOON_MOTIVOS];
+} sCaToon;
+
+static void cadeia_toon(int m) {
+    if (!sCa.ativo || m < 0 || m >= TOON_MOTIVOS) return;
+    sCaToon.pares++;
+    sCaToon.motivo[m]++;
+}
+
 static unsigned long long cadeia_tique(void) {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
@@ -79,6 +92,7 @@ static void cadeia_inicio(unsigned quadro) {
     memset(sCa.tiques, 0, sizeof(sCa.tiques));
     memset(sCa.chamadas, 0, sizeof(sCa.chamadas));
     memset(&sCaTex, 0, sizeof(sCaTex));
+    memset(&sCaToon, 0, sizeof(sCaToon));
     sCa.quadro = quadro;
     sCa.grupo = CA_QUADRO; sCa.etapa = CA_RESTO; sCa.nivel = 0;
     sCa.inicio = sCa.desde = cadeia_tique();
@@ -135,5 +149,10 @@ static void cadeia_fim(int captura) {
     Diario_Escrever("cadeia: cpu quadro %u soma %.6f ms", sCa.quadro, (double)soma * f);
     Diario_Escrever("cadeia: cpu quadro %u vu texturas desenhos %u igual %u ate2 %u ate4 %u ate8 %u novas %u", sCa.quadro,
                     sCaTex.desenhos, sCaTex.igual, sCaTex.ate2, sCaTex.ate4, sCaTex.ate8, sCaTex.novas);
+    Diario_Escrever("cadeia: cpu quadro %u vu toon pares %u fundidos %u so_a %u alvo %u mistura %u mascara %u z %u geom %u "
+                    "uni %u fora %u shader %u", sCa.quadro, sCaToon.pares, sCaToon.motivo[TOON_FUNDE], sCaToon.motivo[TOON_SO_A],
+                    sCaToon.motivo[TOON_R_ALVO], sCaToon.motivo[TOON_R_MISTURA], sCaToon.motivo[TOON_R_MASCARA],
+                    sCaToon.motivo[TOON_R_Z], sCaToon.motivo[TOON_R_GEOM], sCaToon.motivo[TOON_R_UNI], sCaToon.motivo[TOON_R_FORA],
+                    sCaToon.motivo[TOON_R_SHADER]);
 }
 #endif

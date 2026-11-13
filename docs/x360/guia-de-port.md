@@ -5329,3 +5329,123 @@ Aprendizados que custaram rodada:
 - **Não resolvido, decisão do Lucas:** uma guarda no jogo (`#ifdef PORT_BIG_ENDIAN`: malha de zona com deslocamento 0 é
   malha vazia) tiraria a queda de qualquer câmera que saia das zonas, mas o PS2 lê o cabeçalho como malha; a correção
   feita é só a dos dados.
+- As texturas do estágio se revezam nos destinos da VRAM. Comparar só o último
+  conteúdo de cada destino perde a repetição. Sem threads, os roteiros Duelo e
+  dividido repetiram respectivamente 99,88% e 99,79% dos bytes da mesma origem.
+  A reprodução exata está em `gravacao-origem.md`.
+- Reproduzir também as chaves de ambiente. Ligar a thread de gravação copia os
+  REF pequenos para `sCopia`; o ponteiro recebido pelo IMAGE passa a ser uma vaga
+  reutilizada, com conteúdo mutável. A primeira reprodução com threads somou
+  46,55 MB mudados no Duelo, contra 1,38 MB sem threads. Isso não refuta a origem
+  dos arquivos, mas impede admitir a área de cópia como arquivo imutável.
+- Registrar tudo em `Res_RelocateOffsets` não torna tudo imutável: `BtlObjMdl`
+  reescreve os alfas de `e->clut` em `gfxm_e_b.c`. Paleta de arquivo requer prova
+  própria, além de excluir os pacotes montados pela CPU em `GfxClut_InitPacket`.
+- No cadastro conservador de origens, memorizar também a ausência de registro.
+  Caso contrário, o mesmo envio desconhecido varre milhares de faixas por
+  quadro. A revisão do cadastro invalida essa memória negativa; ponteiro e
+  conteúdo iguais em uma vida útil anterior não autorizam reuso depois de carga.
+- A prova de VRAM adiada força materialização dos 4 MB antes de cada assinatura.
+  Contadores dessa prova não medem o tráfego obrigatório do produto. Fazer um
+  censo separado sem hash de VRAM nem reconferência de bytes da origem, e comparar
+  suas listas com as da prova pesada. Guardar ambos os denominadores por janela.
+- `c89.py --grupo` filtra o prefixo real do grupo, não cria um nome de saída.
+  Pedir `--grupo jogo_` preparou zero fontes e saiu com 0. Para uma lista mista
+  de fontes do jogo e `port/src`, omitir `--grupo` e conferir a quantidade de
+  arquivos gerados, além do código de saída. Nenhuma prova de C89 pode aceitar
+  apenas "0 falhas" sem fontes preparadas.
+- O resumo do backend falso precisa ser registrado na inicialização do backend,
+  não no primeiro `GsVu1_Call` ou `GsVu1_Unpack`. Opções terminou normalmente
+  com 5.330 quadros e nenhuma chamada à VU1, deixando ambos os logs sem resumo.
+  A rodada oficial parou corretamente nessa ausência. Registrar uma única vez
+  no `fake_init` também conserva a ordem com a parada das threads; não dispensar
+  o resumo no conferidor. As cópias sem resumo e com resumo repetido também
+  precisam ser recusadas pelos negativos.
+- As contas do GS e a medida de `passos.c` existem mesmo sem `rastreia luta`.
+  História terminou com 10.433 listas iguais e uma janela de três passos, mas
+  não imprimiu `roteiro: janela`: esse rastro é opcional nos roteiros antigos.
+  Conferir sempre as contas contra `passos: janela`; quando o roteiro pede o
+  rastro, exigir também sua presença e igualdade com a medida. Não dispensar
+  cobertura: cópias sem contas, sem medida, com medida repetida/diferente e
+  com rastro pedido ausente ou repetido precisam falhar antes da rodada longa.
+- As referências antigas de Opções e História antecedem as linhas `roteiro: pads`
+  introduzidas em `210f960c`. A rodada de origem parou na referência de Opções,
+  embora repetição, PPC, memória, save e 11 imagens coincidissem. Antes da rodada
+  longa, revisar os dois rastros do controle com origem desligada: retirando só
+  essas linhas adicionais, todas as linhas antigas, quadros e vblanks precisam
+  coincidir integralmente. `origem_referencias.py` exige também fim, carimbo e
+  formato esperado dos pads, preserva a antiga e os SHA256 em pasta própria e
+  recusa cópias adulteradas. Não usar `REF=1` sem revisão nem alterar as referências
+  globais para obter código zero. A comparação oficial subsequente é integral,
+  incluindo os pads do controle, contra as referências locais revisadas.
+- O piso de disco precisa identificar a etapa que ainda não iniciou. A rodada
+  `55095311` terminou o controle de História com sucesso e parou antes do
+  candidato por espaço no C:, mas o resumo ainda apontava o controle. Medir
+  bytes sem o arredondamento para cima de `df -BG`, registrar livre/mínimo na
+  recusa e selecionar a etapa antes da verificação. O serviço aguarda 56 GiB
+  livres antes de ocupar uma vaga: piso de 40 GiB mais reserva de 16 GiB. Essa
+  espera não consome o limite de seis horas da rodada. Não retirar dados de
+  outras tarefas para conseguir espaço; preservar os logs e as provas julgadas.
+- O anel do rastreio adia a anotação da leitura. Guardar nele também a origem
+  no instante da leitura: consultar a sombra do endereço ao esvaziar o anel
+  atribui o uso à próxima ocupante da pilha depois de `memcpy`, `memmove`,
+  `memset` ou escrita larga. História acusou `FlashDraw_PutSprite` lendo quatro
+  bytes no cabeçalho de registro Flash em `00460.bin@0x1AF200#bpe:0xA95E2`.
+  O conversor estava correto; não acrescentar exceção de largura. O piloto
+  corrigido termina e seu mapa volta às duas larguras conhecidas do GSDT.
+  `teste_rastreio_origem.py` reproduz as quatro reutilizações e recusa a
+  consulta tardia, exigindo origem, contagem, largura e leitor corretos.
+- Repartir `origem_rodada.sh` em três grupos depois de congelar as cinco builds:
+  Duelo, dividido e menus/provas de listas/save. Cada grupo usa uma chamada do
+  `~/vez.sh`, pasta e resumo próprios, com os passos dependentes em sequência.
+  O coordenador espera todos e recusa o fechamento se qualquer grupo falhar.
+  `REUSA=x86` reaproveita também a x86r e o mapa; não serve quando o próprio
+  rastreador mudou. Também não há modo de refazer só a x86r conservando os
+  registros normais e seus carimbos antigos. Nessa correção da ferramenta,
+  os quatro roteiros afetados precisam de rastreio novo; a repetição das
+  provas de produto continua distinta de uma regressão de todos os roteiros.
+
+### Contador por quadro e variante da cópia no envio (gravorig3, 12/11/2026)
+
+- Mutante que só pula a materialização é equivalente: a página fica `pendente`
+  e o leitor copia de novo. Para ver a variante do envio falhar, o mutante tem
+  de estragar o que foi copiado (uma página a menos, a origem errada, o destino
+  errado). Num mutante assim a VRAM errada chega ao hash do jogo antes da
+  comparação de VRAM: `origem_confere.py` o recusa por "estado final do jogo
+  diferente". Aceitar esse motivo no `grep` do script, junto com VRAM e listas.
+- Rodada no headless com `BT3_SAVES` já usado diverge no boot ("4000 quadros
+  sem mcflow 10"). `lista()` recusa uma pasta de saves existente; cada
+  execução, inclusive de mutante, usa uma pasta inédita.
+- Árvore nova (git worktree) não tem `port/build/gen`: rodar `gen_data.py --asm
+  $PWD/asm` e o link `port/build/gen/gs` antes da x86gv. Sem os dados a build
+  sai com centenas de stubs e a `.text` diferente da base, sem erro de build.
+- Rebuildar a x86gv depois de um commit parcial (para o commit atômico) e não
+  restaurar faz o ramo "variante" sair igual ao candidato. Antes de julgar um
+  par de logs, conferir o carimbo da build e `no_envio` na saída.
+- `local a=$1 b=$a/x` sob `set -u` lê `$a` antes de existir. Separar o `local`
+  da atribuição derivada.
+- Nunca `pgrep -f`/`pkill -f` com um texto da tarefa: a linha de comando do agente
+  carrega a tarefa inteira e o padrão acha o próprio agente. Guardar o PID
+  (`$!`) e usar `kill -0`/`wait`.
+- Verificador de soma por quadro: mutar o log sem as linhas da GPU, senão o
+  cruzamento dos G recusa antes da soma e o teste não prova a soma.
+- Custo da variante: copiar no acerto copia páginas que nunca seriam lidas. No
+  Duelo (janela 1, WSL) foram 171.595 páginas contra 20.470 do candidato (cerca
+  de 8 vezes, 1,4 GB contra 168 MB). Medir no Xenon antes de concluir.
+
+### Juntar duas passadas num desenho só sem mudar um bit (pendência 28, 13/11/2026)
+
+- Um vertex shader novo que repete o texto da posição de outro não sai com as mesmas instruções: o fxc do XDK reordenou a
+  soma da matriz da tela (a translação somada no fim em vez de no começo da cadeia de `mad`), outra conta em float e outra
+  cobertura nas bordas. Chamar a função original (`VuSaida s = vs_vu0(e);`) e só acrescentar as saídas novas deu a
+  mesma sequência de instruções, conferida na listagem (`fxc /Fc`) com os registradores trocados por um nome só. Fazer
+  essa comparação antes de confiar que dois shaders calculam a mesma posição.
+- O backend não pode provar "mesmos vértices" lendo os vértices: com o `BT3_VU1_DIRETO` eles estão em memória de escrita
+  combinada, que a CPU lê sem cache. A prova vem de quem grava (a marca no `GsDraw.src` dos desenhos da camada 1 no
+  `GsGpu_DrawVu0`), e o backend só confere a contagem.
+- A mistura do GS refeita no shader depende de como o alvo de 8 bits arredonda a cor e de a mistura do hardware usar a
+  fonte como byte ou como float; o host não sabe. Um autoteste de boot (`toon_autoteste`) desenha as duas versões sobre
+  65536 pares de valores e desliga a junção se um byte diferir fora do meio exato entre dois bytes.
+- Profundidade: com A em GEQUAL e escrita e B em GEQUAL, B só passa no último triângulo de A que passou no pixel, e a
+  junção dá o mesmo, a não ser num empate exato de z entre dois triângulos da mesma parte (B subtrairia duas vezes). Nenhum
+  estado exclui isso; só a comparação das capturas no console.

@@ -77,6 +77,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include "diario.h"
 extern "C" {
 #include "gs_internal.h"
@@ -125,6 +126,13 @@ int Port_AspectMilli(void);  /* plat_stub.c */
 #include "gs_red_ps.h"    /* (pendência 27: ps_gs_red e ps_gs_red_af, a arte 2D reduzida da vista; ver reduzida_init) */
 #include "gs_red_af_ps.h"
 #include "fxaa_ps.h"       /* (720p, BT3_FXAA: ps_fxaa; ver fxaa_init) */
+#include "vu0_toon_vs.h"   /* (pendência 28, BT3_TOON_UNICO: vs_vu0_toon, ps_gsz_toon e os do autoteste; ver toon_init) */
+#include "gsz_toon_ps.h"
+#include "toon_a_ps.h"
+#include "toon_b_ps.h"
+#include "toon_q_ps.h"
+#include "toon_f_ps.h"
+#include "../../include/toon_par.h"
 
 #include "../som/som360.h"
 #include "escala.h"
@@ -2173,6 +2181,19 @@ static D3DPixelShader *sPsRap[2][2];  /* [z][com textura]: ps_gs_sem, ps_gs_tex,
 static D3DPixelShader *sPsSemT[2];    /* (BT3_OTIM_SEMTEX) [z]: ps_gs_semt, ps_gsz_semt */
 static D3DPixelShader *sPsTabFonte[2]; /* [0] ps_tabela_z (a névoa pela profundidade), [1] ps_tabela_ids */
 static unsigned env_num(const char *nome, unsigned padrao);
+/* (pendência 28, BT3_TOON_UNICO=1; padrão 0) as duas camadas do programa 0 (a textura do modelo e a rampa do toon) de uma
+   parte do lutador num desenho só, quando o estado do par prova a equivalência (toon_par; o critério de estado em
+   port/x360/include/toon_par.h). Sem a chave nada daqui roda: sToon é 0, o prepara nunca recebe o E_TOON e os caches do
+   estágio 5 nunca saem do "nada posto". */
+#define E_TOON 6            /* o estado do prepara do desenho único (1 primitivas do GS, 2 a 4 a VU1, 5 a chave da arte afiada) */
+#define TOON_PIPE 0x10000   /* o sCurPipe do desenho único: o índice do pipeline de A mais isto (nunca um índice de verdade) */
+static int sToon;
+static D3DVertexShader *sVsToon;
+static D3DPixelShader *sPsToon;
+static GsTex sToonTex = (GsTex)-1; /* a textura de B posta no estágio 5 */
+static int sToonSamp = -1;         /* o sampler de B posto no estágio 5 */
+static float sToonC[8];            /* o c10 e o c11 postos (o modo e o misc de B) */
+static int sToonTemC;
 /* (no trecho de 60 quadros, do desenho) o que as otimizações fizeram (otim_log) */
 static struct {
     unsigned psRap, psSem, psGs, limpaN, limpaRets, dateN, dateVazio, dateFora;
@@ -2403,6 +2424,9 @@ static void afiado_log(unsigned t) {
    chaves, uma variante */
 static D3DPixelShader *ps_escolhe(const GsDraw *d, int estado) {
     int z = estado >= 2 && sCorte;
+    if (estado == E_TOON) {
+        return sPsToon; /* (BT3_TOON_UNICO: o toon_par só funde quando os dois iriam pelo ps_gsz_tex) */
+    }
     if (sPsTrivial & (estado >= 2 ? 2u : 1u)) {
         return sPsTriv[z];
     }
@@ -2885,6 +2909,9 @@ static void esquece_estado(void) {
     sCurBlendc = -1.0f;
     sEstadoGs = 0;
     sCurUni = -1;
+    sToonTex = (GsTex)-1; /* (BT3_TOON_UNICO: o estágio 5 e o c10/c11) */
+    sToonSamp = -1;
+    sToonTemC = 0;
 }
 
 /* ((A - B) * C >> 7) + D: k 0 nada, 1 um, 2 C, 3 -C, 4 1 - C, 5 1 + C (o 1 + C sai como um, como no gs_gl.c) */
@@ -2926,6 +2953,27 @@ static void aplica_pipe(int pipe) {
     /* (a chave de uma passada de tabela, bit 22, tem o teste NEVER: ela não usa a profundidade) */
     CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZENABLE, p->fx ? FALSE : TRUE));
     CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZWRITEENABLE, p->zwrite && !p->fx ? TRUE : FALSE));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZFUNC, p->ztst == 0 ? D3DCMP_NEVER : p->ztst == 1 ? D3DCMP_ALWAYS :
+                                      p->ztst == 2 ? D3DCMP_GREATEREQUAL : D3DCMP_GREATER));
+}
+
+/* (BT3_TOON_UNICO) o pipeline do desenho único: o de A (a máscara e a profundidade, que o toon_par exige iguais às do par)
+   sem mistura, pois o ps_gsz_toon já devolve o que A e B deixariam. Só o desenho único o põe; ele não está na tabela de
+   pipelines (que é da gravação), e o sCurPipe dele nunca é um índice de verdade. */
+static void aplica_pipe_toon(int pipe) {
+    CadeiaEscopo ca(-1, CA_PIPE);
+    Pipe *p = &sPipes[pipe];
+    if (TOON_PIPE + pipe == sCurPipe) {
+        return;
+    }
+    sCurPipe = TOON_PIPE + pipe;
+    aplica_blend(0);
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_COLORWRITEENABLE, ((p->wmask & GS_CC_R) ? D3DCOLORWRITEENABLE_RED : 0) |
+                                                     ((p->wmask & GS_CC_G) ? D3DCOLORWRITEENABLE_GREEN : 0) |
+                                                     ((p->wmask & GS_CC_B) ? D3DCOLORWRITEENABLE_BLUE : 0) |
+                                                     ((p->wmask & GS_CC_A) ? D3DCOLORWRITEENABLE_ALPHA : 0)));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZENABLE, TRUE));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZWRITEENABLE, p->zwrite ? TRUE : FALSE));
     CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZFUNC, p->ztst == 0 ? D3DCMP_NEVER : p->ztst == 1 ? D3DCMP_ALWAYS :
                                       p->ztst == 2 ? D3DCMP_GREATEREQUAL : D3DCMP_GREATER));
 }
@@ -4854,6 +4902,7 @@ static void vu_init(void) {
 }
 
 static void nat_init(void);
+static void toon_init(void); /* (pendência 28, BT3_TOON_UNICO) */
 
 /* (F5, etapa 8) Os tempos por passada (BT3_TEMPOS=0 desliga): o relógio (o mftb contra o QueryPerformanceCounter), o
    verificador das marcas (64 marcas seguidas têm de voltar escritas e em ordem; o controle, uma marca a mais que não
@@ -5468,6 +5517,7 @@ static int d3d_init(void) {
     msaa_init();   /* (F8, BT3_MSAA: depois do autoteste da profundidade, que ele repete nas de 2 amostras; antes do ed_init) */
     ed_init(tilesCor); /* (720p, BT3_EDRAM_RESIDENTE: depois do autoteste da profundidade, que escolhe o sModoZ) */
     nat_init(); /* (F5, etapa 7, segunda parte) */
+    toon_init(); /* (pendência 28, BT3_TOON_UNICO: depois do nat_init, que lê o BT3_CORTE) */
     tempo_init(); /* (F5, etapa 8) */
     gPicos = env_num("BT3_PICOS", 0); /* (F5, etapa 8, picos) */
     sFilmeLog = env_num("BT3_FILME_LOG", 0) == 1;
@@ -5717,7 +5767,7 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
     }
     if (sEstadoGs != chave) {
         CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexDeclaration(estado >= 2 ? sDeclVu : af ? sDeclGsAf : sDeclGs));
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexShader(estado >= 2 ? sVsVu[estado - 2] : baixo ? sVsGsBaixo : af ? sVsGsAf : sVsGs));
+        CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexShader(estado == E_TOON ? sVsToon : estado >= 2 ? sVsVu[estado - 2] : baixo ? sVsGsBaixo : af ? sVsGsAf : sVsGs));
         /* (F5, etapa 7, segunda parte) a VU1 com o recorte pelo w: a profundidade por pixel (ps_gsz, vu_pos); (720p,
            retomada) com as chaves, a variante do desenho (ps_escolhe) */
         if (sComumGpu && sTempo.quadro) sComumApi[C_PS]++;
@@ -5749,7 +5799,11 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
         float bc[4] = {sEscF, 0.0f, 0.0f, 0.0f};
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(10, bc, 1));
     }
-    aplica_pipe(d->pipeline);
+    if (estado == E_TOON) {
+        aplica_pipe_toon(d->pipeline);
+    } else {
+        aplica_pipe(d->pipeline);
+    }
     if (d->tex != sCurTex) {
         D3DTexture *t = (D3DTexture *)(d->tex != 0 ? d->tex : (GsTex)sBranco);
         D3DSURFACE_DESC desc;
@@ -5928,6 +5982,99 @@ static void desenha_vu(const GsDraw *d, uint32_t ini) {
     desenha_comum(d, ini, &a);
     sConta.vuFeitos[d->vu - 1]++;
     sConta.vuTri[d->vu - 1] += d->count / 3;
+}
+
+/* (pendência 28, BT3_TOON_UNICO) o par do desenho n: TOON_FUNDE (n e n + 1 num desenho só, desenha_vu_toon), TOON_SO_A (B
+   não deixa nada: só A), o motivo de não fundir (toon_par.h), ou -1 quando n e n + 1 não são as duas camadas do programa 0.
+   O n já passou pelo laço do quadro (desenhável, no alvo posto). A mesma geometria vem da gravação (gs_draw.c,
+   GsGpu_DrawVu0): com a chave, o desenho da camada 1 aberto logo depois da chamada da camada 0 com os mesmos vértices e a
+   mesma contagem, que abriu o desenho anterior, leva src 1; daí, com a mesma contagem aqui (nada se juntou a B depois), os
+   índices e os vértices dos dois são os mesmos. Os vértices não se leem aqui: com o BT3_VU1_DIRETO eles estão em memória
+   de escrita combinada, que a CPU lê devagar. */
+static int toon_par(const GsQuadro *q, uint32_t n, uint32_t fim) {
+    const GsDraw *a = &q->draws[n], *b = a + 1;
+    const Vu0Uniform *ua, *ub;
+    const Pipe *pa, *pb;
+    ToonLado la, lb;
+    int e;
+    if (n + 1 >= fim || a->vu != 1 || b->vu != 1 || a->native != 0 || b->native != 0) {
+        return -1;
+    }
+    ua = &q->vuUni[a->uniform];
+    ub = &q->vuUni[b->uniform];
+    if (ua->misc[3] != 0.0f || ub->misc[3] != 1.0f) {
+        return -1;
+    }
+    if (a->target != b->target || memcmp(a->scissor, b->scissor, sizeof(a->scissor)) != 0) {
+        return TOON_R_ALVO;
+    }
+    pa = &sPipes[a->pipeline];
+    pb = &sPipes[b->pipeline];
+    la.bkey = pa->bkey; la.ztst = pa->ztst; la.zwrite = pa->zwrite; la.wmask = (int)pa->wmask;
+    lb.bkey = pb->bkey; lb.ztst = pb->ztst; lb.zwrite = pb->zwrite; lb.wmask = (int)pb->wmask;
+    /* (o byte do BLENDFACTOR como o prepara o põe) */
+    la.fator = (int)(a->blendc * 255.0f + 0.5f);
+    la.fator = la.fator < 0 ? 0 : la.fator > 255 ? 255 : la.fator;
+    lb.fator = (int)(b->blendc * 255.0f + 0.5f);
+    lb.fator = lb.fator < 0 ? 0 : lb.fator > 255 ? 255 : lb.fator;
+    e = toon_estados(&la, &lb);
+    if (e != TOON_FUNDE) {
+        return e; /* (TOON_SO_A: B sem cor e sem profundidade não precisa de mais nada) */
+    }
+    if (b->src != 1 || a->count != b->count || pa->topo != 0 || pb->topo != 0) {
+        return TOON_R_GEOM;
+    }
+    /* o uniforme inteiro fora da camada (misc.w): da gravação vêm as mesmas constantes, e o misc.xyz é do contexto */
+    if (memcmp(ua, ub, offsetof(Vu0Uniform, misc) + 3 * sizeof(float)) != 0 || memcmp(ua->light2, ub->light2, sizeof(ua->light2)) != 0) {
+        return TOON_R_UNI;
+    }
+    if (sVuIni[n + 1] == ~0u) {
+        return TOON_R_FORA;
+    }
+    /* os dois iriam pelo ps_gsz_tex (ps_escolhe): textura da memória do GS, sem DATE, sem arte 2D, sem teste de alfa, com o
+       BT3_OTIM_PS e o recorte pelo w, sem o trivial */
+    if (!(sOtim & OT_PS) || !sCorte || sPsTrivial != 0 || a->mode[0] != 1 || b->mode[0] != 1 || a->misc[1] != 0.0f ||
+        b->misc[1] != 0.0f || a->misc[3] != 0.0f || b->misc[3] != 0.0f || a->mode[3] != 0 || b->mode[3] != 0) {
+        return TOON_R_SHADER;
+    }
+    return TOON_FUNDE;
+}
+
+/* (BT3_TOON_UNICO) o par a (camada 0) e b (camada 1) num desenho só, nos índices de a (ini): o estado de a no prepara (a
+   textura no estágio 0, o c0 a c3, a tesoura, o uniforme; o pipeline de a sem mistura), a textura e o sampler de b no
+   estágio 5 e o modo e o misc de b no c10 e no c11 (o ps_gsz_toon) */
+static void desenha_vu_toon(const GsDraw *a, const GsDraw *b, uint32_t ini) {
+    CadeiaEscopo ca(CA_VU0, CA_RESTO);
+    Ret r;
+    float c[8];
+
+    if (!prepara(a, E_TOON, &r)) {
+        return;
+    }
+    cadeia_tex_vu(a->tex); /* (só na build de perfil: a textura do estágio 0) */
+    if (b->tex != sToonTex) {
+        if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+        CADEIA_CHAMADA(CA_TEXTURA, sDev->SetTexture(5, (D3DTexture *)(b->tex != 0 ? b->tex : (GsTex)sBranco)));
+        sToonTex = b->tex;
+    }
+    if (b->sampler != sToonSamp) {
+        aplica_sampler(5, b->sampler);
+        sToonSamp = b->sampler;
+    }
+    c[0] = (float)b->mode[0]; c[1] = (float)b->mode[1]; c[2] = (float)b->mode[2]; c[3] = (float)b->mode[3];
+    memcpy(c + 4, b->misc, sizeof(b->misc));
+    if (!sToonTemC || memcmp(c, sToonC, sizeof(c)) != 0) {
+        CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(10, c, 2));
+        memcpy(sToonC, c, sizeof(c));
+        sToonTemC = 1;
+    }
+    if (a->uniform != sCurUni) {
+        CADEIA_CHAMADA(CA_UNIFORME, sDev->SetVertexShaderConstantF(VU_C0, (const float *)&sQ->vuUni[a->uniform], sizeof(Vu0Uniform) / 16));
+        sCurUni = a->uniform;
+    }
+    desenha_comum(a, ini, &r);
+    sConta.vuFeitos[0]++;
+    sConta.vuTri[0] += a->count / 3;
 }
 
 /* F5, etapa 6: os vértices e os índices dos desenhos da VU1 do quadro (as três famílias) vão para um par de buffers da GPU, o
@@ -7263,6 +7410,166 @@ static void nat_autoteste(int forcado) {
     gGsD3dEtapa = "antes do primeiro quadro";
 }
 
+/* ---- (pendência 28, BT3_TOON_UNICO) o desenho único das duas camadas do programa 0: os shaders e o autoteste ---------- */
+
+/* um quadrado de 256 x 256 no canto do alvo (W x H) com o pixel shader ps; a mistura e as máscaras são do chamador */
+static void toon_quadrado(D3DPixelShader *ps) {
+    struct { float x, y, u, v; } q[4];
+    float x1 = 256.0f / sAlvoW * 2.0f - 1.0f, y1 = 1.0f - 256.0f / sAlvoH * 2.0f;
+    q[0].x = -1.0f; q[0].y = 1.0f; q[1].x = x1; q[1].y = 1.0f; q[2].x = -1.0f; q[2].y = y1; q[3].x = x1; q[3].y = y1;
+    q[0].u = q[0].v = q[1].u = q[1].v = q[2].u = q[2].v = q[3].u = q[3].v = 0.0f;
+    sDev->SetVertexDeclaration(sDeclCopia);
+    sDev->SetVertexShader(sVsCopia);
+    sDev->SetPixelShader(ps);
+    sDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(q[0]));
+}
+
+/* os bytes diferentes entre as duas leituras: d[0..3] fora do meio de um byte por canal (R, G, B, A), d[4] no meio exato
+   (a coluna ou a linha 128, onde o valor do azul cai bem no meio entre dois bytes); *x e *y: o primeiro fora do meio */
+static void toon_compara(const unsigned *l0, const unsigned *l1, unsigned d[5], int *px, int *py, unsigned *v0, unsigned *v1) {
+    unsigned i, c;
+    memset(d, 0, 5 * sizeof(unsigned));
+    *px = *py = -1;
+    for (i = 0; i < 256u * 256u; i++) {
+        unsigned x = i % 256u, y = i / 256u, dif = l0[i] ^ l1[i];
+        if (dif == 0) {
+            continue;
+        }
+        if (x == 128 || y == 128) {
+            d[4]++;
+            continue;
+        }
+        for (c = 0; c < 4; c++) {
+            d[c] += ((dif >> (c == 0 ? 16 : c == 1 ? 8 : c == 2 ? 0 : 24)) & 255) != 0;
+        }
+        if (*px < 0) {
+            *px = (int)x; *py = (int)y; *v0 = l0[i]; *v1 = l1[i];
+        }
+    }
+}
+
+/* Antes do primeiro quadro: as duas hipóteses de que a conta do ps_gsz_toon depende, no Xenos, sobre 256 x 256 pares de
+   valores (o ps_toon_*: a varredura do intervalo no vermelho e no verde, e no azul a 1/4096 de byte do meio de um byte):
+     1. o alvo de 8 bits guarda a cor da fonte arredondada como o shader a arredonda (floor(x * 255 + 0,5)): A pelo
+        ps_toon_a contra o mesmo valor já arredondado pelo ps_toon_q, sem mistura;
+     2. a sequência de verdade (fundo 0x80402010; A com a mistura de A, 0x64 com FIX 0x80: a fonte pelo BLENDFACTOR 255 e o
+        destino pelo inverso; B com a de B, 0x62 com FIX 0x80: REVSUBTRACT, só RGB) deixa o mesmo que a composição do
+        ps_toon_f escrita sem mistura.
+   Qualquer diferença fora do meio exato de um byte (que os dados reais não alcançam com as cores 0x80 do jogo, e que é
+   contado à parte) desliga o desenho único. 1: passou. */
+static int toon_autoteste(void) {
+    static unsigned l0[256 * 256], l1[256 * 256];
+    D3DVIEWPORT9 vp = {0, 0, (DWORD)sAlvoW, (DWORD)sAlvoH, 0.0f, 1.0f};
+    D3DPixelShader *ps[4] = {NULL, NULL, NULL, NULL};
+    D3DTexture *res[2] = {NULL, NULL};
+    unsigned dq[5], dc[5], va = 0, vb = 0, wa = 0, wb = 0, k;
+    int qx, qy, cx, cy, ok = 0;
+    const DWORD rgb = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
+    /* as chaves de mistura do gs_draw.c (blend_key) para 0x64 e 0x62: k0, k1 e C = 2 (o FIX) */
+    const uint32_t bkA = 1u | 2u << 1 | 4u << 4 | 2u << 7, bkB = 1u | 3u << 1 | 1u << 4 | 2u << 7;
+
+    if (FAILED(sDev->CreatePixelShader((const DWORD *)kToonAPs, &ps[0])) || FAILED(sDev->CreatePixelShader((const DWORD *)kToonBPs, &ps[1])) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kToonQPs, &ps[2])) || FAILED(sDev->CreatePixelShader((const DWORD *)kToonFPs, &ps[3])) ||
+        FAILED(sDev->CreateTexture(256, 256, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &res[0], NULL)) || res[0] == NULL ||
+        FAILED(sDev->CreateTexture(256, 256, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &res[1], NULL)) || res[1] == NULL) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: os shaders ou as texturas do autoteste não foram criados");
+    } else {
+        gGsD3dEtapa = "autoteste do desenho único das camadas do toon";
+        if (sComumGpu && sTempo.quadro) sComumApi[C_ALVO]++;
+        sDev->SetRenderTarget(0, sEdramCor);
+        sDev->SetDepthStencilSurface(NULL);
+        sDev->SetViewport(&vp);
+        sDev->SetRenderState(D3DRS_ZENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_BLENDFACTOR, 0xFFFFFFFFu);
+        /* 1. o arredondamento */
+        for (k = 0; k < 2; k++) {
+            sDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+            if (sComumGpu && sTempo.quadro) sComumApi[C_LIMPA]++;
+            sDev->Clear(0, NULL, D3DCLEAR_TARGET, 0, 0.0f, 0);
+            aplica_blend(0);
+            toon_quadrado(ps[k == 0 ? 0 : 2]);
+            at_resolve(res[k]);
+        }
+        ok = at_le(res[0], 256, 256, l0) && at_le(res[1], 256, 256, l1);
+        toon_compara(l0, l1, dq, &qx, &qy, &va, &vb);
+        /* 2. a composição */
+        for (k = 0; k < 2; k++) {
+            sDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+            if (sComumGpu && sTempo.quadro) sComumApi[C_LIMPA]++;
+            sDev->Clear(0, NULL, D3DCLEAR_TARGET, 0x80402010u, 0.0f, 0);
+            if (k == 0) {
+                aplica_blend(bkA);
+                toon_quadrado(ps[0]);
+                sDev->SetRenderState(D3DRS_COLORWRITEENABLE, rgb);
+                aplica_blend(bkB);
+                toon_quadrado(ps[1]);
+            } else {
+                aplica_blend(0);
+                toon_quadrado(ps[3]);
+            }
+            at_resolve(res[k]);
+        }
+        ok = ok && at_le(res[0], 256, 256, l0) && at_le(res[1], 256, 256, l1);
+        toon_compara(l0, l1, dc, &cx, &cy, &wa, &wb);
+        Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste em 65536 pixels: arredondamento do alvo contra o do shader, bytes "
+                        "diferentes R %u G %u B %u A %u (no meio exato de um byte, à parte: %u); a sequência A e B com as "
+                        "misturas do jogo contra a composição do ps_gsz_toon, R %u G %u B %u A %u (no meio exato: %u)",
+                        dq[0], dq[1], dq[2], dq[3], dq[4], dc[0], dc[1], dc[2], dc[3], dc[4]);
+        if (qx >= 0) {
+            Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste, o primeiro do arredondamento: pixel %d,%d, alvo %08x, shader %08x",
+                            qx, qy, va, vb);
+        }
+        if (cx >= 0) {
+            Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste, o primeiro da composição: pixel %d,%d, sequência %08x, "
+                            "composição %08x", cx, cy, wa, wb);
+        }
+        ok = ok && dq[0] + dq[1] + dq[2] + dq[3] == 0 && dc[0] + dc[1] + dc[2] + dc[3] == 0;
+        AM_GPU(AM_GPU_IDLE, sDev->BlockUntilIdle());
+    }
+    for (k = 0; k < 4; k++) {
+        if (ps[k] != NULL) ps[k]->Release();
+    }
+    for (k = 0; k < 2; k++) {
+        if (res[k] != NULL) res[k]->Release();
+    }
+    if (sComumGpu && sTempo.quadro) sComumApi[C_ALVO]++;
+    sDev->SetRenderTarget(0, sTela);
+    sDev->SetDepthStencilSurface(NULL);
+    esquece_estado();
+    gGsD3dEtapa = "antes do primeiro quadro";
+    return ok;
+}
+
+/* BT3_TOON_UNICO=1 (padrão 0): os shaders do desenho único e o autoteste; desligado se algo faltar ou não bater */
+static void toon_init(void) {
+    sToon = env_num("BT3_TOON_UNICO", 0) != 0;
+    if (!sToon) {
+        return;
+    }
+    if (!(sOtim & OT_PS) || !sCorte || sPsTrivial != 0) {
+        Diario_Escrever("gs_d3d: BT3_TOON_UNICO=1 recusada: o desenho único só reproduz o ps_gsz_tex (exige o BT3_OTIM_PS, o "
+                        "BT3_CORTE e nenhum BT3_PS_TRIVIAL); as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    if (FAILED(sDev->CreateVertexShader((const DWORD *)kVu0ToonVs, &sVsToon)) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kGsZToonPs, &sPsToon))) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: o vs_vu0_toon ou o ps_gsz_toon não foi criado; as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    if (!toon_autoteste()) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: o autoteste não bateu; as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    Diario_Escrever("gs_d3d: BT3_TOON_UNICO=1: as duas camadas do programa 0 (a textura do modelo e a rampa do toon) de uma "
+                    "parte num desenho só quando o estado do par prova a equivalência (port/x360/include/toon_par.h); B que "
+                    "não escreve nada é pulado");
+}
+
 /* os ajustes (BT3_NATIVOS, BT3_FBA, BT3_CORTE), a cópia dos ids e o autoteste */
 static void nat_init(void) {
     const char *e = getenv("BT3_NATIVOS");
@@ -7720,7 +8027,27 @@ static void frame_end(void) {
         msEst = d->target == sMsAlvo ? ms_desenho_poe(d) : 0; /* (BT3_MSAA_2D, BT3_MSAA_A2C; sem a chave, sMsAlvo é -1) */
         if (d->vu) {
             diagnostico_inicio(&tv);
-            desenha_vu(d, sVuIni[n]);
+            if (sToon && d->vu == 1) {
+                /* (pendência 28, BT3_TOON_UNICO) as duas camadas do programa 0 num desenho só, ou B pulado quando não deixa
+                   nada; o resto do laço para B (o alvo posto, o MSAA do desenho) é o mesmo de A, que o toon_par exige */
+#ifdef BT3_GS_LOTES
+                int tp = toon_par(q, n, ate);
+#else
+                int tp = toon_par(q, n, q->drawCount);
+#endif
+                cadeia_toon(tp);
+                if (tp == TOON_FUNDE) {
+                    desenha_vu_toon(d, d + 1, sVuIni[n]);
+                    n++;
+                } else {
+                    desenha_vu(d, sVuIni[n]);
+                    if (tp == TOON_SO_A) {
+                        n++;
+                    }
+                }
+            } else {
+                desenha_vu(d, sVuIni[n]);
+            }
             msVu += diagnostico_ms(&tv);
         } else {
             desenha(d);
