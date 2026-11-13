@@ -17,6 +17,7 @@ public:
 #define CADEIA_CHAMADA(e, chamada) do { chamada; } while (0)
 static void cadeia_inicio(unsigned) {}
 static void cadeia_fim(int) {}
+static void cadeia_tex_vu(uintptr_t) {}
 #else
 static const char *sCaGrupos[] = {"quadro", "comum", "vu0", "vu4", "vu6", "nativa"};
 static const char *sCaEtapas[] = {"resto", "alfa", "buffers", "plano", "edram", "prepara",
@@ -27,6 +28,32 @@ static struct {
     unsigned long long inicio, desde, tiques[CA_GRUPOS][CA_ETAPAS];
     unsigned chamadas[CA_GRUPOS][CA_ETAPAS];
 } sCa;
+
+/* (pendência 28, 12/11/2026) a textura de cada desenho dos lutadores contra as oito anteriores do quadro: igual à
+   anterior, entre as 2, as 4 ou as 8 últimas, ou nova. Diz se juntar desenhos por textura (reordenar numa janela curta)
+   renderia: com alternância curta sim, com textura sempre nova não. */
+static struct {
+    unsigned desenhos, igual, ate2, ate4, ate8, novas;
+    uintptr_t ult[8];
+    int n;
+} sCaTex;
+
+static void cadeia_tex_vu(uintptr_t t) {
+    int k, j;
+    if (!sCa.ativo) return;
+    sCaTex.desenhos++;
+    for (k = 0; k < sCaTex.n; k++) {
+        if (sCaTex.ult[k] == t) break;
+    }
+    if (k == sCaTex.n) sCaTex.novas++;
+    else if (k == 0) sCaTex.igual++;
+    else if (k < 2) sCaTex.ate2++;
+    else if (k < 4) sCaTex.ate4++;
+    else sCaTex.ate8++;
+    j = k < sCaTex.n ? k : (sCaTex.n < 8 ? sCaTex.n++ : 7);
+    for (; j > 0; j--) sCaTex.ult[j] = sCaTex.ult[j - 1];
+    sCaTex.ult[0] = t;
+}
 
 static unsigned long long cadeia_tique(void) {
     LARGE_INTEGER t;
@@ -51,6 +78,7 @@ static void cadeia_inicio(unsigned quadro) {
     if (!sCa.ativo) return;
     memset(sCa.tiques, 0, sizeof(sCa.tiques));
     memset(sCa.chamadas, 0, sizeof(sCa.chamadas));
+    memset(&sCaTex, 0, sizeof(sCaTex));
     sCa.quadro = quadro;
     sCa.grupo = CA_QUADRO; sCa.etapa = CA_RESTO; sCa.nivel = 0;
     sCa.inicio = sCa.desde = cadeia_tique();
@@ -105,5 +133,7 @@ static void cadeia_fim(int captura) {
                 sCa.quadro, sCaGrupos[g], sCaEtapas[e], (double)sCa.tiques[g][e] * f, sCa.chamadas[g][e]);
     }
     Diario_Escrever("cadeia: cpu quadro %u soma %.6f ms", sCa.quadro, (double)soma * f);
+    Diario_Escrever("cadeia: cpu quadro %u vu texturas desenhos %u igual %u ate2 %u ate4 %u ate8 %u novas %u", sCa.quadro,
+                    sCaTex.desenhos, sCaTex.igual, sCaTex.ate2, sCaTex.ate4, sCaTex.ate8, sCaTex.novas);
 }
 #endif

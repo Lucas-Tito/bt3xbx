@@ -2869,7 +2869,13 @@ static float sCurTexW = 1.0f, sCurTexH = 1.0f;
 static float sCurEsc[2]; /* o c6 do gs_pixel posto (0: nenhum ainda) */
 static unsigned sLutaVista, sPassoAPasso;
 
+/* (pendência 28) os campos do sampler que cada estágio já tem no D3D: sampler_campo, aplica_sampler */
+enum { SA_MIN, SA_MAG, SA_MIP, SA_VIES, SA_U, SA_V, SA_BORDA, SA_CAMPOS };
+static DWORD sSampVal[4][SA_CAMPOS];
+static int sSampTem[4];
+
 static void esquece_estado(void) {
+    memset(sSampTem, 0, sizeof(sSampTem)); /* (os campos do sampler: sampler_campo) */
     sCurPipe = -1;
     sCurSamp = -1;
     sCurTex = (GsTex)-1;
@@ -2924,23 +2930,38 @@ static void aplica_pipe(int pipe) {
                                       p->ztst == 2 ? D3DCMP_GREATEREQUAL : D3DCMP_GREATER));
 }
 
+/* (pendência 28, 12/11/2026) os valores que cada estágio já tem no D3D, campo por campo: o sampler muda em ~95% dos
+   desenhos dos lutadores, mas quase sempre num campo só, e os cinco eram regravados (~10 mil chamadas por quadro). Só o
+   aplica_sampler escreve nos samplers (o gs_d3d.cpp inteiro e o resto do port/x360/src); o esquece_estado zera tudo. */
+
+static void sampler_campo(DWORD estagio, int campo, D3DSAMPLERSTATETYPE tipo, DWORD v) {
+    if (estagio < 4 && (sSampTem[estagio] & (1 << campo)) && sSampVal[estagio][campo] == v) {
+        return;
+    }
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, tipo, v));
+    if (estagio < 4) {
+        sSampVal[estagio][campo] = v;
+        sSampTem[estagio] |= 1 << campo;
+    }
+}
+
 /* bit 0 linear, bit 1 U preso na borda, bit 2 V (bit 3, os níveis menores de um pacote, não existe aqui) */
 static void aplica_sampler(DWORD estagio, int s) {
     CadeiaEscopo ca(-1, CA_SAMPLER);
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MINFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MAGFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
+    sampler_campo(estagio, SA_MIN, D3DSAMP_MINFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    sampler_campo(estagio, SA_MAG, D3DSAMP_MAGFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
     /* (BT3_MIPMAP) entre os níveis, linear; nas texturas de um nível só (as pequenas, os alvos) não muda nada */
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MIPFILTER, sMipmap ? D3DTEXF_LINEAR : D3DTEXF_NONE));
+    sampler_campo(estagio, SA_MIP, D3DSAMP_MIPFILTER, sMipmap ? D3DTEXF_LINEAR : D3DTEXF_NONE);
     if (sMipmap && sMipVies != 0.0f) {
         DWORD d;
         memcpy(&d, &sMipVies, 4);
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MIPMAPLODBIAS, d));
+        sampler_campo(estagio, SA_VIES, D3DSAMP_MIPMAPLODBIAS, d);
     }
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_ADDRESSU, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 2) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP));
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_ADDRESSV, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 4) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP));
+    sampler_campo(estagio, SA_U, D3DSAMP_ADDRESSU, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 2) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+    sampler_campo(estagio, SA_V, D3DSAMP_ADDRESSV, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 4) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
     if (s & 0x100) {
         /* (720p, etapa 2) um alvo como textura além da área: preto transparente, o que a parte limpa do alvo de 1024 dava */
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_BORDERCOLOR, 0));
+        sampler_campo(estagio, SA_BORDA, D3DSAMP_BORDERCOLOR, 0);
     }
 }
 
@@ -5772,6 +5793,12 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
         c[14] = (float)GS_W;
         c[15] = (float)GS_H;
     }
+    if (!af && c[7] == 0.0f) {
+        /* (pendência 28) o tamanho da textura (alvo.zw) só é lido pelo afiado e pela arte 2D (misc.w != 0, gs_pixel no
+           gs_d3d.hlsl): nos outros desenhos (os lutadores) ele mudava a cada textura e reenviava as quatro constantes */
+        c[14] = 0.0f;
+        c[15] = 0.0f;
+    }
     if (!sTemC || memcmp(c, sCurC, sizeof(c)) != 0) {
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(0, c, 4));
         memcpy(sCurC, c, sizeof(c));
@@ -5890,6 +5917,9 @@ static void desenha_vu(const GsDraw *d, uint32_t ini) {
 
     if (!prepara(d, 1 + d->vu, &a)) {
         return;
+    }
+    if (d->vu == 1) {
+        cadeia_tex_vu(d->tex); /* (só na build de perfil) a alternância das texturas dos lutadores */
     }
     if (d->uniform != sCurUni) {
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetVertexShaderConstantF(VU_C0, (const float *)&sQ->vuUni[d->uniform], sizeof(Vu0Uniform) / 16));
