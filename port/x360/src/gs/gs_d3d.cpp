@@ -3951,7 +3951,7 @@ static void ed_plano(const GsQuadro *q) {
             continue;
         }
         if (d->native != 0) {
-            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native >= 100) {
+            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native == 6 || d->native == 7 || d->native >= 100) {
                 grande[t] = 1; /* (as nativas e o filme entram no alvo e pedem a vaga grande) */
                 ent[t] += t != cur;
                 cur = t;
@@ -4148,7 +4148,7 @@ static void lotes_guarda_plano(const GsQuadro *q) {
             continue;
         }
         if (d->native != 0) {
-            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native >= 100) {
+            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native == 6 || d->native == 7 || d->native >= 100) {
                 grande[t] = 1; /* (as nativas e o filme entram no alvo e pedem a vaga grande) */
                 ent[t] += t != cur;
                 cur = t;
@@ -6438,6 +6438,7 @@ static void log_tempos(double msQuadro) {
     tempo_zera();
 }
 
+static void turno_log(unsigned t); /* (BT3_VISTAS_TURNO, com as nativas 6 e 7) */
 static void log_quadros(void) {
     if (!gX360Log) return;
     /* os tempos sem os quadros que tiveram captura (cada uma pesa centenas de ms e encobria o resto) */
@@ -6460,6 +6461,7 @@ static void log_quadros(void) {
         sAfDes = 0; /* (720p, BT3_AFIADO) */
         sFxaaN = 0; /* (720p, BT3_FXAA) */
         memset(&sEd, 0, sizeof(sEd)); /* (720p, BT3_EDRAM_RESIDENTE) */
+        turno_log(0); /* (BT3_VISTAS_TURNO: só zera) */
         return;
     }
     if (q == 0) {
@@ -6496,6 +6498,7 @@ static void log_quadros(void) {
     fxaa_log(t);   /* (720p, BT3_FXAA) */
     ed_log(t);   /* (720p, BT3_EDRAM_RESIDENTE) */
     ms_log();    /* (F8, BT3_MSAA) */
+    turno_log(t); /* (BT3_VISTAS_TURNO) */
     log_tempos(sConta.msQuadro / q);
     log_memoria();
     if (sDiv) {
@@ -7017,6 +7020,135 @@ static void nat_contorno(const GsDraw *d, uint32_t n, int *cur) {
         nat_contorno_passa(&r, sEscF);
     }
     sConta.natCont++;
+}
+
+/* ---- (BT3_VISTAS_TURNO=1, padrão 0) as vistas por turno: as nativas 6 e 7 (port/x360/include/vistas_turno.h) -------------
+
+   No Tag Team com 3 ou 4 vistas o jogo desenha metade delas por quadro; no ponto P (depois da última passada 3D, antes do
+   HUD) ele manda, no buffer do quadro, "repõe" (native 7) para cada vista fora da vez e depois "guarda" (native 6) para cada
+   desenhada, com o retângulo da vista (src: o código de 5 bits; a tesoura: o retângulo do GS). A imagem guardada é uma
+   textura do tamanho de um alvo (sTurnoTex, a mesma forma das texturas de alvo), criada na gravação no primeiro quadro com
+   as nativas e nunca solta (o tamanho de um alvo a mais, só com a chave). Guardar é um Resolve do retângulo da EDRAM para o
+   mesmo lugar dela (alinhado a 8 para fora: o que passa da vista é da vizinha já reposta, ou da borda entre as vistas, que
+   ninguém repõe); repor é a cópia do retângulo exato de volta para a EDRAM, sem mistura nem profundidade, por cima do que
+   as passadas de tela cheia deixaram ali sobre a tela limpa. A profundidade da vista reposta fica a da limpeza: depois de
+   P só vem o 2D. Com o MSAA o Resolve faz a média das amostras e a cópia escreve as duas iguais: a vista reposta tem a
+   mesma imagem que a tela mostrou dela. sTurnoValido diz que códigos já foram guardados nesta textura: repor um que não
+   foi é contado (semImagem, tem de dar 0) e deixa a vista como está. Sem a textura o backend liga gVistasTurnoSem e o
+   jogo volta a desenhar todas as vistas. */
+extern "C" volatile int gVistasTurnoLigado; /* (vistas_turno360.c, na primeira decisão) a chave: sem ela nada se procura */
+extern "C" volatile int gVistasTurnoSem;    /* 1: a textura não coube; o jogo para de revezar */
+volatile int gVistasTurnoLigado, gVistasTurnoSem;
+static D3DTexture *sTurnoTex;    /* (gravação) */
+static unsigned sTurnoVer;       /* (gravação) +1 a cada textura nova */
+static int sTurnoW, sTurnoH;     /* (gravação) o tamanho dela */
+static D3DTexture *sTurnoTexD;   /* (desenho, sincroniza_alvos) */
+static unsigned sTurnoVerD;
+static unsigned sTurnoValido;    /* (desenho) bits por código de retângulo guardado nesta textura */
+static struct {
+    unsigned guardas, repostas, semImagem, semTex;
+    double guardaPx, repostaPx;
+} sTurnoC;
+
+/* (na gravação, com a profundidade: prof_garante) a textura da imagem guardada, no primeiro quadro que tem as nativas */
+static void turno_garante(const GsQuadro *q) {
+    uint32_t n;
+    if (!gVistasTurnoLigado || gVistasTurnoSem) {
+        return;
+    }
+    if (sTurnoTex != NULL) {
+        if (sTurnoW != sAlvoW || sTurnoH != sAlvoH) {
+            gVistasTurnoSem = 1;
+            Diario_Escrever("gs_d3d: ERRO: vistas por turno: os alvos mudaram de tamanho (%dx%d para %dx%d) no quadro %u; o jogo "
+                            "volta a desenhar todas as vistas", sTurnoW, sTurnoH, sAlvoW, sAlvoH, gGsFrame);
+        }
+        return;
+    }
+    for (n = 0; n < q->drawCount && q->draws[n].native != 6 && q->draws[n].native != 7; n++) {
+    }
+    if (n == q->drawCount) {
+        return;
+    }
+    {
+        const char *antes = (const char *)gGsD3dEtapaGrav;
+        gGsD3dEtapaGrav = "criando a textura das vistas por turno";
+        sTurnoTex = alvo_com_espaco();
+        gGsD3dEtapaGrav = antes;
+    }
+    if (sTurnoTex == NULL) {
+        gVistasTurnoSem = 1;
+        Diario_Escrever("gs_d3d: ERRO: vistas por turno: a textura da imagem guardada (%u KB) não coube no quadro %u (%u MB "
+                        "livres, piso %u); o jogo volta a desenhar todas as vistas", tam_alvo() >> 10, gGsFrame, mb_livres(),
+                        sMem.pisoMb);
+        return;
+    }
+    sTurnoW = sAlvoW;
+    sTurnoH = sAlvoH;
+    sTurnoVer++;
+    Diario_Escrever("gs_d3d: vistas por turno: a textura da imagem guardada (%dx%d, %u KB) no quadro %u; %u MB livres", sAlvoW,
+                    sAlvoH, tam_alvo() >> 10, gGsFrame, mb_livres());
+}
+
+/* native 6: o retângulo da vista, da EDRAM para a imagem guardada */
+static void turno_guarda(const GsDraw *d, uint32_t n, int *cur) {
+    CadeiaEscopo ca(CA_NATIVA, CA_RESTO);
+    Ret r;
+    D3DRECT fonte;
+    D3DPOINT destino;
+    if (sTurnoTexD == NULL || !sQ->targets[d->target].cleared) {
+        sTurnoC.semTex++;
+        return;
+    }
+    if (!nat_ret(d, &r)) {
+        return;
+    }
+    nat_entra(d->target, n, cur);
+    tempo_poe(T_COR_RES);
+    alinha8(&r);
+    if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+    sDev->SetTexture(0, NULL); /* (o destino do Resolve não fica preso como textura) */
+    sCurTex = (GsTex)-1;
+    fonte.x1 = r.x0; fonte.y1 = r.y0; fonte.x2 = r.x1; fonte.y2 = r.y1;
+    destino.x = r.x0; destino.y = r.y0;
+    if (sComumGpu && sTempo.quadro) sComumApi[C_RESOLVE]++;
+    sDev->Resolve(D3DRESOLVE_RENDERTARGET0, &fonte, sTurnoTexD, &destino, 0, 0, NULL, 0.0f, 0, NULL);
+    sTurnoValido |= 1u << (d->src & 31);
+    sTurnoC.guardas++;
+    sTurnoC.guardaPx += (double)(r.x1 - r.x0) * (r.y1 - r.y0);
+}
+
+/* native 7: o retângulo exato da vista, da imagem guardada para a EDRAM */
+static void turno_repoe(const GsDraw *d, uint32_t n, int *cur) {
+    CadeiaEscopo ca(CA_NATIVA, CA_RESTO);
+    Ret r;
+    if (sTurnoTexD == NULL || !((sTurnoValido >> (d->src & 31)) & 1u) || !sQ->targets[d->target].cleared) {
+        sTurnoC.semImagem++;
+        return;
+    }
+    if (!nat_ret(d, &r)) {
+        return;
+    }
+    nat_entra(d->target, n, cur);
+    tempo_poe(T_COR_VOLTA);
+    copia(sTurnoTexD, sPostaW, sPostaH, (float)r.x0, (float)r.y0, (float)r.x1, (float)r.y1, (float)r.x0 / sAlvoW,
+          (float)r.y0 / sAlvoH, (float)r.x1 / sAlvoW, (float)r.y1 / sAlvoH, 0);
+    if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+    sDev->SetTexture(0, NULL); /* (ela é destino do próximo Resolve) */
+    sCurTex = (GsTex)-1;
+    ret_une(&sSujo, r.x0, r.y0, r.x1, r.y1);
+    sTurnoC.repostas++;
+    sTurnoC.repostaPx += (double)(r.x1 - r.x0) * (r.y1 - r.y0);
+}
+
+/* (log_quadros) a linha do trecho; t: os quadros dele */
+static void turno_log(unsigned t) {
+    if (t != 0 && sTurnoC.guardas + sTurnoC.repostas + sTurnoC.semImagem + sTurnoC.semTex != 0) {
+        Diario_Escrever("gs_d3d:   vistas por turno, por quadro: %.2f guardadas (%.0f mil pixels) e %.2f repostas (%.0f mil "
+                        "pixels); %u repostas sem imagem guardada e %u guardas sem a textura (esperado 0)",
+                        (double)sTurnoC.guardas / t, sTurnoC.guardaPx / t / 1000.0, (double)sTurnoC.repostas / t,
+                        sTurnoC.repostaPx / t / 1000.0, sTurnoC.semImagem, sTurnoC.semTex);
+    }
+    memset(&sTurnoC, 0, sizeof(sTurnoC));
 }
 
 /* (F5, etapa 7, segunda parte) FBA num desenho que mistura pelo alfa da fonte. No PC o FBA liga o bit 7 só no byte à
@@ -7734,6 +7866,11 @@ static void tela_copia(D3DTexture *t) {
    divisão. O sResidente e o sZDono são -1 aqui (o frame_end acaba com sai_da_edram e prof_entrega). */
 static void sincroniza_alvos(void) {
     int i;
+    if (sTurnoVerD != sTurnoVer) { /* (BT3_VISTAS_TURNO) a textura nova: nada guardado nela ainda */
+        sTurnoVerD = sTurnoVer;
+        sTurnoTexD = sTurnoTex;
+        sTurnoValido = 0;
+    }
     for (i = 0; i < MAX_TARGETS; i++) {
         if (sAlvoD[i].ver != sAlvos[i].ver) {
             sAlvoD[i].ver = sAlvos[i].ver;
@@ -7851,6 +7988,7 @@ static void frame_end(void) {
     if (!q->dividido) { /* (com a divisão, a gravação fez na entrega) */
         gGsD3dEtapa = "fim do quadro: texturas de profundidade";
         prof_garante(q);
+        turno_garante(q); /* (BT3_VISTAS_TURNO) */
         sincroniza_alvos();
     }
     tempo_poe(T_OUTROS);
@@ -8009,6 +8147,16 @@ static void frame_end(void) {
         if (d->native == 1) {
             gGsD3dEtapa = "fim do quadro: nativa, contorno";
             nat_contorno(d, n, &cur);
+            gGsD3dEtapa = "fim do quadro: refazendo a lista";
+            continue;
+        }
+        if (d->native == 6 || d->native == 7) {
+            gGsD3dEtapa = "fim do quadro: nativa, vistas por turno";
+            if (d->native == 6) {
+                turno_guarda(d, n, &cur);
+            } else {
+                turno_repoe(d, n, &cur);
+            }
             gGsD3dEtapa = "fim do quadro: refazendo a lista";
             continue;
         }
@@ -8278,6 +8426,7 @@ static void lotes_prepara(const GsQuadro *q) {
        só trocam na entrega final; não zerar sPendGrav nem o cleared da gravação. */
     vu_plano(q);
     prof_garante(q);
+    turno_garante(q); /* (BT3_VISTAS_TURNO) */
     sincroniza_alvos();
 }
 static void lotes_desenha(const GsQuadro *q, uint32_t ate) { frame_parte(q, ate, 0); }
@@ -8377,6 +8526,7 @@ static void entrega(const GsQuadro *q, unsigned char *limpa) {
     GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
 #endif
     prof_garante(q);
+    turno_garante(q); /* (BT3_VISTAS_TURNO) */
     alvos_sem_textura(limpa);
 #ifdef BT3_GS_ESPERAS
     GS_FAM_PASSO(GS_FAM_E_ALVOS, ft);

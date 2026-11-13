@@ -3509,6 +3509,37 @@ void GsGpu_Native(int effect) {
 
     if(effect==0x54 || (effect>=0x80 && effect<=0xBF)) { tagHudViewport=effect; return; }
     if(effect==0x5F) { tagHudViewport=0; return; }
+#ifdef PORT_X360
+    if (effect >= 0x400 && effect < 0x440) {
+        /* (BT3_VISTAS_TURNO, port/x360/include/vistas_turno.h) the picture of one view: 0x20 put back from the kept
+           copy (native 7), else kept (native 6), in the frame's own buffer; the view's rectangle travels in the low five
+           bits (TagView_HudMarker's code), src keeps the code for the back end */
+        int r[4];
+        if (gsDrawCount == CAP_DRAWS) {
+            return;
+        }
+        memset(&d, 0, sizeof(d));
+        d.native = (effect & 0x20) ? 7 : 6;
+        d.src = effect & 0x1F;
+        d.target = GsDraw_TargetGet((uint32_t)(gGs.frame[0] & 0x1FF), 0);
+        if (d.target < 0) {
+            return;
+        }
+        TagView_HudRect(0x80 | (effect & 0x1F), r);
+        d.scissor[0] = r[0] * SCALE;
+        d.scissor[1] = r[1] * SCALE;
+        d.scissor[2] = r[2] * SCALE;
+        d.scissor[3] = r[3] * SCALE;
+        gsDraws[gsDrawCount++] = d;
+#ifdef GS_LOTES
+        GS_RELOGIO();
+        gs_lotes_passo();
+#else
+        GS_RELOGIO();
+#endif
+        return;
+    }
+#endif
 
     /* 1 = outline. 2 (the see-through tint) is drawn by the generic table pass now (depth_clut), from the game's
        own table. */
