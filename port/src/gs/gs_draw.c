@@ -246,6 +246,27 @@ static uint32_t sCapDiv = 1;
 #define CAP_VU_IDX MAX_VU_IDX
 #define CAP_VU_UNIFORMS MAX_VU_UNIFORMS
 #endif
+#ifdef PORT_X360
+/* (pendência 39) Um desenho da VU1 que não cabe nas capacidades do quadro (os vértices e os índices dos buffers do backend
+   com BT3_VU1_DIRETO, BT3_VU_VERTS; os desenhos; as constantes) é largado na gravação, antes do backend: o "pulados" do
+   gs_d3d não o vê. No Tag Team com quatro vistas o quadro enchia os 98304 vértices e os lutadores das duas vistas de baixo,
+   os últimos do quadro, sumiam calados. Contados por família (0 vu0, 1 vu4, 2 vu6) e o pedido do quadro (o que entrou mais
+   o que não coube), no diário a cada trecho (GsDraw_DesenhoResumo). */
+static unsigned sVuSemEspaco[3], sVuSemEspacoV[3];
+static uint32_t sVuPedidoV, sVuPedidoI, sVuMaiorPedidoV, sVuMaiorPedidoI;
+static void vu_sem_espaco(int familia, uint32_t count) {
+    if (count < 3) {
+        return;
+    }
+    sVuSemEspaco[familia]++;
+    sVuSemEspacoV[familia] += count;
+    sVuPedidoV += count;
+    sVuPedidoI += (count - 2) * 3;
+}
+#define VU_SEM_ESPACO(f, n) vu_sem_espaco((f), (n))
+#else
+#define VU_SEM_ESPACO(f, n)
+#endif
 #ifdef BT3_GS_ESPERAS
 /* (F5, etapa 8, gravação) Os dois jogos de listas: gsDraws, gsVerts e as três da VU apontam para o jogo em que a gravação
    grava; na entrega, com a divisão, o jogo vai para o desenho como está e a gravação passa para o outro (desenho_entrega).
@@ -2723,6 +2744,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(2, count);
         return;
     }
     if (!DRAW_STATE_VU(ctx, 3, &d, &us, &vs)) {
@@ -2891,6 +2913,7 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(1, count);
         return;
     }
     if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
@@ -3084,6 +3107,7 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(0, count);
         if(getenv("BT3_TAG_RENDER_TRACE") && gGsFrame%150==0) {
             static unsigned reported;
             if(reported!=gGsFrame) { reported=gGsFrame;
@@ -6466,6 +6490,7 @@ void GsDraw_DesenhoResumo(void) {
 #ifdef PORT_X360
     {
         extern void Diario_Escrever(const char *formato, ...);
+        int k;
         Diario_Escrever("gs: divis\303\243o: %u retratos (os dois jogos de listas, sem c\303\263pia), %u pedidos de soltar; maior quadro %u "
                         "desenhos, %u v\303\251rtices, %u da VU, %u \303\255ndices, %u constantes; entrega m\303\251dia %.3f ms, pior %.3f ms",
                         sEntregas, sSoltasPedidas, sMaior[0], sMaior[1], sMaior[2], sMaior[3], sMaior[4],
@@ -6478,6 +6503,19 @@ void GsDraw_DesenhoResumo(void) {
                             sVdEsperas ? (double)sVdEsperaNs / sVdEsperas / 1e6 : 0.0, (double)sVdEsperaPior / 1e6);
             sVdEsperaPior = 0;
         }
+        /* (pendência 39) o que a VU1 não coube no trecho, antes calado, e o maior pedido de um quadro contra a capacidade */
+        Diario_Escrever("gs: VU1 sem espa\303\247o na grava\303\247\303\243o (capacidade %u v\303\251rtices e %u \303\255ndices; "
+                        "BT3_VU_VERTS): vu0 %u desenhos (%u v\303\251rtices), vu4 %u (%u), vu6 %u (%u); o maior quadro do trecho "
+                        "pediu %u v\303\251rtices e %u \303\255ndices",
+                        (unsigned)CAP_VU_VERTS, (unsigned)CAP_VU_IDX, sVuSemEspaco[0], sVuSemEspacoV[0], sVuSemEspaco[1],
+                        sVuSemEspacoV[1], sVuSemEspaco[2], sVuSemEspacoV[2], (unsigned)sVuMaiorPedidoV,
+                        (unsigned)sVuMaiorPedidoI);
+        for (k = 0; k < 3; k++) {
+            sVuSemEspaco[k] = 0;
+            sVuSemEspacoV[k] = 0;
+        }
+        sVuMaiorPedidoV = 0;
+        sVuMaiorPedidoI = 0;
         return;
     }
 #endif
@@ -6837,6 +6875,17 @@ static void desenho_entrega(void) {
             sMaior[k] = c[k];
         }
     }
+#ifdef PORT_X360
+    /* (pendência 39) o pedido da VU1 neste quadro: o que entrou mais o que não coube */
+    if (c[2] + sVuPedidoV > sVuMaiorPedidoV) {
+        sVuMaiorPedidoV = c[2] + sVuPedidoV;
+    }
+    if (c[3] + sVuPedidoI > sVuMaiorPedidoI) {
+        sVuMaiorPedidoI = c[3] + sVuPedidoI;
+    }
+    sVuPedidoV = 0;
+    sVuPedidoI = 0;
+#endif
     /* o jogo em que a gravação gravou vai como está; ela passa para o outro no fim desta função */
     sRetrato.draws = gsDraws;
     sRetrato.verts = gsVerts;
