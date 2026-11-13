@@ -306,6 +306,15 @@ extern void PortMc_RecuperaArquivo(const char *path);
 /* port/x360/src/f2/main360.cpp: pede a caixa do sistema e a volta ao dashboard (Port_Sair, não volta) */
 extern void Port_X360ComplementoBT4Corrompido(void);
 #endif
+#ifdef PORT_X360
+/* (pendência 32, 13/11/2026) O complemento no diário do console: o primeiro pedido de uma vaga do BT4, o caminho, se o
+   arquivo abriu, e cada gravação (ou por que não grava). No console a caixa do complemento corrompido nunca apareceu e
+   nenhum save recebeu o arquivo; o diário diz se o jogo chegou a pedir uma vaga acima de 96. */
+void Diario_Escrever(const char *formato, ...);
+#define CUSTOM_LOG Diario_Escrever
+#else
+#define CUSTOM_LOG(...) ((void)0)
+#endif
 static void custom_path(char *path,size_t capacity,const char *suffix) {
     const char *root=getenv("BT3_SAVES");
     snprintf(path,capacity,"%s/native-bt4-custom%s",root?root:"saves",suffix);
@@ -320,6 +329,7 @@ void *PortGame_CustomSlot(void *original,int slot) {
         PortMc_RecuperaArquivo(path);
 #endif
         f=fopen(path,"rb");
+        CUSTOM_LOG("complemento: primeiro pedido de vaga do BT4 (%d); %s %s",slot,path,f?"aberto":"ausente (vazio)");
         if(f) {
 #if defined(PORT_X360) || defined(PORT_TEST_X360)
             /* No 360 o complemento corrompido não é exit(2) (tela vermelha e botão): é a caixa de erro do sistema e a
@@ -355,11 +365,17 @@ void PortGame_OnlineCustom(int enter) {
 }
 #ifdef PORT_BIG_ENDIAN
 int PortGame_SaveCustom(void) {
-    char path[1600];static unsigned char file[8+sizeof(extraCustom)];
-    if(!PortGame_IsBT4() || !customLoaded || onlineCustom) return 1;
+    char path[1600];static unsigned char file[8+sizeof(extraCustom)];int r;
+    if(!PortGame_IsBT4()) return 1;
+    if(!customLoaded || onlineCustom) {
+        CUSTOM_LOG("complemento: gravação do save sem o complemento (%s)",onlineCustom?"modo online":"nenhuma vaga do BT4 pedida");
+        return 1;
+    }
     custom_path(path,sizeof(path),".bin");
     memcpy(file,"BT4CUST1",8);memcpy(file+8,extraCustom,sizeof(extraCustom));
-    return PortMc_GravaArquivo(path,file,(long)sizeof(file))==0;
+    r=PortMc_GravaArquivo(path,file,(long)sizeof(file));
+    CUSTOM_LOG("complemento: gravado em %s, %ld bytes, resultado %d",path,(long)sizeof(file),r);
+    return r==0;
 }
 #else
 int PortGame_SaveCustom(void) {
