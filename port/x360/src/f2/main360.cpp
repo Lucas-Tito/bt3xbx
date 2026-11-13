@@ -131,6 +131,11 @@ extern "C" void Port_GsThreadPartida(void) {
     Diario_Escrever("thread de gravação do GS (BT3_GS_THREAD) na thread de hardware 0");
 }
 
+/* (BT3_AMOSTRA_ALVO) o ThreadId da thread de gravação, 0 enquanto ela não nasceu: o amostrador a abre pelo KTHREAD */
+extern "C" DWORD Port_IdGravacao360(void) {
+    return gThreadGravacao;
+}
+
 /* (F5, etapa 8, degrau 2, etapa 4) O primeiro que a thread de desenho do gs_draw.c faz (BT3_GS_DESENHO=1): a identidade (a
    queda dela tem ramo próprio no AoMorrer) e o processador, pelo BT3_GS_DESENHO_HW: 5 (o padrão desde 31/10, a irmã do
    misturador do áudio, no núcleo 2: tira o desenho do núcleo do jogo; na tela dividida o trabalho p50 caiu de 33,3 para

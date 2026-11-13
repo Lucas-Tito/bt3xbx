@@ -3,6 +3,7 @@ BT3_AFIADO	configuração ou teste explícito	ausente; padrão local no consumid
 BT3_ALFA_CONFERE	configuração ou teste explícito	ausente; padrão local no consumidor	port/x360/src/gs/gs_d3d.cpp
 BT3_ALVO_AREA	configuração ou teste explícito	ausente; padrão local no consumidor	port/x360/src/gs/gs_d3d.cpp
 BT3_AMOSTRA	diagnóstico (exige BT3_LOG=1)	ausente; padrão local no consumidor	port/x360/src/f2/amostra360.cpp
+BT3_AMOSTRA_ALVO	diagnóstico (exige BT3_LOG=1)	ausente; padrão local no consumidor	port/x360/src/f2/amostra360.cpp
 BT3_AMOSTRA_LIMIAR	diagnóstico (exige BT3_LOG=1)	ausente; padrão local no consumidor	port/x360/src/f2/amostra360.cpp
 BT3_ASPECT	configuração ou teste explícito	ausente; padrão local no consumidor	port/src/plat_stub.c
 BT3_AT	configuração ou teste explícito	ausente; padrão local no consumidor	port/src/headless.c

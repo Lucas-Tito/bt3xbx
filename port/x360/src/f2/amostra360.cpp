@@ -19,6 +19,15 @@
  * histograma da classe pela duração: normal (abaixo de BT3_AMOSTRA_LIMIAR ms, padrão o BT3_PICOS, ou 40), lento, longo
  * (400 ms ou mais: carregamentos). O despejo vai para o diário quando um trecho lento acaba (120 quadros normais
  * seguidos), a cada 5 minutos e na saída; port/x360/tools/amostra_perfil.py o lê com o default.map desta build.
+ *
+ * BT3_AMOSTRA_ALVO (jogo, o padrão; gravacao; ambas) escolhe a thread amostrada (13/11/2026: na luta de
+ * quatro vistas a linha "jogo e gravação" junta as duas threads). A gravação é a thread do GS (BT3_GS_THREAD, thread de
+ * hardware 0: a VU1, o Unpack, o hash, as texturas, o que o jogo manda ao GS); ela nasce quando o jogo liga o GS e o
+ * amostrador espera por ela, com um handle duplicado (o pthread_join da saída fecha o dela). Os quadros dela são os do
+ * gGsFrame (avança quando ela entrega o quadro ao desenho). Sem trabalho (gGsThreadEstado 1, esperando a lista do jogo)
+ * ela não é suspensa: a amostra cai em Amostra_GravacaoOciosa, para o tempo parado aparecer nas tabelas. Com "ambas",
+ * a cada intervalo uma amostra de cada, em dois histogramas; o da gravação despeja com as linhas "amostra-grav: dN"
+ * (amostra_perfil.py resolver --prefixo amostra-grav). Ideia e primeira versão: commit 8aba18bf (tela dividida, 31/10).
  */
 #include <xtl.h>
 #include <stdio.h>
@@ -35,6 +44,10 @@ const char *Port_Carimbo360(void);           /* port/x360/headless/passos.c */
 int __real_main(int argc, char **argv);      /* src/main.c: âncora do .map */
 void Port_Sair(int codigo);                  /* main360.cpp: âncora do .map */
 extern unsigned gGsFrameJogo;                /* gs_core.c: avança quando o jogo entrega a lista do quadro */
+extern unsigned gGsFrame;                    /* gs_core.c: avança quando a gravação entrega o quadro ao desenho */
+extern volatile int gGsThreadEstado;         /* gs_core.c: 0 sem thread, 1 ociosa, 2 e 3 gravando */
+void *Port_GsThread360(void);                /* gs_core.c: o handle da thread de gravação (emprestado) */
+DWORD Port_IdGravacao360(void);              /* main360.cpp: o ThreadId dela, 0 antes de nascer */
 }
 
 /* KTHREAD (xkelib, kePrivateStructs.h) */
@@ -57,6 +70,18 @@ struct Alvo {
     HANDLE h;
     DWORD id;
     unsigned kt, limite, base;
+    int duplicado; /* h é uma cópia nossa (a gravação): fechar com o alvo */
+};
+
+/* Um alvo amostrado e o histograma dele (BT3_AMOSTRA_ALVO). */
+struct Fluxo {
+    Alvo *alvo;
+    void *mem;
+    volatile unsigned *contador; /* gGsFrameJogo (jogo) ou gGsFrame (gravação) */
+    int gravacao;
+    int estado;                  /* 0 esperando a thread nascer, 1 amostrando, -1 acabou */
+    unsigned quadroAnt, normaisSeguidos, lentosAntes, travas;
+    LARGE_INTEGER tQuadro, tDespejo;
 };
 
 static void *sMemoria;
@@ -65,7 +90,10 @@ static unsigned sLigador;             /* TimeDateStamp do cabeçalho PE na memó
 static unsigned sIntervaloUs, sEstadoParada = 5;
 static unsigned __int64 sTiquesPorUs = 50;
 static char sAutoteste[160] = "não rodou";
-static Alvo sJogo;
+static Alvo sJogo, sGrav;
+static void *sMemGrav;                /* o histograma da gravação */
+static int sAlvos = 1;                /* BT3_AMOSTRA_ALVO: 1 o jogo, 2 a gravação, 3 as duas */
+static volatile unsigned sOciosas;    /* amostras da gravação sem trabalho (não suspensa) */
 static HANDLE sThread;
 static volatile LONG sParar;
 static unsigned __int64 sSuspensaTiques, sSuspensaPior;
@@ -184,6 +212,35 @@ static void Alvo_Fechar(Alvo *a) {
         ObDereferenceObject((PVOID)(size_t)a->kt);
         a->kt = 0;
     }
+    if (a->duplicado) {
+        CloseHandle(a->h);
+        a->duplicado = 0;
+        a->h = NULL;
+    }
+}
+
+/* A função em que as amostras da gravação ociosa caem (com corpo próprio, para o ligador não a juntar a outra igual). */
+extern "C" __declspec(noinline) void Amostra_GravacaoOciosa(void) {
+    sOciosas++;
+}
+
+/* A thread de gravação, quando já nasceu: 1 se abriu; 0 se ainda não (tentar de novo); -1 se não dá. */
+static int Alvo_AbrirGravacao(Alvo *a) {
+    HANDLE h = (HANDLE)Port_GsThread360(), d = NULL;
+    DWORD id = Port_IdGravacao360();
+    if (h == NULL || id == 0) {
+        return 0;
+    }
+    if (!DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS) || d == NULL) {
+        Diario_Escrever("amostra: DuplicateHandle da thread de gravação falhou: a gravação fica sem amostras");
+        return -1;
+    }
+    if (!Alvo_Abrir(a, d, id)) {
+        CloseHandle(d);
+        return -1;
+    }
+    a->duplicado = 1;
+    return 1;
 }
 
 /* Parada de fato: esperando o próprio semáforo de suspensão, fora do processador, por FOLGA_TIQUES seguidos. */
@@ -423,8 +480,35 @@ extern "C" void Amostra_Preparar(void) {
         sMemoria = NULL;
         return;
     }
-    Diario_Escrever("amostra: BT3_AMOSTRA=%u us, limiar %u ms, %u KB; o autoteste com duas iscas na thread de hardware 2",
-                    sIntervaloUs, limiar, tam / 1024);
+    {
+        const char *alvo;
+#pragma warning(suppress : 4996)
+        alvo = getenv("BT3_AMOSTRA_ALVO");
+        if (alvo != NULL && (strcmp(alvo, "gravacao") == 0 || strcmp(alvo, "gravação") == 0)) {
+            sAlvos = 2;
+        } else if (alvo != NULL && strcmp(alvo, "ambas") == 0) {
+            sAlvos = 3;
+        } else if (alvo != NULL && *alvo != 0 && strcmp(alvo, "jogo") != 0) {
+            Diario_Escrever("amostra: BT3_AMOSTRA_ALVO=%s não é jogo, gravacao nem ambas: fica o jogo", alvo);
+        }
+    }
+    if (sAlvos & 2) { /* o histograma da gravação, numa memória própria; o do jogo fica o corrente */
+        sMemGrav = VirtualAlloc(NULL, tam, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (sMemGrav == NULL || !AmostraHist_Iniciar(sMemGrav, tam, limiar, 400)) {
+            Diario_Escrever("amostra: sem memória para o histograma da gravação (%u KB): só o jogo", tam / 1024);
+            if (sMemGrav != NULL) {
+                VirtualFree(sMemGrav, 0, MEM_RELEASE);
+            }
+            sMemGrav = NULL;
+            sAlvos = 1;
+        } else {
+            AmostraHist_Prefixo("amostra-grav");
+        }
+        AmostraHist_Usar(sMemoria);
+    }
+    Diario_Escrever("amostra: BT3_AMOSTRA=%u us, limiar %u ms, %u KB por histograma, alvo %s; o autoteste com duas iscas "
+                    "na thread de hardware 2", sIntervaloUs, limiar, tam / 1024,
+                    sAlvos == 3 ? "jogo e gravação" : sAlvos == 2 ? "gravação" : "jogo");
     Imagem();
     gira = Isca(1, 100, &aprendido);
     if (aprendido != 0 && aprendido != sEstadoParada) {
@@ -455,13 +539,13 @@ extern "C" void Amostra_Preparar(void) {
 static void Cabecalho(char *b, unsigned n) {
     _snprintf(b, n - 1,
               "carimbo %s; ligador %08X; âncoras __real_main=%08X Port_Sair=%08X Diario_Escrever=%08X "
-              "Amostra_Comecar=%08X; código %08X-%08X; .pdata %u; intervalo %u us; autoteste %s; suspensa em média "
-              "%.1f us, pior %.1f us, em %u amostras; sem parar %u",
+              "Amostra_Comecar=%08X; código %08X-%08X; .pdata %u; intervalo %u us; alvo %s; autoteste %s; suspensa em "
+              "média %.1f us, pior %.1f us, em %u amostras; sem parar %u; gravação ociosa (sem suspender) %u",
               Port_Carimbo360(), sLigador, (unsigned)(size_t)__real_main, (unsigned)(size_t)Port_Sair,
               (unsigned)(size_t)Diario_Escrever, (unsigned)(size_t)Amostra_Comecar, sImagem.textoIni, sImagem.textoFim,
-              sImagem.nPdata, sIntervaloUs, sAutoteste,
+              sImagem.nPdata, sIntervaloUs, sAlvos == 3 ? "jogo e gravação" : sAlvos == 2 ? "gravação" : "jogo", sAutoteste,
               sSuspensaN ? (double)sSuspensaTiques / sSuspensaN / sTiquesPorUs : 0.0, (double)sSuspensaPior / sTiquesPorUs,
-              sSuspensaN, sNaoParou);
+              sSuspensaN, sNaoParou, sOciosas);
     b[n - 1] = 0;
 }
 
@@ -508,54 +592,132 @@ static void TravaCrua(unsigned vez) {
     b[sizeof(b) - 1] = 0;
     Diario_Escrever("%s", b);
 }
-static DWORD WINAPI Amostrador(LPVOID arg) {
-    LARGE_INTEGER t, f, tQuadro, tDespejo;
-    unsigned quadro, quadroAnt, normaisSeguidos = 0, lentosAntes = 0, lentos;
-    unsigned travas = 0; /* despejos já feitos neste quadro parado */
+/* O fim do quadro e os despejos de um fluxo, e uma amostra dele. 1: amostrou; 0: a gravação ainda não nasceu; -1: o
+   alvo acabou (o jogo: o amostrador para; a gravação: só ela para de ser amostrada). */
+static int Passo(Fluxo *x, const LARGE_INTEGER *f) {
+    LARGE_INTEGER t;
+    unsigned quadro, lentos;
     AmostraCrua c;
     AmostraUma u;
+    if (x->estado < 0) {
+        return -1;
+    }
+    if (x->estado == 0) { /* a gravação nasce quando o jogo liga o GS */
+        int r = Alvo_AbrirGravacao(x->alvo);
+        if (r <= 0) {
+            x->estado = r;
+            return r;
+        }
+        x->estado = 1;
+        QueryPerformanceCounter(&x->tQuadro);
+        x->tDespejo = x->tQuadro;
+        x->quadroAnt = *x->contador;
+        Diario_Escrever("amostra: amostrando a thread de gravação (KTHREAD %08X, pilha %08X-%08X) a cada %u us", x->alvo->kt,
+                        x->alvo->limite, x->alvo->base, sIntervaloUs);
+    }
+    AmostraHist_Usar(x->mem);
+    QueryPerformanceCounter(&t);
+    quadro = *x->contador;
+    if (quadro != x->quadroAnt) {
+        lentos = AmostraHist_Quadros(AMOSTRA_LENTO);
+        AmostraHist_FimDoQuadro(quadro - x->quadroAnt, (double)(t.QuadPart - x->tQuadro.QuadPart) * 1000.0 / f->QuadPart);
+        x->normaisSeguidos = AmostraHist_Quadros(AMOSTRA_LENTO) != lentos ? 0 : x->normaisSeguidos + (quadro - x->quadroAnt);
+        x->quadroAnt = quadro;
+        x->tQuadro = t;
+        if (AmostraHist_Quadros(AMOSTRA_LENTO) != x->lentosAntes && x->normaisSeguidos >= NORMAIS_PARA_DESPEJO) {
+            x->lentosAntes = AmostraHist_Quadros(AMOSTRA_LENTO);
+            Despejar("fim de um trecho lento");
+            QueryPerformanceCounter(&x->tDespejo);
+        } else if ((t.QuadPart - x->tDespejo.QuadPart) * 1000 / f->QuadPart >= DESPEJO_PERIODO_MS) {
+            Despejar("periódico");
+            x->tDespejo = t;
+        }
+        x->travas = 0;
+    } else if (!x->gravacao && (t.QuadPart - x->tQuadro.QuadPart) * 1000 / f->QuadPart >= TRAVA_MS && x->travas < 3) {
+        /* (29/10) O quadro não acaba: a thread do jogo travou. Sem isto as amostras ficariam esperando o fim do quadro
+           e nenhum despejo as mostraria (o Father-Son do Gohan SSJ2 congelou e a rodada saiu pela Guide). Fecha o
+           quadro como longo e despeja, três vezes no máximo por trava (a cada 3 s), para ver se o lugar muda. (Só o
+           jogo: a gravação parada é a gravação sem trabalho, numa carga.) */
+        x->travas++;
+        AmostraHist_FimDoQuadro(0, (double)(t.QuadPart - x->tQuadro.QuadPart) * 1000.0 / f->QuadPart);
+        Despejar("trava: o quadro do jogo não acaba");
+        TravaCrua(x->travas);
+        x->tDespejo = x->tQuadro = t; /* o resto do quadro conta a partir daqui, sem somar duas vezes */
+    }
+    if (x->gravacao) {
+        if (WaitForSingleObject(x->alvo->h, 0) == WAIT_OBJECT_0) {
+            x->estado = -1;
+            return -1;
+        }
+        if (gGsThreadEstado == 1) {
+            /* a gravação esperando a lista do jogo: não vale suspender; a amostra é da função ociosa (Iar nela, sem Lr) */
+            c.tipo = AMOSTRA_ARMADILHA;
+            c.armadilha = 0;
+            c.iar = (unsigned)(size_t)Amostra_GravacaoOciosa;
+            c.lr = 0;
+            c.r1 = 0;
+            c.nRet = 0;
+        } else if (Amostrar(x->alvo, &c) < 0) {
+            x->estado = -1;
+            return -1;
+        }
+    } else if (Amostrar(x->alvo, &c) < 0) {
+        x->estado = -1;
+        return -1; /* a thread do jogo acabou (uma queda, ou a saída sem passar por Port_Sair) */
+    }
+    AmostraHist_Resumir(&sImagem, &c, &u);
+    AmostraHist_Guardar(&u);
+    return 1;
+}
+
+static DWORD WINAPI Amostrador(LPVOID arg) {
+    LARGE_INTEGER f;
+    Fluxo fl[2];
+    unsigned n = 0, i;
     (void)arg;
     QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&tQuadro);
-    tDespejo = tQuadro;
-    quadroAnt = *(volatile unsigned *)&gGsFrameJogo;
+    memset(fl, 0, sizeof(fl));
+    if (sAlvos & 1) {
+        fl[n].alvo = &sJogo;
+        fl[n].mem = sMemoria;
+        fl[n].contador = &gGsFrameJogo;
+        fl[n].estado = 1;
+        n++;
+    }
+    if (sAlvos & 2) {
+        fl[n].alvo = &sGrav;
+        fl[n].mem = sMemGrav;
+        fl[n].contador = &gGsFrame;
+        fl[n].gravacao = 1;
+        n++;
+    }
+    for (i = 0; i < n; i++) {
+        QueryPerformanceCounter(&fl[i].tQuadro);
+        fl[i].tDespejo = fl[i].tQuadro;
+        fl[i].quadroAnt = *fl[i].contador;
+    }
     while (!sParar) {
         Esperar(sIntervaloUs);
-        QueryPerformanceCounter(&t);
-        quadro = *(volatile unsigned *)&gGsFrameJogo;
-        if (quadro != quadroAnt) {
-            lentos = AmostraHist_Quadros(AMOSTRA_LENTO);
-            AmostraHist_FimDoQuadro(quadro - quadroAnt, (double)(t.QuadPart - tQuadro.QuadPart) * 1000.0 / f.QuadPart);
-            normaisSeguidos = AmostraHist_Quadros(AMOSTRA_LENTO) != lentos ? 0 : normaisSeguidos + (quadro - quadroAnt);
-            quadroAnt = quadro;
-            tQuadro = t;
-            if (AmostraHist_Quadros(AMOSTRA_LENTO) != lentosAntes && normaisSeguidos >= NORMAIS_PARA_DESPEJO) {
-                lentosAntes = AmostraHist_Quadros(AMOSTRA_LENTO);
-                Despejar("fim de um trecho lento");
-                QueryPerformanceCounter(&tDespejo);
-            } else if ((t.QuadPart - tDespejo.QuadPart) * 1000 / f.QuadPart >= DESPEJO_PERIODO_MS) {
-                Despejar("periódico");
-                tDespejo = t;
-            }
-            travas = 0;
-        } else if ((t.QuadPart - tQuadro.QuadPart) * 1000 / f.QuadPart >= TRAVA_MS && travas < 3) {
-            /* (29/10) O quadro não acaba: a thread do jogo travou. Sem isto as amostras ficariam esperando o fim do quadro
-               e nenhum despejo as mostraria (o Father-Son do Gohan SSJ2 congelou e a rodada saiu pela Guide). Fecha o
-               quadro como longo e despeja, três vezes no máximo por trava (a cada 3 s), para ver se o lugar muda. */
-            travas++;
-            AmostraHist_FimDoQuadro(0, (double)(t.QuadPart - tQuadro.QuadPart) * 1000.0 / f.QuadPart);
-            Despejar("trava: o quadro do jogo não acaba");
-            TravaCrua(travas);
-            tDespejo = tQuadro = t; /* o resto do quadro conta a partir daqui, sem somar duas vezes */
-        }
-        if (WaitForSingleObject(sJogo.h, 0) == WAIT_OBJECT_0 || Amostrar(&sJogo, &c) < 0) {
+        if (WaitForSingleObject(sJogo.h, 0) == WAIT_OBJECT_0) {
             break; /* a thread do jogo acabou (uma queda, ou a saída sem passar por Port_Sair) */
         }
-        AmostraHist_Resumir(&sImagem, &c, &u);
-        AmostraHist_Guardar(&u);
+        for (i = 0; i < n; i++) {
+            if (Passo(&fl[i], &f) < 0 && !fl[i].gravacao) {
+                break;
+            }
+        }
+        if (i < n) {
+            break;
+        }
     }
-    Despejar(sParar ? "saída do jogo" : "a thread do jogo acabou");
+    for (i = 0; i < n; i++) {
+        if (fl[i].estado != 0) {
+            AmostraHist_Usar(fl[i].mem);
+            Despejar(sParar ? "saída do jogo" : "a thread do jogo acabou");
+        }
+    }
     Alvo_Fechar(&sJogo);
+    Alvo_Fechar(&sGrav);
     return 0;
 }
 
@@ -563,7 +725,10 @@ extern "C" void Amostra_Comecar(HANDLE jogo, DWORD id) {
     if (sMemoria == NULL || jogo == NULL) {
         return;
     }
-    if (!Alvo_Abrir(&sJogo, jogo, id)) {
+    if (!(sAlvos & 1)) { /* só a gravação: do jogo, só o handle, para saber quando ele acaba */
+        sJogo.h = jogo;
+        sJogo.id = id;
+    } else if (!Alvo_Abrir(&sJogo, jogo, id)) {
         Diario_Escrever("amostra: sem o KTHREAD da thread do jogo: desligado");
         return;
     }
@@ -575,8 +740,13 @@ extern "C" void Amostra_Comecar(HANDLE jogo, DWORD id) {
     XSetThreadProcessor(sThread, 1);
     SetThreadPriority(sThread, THREAD_PRIORITY_HIGHEST);
     ResumeThread(sThread);
-    Diario_Escrever("amostra: amostrando a thread do jogo (KTHREAD %08X, pilha %08X-%08X) a cada %u us, na thread de "
-                    "hardware 1", sJogo.kt, sJogo.limite, sJogo.base, sIntervaloUs);
+    if (sAlvos & 1) {
+        Diario_Escrever("amostra: amostrando a thread do jogo (KTHREAD %08X, pilha %08X-%08X) a cada %u us, na thread de "
+                        "hardware 1", sJogo.kt, sJogo.limite, sJogo.base, sIntervaloUs);
+    }
+    if (sAlvos & 2) {
+        Diario_Escrever("amostra: alvo também a thread de gravação (BT3_AMOSTRA_ALVO): o amostrador espera por ela");
+    }
 }
 
 /* Da thread do jogo (Port_Sair): o amostrador pode suspendê-la enquanto ela espera aqui, e a retoma logo. */

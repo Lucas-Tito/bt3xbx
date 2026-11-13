@@ -63,6 +63,11 @@ void AmostraHist_Resumir(const AmostraImagem *img, const AmostraCrua *c, Amostra
 
 unsigned AmostraHist_Tamanho(void); /* bytes que AmostraHist_Iniciar pede */
 int AmostraHist_Iniciar(void *memoria, unsigned tamanho, unsigned limiarMs, unsigned longoMs);
+/* Mais de um histograma (o jogo e a gravação, BT3_AMOSTRA_ALVO=ambas): cada um na sua memória, já iniciada; as outras
+   funções valem para o último iniciado ou escolhido aqui. Só a thread do amostrador as chama. */
+void AmostraHist_Usar(void *memoria);
+/* O começo das linhas do despejo do histograma corrente ("amostra" no padrão; a gravação usa "amostra-grav"). */
+void AmostraHist_Prefixo(const char *prefixo);
 void AmostraHist_Guardar(const AmostraUma *u);           /* no quadro corrente */
 void AmostraHist_FimDoQuadro(unsigned quadros, double ms); /* o quadro do jogo terminou: as amostras vão para a classe */
 unsigned AmostraHist_Quadros(int classe);
