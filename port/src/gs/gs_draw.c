@@ -1501,6 +1501,22 @@ static uint32_t sAlvosMuda;
 #endif
 /* The shared target table's entry for a frame-buffer address. The attachments are the back end's: a new
    slot asks it to make them (GsBackend.targetEnsure), an evicted one to release them (targetDrop). */
+#ifdef PORT_X360
+/* (BT3_ENVIO_IGUAL, gs_core.c) Algum alvo com a primeira página entre first e last que ainda vale como textura (a geração
+   dele é a da página)? O envio subiria a geração e o invalidaria; o pulo não sobe, então fica recusado. Um alvo já
+   invalidado continua inválido sem a subida (as gerações só se comparam por igualdade). */
+int GsDraw_AlvoNasPaginas(uint32_t first, uint32_t last) {
+    int t;
+    for (t = 0; t < gsTargetCount; t++) {
+        uint32_t f = gsTargets[t].fbp & 511;
+        if (((f - first) & 511) <= last - first && gsTargets[t].gen == gGsPageGen[f]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int GsDraw_TargetGet(uint32_t fbp, int create) {
     int i, slot;
 
@@ -6705,6 +6721,10 @@ void GsDraw_DesenhoResumo(void) {
             vv_zera(&sVistas);
             sVistasMaiorV = 0;
             sVistasMaiorSem = 0;
+        }
+        {
+            extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
+            Gs_EnvioIgualResumo();
         }
         return;
     }

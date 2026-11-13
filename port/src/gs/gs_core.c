@@ -128,6 +128,14 @@ static uint16_t sCol4[16][32];
    64 x 32 pixels of 32 bits, 64 x 64 of 16, 128 x 64 of 8, 128 x 128 of 4; the page's own number comes on top. */
 static uint16_t sIn32[32][64], sIn16[2][64][64], sIn8[64][128], sIn4[128][128];
 
+#if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_IGUAL)) && defined(BT3_GS_ESPERAS)
+/* (BT3_ENVIO_IGUAL=1, padrão 0) o pedaço de imagem que escreveria na VRAM o que já está lá não é escrito
+   (port/x360/include/envio_igual.h; a decisão no transfer_data). sEi.tab NULL: desligado. */
+#define GS_ENVIO_IGUAL 1
+#include "../../x360/include/envio_igual.h"
+static EnvioIgual sEi;
+#endif
+
 static void tables_init(void) {
     int y, x;
     for (y = 0; y < 128; y++) {
@@ -169,6 +177,11 @@ static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint
 
     uint32_t zx = 0; /* the depth formats (0x30..0x3A) are the colour formats with the blocks of a page in another order */
 
+#ifdef GS_ENVIO_IGUAL
+    if (write && sEi.tab != NULL) {
+        ei_externa(&sEi, ei_bloco(bp, bw, psm, x, y)); /* (BT3_ENVIO_IGUAL) o bloco foi escrito por outro caminho */
+    }
+#endif
     if (bw == 0) {
         bw = 1;
     }
@@ -255,6 +268,11 @@ void Gs_StateBack(void) {
         return;
     }
     memcpy(sVram, sKept.vram, sizeof(sVram));
+#ifdef GS_ENVIO_IGUAL
+    if (sEi.tab != NULL) {
+        ei_tudo_fora(&sEi); /* (BT3_ENVIO_IGUAL) a VRAM voltou de outro lugar */
+    }
+#endif
     gGs = sKept.gs;
     /* The pages' upload generations as they were, all moved on by one amount that no page has had: nothing
        decoded from the pages in between is taken for them. A page that was never uploaded to stays at 0, which
@@ -922,6 +940,9 @@ static void transfer_begin(void) {
     gs.tw = gs.trxreg & 0xFFF;
     gs.th = (gs.trxreg >> 32) & 0xFFF;
     gs.tpos = 0;
+#ifdef GS_ENVIO_IGUAL
+    ei_envio_novo(&sEi); /* (BT3_ENVIO_IGUAL) */
+#endif
     if (sDumpFrame == (int)sFrame) {
         fprintf(stderr, "  upload dbp %04x dbw %u psm %02x at %u,%u size %ux%u\n", (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF),
                 (unsigned)((gs.bitbltbuf >> 48) & 0x3F), (unsigned)((gs.bitbltbuf >> 56) & 0x3F), gs.tx, gs.ty, gs.tw, gs.th);
@@ -988,6 +1009,111 @@ static void envio_faixa32(const uint32_t *s, const uint8_t *pede_de, uint32_t pe
 }
 #endif
 
+#ifdef GS_ENVIO_IGUAL
+int GsDraw_AlvoNasPaginas(uint32_t first, uint32_t last); /* gs_draw.c: um alvo válido (a geração dele é a da página) ali */
+static int sEiLido;
+
+/* As páginas que o envio inteiro toca (as que a geração sobe no fim do transfer_data): o hash do conteúdo delas
+   (BT3_ENVIO_CONFERE) e se alguma nunca recebeu envio (gGsPageGen 0). */
+static void envio_igual_paginas(uint32_t dbp, uint32_t dbw, uint32_t bits, uint32_t *first, uint32_t *last) {
+    uint32_t rowbytes = (dbw ? dbw : 1) * 64 * bits / 8;
+    *first = dbp / 32 + (gs.ty * rowbytes) / 8192;
+    *last = dbp / 32 + ((gs.ty + gs.th) * rowbytes + 8191) / 8192;
+    if (*last - *first > 511) {
+        *last = *first + 511;
+    }
+}
+
+static uint64_t envio_igual_soma(uint32_t first, uint32_t last) {
+    uint64_t l[4] = {0x9E3779B97F4A7C15ull, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull}, q;
+    uint32_t pg, i, j;
+    for (pg = first; pg <= last; pg++) {
+        const uint32_t *w = &sVram[(pg & 511) * 2048];
+        for (i = 0; i < 2048; i += 8) {
+            for (j = 0; j < 4; j++) {
+                memcpy(&q, &w[i + j * 2], 8);
+                l[j] = (l[j] ^ q) * 0x9FB21C651E98DF25ull;
+                l[j] ^= l[j] >> 32;
+            }
+        }
+    }
+    q = (l[0] ^ (l[1] << 13 | l[1] >> 51) ^ (l[2] << 29 | l[2] >> 35) ^ (l[3] << 47 | l[3] >> 17)) * 0x9FB21C651E98DF25ull;
+    return q ^ q >> 29;
+}
+
+static int envio_igual_nunca(uint32_t first, uint32_t last) {
+    uint32_t pg;
+    for (pg = first; pg <= last; pg++) {
+        if (gGsPageGen[pg & 511] == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* confere: BT3_ENVIO_CONFERE (o pulo é escrito e conferido). Uns 260 KB: a tabela e os selos dos blocos. */
+static void envio_igual_liga(int confere) {
+    EiEntrada *tab = (EiEntrada *)malloc(EI_TAM * sizeof(EiEntrada));
+    uint32_t *blocos = (uint32_t *)malloc(EI_BLOCOS * sizeof(uint32_t));
+#ifdef PORT_X360
+    extern void Diario_Escrever(const char *formato, ...);
+#endif
+    if (tab == NULL || blocos == NULL) {
+        free(tab);
+        free(blocos);
+#ifdef PORT_X360
+        Diario_Escrever("gs: BT3_ENVIO_IGUAL=1: ERRO: sem mem\303\263ria para a tabela; o envio segue como antes");
+#endif
+        return;
+    }
+    ei_inicia(&sEi, tab, blocos, confere);
+#ifdef PORT_X360
+    Diario_Escrever("gs: BT3_ENVIO_IGUAL=1: o peda\303\247o de imagem com a mesma origem, o mesmo destino e o destino intacto desde "
+                    "a vez anterior no quadro n\303\243o \303\251 escrito (tabela de %u vagas e %u blocos, %u KB)%s", EI_TAM, EI_BLOCOS,
+                    (unsigned)((EI_TAM * sizeof(EiEntrada) + EI_BLOCOS * sizeof(uint32_t)) >> 10),
+                    confere ? "; confer\303\252ncia total (BT3_ENVIO_CONFERE=1): cada pulo \303\251 escrito e conferido" : "");
+#endif
+}
+
+static void envio_igual_le(void) {
+    const char *e = getenv("BT3_ENVIO_IGUAL"), *c = getenv("BT3_ENVIO_CONFERE");
+    sEiLido = 1;
+    if (e != NULL && atoi(e) != 0) {
+        envio_igual_liga(c != NULL && atoi(c) != 0);
+    }
+}
+
+#ifdef PORT_X360
+/* (BT3_ENVIO_IGUAL) o trecho no diário, junto da divisão (gs_draw.c, GsDraw_DesenhoResumo) */
+void Gs_EnvioIgualResumo(void) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    EnvioIgual *e = &sEi;
+    unsigned nq = sFrame - sQuadroAntes;
+    double q = nq ? (double)nq : 1.0;
+    if (e->tab == NULL) {
+        return;
+    }
+    sQuadroAntes = sFrame;
+    Diario_Escrever("gs: envio igual (BT3_ENVIO_IGUAL): %u quadros; por quadro %.1f peda\303\247os de imagem (%.0f KB), %.1f pulados "
+                    "(%.0f KB sem c\303\263pia e sem subir a gera\303\247\303\243o), %.1f sem vez anterior, %.1f com o destino "
+                    "reescrito desde a vez anterior (%.0f KB), %.1f de quadro anterior com o destino intacto (%.0f KB, n\303\243o "
+                    "pulados), %.2f recusados pela marca, %.2f pelo alvo v\303\241lido, %.2f pela p\303\241gina nunca enviada, %.2f "
+                    "fora (sem a GPU ou no quadro de exibi\303\247\303\243o); a decis\303\243o e os selos %.3f ms por quadro",
+                    nq, e->pedacos / q, (double)e->bytes / 1024.0 / q, e->pulados / q, (double)e->bytesPulados / 1024.0 / q,
+                    e->novos / q, e->reescritos / q, (double)e->bytesReescritos / 1024.0 / q, e->anteriores / q,
+                    (double)e->bytesAnteriores / 1024.0 / q, e->marcaDif / q, e->recusaAlvo / q, e->recusaPagina / q, e->fora / q,
+                    Gs_FamMs(e->tiques) / q);
+    if (e->confere) {
+        Diario_Escrever("gs: envio igual: confer\303\252ncia total (BT3_ENVIO_CONFERE): %u pulos escritos e conferidos pelo hash das "
+                        "p\303\241ginas antes e depois, %u diverg\303\252ncias (a identidade, a marca e os selos diriam igual)",
+                        e->conferidos, e->divergencias);
+    }
+    ei_zera(e);
+}
+#endif
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 static void transfer_data_cortes_corpo(const uint8_t *p, uint32_t bytes);
 static void transfer_data(const uint8_t *p, uint32_t bytes) {
@@ -1011,6 +1137,11 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     static int sEnvioContaLida;
     struct timespec ct0;
     uint32_t ctpos = gs.tpos, cfaixas = 0;
+#endif
+#ifdef GS_ENVIO_IGUAL
+    int eiTem = 0, eiConf = 0; /* (BT3_ENVIO_IGUAL) o pedaço entra na tabela depois de escrito; o pulo vai ser conferido */
+    uint32_t eiYa = 0, eiYb = 0, eiDst = 0, eiPos = 0, eiReg = 0, eiTpos = 0, eiFirst = 0, eiLast = 0;
+    uint64_t eiAntes = 0, eiT0 = 0;
 #endif
 
     if (!gs.transfer || gs.tw == 0) {
@@ -1067,6 +1198,57 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     }
     bits = (uint32_t)Gs_PsmBits(dpsm);
     total = gs.tw * gs.th;
+#ifdef GS_ENVIO_IGUAL
+    /* (BT3_ENVIO_IGUAL, envio_igual.h) os formatos do envio por tabelas; o pedaço que o destino já tem não é escrito */
+    if (!sEiLido) {
+        envio_igual_le();
+    }
+    if (sEi.tab != NULL && gs.tpos < total && (dpsm == 0x00 || dpsm == 0x02 || dpsm == 0x0A || dpsm == 0x13 || dpsm == 0x14)) {
+        uint32_t n = bytes * 8 / bits, fim = gs.tpos + n > total ? total : gs.tpos + n;
+        int r = -1;
+        eiT0 = GS_FAM_TIQUE();
+        eiTem = 1;
+        eiYa = gs.ty + gs.tpos / gs.tw;
+        eiYb = gs.ty + (fim - 1) / gs.tw;
+        eiDst = dbp | dbw << 14 | dpsm << 20;
+        eiPos = gs.tx | gs.ty << 11;
+        eiReg = gs.tw | gs.th << 12;
+        eiTpos = gs.tpos;
+        sEi.pedacos++;
+        sEi.bytes += bytes;
+        if (sGpu && !(dbp == 0 && dbw == 8 && bits == 32)) {
+            r = ei_decide(&sEi, p, bytes, eiDst, eiPos, eiReg, eiTpos, sFrame, eiYa, eiYb);
+        }
+        switch (r) {
+        case EI_NOVO: sEi.novos++; break;
+        case EI_MARCA: sEi.marcaDif++; break;
+        case EI_REESCRITO: sEi.reescritos++; sEi.bytesReescritos += bytes; break;
+        case EI_ANTERIOR: sEi.anteriores++; sEi.bytesAnteriores += bytes; break;
+        case EI_PULA:
+            envio_igual_paginas(dbp, dbw, bits, &eiFirst, &eiLast);
+            if (envio_igual_nunca(eiFirst, eiLast)) {
+                sEi.recusaPagina++;
+            } else if (GsDraw_AlvoNasPaginas(eiFirst, eiLast)) {
+                sEi.recusaAlvo++;
+            } else {
+                sEi.pulados++;
+                sEi.bytesPulados += bytes;
+                if (sEi.confere) {
+                    eiConf = 1;
+                    eiAntes = envio_igual_soma(eiFirst, eiLast);
+                } else {
+                    gs.tpos = fim; /* os mesmos bytes já estão lá: nada escrito, a geração das páginas fica */
+                    sEi.tiques += GS_FAM_TIQUE() - eiT0;
+                    GS_FAM_FIM(GS_FAM_ENVIO, famT);
+                    return;
+                }
+            }
+            break;
+        default: sEi.fora++; break;
+        }
+        sEi.tiques += GS_FAM_TIQUE() - eiT0;
+    }
+#endif
     /* The formats textures and palettes come in, a row at a time with the tables (the game uploads the stage's
        textures again and again in every frame: this loop was a quarter of the renderer's time). The same writes
        as vram_rw makes. */
@@ -1189,6 +1371,16 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         }
         vram_rw(dbp, dbw, dpsm, x, y, 1, c);
     }
+#ifdef GS_ENVIO_IGUAL
+    if (eiConf) { /* (BT3_ENVIO_CONFERE) o pulo escrito: sem mudança, a geração fica como no pulo; com, é uma divergência */
+        if (envio_igual_soma(eiFirst, eiLast) == eiAntes) {
+            sEi.conferidos++;
+            GS_FAM_FIM(GS_FAM_ENVIO, famT);
+            return;
+        }
+        sEi.divergencias++;
+    }
+#endif
     /* which pages changed: every page the rectangle can touch (pages are 8 KB = 32 blocks) */
     {
         uint32_t rowbytes = (dbw ? dbw : 1) * 64 * bits / 8, first = dbp / 32 + (gs.ty * rowbytes) / 8192;
@@ -1200,6 +1392,13 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         gGsPageEpoch++;
 #endif
     }
+#ifdef GS_ENVIO_IGUAL
+    if (eiTem) { /* (BT3_ENVIO_IGUAL) escrito: um selo novo nos blocos dele, e a vez na tabela */
+        eiT0 = GS_FAM_TIQUE();
+        ei_grava(&sEi, p, bytes, eiDst, eiPos, eiReg, eiTpos, sFrame, eiYa, eiYb);
+        sEi.tiques += GS_FAM_TIQUE() - eiT0;
+    }
+#endif
 #if defined(BT3_GS_ESPERAS) && defined(BT3_GPU_FALSO)
     if (sEnvioConta != NULL) {
         struct timespec ct1;
