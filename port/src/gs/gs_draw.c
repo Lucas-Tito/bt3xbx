@@ -120,6 +120,7 @@ static void divisao_decide(void);
 static void vu_direto_liga(void); /* (BT3_VU1_DIRETO) */
 #ifdef PORT_X360
 static int desenho_init(void);
+static void vistas_liga(void); /* (BT3_VISTAS_UNICO) */
 #endif
 static void backend_frame_end(void);
 #define BACKEND_FRAME_END() backend_frame_end()
@@ -362,6 +363,60 @@ static void vu_faixa_marcas(const float *v, uint32_t passo, uint32_t count, uint
         }
     }
 }
+#endif
+
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+/* (BT3_VISTAS_UNICO=1, padrão 0; só com o BT3_VU1_DIRETO) Um lote da VU1 cujos vértices de entrada vieram da mesma origem
+   na memória do jogo que os de um lote já gravado neste quadro (outra vista da tela dividida, ou a outra camada do toon)
+   aponta o desenho para os vértices e os índices daquele (port/x360/include/vistas_unico.h; a origem: vu_origem.h no
+   gs_vu1.c) e grava só o desenho e o uniforme dele (a câmera, os ossos, a luz, o contexto, a camada). Os shaders das três
+   famílias (gs_d3d.hlsl: vs_vu0, vs_vu4, vs_vu6) leem do vértice só o que veio da origem (a posição com o peso ou o
+   sinalizador, a normal ou a cor, o s e t) e tudo o que depende da vista do uniforme; os índices dependem só dos bytes
+   (os sinalizadores) e da base. BT3_VISTAS_CONFERE=1: a conferência total, uma soma de todas as palavras de cada bloco, na
+   gravação e em cada reaproveitamento, com as divergências contadas no diário (custa uma passada pelos vértices de todo
+   lote: é de medida). Sem a chave nada daqui roda. */
+#include "../../x360/include/vistas_unico.h"
+const void *GsVu1_Origem(const void *p, uint32_t nq); /* gs_vu1.c */
+void GsVu1_OrigemLiga(void);
+#define VISTAS_TAM 8192u /* vagas da tabela (uns 2 mil lotes distintos por quadro no Tag Team de quatro vistas, estimado) */
+static VuVistas sVistas;
+static int sVistasLiga;
+/* (o maior quadro do trecho: o que gravou e o que gravaria sem a chave; os vértices poupados do quadro em andamento, só da
+   gravação: o diário, na thread do desenho, só lê e zera o maior) */
+static uint32_t sVistasPoupQuadro, sVistasMaiorV, sVistasMaiorSem;
+/* a decisão para os count vértices de entrada em vertices (a vu.mem), do tipo dado: a vaga a reaproveitar, ou NULL (e o
+   que o vistas_grava pede depois da cópia) */
+static const VvEntrada *vistas_decide(const float *vertices, uint32_t count, int tipo, const void **src, VvEntrada **vaga,
+                                      uint64_t *soma) {
+    uint32_t nq = count * (tipo == VV_TIPO_VU6 ? 4u : 3u);
+    const VvEntrada *e;
+    *src = NULL;
+    *vaga = NULL;
+    *soma = 0;
+    if (!sVistasLiga) {
+        return NULL;
+    }
+    *src = GsVu1_Origem(vertices, nq);
+    e = vv_decide(&sVistas, *src, vv_chave(nq, tipo), (const uint32_t *)vertices, nq * 4u, count, gsVuVerts, gsVuIdx,
+                  gsVuVertCount, gsVuIdxCount, vaga, soma);
+    if (e != NULL) {
+        sVistasPoupQuadro += count;
+    }
+    return e;
+}
+/* depois da cópia de um lote que não reaproveitou: onde ele ficou (base, os índices, a faixa) */
+static void vistas_grava(const float *vertices, uint32_t count, int tipo, const void *src, VvEntrada *vaga, uint64_t soma,
+                         uint32_t base, uint32_t first, uint32_t icount, uint32_t lo, uint32_t hi) {
+    uint32_t nq = count * (tipo == VV_TIPO_VU6 ? 4u : 3u);
+    if (!sVistasLiga) {
+        return;
+    }
+    vv_grava(&sVistas, vaga, src, vv_chave(nq, tipo), (const uint32_t *)vertices, nq * 4u, soma, base, first, icount, lo, hi,
+             gsVuVertCount, gsVuIdxCount);
+}
+/* o desenho d só se junta ao anterior (vu_fecho) se os índices dele continuam os do anterior: com a chave, um lote
+   reaproveitado aponta para índices de antes */
+#define VISTAS_JUNTA(ant, d) (!sVistasLiga || vv_contiguo((ant)->first, (ant)->count, (d)->first))
 #endif
 
 #ifdef PORT_X360
@@ -2673,9 +2728,17 @@ static void vu_fecho(GsDraw *d, const Vu0Uniform *pu, uint32_t lo, uint32_t hi) 
     EST_CONTA_FECHO(last, d, pu);
 #endif
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
+#ifdef PORT_X360
+    if (last != NULL && same_state_vu(last, d) && VISTAS_JUNTA(last, d) && vu_uniforme_igual(&gsVuUni[last->uniform], pu)) {
+#else
     if (last != NULL && same_state_vu(last, d) && vu_uniforme_igual(&gsVuUni[last->uniform], pu)) {
+#endif
+#else
+#ifdef PORT_X360
+    if (last != NULL && same_state_vu(last, d) && VISTAS_JUNTA(last, d) && iguais32(&gsVuUni[last->uniform], pu, sizeof(Vu0Uniform) / 4)) {
 #else
     if (last != NULL && same_state_vu(last, d) && iguais32(&gsVuUni[last->uniform], pu, sizeof(Vu0Uniform) / 4)) {
+#endif
 #endif
 #ifdef GS_ALFA
         gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, gs_alfa_vu(pu, sAlfaVu, d->count), 1);
@@ -2738,9 +2801,21 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #else
     uint32_t i, k, flag;
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
+#endif
 
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
+#endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, VV_TIPO_VU6, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
@@ -2796,6 +2871,14 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
     if (depth_frac()) { u.misc[2] = -u.misc[2]; }
 #endif
     d.vu = 3;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual */
+        d.first = ve->first;
+        d.count = ve->icount;
+        vu_fecho(&d, pu, ve->lo, ve->hi);
+        return;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -2851,6 +2934,9 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #endif
 #ifdef BT3_GS_ESPERAS
     vu_faixa_marcas(vertices, 16, count, gsVuVertCount - count, &lo, &hi); /* (d.count > 0: voltou acima sem triângulo) */
+#ifdef PORT_X360
+    vistas_grava(vertices, count, VV_TIPO_VU6, vsrc, vvaga, vsoma, gsVuVertCount - count, d.first, d.count, lo, hi);
+#endif
     vu_fecho(&d, pu, lo, hi);
 #else
     gsTargets[d.target].draws++;
@@ -2907,9 +2993,21 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #else
     uint32_t i, k;
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
+#endif
 
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
+#endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, VV_TIPO_48, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
@@ -2969,6 +3067,14 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     if (depth_frac()) { u.misc[2] = -u.misc[2]; }
 #endif
     d.vu = 2;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual */
+        d.first = ve->first;
+        d.count = ve->icount;
+        vu_fecho(&d, pu, ve->lo, ve->hi);
+        return;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -3010,6 +3116,9 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #ifdef BT3_GS_ESPERAS
     lo = gsVuVertCount - count; /* (todos os triângulos da tira: do primeiro vértice ao último) */
     hi = gsVuVertCount - 1;
+#ifdef PORT_X360
+    vistas_grava(vertices, count, VV_TIPO_48, vsrc, vvaga, vsoma, lo, d.first, d.count, lo, hi);
+#endif
     vu_fecho(&d, pu, lo, hi);
 #else
     gsTargets[d.target].draws++;
@@ -3084,6 +3193,10 @@ static uint32_t toon_entrada(int layer, const float *v, uint32_t n) {
 void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, const float *consts) {
 #if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
     uint32_t toonA = toon_entrada(layer, vertices, count), toonAntes;
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
 #endif
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
@@ -3104,6 +3217,12 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
+#endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, layer == 4 ? VV_TIPO_48M : VV_TIPO_48, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
 #endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
@@ -3177,6 +3296,22 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
     u.light2[0] = consts[41]; u.light2[1] = consts[45]; u.light2[2] = consts[49]; u.light2[3] = consts[53];
 #endif
     d.vu = 1;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual; o resto (a marca do toon, o fecho) é o mesmo */
+        d.first = ve->first;
+        d.count = ve->icount;
+        lo = ve->lo;
+        hi = ve->hi;
+#ifdef GS_ALFA
+        if (layer == 3) { /* (o alfa da camada 3 vem dos vértices, como no laço dos índices abaixo) */
+            for (i = 0; i + 2 < count && !sAlfaVu; i++) {
+                sAlfaVu = gs_alfa_triangulo(vertices, i);
+            }
+        }
+#endif
+        goto vistas_fecho;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -3245,6 +3380,9 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
         hi = gsVuVertCount - 1;
     }
 #ifdef PORT_X360
+    vistas_grava(vertices, count, layer == 4 ? VV_TIPO_48M : VV_TIPO_48, vsrc, vvaga, vsoma, gsVuVertCount - count, d.first,
+                 d.count, lo, hi);
+vistas_fecho: /* (BT3_VISTAS_UNICO: o lote reaproveitado vem direto para cá) */
     toonAntes = gsDrawCount;
     if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount) {
         d.src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
@@ -3766,6 +3904,9 @@ int GsGpu_Init(void) {
 #endif
 #ifdef BT3_GS_ESPERAS
     vu_direto_liga(); /* (BT3_VU1_DIRETO: com a divisão e o backend pronto) */
+#ifdef PORT_X360
+    vistas_liga(); /* (BT3_VISTAS_UNICO: só com o BT3_VU1_DIRETO) */
+#endif
 #endif
     return 1;
 }
@@ -6516,6 +6657,24 @@ void GsDraw_DesenhoResumo(void) {
         }
         sVuMaiorPedidoV = 0;
         sVuMaiorPedidoI = 0;
+        if (sVistasLiga) { /* (BT3_VISTAS_UNICO) o reaproveitamento no trecho, por quadro */
+            const VuVistas *v = &sVistas;
+            double q = v->quadros ? (double)v->quadros : 1.0;
+            Diario_Escrever("gs: vistas (BT3_VISTAS_UNICO): %u quadros; por quadro %.1f lotes da VU1, %.1f reaproveitados (%.0f "
+                            "v\303\251rtices e %.0f \303\255ndices n\303\243o gravados), %.1f sem origem \303\272nica, %.1f "
+                            "novos na tabela, %.2f sem vaga, %.2f recusados pela marca; o maior quadro gravou %u v\303\251rtices "
+                            "(sem a chave seriam %u)", v->quadros, v->lotes / q, v->reusos / q, v->vertsPoupados / q,
+                            v->idxPoupados / q, v->semOrigem / q, v->novos / q, v->semVaga / q, v->marcaDif / q,
+                            (unsigned)sVistasMaiorV, (unsigned)sVistasMaiorSem);
+            if (v->soma != NULL) {
+                Diario_Escrever("gs: vistas: confer\303\252ncia total (BT3_VISTAS_CONFERE): %u reaproveitamentos conferidos "
+                                "pela soma de todas as palavras do bloco, %u diverg\303\252ncias (a identidade e a marca diriam igual), %u "
+                                "pegos pela marca", v->conferidos, v->divergencias, v->pegasMarca);
+            }
+            vv_zera(&sVistas);
+            sVistasMaiorV = 0;
+            sVistasMaiorSem = 0;
+        }
         return;
     }
 #endif
@@ -6779,6 +6938,11 @@ static void vu_direto_proximo(void) {
     sVdJogo = k;
     gsVuVerts = sVdV[k];
     gsVuIdx = sVdI[k];
+#ifdef PORT_X360
+    if (sVistasLiga) {
+        vv_novo_quadro(&sVistas); /* (BT3_VISTAS_UNICO: nada do quadro anterior vale) */
+    }
+#endif
 }
 
 /* (BT3_VU1_DIRETO=1) no fim do GsGpu_Init, com a divisão e o backend pronto: os jogos de buffers do backend, as capacidades da
@@ -6833,6 +6997,44 @@ static void vu_direto_liga(void) {
     divisao_log(m);
 }
 
+#ifdef PORT_X360
+/* (BT3_VISTAS_UNICO=1, padrão 0) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
+   com o BT3_VU1_DIRETO (os buffers do quadro inteiro na gravação; sem ele a cópia do backend pega cada desenho pela faixa
+   dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. */
+static void vistas_liga(void) {
+    const char *e = getenv("BT3_VISTAS_UNICO"), *c = getenv("BT3_VISTAS_CONFERE");
+    int conf = c != NULL && atoi(c) != 0;
+    VvEntrada *tab;
+    uint64_t *soma = NULL;
+    char m[300];
+    if (e == NULL || atoi(e) == 0) {
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_VISTAS_UNICO=1 recusado: s\303\263 com o BT3_VU1_DIRETO; cada lote da VU1 grava os v\303\251rtices como antes");
+        return;
+    }
+    tab = (VvEntrada *)malloc(VISTAS_TAM * sizeof(VvEntrada));
+    if (conf) {
+        soma = (uint64_t *)malloc(VISTAS_TAM * sizeof(uint64_t));
+    }
+    if (tab == NULL || (conf && soma == NULL)) {
+        free(tab);
+        free(soma);
+        divisao_log("BT3_VISTAS_UNICO=1: ERRO: sem mem\303\263ria para a tabela; cada lote da VU1 grava os v\303\251rtices como antes");
+        return;
+    }
+    vv_inicia(&sVistas, tab, soma, VISTAS_TAM);
+    GsVu1_OrigemLiga();
+    sVistasLiga = 1;
+    sprintf(m, "BT3_VISTAS_UNICO=1: o lote da VU1 com a mesma origem de um lote j\303\241 gravado no quadro reaproveita os "
+               "v\303\251rtices e os \303\255ndices dele (tabela de %u vagas, %u KB)%s", VISTAS_TAM,
+            (unsigned)((VISTAS_TAM * (sizeof(VvEntrada) + (conf ? 8u : 0u))) >> 10),
+            conf ? "; confer\303\252ncia total (BT3_VISTAS_CONFERE=1)" : "");
+    divisao_log(m);
+}
+#endif
+
 /* A entrega, na thread de gravação, no lugar do frameEnd. */
 static void desenho_entrega(void) {
     unsigned char limpa[MAX_TARGETS];
@@ -6885,6 +7087,15 @@ static void desenho_entrega(void) {
     }
     sVuPedidoV = 0;
     sVuPedidoI = 0;
+    if (sVistasLiga) { /* (BT3_VISTAS_UNICO) o maior quadro: o que gravou e o que gravaria sem reaproveitar */
+        if (c[2] > sVistasMaiorV) {
+            sVistasMaiorV = c[2];
+        }
+        if (c[2] + sVistasPoupQuadro > sVistasMaiorSem) {
+            sVistasMaiorSem = c[2] + sVistasPoupQuadro;
+        }
+        sVistasPoupQuadro = 0;
+    }
 #endif
     /* o jogo em que a gravação gravou vai como está; ela passa para o outro no fim desta função */
     sRetrato.draws = gsDraws;
