@@ -1417,7 +1417,16 @@ static void vif(const uint32_t *w, uint32_t count) {
                     else if (c == 0x30) { GsVu1_SetRow(buf); }
                     else if (c == 0x31) { GsVu1_SetCol(buf); }
                     else if (c == 0x4A) { GsVu1_Program(pend & 0xFFFF, buf, need); }
+#ifdef PORT_X360
+                    else { /* (BT3_VISTAS_UNICO, gs_vu1.c: o buffer de passagem não é a origem dos dados) */
+                        extern int gGsVu1Passagem;
+                        gGsVu1Passagem = 1;
+                        GsVu1_Unpack(c, pn, pend & 0xFFFF, buf);
+                        gGsVu1Passagem = 0;
+                    }
+#else
                     else { GsVu1_Unpack(c, pn, pend & 0xFFFF, buf); }
+#endif
                 }
                 need = have = 0;
             }

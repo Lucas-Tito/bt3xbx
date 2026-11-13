@@ -48,6 +48,36 @@ static struct {
     uint32_t top, tops, base, ofst, dbf, itop, itops, mode, mask, cl, wl, row[4], col[4];
 } vu;
 
+#ifdef PORT_X360
+/* (BT3_VISTAS_UNICO) De onde veio cada quadword da vu.mem (port/x360/include/vu_origem.h), para a gravação (gs_draw.c)
+   reaproveitar os vértices de um lote igual a um anterior do quadro. Só com a chave (GsVu1_OrigemLiga, pela gravação, que a
+   recusa sem o BT3_VU1_DIRETO): sem ela, cada Unpack paga um teste. gGsVu1Passagem: o gs_core.c avisa que os dados do Unpack
+   estão no buffer de passagem do VIF (o ponteiro é reaproveitado, não é origem). */
+#include "../../x360/include/vu_origem.h"
+static VuOrigem sOrig;
+static int sOrigLiga;
+int gGsVu1Passagem;
+void GsVu1_OrigemLiga(void) {
+    vo_inicia(&sOrig);
+    sOrigLiga = 1;
+}
+void GsVu1_OrigemInvalida(void) {
+    if (sOrigLiga) {
+        vo_invalida(&sOrig);
+    }
+}
+/* a origem na memória do jogo das nq quadwords de entrada que começam em p (dentro da vu.mem), ou NULL */
+const void *GsVu1_Origem(const void *p, uint32_t nq) {
+    uintptr_t d = (uintptr_t)p - (uintptr_t)vu.mem;
+    if (!sOrigLiga || (uintptr_t)p < (uintptr_t)vu.mem || d >= sizeof(vu.mem) || (d & 15) != 0) {
+        return NULL;
+    }
+    return vo_consulta_lembra(&sOrig, (uint32_t)(d >> 4), nq);
+}
+#define ORIG_UNPACK(addr, n, src, direta) do { if (sOrigLiga) { vo_unpack(&sOrig, (addr), (n), (src), (direta) && !gGsVu1Passagem); } } while (0)
+#define ORIG_APAGA(q) do { if (sOrigLiga) { vo_apaga(&sOrig, (q)); } } while (0)
+#endif
+
 /* See Gs_StateKeep (gs_core.c): the vertex unit's memory and loaded programs, kept (0) or brought back (1). */
 void GsVu1_StateKeep(int restore) {
     static unsigned char *kept;
@@ -58,6 +88,9 @@ void GsVu1_StateKeep(int restore) {
         memcpy(kept, &vu, sizeof(vu));
     } else if (kept != NULL) {
         memcpy(&vu, kept, sizeof(vu));
+#ifdef PORT_X360
+        GsVu1_OrigemInvalida(); /* (BT3_VISTAS_UNICO: a memória voltou de outro lugar) */
+#endif
     }
 }
 
@@ -282,6 +315,9 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
                 memcpy(&vu.mem[at * 16], src + k * 16, run * 16);
                 k += run - 1;
             }
+#ifdef PORT_X360
+            ORIG_UNPACK(addr, n, src, 1);
+#endif
             return;
         }
 #ifdef BT3_GS_ESPERAS
@@ -318,6 +354,9 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
             }
             memcpy(&vu.mem[((addr + k) & 0x3FF) * 16], out, 16);
         }
+#ifdef PORT_X360
+        ORIG_UNPACK(addr, n, src, 0);
+#endif
         return;
     }
     for (k = 0; k < n; k++) {
@@ -375,6 +414,9 @@ void GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data
             }
         }
         memcpy(&vu.mem[(addr & 0x3FF) * 16], out, 16);
+#ifdef PORT_X360
+        ORIG_APAGA(addr);
+#endif
         addr++;
         if (++cyc == (wl > cl ? wl : wl)) {
             if (cl > wl) {
@@ -429,6 +471,9 @@ static void run(uint32_t start) {
 
     vu.pc = start & 0x7FF;
     sStatRuns++;
+#ifdef PORT_X360
+    GsVu1_OrigemInvalida(); /* (BT3_VISTAS_UNICO: o programa escreve na vu.mem sem dizer onde) */
+#endif
     for (slot = 0; slot < 15 && sProg[slot].size != 0 && sProg[slot].size != sProgSize; slot++) {
     }
     sProg[slot].size = sProgSize;
