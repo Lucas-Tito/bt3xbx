@@ -649,6 +649,10 @@ int Iso_FilmeEspera(double *ms, unsigned *esperas) {
    Iso_Abrir copia dali, e na saída tudo volta (Iso_PrecargaLiberar). Só as entradas que o Iso_Abrir já leria inteiras
    (as que têm conversor); um teto de memória para o bloco. */
 #define PRECARGA_TETO (24L * 1024 * 1024)
+/* (13/11/2026) BT4: as prévias das 99 arenas (0x6B9 a 0x71B, ~13 MB) e os retratos dos 250 personagens (0x71C a 0x815,
+   ~14 MB) do pzs4us1. Teto maior e um teto por arquivo: o 0x815 tem 4 MB e não é retrato. */
+#define PRECARGA_TETO_BT4 (32L * 1024 * 1024)
+#define PRECARGA_ARQ_BT4 (512L * 1024)
 static unsigned char **sPre;
 static long *sPreTam;
 static int sPreParte = -1, sPrePrimeiro, sPreN;
@@ -709,9 +713,12 @@ void Iso_Precarregar(int parte, int primeiro, int ultimo) {
     QueryPerformanceCounter(&t0);
     for (i = 0; i < n; i++) {
         long tam = (long)a->tab[(primeiro + i) * 2 + 1];
-        _snprintf(rel, sizeof(rel) - 1, "pzs3us%d/%05d.bin", parte, primeiro + i);
+        _snprintf(rel, sizeof(rel) - 1, sBT4 ? "pzs4us%d/%05d.bin" : "pzs3us%d/%05d.bin", parte, primeiro + i);
         rel[sizeof(rel) - 1] = 0;
-        if (tam <= 0 || Conv_FormatoDe(rel) == NULL || total + tam > PRECARGA_TETO) {
+        /* (no BT3 só as entradas que o Iso_Abrir já leria inteiras, as que têm conversor; no BT4 a imagem já vem
+           convertida, e o Iso_Abrir serve da pré-carga qualquer entrada do bloco) */
+        if (tam <= 0 || (sBT4 ? tam > PRECARGA_ARQ_BT4 || total + tam > PRECARGA_TETO_BT4
+                              : Conv_FormatoDe(rel) == NULL || total + tam > PRECARGA_TETO)) {
             continue;
         }
         sPre[i] = (unsigned char *)malloc((size_t)tam);
@@ -724,8 +731,8 @@ void Iso_Precarregar(int parte, int primeiro, int ultimo) {
         total += tam;
         lidos++;
     }
-    Diario_Escrever("iso: pré-carga de pzs3us%d/%05d a %05d: %d arquivos, %ld KB em %.1f ms", parte, primeiro, ultimo,
-                    lidos, total >> 10, ms_desde(t0));
+    Diario_Escrever("iso: pré-carga de pzs%dus%d/%05d a %05d: %d arquivos, %ld KB em %.1f ms", sBT4 ? 4 : 3, parte,
+                    primeiro, ultimo, lidos, total >> 10, ms_desde(t0));
 }
 
 /* rel: o caminho sob a raiz de dados, com '/' ("pzs3us1/00042.bin", "disc/SLUS_216.78"). NULL se não há, e
@@ -807,6 +814,17 @@ static void *abrir_interno(const char *rel, long *ptam) {
     r = novo(ini, tam);
     if (r == NULL) {
         return NULL;
+    }
+    /* (pendência 34, BT4) a entrada que está na pré-carga da seleção vem da memória, inteira; as outras seguem lidas da
+       ISO a cada fread */
+    if (sBT4 && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
+        sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam) {
+        r->dados = (unsigned char *)malloc((size_t)tam + 1);
+        if (r->dados != NULL) {
+            memcpy(r->dados, sPre[ent - sPrePrimeiro], (size_t)tam);
+            Diario_Escrever("iso: %s, %ld bytes: da pré-carga", rel, tam);
+            return r;
+        }
     }
     if (!sBT4 && Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
         LARGE_INTEGER t0;

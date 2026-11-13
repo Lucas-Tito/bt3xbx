@@ -37,6 +37,7 @@ static double sTotal, sTotalTrecho, sPiorPar, sPiorParTrecho, sPar, sLutaTotal;
 static unsigned sVblanks, sVblanksTrecho, sPares, sParesAcima, sLuta, sLutaParesAcima;
 
 extern struct CharSel *gCharSel; /* src/menu/menu_c_e.c: a seleção de personagens, NULL fora dela */
+int PortGame_IsBT4(void);       /* port/src/plat_game.c */
 static int sPreAtiva, sPreViuSel;
 
 static int precarga_ligada(void) {
@@ -162,7 +163,9 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
            CHARSEL_FACE_FILE e CHARSEL_STAGE_FILE): o bloco inteiro vai para a memória na entrada e sai na saída.
            BT3_PRECARGA=0 volta ao disco a cada movimento (para comparar no console). */
         if (modo == 39 && precarga_ligada()) {
-            Iso_Precarregar(1, 0x2F9, 0x3C0);
+            /* (13/11/2026) no BT4 as prévias das arenas vêm antes dos retratos, num bloco só: 0x6B9 a 0x815 */
+            if (PortGame_IsBT4()) Iso_Precarregar(1, 0x6B9, 0x815);
+            else Iso_Precarregar(1, 0x2F9, 0x3C0);
             sPreViuSel = 0;
             sPreAtiva = 1;
         } else if (antes == 39 && sPreAtiva) {
