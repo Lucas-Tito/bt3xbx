@@ -79,13 +79,46 @@ void Port_TagOptionSet(s32 id,s32 value) {
     Port_SettingSave(tagOptionInfo[id].key,options[id]);Port_SettingsWrite();
 }
 const char *Port_TagText(const char *text) {return text;}
+/* (13/11/2026) Os valores das opções por extenso, como no PC (port/src/gs/tag_hud.cpp, Port_TagOptionFormat): antes o
+   360 mostrava só o número em toda opção que não fosse liga e desliga. Os nomes de botão saem com os do Xbox. */
 void Port_TagOptionFormat(s32 id,s32 value,u32 address,s32 size) {
+    static const char *ordem[]={"Left to right","Nearest first","Selection order"};
+    static const char *atacante[]={"Never","Press during warning","When hit"};
+    static const char *alavanca[]={"Off","Hold target button and flick","Flick the right stick"};
+    static const char *estilo[]={"Arrow","Ring","Corner reticle","Arrow and ring"};
+    static const char *menos[]={"Off","Balanced","Strong","Custom"};
     char *out=(char *)address;
+    const char *label=NULL;
+    s32 v=value;
     if((u32)id>=TAG_OPT_COUNT || size<1)return;
-    if(id==TAG_OPT_TARGET_BUTTON || id==TAG_OPT_LOCKOFF_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(value)));
-    else if(id==TAG_OPT_MENU_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(TagControl_MenuButton(value))));
-    else if(tagOptionInfo[id].max==1)snprintf(out,size,"%s",value?"On":"Off");
-    else snprintf(out,size,"%d",value);
+    switch(id) {
+    case TAG_OPT_TARGET_BUTTON:case TAG_OPT_LOCKOFF_BUTTON:label=botao360(TagControl_Name(v));break;
+    case TAG_OPT_MENU_BUTTON:label=botao360(TagControl_Name(TagControl_MenuButton(v)));break;
+    case TAG_OPT_TARGET_HOLD:case TAG_OPT_LOCKOFF_HOLD:snprintf(out,size,"%d.%02d seconds",v/100,v%100);return;
+    case TAG_OPT_TARGET_ORDER:label=(u32)v<3?ordem[v]:NULL;break;
+    case TAG_OPT_TARGET_ATTACKER:label=(u32)v<3?atacante[v]:NULL;break;
+    case TAG_OPT_TARGET_AFTER_KO:label=v?"Game default":"Nearest camera centre";break;
+    case TAG_OPT_TARGET_STICK:label=(u32)v<3?alavanca[v]:NULL;break;
+    case TAG_OPT_TARGET_STYLE:label=(u32)v<4?estilo[v]:NULL;break;
+    case TAG_OPT_OUTNUMBERED:label=(u32)v<4?menos[v]:NULL;break;
+    case TAG_OPT_OUT_SCOPE:label=v?"Smaller team or 2+ attackers":"Smaller team";break;
+    case TAG_OPT_OUT_PROTECTION:snprintf(out,size,"%d.%d seconds (Custom)",v/10,v%10);return;
+    case TAG_OPT_OUT_BREAKER:if(v)snprintf(out,size,"%d hits (Custom)",v);else snprintf(out,size,"Off (Custom)");return;
+    case TAG_OPT_CINEMATIC_PAUSE:label=v==2?"Pause other fighters":v==1?"Pause only the target":"Keep other fighters moving";break;
+    case TAG_OPT_THREE_WIDE:label=v?"Full width bottom view":"Centered bottom view";break;
+    case TAG_OPT_UNLOCKED_HUD:label=v==0?"Always shown":v==1?"Only with one enemy":"Hidden";break;
+    case TAG_OPT_REVIVE_SECONDS:case TAG_OPT_FUSION_SECONDS:case TAG_OPT_FUSION_SWAP_SECONDS:
+        snprintf(out,size,"%d seconds",v);return;
+    case TAG_OPT_REVIVE_RADIUS:case TAG_OPT_BEAM_ASSIST_RANGE:case TAG_OPT_REVIVE_WAVE_HEIGHT:snprintf(out,size,"%d units",v);return;
+    case TAG_OPT_REVIVE_STOCKS:snprintf(out,size,"%d blast stocks",v);return;
+    case TAG_OPT_GIANT_ARMOR:snprintf(out,size,"%d",v);return;
+    default:
+        if(tagOptionInfo[id].max>2){snprintf(out,size,"%d percent",v);return;}
+        if(tagOptionInfo[id].group==2 && id!=TAG_OPT_CINEMATIC_PAUSE && id!=TAG_OPT_LOCAL_CINEMATICS)
+            label=v?"Shared camera":"Keep player views";
+        else label=v?"On":"Off";
+    }
+    if(label)snprintf(out,size,"%s",label);else snprintf(out,size,"%d",v);
 }
 void Port_TagOptionValue(s32 id,u32 address,s32 size) {Port_TagOptionFormat(id,Port_TagOption(id),address,size);}
 void Port_LocalMusicName(s32 kind,s32 id,u32 address,s32 size) {(void)kind;snprintf((char *)address,size,"Track %d",id);}
