@@ -671,7 +671,16 @@ void MainMenu_Draw(void) {
     }
 
 #ifdef PORT
-    if(tagPage==3) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* (pendência 27, 13/11/2026) No 360 o menu do mod é o painel de texto desenhado abaixo, não as placas renomeadas
+       do PC (o desenhista dos nomes, menu_text.c, não entra na build do 360). O cursor segue sendo o do menu principal:
+       com as placas visíveis, elas giravam por baixo do painel com os nomes do jogo. Em toda página do mod, as placas
+       e as setas ficam escondidas, como já ficavam na página 3. */
+#define TAG_ESCONDE_PLACAS (tagPage!=0)
+#else
+#define TAG_ESCONDE_PLACAS (tagPage==3)
+#endif
+    if(TAG_ESCONDE_PLACAS) {
         extern s32 Flash_ClipIsVisible(MFlash *,MFlashRef *);
         for(i=0;i<9;i++) {
             if(i<7) sprintf(name,"mc_menu_plate_%d",i+1);
@@ -686,7 +695,8 @@ void MainMenu_Draw(void) {
         Flash_Draw(&gMainMenu->flash[i]);
     }
 #ifdef PORT
-    if(tagPage==3) for(i=0;i<9;i++) Flash_ClipSetFlags(flash,&hidden[i],2,visible[i]);
+    if(TAG_ESCONDE_PLACAS) for(i=0;i<9;i++) Flash_ClipSetFlags(flash,&hidden[i],2,visible[i]);
+#undef TAG_ESCONDE_PLACAS
     if(tagPage!=3)
 #endif
     IconWin_Draw();
