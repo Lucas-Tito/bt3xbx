@@ -11,7 +11,7 @@ cc=(gcc -std=gnu99 -O2 -Wall -Wextra -Werror)
 cp "$R/port/x360/include/toon_par.h" "$P/port/x360/include/"
 "${cc[@]}" "$P/port/x360/tools/teste_toon.c" -o "$P/bom" -lm
 "$P/bom" | tail -2
-for mutante in mistura_b fator copia_c z_escrita z_teste_b alfa_b so_a_z mascara_a; do
+for mutante in mistura_b fator copia_c z_escrita z_teste_b alfa_b so_a_z so_a_escrita mascara_a; do
     cp "$R/port/x360/include/toon_par.h" "$P/port/x360/include/toon_par.h"
     python3 - "$P/port/x360/include/toon_par.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -26,7 +26,8 @@ pares = {
     'z_escrita': ('a->ztst != 2 || !a->zwrite || b->ztst != 2', 'a->ztst != 2 || b->ztst != 2'),
     'z_teste_b': ('a->ztst != 2 || !a->zwrite || b->ztst != 2', 'a->ztst != 2 || !a->zwrite || b->ztst < 1'),
     'alfa_b': (' || (b->wmask & 8) != 0', ''),
-    'so_a_z': ('if (b->wmask == 0 && !b->zwrite) {', 'if (b->wmask == 0) {'),
+    'so_a_z': ('if (b->wmask == 0 && (!b->zwrite || (b->ztst == 2 && a->ztst == 2 && a->zwrite))) {', 'if (b->wmask == 0) {'),
+    'so_a_escrita': ('(b->ztst == 2 && a->ztst == 2 && a->zwrite)', '(b->ztst == 2 && a->ztst == 2)'),
     'mascara_a': ('(a->wmask & 7) != 7 || ', ''),
 }
 a, b = pares[sys.argv[2]]

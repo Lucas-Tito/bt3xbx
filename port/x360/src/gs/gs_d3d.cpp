@@ -6018,7 +6018,7 @@ static int toon_par(const GsQuadro *q, uint32_t n, uint32_t fim) {
     lb.fator = (int)(b->blendc * 255.0f + 0.5f);
     lb.fator = lb.fator < 0 ? 0 : lb.fator > 255 ? 255 : lb.fator;
     e = toon_estados(&la, &lb);
-    if (e != TOON_FUNDE) {
+    if (e != TOON_FUNDE && (e != TOON_SO_A || lb.zwrite)) {
         return e; /* (TOON_SO_A: B sem cor e sem profundidade não precisa de mais nada) */
     }
     if (b->src != 1 || a->count != b->count || pa->topo != 0 || pb->topo != 0) {
@@ -6027,6 +6027,9 @@ static int toon_par(const GsQuadro *q, uint32_t n, uint32_t fim) {
     /* o uniforme inteiro fora da camada (misc.w): da gravação vêm as mesmas constantes, e o misc.xyz é do contexto */
     if (memcmp(ua, ub, offsetof(Vu0Uniform, misc) + 3 * sizeof(float)) != 0 || memcmp(ua->light2, ub->light2, sizeof(ua->light2)) != 0) {
         return TOON_R_UNI;
+    }
+    if (e == TOON_SO_A) {
+        return e; /* (B que reescreve a profundidade de A: a mesma geometria basta; o shader e o buffer dele não importam) */
     }
     if (sVuIni[n + 1] == ~0u) {
         return TOON_R_FORA;

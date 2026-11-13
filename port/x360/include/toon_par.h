@@ -15,7 +15,8 @@
        A deixou, ou seja, no último triângulo de A que passou nele, e o desenho único escreve ali a composição desse mesmo
        triângulo. A única diferença possível é um empate exato de profundidade entre dois triângulos da mesma parte no
        mesmo pixel (B subtrairia duas vezes); não há estado que o exclua (ver o teste, port/x360/tools/teste_toon.c).
-   Fora disso, B que não escreve nada (sem cor e sem profundidade) é só pulado: A sozinho é exatamente o par.
+   Fora disso, B que não deixa nada (sem cor, e sem profundidade ou com a mesma que A deixou) é só pulado: A sozinho é
+   exatamente o par.
    O resto do critério (a mesma geometria, o mesmo uniforme fora da camada, o mesmo alvo e a mesma tesoura, o caminho do
    pixel shader) é do toon_par no gs_d3d.cpp, que tem a lista do quadro. C89, para o backend e para o teste no host. */
 #ifndef TOON_PAR_H
@@ -67,8 +68,10 @@ static int toon_subtrai(const ToonLado *l) {
 
 /* a parte do critério que vem do estado: TOON_FUNDE, TOON_SO_A ou o motivo */
 static int toon_estados(const ToonLado *a, const ToonLado *b) {
-    if (b->wmask == 0 && !b->zwrite) {
-        return TOON_SO_A; /* B não escreve cor nem profundidade: não deixa nada */
+    if (b->wmask == 0 && (!b->zwrite || (b->ztst == 2 && a->ztst == 2 && a->zwrite))) {
+        /* B não escreve cor, e não escreve profundidade, ou só a reescreve igual: com a mesma geometria, em GEQUAL depois de
+           A em GEQUAL com escrita, B só passa onde o z é o que A deixou (o ramo 0x100000 do ObjDraw_SetLight) */
+        return TOON_SO_A;
     }
     if (!toon_copia(a) || !toon_subtrai(b)) {
         return TOON_R_MISTURA;
