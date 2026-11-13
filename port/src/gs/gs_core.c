@@ -1906,18 +1906,32 @@ extern void Port_X360Barreira(void); /* posix360.c: __lwsync */
 #else
 #define BARREIRA_ENV() __sync_synchronize()
 #endif
+/* (13/11/2026) No 360 o getenv de cada ponto vira esta busca (o C89 do XDK não guarda a resposta no ponto, como o
+   PC): no Tag Team em quatro vistas, os ~18 mil lotes da VU1 por quadro perguntavam BT3_TAG_RENDER_TRACE e a busca
+   linear custava 2,75 ms por quadro na gravação (amostrador, q4_grav). Um atalho pelo endereço do nome (os nomes são
+   literais) acha a entrada já publicada sem percorrer a lista; a lista continua sendo a fonte, e o atalho só aponta para
+   entradas inteiras, publicadas pela mesma barreira. */
+#define ENV_ATALHO 512
 const char *Port_GetEnv(const char *name) {
     struct EnvEntrada { const char *name, *value; };
     static struct EnvEntrada pool[256];
     static struct EnvEntrada *volatile known[256];
+    static struct EnvEntrada *volatile atalho[ENV_ATALHO];
     static volatile int count;
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     const char *value;
-    int i, n = count;
+    unsigned h = ((unsigned)(uintptr_t)name >> 2) & (ENV_ATALHO - 1);
+    struct EnvEntrada *a = atalho[h];
+    int i, n;
 
+    if (a != NULL && a->name == name) {
+        return a->value;
+    }
+    n = count;
     for (i = 0; i < n; i++) {
         struct EnvEntrada *e = known[i];
         if (e != NULL && e->name == name) {
+            atalho[h] = e; /* (a entrada já foi publicada inteira; a troca de um ponteiro é atômica) */
             return e->value;
         }
     }
@@ -1929,6 +1943,7 @@ const char *Port_GetEnv(const char *name) {
         BARREIRA_ENV();
         known[count] = &pool[count];
         BARREIRA_ENV();
+        atalho[h] = &pool[count];
         count++; /* published last: a reader never sees a half-written entry */
     }
     pthread_mutex_unlock(&lock);
