@@ -32,6 +32,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+/* O conv_tool.exe do pacote de Windows (conv_windows.sh): o mkdir do MinGW não leva o modo. */
+#include <direct.h>
+#define mkdir(caminho, modo) _mkdir(caminho)
+#endif
 
 #include "conv.h"
 #include "icones360_arte.h"
