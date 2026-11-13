@@ -241,8 +241,38 @@ s32 StgCol_TraceSphere(s32 zoneIdx, StgColSweep *seg, StgColVec *hitPos, f32 *fr
 /* Splits a movement of length `dist` into steps of at most half a radius: writes one step, returns how many. */
 /* The `do { } while (0)` is needed to match: the original keeps `scale = 1.0f` in front of the branch although its
    only use is in the other block; without loop notes around that use the compiler moves the load next to it. */
+#ifdef PORT
+/* (bt3xbx, pendência 29, 13/11/2026) A conversão de float para inteiro fora da escala difere por processador: o x86
+   (o PC) dá 0x80000000, e os passos saem negativos (a colisão roda um passo só); o PowerPC do 360 satura em 0x7FFFFFFF,
+   e um lutador que salta uma distância absurda num quadro (o agarrão em equipe do BT4) prendia a thread do jogo em
+   2 bilhões de passos, cada um procurando a zona da arena. O port segue o PC em todas as plataformas. */
+static s32 StgCol_StepCount(f32 q, f32 dist, f32 radius) {
+    static s32 told;
+    if (q < 2147483648.0f) {
+        return (s32)q;
+    }
+#ifdef PORT_X360
+    if (told < 10) {
+        extern void Diario_Escrever(const char *formato, ...);
+        told++;
+        Diario_Escrever("colisão: deslocamento de um lutador fora da escala (distância %g, raio %g): um passo só, como no PC",
+                        (double)dist, (double)radius);
+    }
+#else
+    (void)dist;
+    (void)radius;
+    (void)told;
+#endif
+    return (s32)0x80000000u;
+}
+#endif
+
 s32 StgCol_SplitStep(StgColVec *out, StgColVec *delta, f32 radius, f32 dist) {
+#ifdef PORT
+    s32 n = StgCol_StepCount(dist / (radius * 0.5f), dist, radius);
+#else
     s32 n = dist / (radius * 0.5f);
+#endif
     f32 scale = 1.0f;
 
     do {
