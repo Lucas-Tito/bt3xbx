@@ -304,7 +304,7 @@ controle do jogador 1 (não um vblank: o Shenlong, a 30 quadros por segundo, lê
 | `quadros N` | controle parado N quadros |
 | `gira LX LY N` | (F5, etapa 9) o direcional esquerdo inclinado (LX e LY de -128 a 127, 0 o centro) por N quadros, com os botões soltos, e solto no quadro seguinte. É o que gira o modelo do visualizador (`OrbitCam_Update` lê `gPad[0].gameLeft`; zona morta de 50, então use 64 ou mais) |
 | `ritmo SEGURA SOLTA` | o ritmo dos `aperta` seguintes |
-| `repete ate COND` [`max Q`] ... `volta` | repete o bloco até a condição, que se confere a cada quadro, em qualquer ponto do bloco; aninhados, a de cada um (a de fora encerra também os de dentro) |
+| `repete ate COND` [`max Q` \| `por N`] ... `volta` | repete o bloco até a condição, que se confere a cada quadro, em qualquer ponto do bloco; aninhados, a de cada um (a de fora encerra também os de dentro). Com `max Q`, Q quadros sem a condição é falha; com `por N` (tempo fixo das lutas de console), N quadros são o fim normal do bloco, com a linha "fim do bloco por tempo" no rastro |
 | `desbloqueia` | `Save_UnlockAll` do próprio jogo (o da aba de truques da janela do PC): todo personagem, estágio, música, item e as sete esferas. Só com `BT3_DESBLOQUEIO=1` e com o cartão vazio no começo da rodada (sem o arquivo de dados do save em `BT3_SAVES`, que no 360 é `game:\saves`): fora disso o roteiro para com erro, para o desbloqueio nunca ir para um save de verdade |
 | `confere som N` | o som do save em memória (`gSaveData->soundMode`: 0 estéreo, 1 mono) igual a N, ou falha com arquivo e linha |
 | `confere saga N` | (F4, etapa 9a) o fim da saga N da História visto no save em memória (`MSLOT_OUTRO_SEEN`, o valor 4, bit 2, de `gSaveData->slot[N].flags`, que o `HistOutro_Init` grava e o `HistSave` leva ao cartão). Com `SEMMAPA=1` o `roteiros.sh` confere também o arquivo do cartão das duas builds (`roteiros.py save`) |
@@ -314,9 +314,12 @@ controle do jogador 1 (não um vblank: o Shenlong, a 30 quadros por segundo, lê
 | `marca TEXTO` | uma linha no rastro; `marca memoria NNNNN` pede ao `roteiros.sh` (`SEMMAPA=1`) a memória das duas builds naquele vblank, com o conteúdo do arquivo NNNNN da partição 1 (um contêiner BPE inteiro: retrato, estágio, página) vivo e conforme |
 | `inclui ARQUIVO` | outro roteiro, relativo à pasta deste |
 | (F5, etapa 3) condições da luta, em `espera`, `aperta ... ate` e `repete ate` | `acao L A[-B]`: a ação atual do lutador do lado L (0 o jogador; `+0x948` do lutador, o número de `gBtlActHandlers`) é A ou está entre A e B, e o "ok" diz a ação que o jogo deu; `seq N`: o estado da sequência da luta (`btl_seq.h`: 3 o combate, 4 o anúncio do fim, 6 o menu do resultado); `pausa 1\|0`: o menu de pausa aberto ou fechado (`BATTLE_FLAG_PAUSE_MENU`); `dano L`: o lado L perdeu vida desde o começo do passo (o golpe acertou); `ki L N`: o ki do lado L chegou a N (100000 a barra); `janela N`: a janela contínua de combate da medida de tempo (`passos.c`) tem N passos. Lidas pelos deslocamentos do lutador (`gBtlChars`), sem chamar código do jogo |
+| `selecao L N` e `time L CAMPO N`, em `espera`, `aperta ... ate` e `repete ate` | `selecao L N`: na seleção de personagens do Duelo (tela 39), o personagem sob o cursor do lado L (0 ou 1, na roda de formas a forma) tem o id N (os ids saem do rastro `selecao ... personagens A B` com `BT3_DOIS=1`); `time L chara\|estado\|cor\|celula\|membros\|linha\|coluna\|placa\|estagio\|cursor N`: a seleção de times (tela 40, o TeamSel do Tag Team e do Duelo em time; `BT3_TIME_RASTRO=1` põe estado, cursor, membros e personagem dos dois lados no rastro a cada mudança) |
 | `confere luta C0 T0 C1 T1 ESTAGIO MODO TEMPO NIVEL` | (F5, etapa 3) a luta que o jogo montou (`BattleSetup`), com ela andando: personagem e traje do membro 0 de cada lado, estágio (o atual igual ao de início), modo, tempo (índice de `gBattleTimeLimitTbl`) e nível do COM; um membro por lado, variante 0. Diferente: falha com os valores |
 | `rastreia luta` | (F5, etapa 3) a luta no rastro dali em diante: cada estado da sequência (`roteiro: seq N`), a matriz de ações dos dois lados ao sair do combate (`roteiro: matriz lado L movimento N carga N ...`, as famílias do `roteiro.c`, `kFamilias`), o resultado gravado (`roteiro: resultado estado 4 vencedor 0xW razao 0xR vida A B`) e as janelas da medida de tempo (`roteiro: janela K passos N vblanks V ... fecha MOTIVO`). Só nos roteiros que o pedem: o rastro dos outros, e as referências deles, não mudam |
 | `fim` | sem janela, encerra o programa (saída 0); no 360, solta o controle |
+| `sai` | como o `fim`, e no 360 também encerra o jogo pela saída normal (`Port_Sair(0)`: grava a linha "memoria: pico", fecha o diário e as capturas); sem janela é o `exit(0)`. Os roteiros de ponta a ponta do console terminam com ele |
+| `todos B1 B2 B3 B4 N` | os quatro controles ao mesmo tempo, cada um com os seus botões (`0` para neutro), por N quadros. Os outros passos movem um controle por vez (`jogador N`) e o quadro seguinte zera os demais; `todos` é o que faz a luta de quatro humanos andar junta |
 
 Botões: `X`, `CIRCULO`, `QUADRADO`, `TRIANGULO`, `START`, `SELECT`, `CIMA`, `BAIXO`, `ESQUERDA`, `DIREITA`, `L1`,
 `R1`, `L2`, `R2`, `L3`, `R3`. Falha (espera esgotada, arquivo ruim): "`roteiro: FALHA: ...`" com o arquivo e a linha,
@@ -452,6 +455,41 @@ caía na revanche (id 0x13), porque o menu do replay gravado tem seis itens e o 
 Para só a x86, sem o `roteiros.sh` (cada volta em uns 10 s): o mesmo ambiente (`BT3_GS=none BT3_SETTINGS=
 BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0 BT3_DESBLOQUEIO=1`), `BT3_ROTEIRO=roteiro.txt`, `BT3_SAVES=` uma
 pasta nova e vazia e `port/build/x86/bt3_x86`.
+
+**Roteiros de console de ponta a ponta: o Tag Team e o Duelo pesado do BT4** (13/11, `tag_q4.txt`, `tag_q2.txt`,
+`bt4_duelo_pesado.txt`; ambientes em `local/console/roteiros-tag/`, fora do git). Para o mantenedor medir à mão sem ter de
+percorrer os menus: do boot (pelo `boot.txt`) até a luta de uns 2 minutos e a saída limpa (`sai`). O que custou rodada:
+
+- **Os controles já eram simulados:** o roteiro dá os quatro controles como conectados nas três builds (`pad360.c` e
+  `sem_pc.c`; a configuração dos controles do menu do mod só confere `Port_PadConnected`), e `jogador 1|2|3|4` já escolhia
+  qual controle aperta. Faltava apertar vários ao mesmo tempo (`todos`), terminar a luta por tempo (`repete ... por N`),
+  sair do jogo no 360 (`sai`) e achar um personagem na grade (`selecao L N`).
+- **Menu do mod:** SELECT (Back no Xbox) abre a lista (a primeira linha é o Team Battle); X abre "jogadores" e BAIXO k escolhe
+  One a Four Players; na página de equipes o foco desce até o cartão da configuração dos controles (BAIXO 3 com quatro
+  humanos, 2 com dois) e X abre, X aceita e X vai aos lutadores. Sem imagem (o menu não muda a tela do rastro), espere por
+  quadros e confira numa imagem da x86 (`BT3_IMAGENS`).
+- **Seleção de lutadores (tela 40): `time L estado|cursor|membros N` é a condição.** Cada lutador leva quatro X (personagem,
+  forma, itens, cor; sem formas o estado 1 não aparece), e **um X apertado durante a animação se perde** (o X logo depois do
+  último estado 6 não fazia nada por uns 40 vblanks e o `espera estado 0` esgotava): todo X vai com a condição
+  (`aperta X ate time 0 membros 2`, que só aperta de novo se a condição não vier). A vaga seguinte é do dono dela
+  (`TagSession_Owner`); vaga sem dono (parceiro do COM) é do controle 1 e pede mais um X na pergunta do nível. Com a variável
+  `BT3_TIME_RASTRO=1` o rastro dá, a cada mudança, o estado, o cursor, os membros e o personagem dos dois lados.
+- **A luta de vários humanos:** `acao L A-B` aceita L até 3 no Tag Team (o lutador pelo lado, em ordem: 0 = jogador 1, 1 =
+  jogador 2, 2 = jogador 3...), e `dano`/`ki` também (até 9). O agarrão é X duas vezes seguidas (menos de 7 quadros entre elas)
+  sem direção, perto do alvo (comando 92): `ritmo 2 2` e `aperta X 2` depois de um QUADRADO que aproxima. Meteoro: QUADRADO
+  segurado uns 14 quadros com BAIXO (as ações 0x47 a 0x4C). Ultimate do BT4: L2 + BAIXO + TRIANGULO com o ki, o estoque de
+  Blast e o Sparking! (poder 30000), como no `bt4_broly_tec4.txt`.
+- **Tempo fixo sem falha:** o `repete ate seq 4 por 3300` roda o bloco até o fim da luta (KO ou tempo do jogo) ou 3300 quadros
+  (uns 110 s a 30 por segundo), o que vier primeiro; o `max` falharia no fim do tempo. Depois, `quadros 30` e `sai`.
+- **Goku Black não existe no elenco da imagem de teste** (nenhuma das 140 células da grade, que tem 7 colunas e 20 linhas, e
+  nenhuma forma do Goku Early ou do Gogeta). O Gogeta Blue é a forma "Super Saiyan God SS" do Gogeta (personagem 85, forma 139);
+  o oponente do `bt4_duelo_pesado.txt` é o Zamasu (Fused), personagem 76. O mapa de ids saiu de `BT3_DOIS=1` (o rastro
+  "selecao ... personagens A B" de cada troca de cursor) e dos nomes nas imagens; **o nome na imagem atrasa uns quadros em
+  relação ao id do rastro**: leia o nome uns 45 quadros depois de parar o cursor.
+- **Para rodar sem imagem na x86** (uns 5 minutos cada, o Tag Team de quatro vistas a 1,9 vez o tempo real): `BT3_GS=none`,
+  `BT3_IMAGEM_TESTE=1`, `BT3_ISO` com a imagem `bt4-x360.idx`, `BT3_ISO_REFERENCIA` com a referência da imagem
+  (`referencia_imagem_bt4.py ISO IMAGEM.idx SAIDA`, uns 6 minutos), `BT3_TAG_TEAM=1`, `BT3_DESBLOQUEIO=1` e uma pasta de saves
+  vazia; as imagens (`BT3_IMAGENS`) deixam a luta de quatro vistas uma vez e meia a sete mais lenta.
 
 ### Achar o que depende da ordem dos bytes
 
