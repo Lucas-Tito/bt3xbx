@@ -7529,7 +7529,7 @@ static int toon_autoteste(void) {
                             "composição %08x", cx, cy, wa, wb);
         }
         ok = ok && dq[0] + dq[1] + dq[2] + dq[3] == 0 && dc[0] + dc[1] + dc[2] + dc[3] == 0;
-        AM_GPU(AM_GPU_IDLE, sDev->BlockUntilIdle());
+        sDev->BlockUntilIdle();
     }
     for (k = 0; k < 4; k++) {
         if (ps[k] != NULL) ps[k]->Release();
