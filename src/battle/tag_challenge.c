@@ -56,6 +56,12 @@ static const TagGauntlet *preset(void) {
     return NULL;
 }
 s32 TagChallenge_Count(void) {s32 i,n=0;for(i=0;i<sizeof(gauntlets)/sizeof(*gauntlets);i++)if(gauntlets[i].bt4==PortGame_IsBT4())n++;return n;}
+/* The name of challenge `index` of this game's list (the menu's rows), or NULL past the end. */
+const char *TagChallenge_Name(s32 index) {
+    s32 i;
+    for(i=0;i<sizeof(gauntlets)/sizeof(*gauntlets);i++)if(gauntlets[i].bt4==PortGame_IsBT4() && index--==0)return gauntlets[i].name;
+    return NULL;
+}
 void TagChallenge_Choose(s32 index) {selection=index;preset();}
 void TagChallenge_Select(s32 direction) {selection+=direction;preset();}
 s32 TagChallenge_FirstCount(void) {return preset()->waves[0].count;}

@@ -4,6 +4,7 @@
 #include "battle/tag_options.h"
 #include "battle/tag_controls.h"
 #include "battle/tag_hud_data.h"
+#include "battle/tag_challenge.h"
 #include "menu/tag_labels.h"
 #include "menu/port_screen.h"
 #include "sys/pad.h"
@@ -11,6 +12,7 @@
 extern int Port_Setting(const char *,int);
 extern void Port_SettingSave(const char *,int),Port_SettingsWrite(void);
 extern int Port_PadConnected(int);
+extern int PortGame_IsBT4(void);
 extern void Font_PushStyle(void),Font_PopStyle(void),Font_SetScaleXY(f32,f32),Font_SetScale(f32);
 extern void Font_SetColor(u32),Font_SetAlign(s32),Font_PrintAsciiAt(s32,s32,char *),Font_FlushAll(void);
 extern s32 Font_GetWidthAscii(char *);
@@ -82,11 +84,11 @@ void Port_TagOptionFormat(s32 id,s32 value,u32 address,s32 size) {
     if((u32)id>=TAG_OPT_COUNT || size<1)return;
     if(id==TAG_OPT_TARGET_BUTTON || id==TAG_OPT_LOCKOFF_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(value)));
     else if(id==TAG_OPT_MENU_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(TagControl_MenuButton(value))));
-    else if(tagOptionInfo[id].max==1)snprintf(out,size,"%s",value?"Ligado":"Desligado");
+    else if(tagOptionInfo[id].max==1)snprintf(out,size,"%s",value?"On":"Off");
     else snprintf(out,size,"%d",value);
 }
 void Port_TagOptionValue(s32 id,u32 address,s32 size) {Port_TagOptionFormat(id,Port_TagOption(id),address,size);}
-void Port_LocalMusicName(s32 kind,s32 id,u32 address,s32 size) {(void)kind;snprintf((char *)address,size,"Faixa %d",id);}
+void Port_LocalMusicName(s32 kind,s32 id,u32 address,s32 size) {(void)kind;snprintf((char *)address,size,"Track %d",id);}
 void Port_TagControllersBegin(s32 count) {players=count;checking=1;}
 void Port_TagControllersPoll(void) {}
 s32 Port_TagControllersReady(s32 count) {s32 i;for(i=0;i<count;i++)if(!Port_PadConnected(i))return 0;return 1;}
@@ -94,7 +96,7 @@ s32 Port_TagControllersCommit(void) {if(!Port_TagControllersReady(players))retur
 void Port_TagControllersCancel(void) {checking=0;}
 s32 Port_TagControllersActive(void) {return checking;}
 void Port_TagControllersName(s32 player,u32 address,s32 size) {
-    snprintf((char *)address,size,"Controle %d: %s",player+1,Port_PadConnected(player)?"conectado":"desconectado");
+    snprintf((char *)address,size,"Controller %d: %s",player+1,Port_PadConnected(player)?"connected":"not connected");
 }
 void Port_LocalText(f32 x,f32 y,char *text,f32 sx,f32 sy,f32 width,u32 color,s32 align) {
     static char troca[512];
@@ -107,17 +109,28 @@ void Port_LocalText(f32 x,f32 y,char *text,f32 sx,f32 sy,f32 width,u32 color,s32
     Font_SetAlign(align==1?1:align==2?2:0);
     Font_PrintAsciiAt((s32)x,(s32)y,text);Font_FlushAll();Font_PopStyle();
 }
+/* Os nomes das entradas do menu do mod, em inglês como no PC (port/src/gs/menu_text.c). Os ids especiais vêm antes da
+   lista base: o TAG_LABEL_CPU (9) é o mesmo número do último "Back" dela. */
 const char *Port_LocalTagLabel(s32 id) {
-    static const char *base[]={"Luta em equipe","Todos contra todos","Treino em equipe","Opcoes","Voltar",
-        "Um jogador","Dois jogadores","Tres jogadores","Quatro jogadores","Voltar"};
-    if((u32)id<10)return base[id];
-    if(id==TAG_LABEL_CHOOSE)return "Escolher lutadores";
-    if(id==TAG_LABEL_CPU)return "Somente CPU";
-    if(id==TAG_LABEL_GAUNTLET)return "Desafio de lutadores";
-    if(id==TAG_LABEL_TOURNAMENT)return "Torneio em equipe";
-    if(id==TAG_LABEL_PREV)return "Pagina anterior";
-    if(id==TAG_LABEL_NEXT)return "Proxima pagina";
-    return "Selecionar";
+    static const char *base[]={"Team Battle","Free For All","Modded Training","Mod Settings","Back",
+        "One Player","Two Players","Three Players","Four Players","Back"};
+    static const char *tours[]={"World Tournament","World Martial Arts Big Tournament","Cell Games",
+        "Otherworld Tournament","Yamcha Game"};
+    const char *nome;
+    if(id==TAG_LABEL_CPU)return "CPU Only";
+    if(id==TAG_LABEL_CHOOSE)return "Choose Characters";
+    if(id==TAG_LABEL_GAUNTLET)return "Fighter Gauntlet";
+    if(id==TAG_LABEL_TOURNAMENT)return "Tag Team Tournament";
+    if(id==TAG_LABEL_PREV)return "Previous page";
+    if(id==TAG_LABEL_NEXT)return "Next page";
+    if(id>=TAG_LABEL_PRESETS && id<TAG_LABEL_PRESETS+26) {
+        nome=TagChallenge_Name(id-TAG_LABEL_PRESETS);
+        return nome?nome:"Back";
+    }
+    if(id>=TAG_LABEL_TOURS && id<TAG_LABEL_TOURS+5)
+        return PortGame_IsBT4()&&id==TAG_LABEL_TOURS+4?"Tournament of Power":tours[id-TAG_LABEL_TOURS];
+    if(id>=0 && id<10)return base[id];
+    return "Back";
 }
 void Port_TagHudArt(u32 address) {(void)address;}
 void Port_TagHudClear(void) {hud.active=0;}

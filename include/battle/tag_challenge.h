@@ -10,6 +10,7 @@ s32 TagChallenge_BetweenWaves(void);
 s32 TagChallenge_Timer(void);
 void TagChallenge_Select(s32 direction);
 s32 TagChallenge_Count(void);
+const char *TagChallenge_Name(s32 index);
 void TagChallenge_Choose(s32 index);
 const char *TagChallenge_Title(void);
 void TagChallenge_Refill(s32 direction);
