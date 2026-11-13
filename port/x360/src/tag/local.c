@@ -78,7 +78,21 @@ void Port_TagOptionSet(s32 id,s32 value) {
     options[id]=value<tagOptionInfo[id].min?tagOptionInfo[id].min:value>tagOptionInfo[id].max?tagOptionInfo[id].max:value;
     Port_SettingSave(tagOptionInfo[id].key,options[id]);Port_SettingsWrite();
 }
-const char *Port_TagText(const char *text) {return text;}
+/* (13/11/2026) O texto do mod é o do PC, em inglês; aqui só o que não vale no console: o nome da lista de modos (o
+   mantenedor prefere "TAG TEAM" a "MODDED MODES", que é o nome do mod) e as menções ao PC e ao teclado. */
+static const char *const sTag360[][2]={
+    {"%s - MODDED MODES","%s - TAG TEAM"},
+    {"Change target and cycle spectator views. Uses your keyboard or controller binding for this button.",
+     "Change target and cycle spectator views."},
+    {"Choose how many people are playing on this PC.","Choose how many people are playing on this console."},
+    {"MODDED MODES","TAG TEAM"},
+};
+const char *Port_TagText(const char *text) {
+    u32 i;
+    if(!text)return text;
+    for(i=0;i<sizeof(sTag360)/sizeof(sTag360[0]);i++)if(strcmp(text,sTag360[i][0])==0)return sTag360[i][1];
+    return text;
+}
 /* (13/11/2026) Os valores das opções por extenso, como no PC (port/src/gs/tag_hud.cpp, Port_TagOptionFormat): antes o
    360 mostrava só o número em toda opção que não fosse liga e desliga. Os nomes de botão saem com os do Xbox. */
 void Port_TagOptionFormat(s32 id,s32 value,u32 address,s32 size) {
@@ -135,7 +149,7 @@ void Port_LocalText(f32 x,f32 y,char *text,f32 sx,f32 sy,f32 width,u32 color,s32
     static char troca[512];
     f32 w;
     if(!text || !*text)return;
-    text=(char *)botoes360(text,troca,sizeof(troca));
+    text=(char *)botoes360(Port_TagText(text),troca,sizeof(troca));
     Font_PushStyle();Font_SetScale(1);Font_SetScaleXY(sx,sy);Font_SetColor(color);
     w=Font_GetWidthAscii(text);
     if(width>0 && w>width)Font_SetScaleXY(sx*width/w,sy);

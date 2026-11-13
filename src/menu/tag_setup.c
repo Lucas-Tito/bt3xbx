@@ -101,7 +101,7 @@ void TagSetup_Draw(void) {
             "Everyone is ready. Player 1: press Cross to confirm.":
             "Waiting for each player to join...",0.8f,470,2);
 #if defined(PORT_X360) || defined(PORT_TEST_X360)
-        Ps_Text(256,362,"Cada jogador conserva seu controle ao voltar a conecta-lo.",0.65f,475,2);
+        Ps_Text(256,362,"Each player keeps their controller when it is reconnected.",0.65f,475,2);
 #else
         Ps_Text(256,362,"Keyboard players use their START binding. Edit bindings with F1.",0.65f,475,2);
 #endif
