@@ -18,33 +18,33 @@ marca duelo selecao de personagens
 # a grade tem sete colunas e vinte linhas: percorre em cobra (seis à direita, desce, seis à esquerda, desce) até o personagem
 repete ate selecao 0 85 max 4000
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta BAIXO
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta BAIXO
-    quadros 8
+    quadros 3
 volta
 marca duelo Gogeta
 aperta X
@@ -61,33 +61,33 @@ aperta X
 quadros 60
 repete ate selecao 1 76 max 4000
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta DIREITA
-    quadros 8
+    quadros 3
     aperta BAIXO
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta ESQUERDA
-    quadros 8
+    quadros 3
     aperta BAIXO
-    quadros 8
+    quadros 3
 volta
 marca duelo Zamasu (Fused)
 aperta X
@@ -96,7 +96,17 @@ aperta X
 quadros 60
 aperta X
 quadros 60
-# estágio e confirmações que a seleção do BT4 ainda pede até a luta começar
+# o estágio: South City, o 24 da lista do BT4 (sem isto a seleção aceita o estágio que vem marcado)
+# (a grade de estágios tem seis colunas e o 24 está na coluna 1 da sexta linha: uma vez à direita e desce até ele)
+quadros 100
+aperta DIREITA
+quadros 10
+repete ate arena 24 max 600
+    aperta BAIXO
+    quadros 10
+volta
+marca duelo South City
+# confirmações que a seleção do BT4 ainda pede até a luta começar
 repete ate luta max 4000
     aperta X
     quadros 60
@@ -135,6 +145,9 @@ ritmo 200 2
 aperta L2 ate poder 0 30000 max 3000
 marca duelo poder cheio
 quadros 200
+# em South City o adversário fica longe depois do poder cheio e o Ultimate não sai: chega perto antes
+segura DIREITA 90
+quadros 30
 # Ultimate: L2 + BAIXO + TRIANGULO (técnica 4, as ações 0x105 a 0x12F)
 ritmo 6 6
 aperta L2+BAIXO+TRIANGULO ate acao 0 0x105-0x12F max 600
