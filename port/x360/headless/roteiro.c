@@ -1015,6 +1015,7 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         p->luta[0]=numero(onde,pal[2]);p->luta[1]=numero(onde,pal[3]);p->luta[2]=numero(onde,pal[4]);
         if(p->luta[0]<1 || p->luta[0]>4 || p->luta[1]<2 || p->luta[1]>10 || p->luta[2]<1 || p->luta[2]>4)
             erro_linha(onde,"equipe: vistas/humanos de 1 a 4, lutadores de 2 a 10",NULL);
+        i=5; /* (sem isto o i ficava como estava na pilha: na PPC passava de n e o roteiro parava em "palavra a mais") */
     } else if (igual(pal[0], "confere") && n > 1 && igual(pal[1], "dividido")) {
         if (n != 3) erro_linha(onde, "confere dividido 0|1", NULL);
         p = novo(onde, P_CONFERE);
