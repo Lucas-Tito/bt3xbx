@@ -122,6 +122,8 @@ int Port_AspectMilli(void);  /* plat_stub.c */
 #include "gs_af_ps.h"     /* (720p, BT3_AFIADO: ps_gs_af, vs_gs_af e ps_copia_af; ver afiado_init) */
 #include "gs_af_vs.h"
 #include "copia_af_ps.h"
+#include "gs_red_ps.h"    /* (pendência 27: ps_gs_red e ps_gs_red_af, a arte 2D reduzida da vista; ver reduzida_init) */
+#include "gs_red_af_ps.h"
 #include "fxaa_ps.h"       /* (720p, BT3_FXAA: ps_fxaa; ver fxaa_init) */
 
 #include "../som/som360.h"
@@ -2349,11 +2351,52 @@ static int afiado_usa(const GsDraw *d, int estado) {
            d->target < sQ->targetCount && sQ->targets[d->target].fbp == (uint32_t)sQ->fbp;
 }
 
+/* (Pendência 27, 13/11/2026; o gs_d3d.hlsl, reduzida_le) A arte 2D reduzida da vista do Tag Team com a tela dividida: o
+   HUD de cada vista é o do jogo levado a 0,5 pelo gs_draw.c (tagHudViewport), que sob PORT_X360 põe a escala da vista no
+   orig[2] desses desenhos (o orig[2] só serve ao pacote de texturas, modo 3, que o 360 não tem; a arte do jogo é o modo 1
+   e fica com 0 em todo desenho sem redução: a lista de desenhos sem redução é a de antes, byte a byte). O bilinear do jogo
+   no pixel da borda da peça lia a linha da folha de fora dela (a linha embaixo da barra de vida e do retrato, com o afiado
+   ligado ou não). Esses desenhos vão pelo ps_gs_red (sem o afiado: o canto do pixel do GS) ou pelo ps_gs_red_af (com o
+   bit 1 do afiado: o centro do pixel de saída), com a caixa da peça nos vértices (chamadas_af, o vs_gs_af e a declaração
+   dele), o sampler no ponto e o filtro do jogo no c8, como o ps_gs_af. BT3_VISTA_PECA=0 volta ao de antes (para
+   comparar). Os desenhos sem a marca não passam por aqui. */
+static unsigned sRedPeca, sRedDes; /* sRedDes: os desenhos pelo ps_gs_red no trecho (afiado_log) */
+static D3DPixelShader *sPsGsRed[2];
+
+static void reduzida_init(void) {
+    sRedPeca = env_num("BT3_VISTA_PECA", 1) != 0;
+    if (!sRedPeca) {
+        Diario_Escrever("gs_d3d: BT3_VISTA_PECA=0: a arte 2D reduzida da vista do Tag Team lida como antes (sem a caixa da peça)");
+        return;
+    }
+    if (FAILED(sDev->CreatePixelShader((const DWORD *)kGsRedPs, &sPsGsRed[0])) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kGsRedAfPs, &sPsGsRed[1])) ||
+        (sVsGsAf == NULL && FAILED(sDev->CreateVertexShader((const DWORD *)kGsAfVs, &sVsGsAf))) ||
+        (sDeclGsAf == NULL && FAILED(sDev->CreateVertexDeclaration(kElemGsAf, &sDeclGsAf)))) {
+        Diario_Escrever("gs_d3d: ERRO: o ps_gs_red, o ps_gs_red_af, o vs_gs_af ou a declaração deles não foi criado; a arte 2D "
+                        "reduzida da vista fica como antes");
+        sRedPeca = 0;
+        return;
+    }
+    Diario_Escrever("gs_d3d: a arte 2D reduzida da vista do Tag Team presa à peça (BT3_VISTA_PECA=1), pelo %s",
+                    (sAfiado & AF_ARTE) ? "ps_gs_red_af (o centro do pixel de saída)" : "ps_gs_red (o canto do pixel do GS)");
+}
+
+/* um desenho de arte 2D do jogo (modo 1, o misc.w da arte 2D) reduzido na vista e marcado pelo gs_draw.c, no buffer do quadro */
+static int reduzida_usa(const GsDraw *d, int estado) {
+    return sRedPeca && estado == 1 && !d->vu && d->orig[2] != 0.0f && d->orig[3] == 0.0f && d->misc[3] > 0.0f &&
+           d->mode[0] == 1 && d->target >= 0 && d->target < sQ->targetCount && sQ->targets[d->target].fbp == (uint32_t)sQ->fbp;
+}
+
 static void afiado_log(unsigned t) {
     if (sAfiado & AF_ARTE) {
         Diario_Escrever("gs_d3d:   afiado, por quadro: %.1f desenhos de arte 2D pelo ps_gs_af", (double)sAfDes / t);
     }
+    if (sRedPeca && sRedDes != 0) {
+        Diario_Escrever("gs_d3d:   vista, por quadro: %.1f desenhos de arte 2D reduzida pelo ps_gs_red", (double)sRedDes / t);
+    }
     sAfDes = 0;
+    sRedDes = 0;
 }
 
 /* O pixel shader de um desenho de primitivas (estado 1) ou da VU1 (2 a 4): o ps_gs, ou o ps_gsz com o recorte pelo w; com as
@@ -2365,6 +2408,10 @@ static D3DPixelShader *ps_escolhe(const GsDraw *d, int estado) {
     }
     if (!d->vu && d->mode[0] == 2 && d->orig[0] != 0.0f && sEscF > 1.0f) {
         return sPsGsBloco;
+    }
+    if (reduzida_usa(d, estado)) { /* (pendência 27; antes do afiado, que também pegaria o desenho) */
+        sRedDes++;
+        return sPsGsRed[(sAfiado & AF_ARTE) ? 1 : 0];
     }
     if (afiado_usa(d, estado)) {
         sAfDes++;
@@ -5395,6 +5442,7 @@ static int d3d_init(void) {
     prof_autoteste();
     otim_init(); /* (720p, retomada: antes do autoteste das nativas, que passa pelos shaders da névoa) */
     afiado_init(); /* (720p, BT3_AFIADO) */
+    reduzida_init(); /* (pendência 27: depois do afiado, que diz qual dos dois shaders e pode já ter criado o vs_gs_af) */
     fxaa_init();   /* (720p, BT3_FXAA) */
     msaa_init();   /* (F8, BT3_MSAA: depois do autoteste da profundidade, que ele repete nas de 2 amostras; antes do ed_init) */
     ed_init(tilesCor); /* (720p, BT3_EDRAM_RESIDENTE: depois do autoteste da profundidade, que escolhe o sModoZ) */
@@ -5623,7 +5671,7 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
     static D3DPixelShader *sCurPs; /* (720p, retomada) o posto, que só vale com sEstadoGs == estado */
     float c[16];
     int x0 = d->scissor[0], y0 = d->scissor[1], x1 = d->scissor[0] + d->scissor[2], y1 = d->scissor[1] + d->scissor[3];
-    int borda = 0, af = afiado_usa(d, estado), samp;
+    int borda = 0, af = afiado_usa(d, estado) || reduzida_usa(d, estado), samp; /* (e a reduzida da vista: a mesma entrada) */
     int baixo = !d->vu && d->orig[3] != 0.0f;
     int chave = baixo ? 6 : af ? 5 : estado; /* (BT3_AFIADO) a arte 2D afiada: o vs_gs_af e a declaração com a caixa */
 
@@ -6837,7 +6885,7 @@ static void chamadas(const GsDraw *d, uint32_t ini) {
         CADEIA_CHAMADA(CA_INDICES, sDev->DrawIndexedVertices(D3DPT_TRIANGLELIST, 0, ini, d->count));
         return;
     }
-    if (afiado_usa(d, 1)) { /* (o prepara pôs o vs_gs_af e a declaração com a caixa) */
+    if (afiado_usa(d, 1) || reduzida_usa(d, 1)) { /* (o prepara pôs o vs_gs_af e a declaração com a caixa) */
         chamadas_af(d, tipo, porPrim);
         return;
     }
