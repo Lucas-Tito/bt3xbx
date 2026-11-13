@@ -207,6 +207,11 @@ static const unsigned char *lutador(int lado) {
 }
 
 /* Campos do membro ativo, apenas leitura, inclusive durante a troca de forma. */
+/* o estágio sob o cursor da grade de estágios da seleção do Duelo (tela 39); -1 fora dela */
+static int arena_atual(void) {
+    return tela_atual() == 39 && gCharSel != NULL && gCharSel->stage != NULL ? gCharSel->stage->stage : -1;
+}
+
 static int membro_de(int lado, int campo) {
     const unsigned char *c = lutador(lado);
     int ativo;
@@ -632,7 +637,7 @@ int Roteiro_Cameras(unsigned *v) {
 
 enum { P_ESPERA, P_QUADROS, P_APERTA, P_SEGURA, P_DESBLOQUEIA, P_MARCA, P_FIM, P_REPETE, P_VOLTA, P_CONFERE, P_TERMINA,
        P_FUNDE, P_DESEJO, P_RASTREIA, P_GIRA, P_MISSOES, P_RECEITA, P_JUNTOS, P_TODOS };
-enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME, C_PODER, C_SELECAO };
+enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME, C_PODER, C_SELECAO, C_ARENA };
 
 typedef struct Passo {
     int tipo;
@@ -841,13 +846,21 @@ static int condicao(Passo *p, char **pal, int n, int i) {
         p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
         if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "selecao L N: lado 0 ou 1, N >= 0", NULL);
         i += 3;
+    } else if (i < n && igual(pal[i], "arena")) {
+        /* arena N: na seleção de personagens do Duelo (tela 39), o estágio sob o cursor da grade de estágios é N (o id
+           do jogo, o mesmo do "estagio" do rastro da linha de resultado): para parar o cursor num estágio sem contar
+           as células */
+        p->cond = C_ARENA;
+        p->valor = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        if (p->valor < 0) erro_linha(p->onde, "arena N: N >= 0 (o id do estágio)", NULL);
+        i += 2;
     } else if (i < n && igual(pal[i], "ki")) { /* ki L N: o ki do lado L chegou a N (100000 a barra cheia) */
         p->cond = C_KI;
         p->lado = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
         p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
         i += 3;
     } else {
-        erro_linha(p->onde, "condição esperada (tela N, mcflow N, luta, acao L A[-B], seq N, pausa N, dano L, ki L N ou "
+        erro_linha(p->onde, "condição esperada (tela N, mcflow N, arena N, luta, acao L A[-B], seq N, pausa N, dano L, ki L N ou "
                    "janela N)",
                    i < n ? pal[i] : NULL);
     }
@@ -1299,6 +1312,8 @@ static int cumprida(Passo *p) {
     case C_SELECAO:
         return tela_atual() == 39 && gCharSel != NULL && gCharSel->side[p->lado] != NULL &&
                gCharSel->side[p->lado]->chara == p->valor;
+    case C_ARENA:
+        return arena_atual() == p->valor;
     }
     return 0;
 }
@@ -1337,6 +1352,8 @@ static void cond_texto(const Passo *p, char *s) {
         sprintf(s, "selecao %d %d (%d)", p->lado, p->valor,
                 tela_atual() == 39 && gCharSel != NULL && gCharSel->side[p->lado] != NULL ?
                 gCharSel->side[p->lado]->chara : -1);
+    } else if (p->cond == C_ARENA) {
+        sprintf(s, "arena %d (%d)", p->valor, arena_atual());
     } else if (p->cond == C_TIME) {
         static const char *const campos[] = {"chara", "estado", "cor", "celula", "membros", "linha", "coluna",
                                             "placa", "estagio", "cursor"};
