@@ -7,6 +7,7 @@
 #include "menu/tag_labels.h"
 #include "menu/port_screen.h"
 #include "sys/pad.h"
+#include <string.h>
 extern int Port_Setting(const char *,int);
 extern void Port_SettingSave(const char *,int),Port_SettingsWrite(void);
 extern int Port_PadConnected(int);
@@ -22,6 +23,43 @@ extern int Port_X360Snprintf(char *, unsigned, const char *, ...);
 extern int snprintf(char *,unsigned,const char *,...);
 #endif
 static s32 options[TAG_OPT_COUNT],loaded,checking,players;
+
+/* (pendência 30, 13/11/2026) Os nomes de botão do PS2 nos textos do mod viram os do controle do 360, pela tabela do
+   pad360.c: X = A, círculo = B, quadrado = X, triângulo = Y, L1/R1 = LB/RB, L2/R2 = LT/RT, L3/R3 = LS/RS,
+   Select = Back. Só palavras inteiras. "Select" também é verbo ("Cross - Select"): no texto livre só vira Back quando
+   é o botão de um par ("Select - ..." ou "Select / ..."); nos valores das opções, sempre. */
+static const char *const sBotoesPs2[]={"Cross","Circle","Square","Triangle","L1","R1","L2","R2","L3","R3","Select"};
+static const char *const sBotoes360[]={"A","B","X","Y","LB","RB","LT","RT","LS","RS","Back"};
+#define BOTOES_N 11
+static const char *botao360(const char *ps2) {
+    s32 i;
+    for(i=0;i<BOTOES_N;i++)if(strcmp(ps2,sBotoesPs2[i])==0)return sBotoes360[i];
+    return ps2;
+}
+static s32 letra(char c) {return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}
+static const char *botoes360(const char *in,char *out,u32 tam) {
+    u32 o=0,n;
+    s32 i,trocou=0;
+    const char *p=in;
+    while(*p && o+1<tam) {
+        if(p==in || !letra(p[-1])) {
+            for(i=0;i<BOTOES_N;i++) {
+                n=(u32)strlen(sBotoesPs2[i]);
+                if(strncmp(p,sBotoesPs2[i],n)==0 && !letra(p[n]) &&
+                   (i!=BOTOES_N-1 || strncmp(p+n," - ",3)==0 || strncmp(p+n," / ",3)==0)) {
+                    const char *t=sBotoes360[i];
+                    while(*t && o+1<tam)out[o++]=*t++;
+                    p+=n;trocou=1;
+                    break;
+                }
+            }
+            if(i<BOTOES_N)continue;
+        }
+        out[o++]=*p++;
+    }
+    out[o]=0;
+    return trocou && !*p ? out : in;
+}
 static TagHudState hud;
 static void load(void) {
     s32 i,v;
@@ -42,8 +80,8 @@ const char *Port_TagText(const char *text) {return text;}
 void Port_TagOptionFormat(s32 id,s32 value,u32 address,s32 size) {
     char *out=(char *)address;
     if((u32)id>=TAG_OPT_COUNT || size<1)return;
-    if(id==TAG_OPT_TARGET_BUTTON || id==TAG_OPT_LOCKOFF_BUTTON)snprintf(out,size,"%s",TagControl_Name(value));
-    else if(id==TAG_OPT_MENU_BUTTON)snprintf(out,size,"%s",TagControl_Name(TagControl_MenuButton(value)));
+    if(id==TAG_OPT_TARGET_BUTTON || id==TAG_OPT_LOCKOFF_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(value)));
+    else if(id==TAG_OPT_MENU_BUTTON)snprintf(out,size,"%s",botao360(TagControl_Name(TagControl_MenuButton(value))));
     else if(tagOptionInfo[id].max==1)snprintf(out,size,"%s",value?"Ligado":"Desligado");
     else snprintf(out,size,"%d",value);
 }
@@ -59,8 +97,10 @@ void Port_TagControllersName(s32 player,u32 address,s32 size) {
     snprintf((char *)address,size,"Controle %d: %s",player+1,Port_PadConnected(player)?"conectado":"desconectado");
 }
 void Port_LocalText(f32 x,f32 y,char *text,f32 sx,f32 sy,f32 width,u32 color,s32 align) {
+    static char troca[512];
     f32 w;
     if(!text || !*text)return;
+    text=(char *)botoes360(text,troca,sizeof(troca));
     Font_PushStyle();Font_SetScale(1);Font_SetScaleXY(sx,sy);Font_SetColor(color);
     w=Font_GetWidthAscii(text);
     if(width>0 && w>width)Font_SetScaleXY(sx*width/w,sy);
