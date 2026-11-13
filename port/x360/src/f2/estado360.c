@@ -40,6 +40,12 @@ extern struct CharSel *gCharSel; /* src/menu/menu_c_e.c: a seleção de personag
 int PortGame_IsBT4(void);       /* port/src/plat_game.c */
 static int sPreAtiva, sPreViuSel;
 
+/* (13/11/2026) no BT4 as prévias das arenas vêm antes dos retratos, num bloco só: 0x6B9 a 0x815 */
+static void precarga_selecao(void) {
+    if (PortGame_IsBT4()) Iso_Precarregar(1, 0x6B9, 0x815);
+    else Iso_Precarregar(1, 0x2F9, 0x3C0);
+}
+
 static int precarga_ligada(void) {
     static int v = -1;
     if (v < 0) {
@@ -163,9 +169,7 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
            CHARSEL_FACE_FILE e CHARSEL_STAGE_FILE): o bloco inteiro vai para a memória na entrada e sai na saída.
            BT3_PRECARGA=0 volta ao disco a cada movimento (para comparar no console). */
         if (modo == 39 && precarga_ligada()) {
-            /* (13/11/2026) no BT4 as prévias das arenas vêm antes dos retratos, num bloco só: 0x6B9 a 0x815 */
-            if (PortGame_IsBT4()) Iso_Precarregar(1, 0x6B9, 0x815);
-            else Iso_Precarregar(1, 0x2F9, 0x3C0);
+            precarga_selecao();
             sPreViuSel = 0;
             sPreAtiva = 1;
         } else if (antes == 39 && sPreAtiva) {
@@ -176,6 +180,14 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
     /* (pendência 34) a luta carrega ainda na tela 39: a pré-carga (uns 16 MB) sai quando a seleção termina, no
        CharSel_Term, que zera o gCharSel (src/menu/menu_c_e.c), e não espera o jogo trocar de tela. Na integração do BT4,
        com os buffers maiores do upstream, ela ocupada durante a carga deixava alvos sem textura (12/11/2026). */
+    /* (13/11/2026) o Tag Team abre a seleção de personagens dentro da tela dele (40), que não passa pela 39: a
+       pré-carga também começa quando a seleção aparece em outra tela */
+    if (!sPreAtiva && gCharSel != NULL && modo != 39 && precarga_ligada()) {
+        precarga_selecao();
+        sPreAtiva = 1;
+        sPreViuSel = 1;
+        Diario_Escrever("vblank %u: pré-carga da seleção na tela %d", vblank, modo);
+    }
     if (sPreAtiva) {
         if (gCharSel != NULL) {
             sPreViuSel = 1;
