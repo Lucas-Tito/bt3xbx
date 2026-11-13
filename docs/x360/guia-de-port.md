@@ -502,6 +502,7 @@ percorrer os menus: do boot (pelo `boot.txt`) até a luta de uns 2 minutos e a s
 | `tipos.py` | liga cada leitura do rastreio a struct e campo do código (coluna do DWARF + AST JSON do clang) |
 | `port/x360/conv/` (`conv_tool`) | conversores por formato em C89, para o instalador do 360 e para o PC: troca in-place com limite conferido e cada byte marcado; `conv_tool --mapa` confere contra o rastreio e mede a cobertura (decisão 12); `--disco` termina com o censo dos arquivos de menu por faixa de id (quantos arquivos e contêineres BPE ainda sem conversor); `--pecas` valida cada peça comum dos menus (`formatos/menus-pecas.md`) só na seção dela, em todo pacote do disco que a usa (a tabela `sUsos`), antes de o pacote inteiro ganhar conversor, e com `--mapa` confere só as posições dessa seção. No `--mapa`, uma leitura de 2, 4 ou 8 bytes sobre texto que o conversor deixou em bytes (o laço do fim do rótulo do Flash vira `strlen` na x86r) conta à parte, "em cadeia de texto lida por inteiro". Arquivo e seção para formato numa tabela só (`sFaixas`, conv.c). A `conv_tool` se compila sem `conv_jogo.c`, a ponte do jogo, que cita funções dele. Cada conteúdo descomprimido (`ARQ@0xN#bpe`) se converte também pelo caminho do jogo (`Conv_FormatoBits`, o mapa de bits de `conv_jogo.c`): bytes, resultado e cobertura têm de ser os mesmos, e o conteúdo tem de caber em `CONV_JOGO_MAX` |
 | `convert_iso.py` e `teste_iso_convertida.py` | instalação no PC da decisão 23: usa `conv_tool --lista-conversores` e `--saida`, publica uma ISO do mesmo tamanho só depois da reabertura integral; `--conferir --dados DIR` confere outra vez contra os dados extraídos. O teste completo provoca recusas e estragos e roda `--disco`. Contrato e comandos em `formatos/iso-convertida.md`; marca versão 3 com ícones Kenney, transições de cenário e recusa de conversões antigas no 360 |
+| `converter_pc.py`, `conv_windows.sh` e `pacote_pc_windows.py` | a conversão no Windows sem instalar nada: o `converter.bat` do pacote roda o Python embutido oficial sobre o `converter_pc.py`, que reconhece a ISO (BT3 USA ou BT4 B14 Rev2 inglês), mostra o espaço e chama o `convert_iso.py` ou o `imagem_bt4.py --teste`; o conversor sai do Linux pelo zig (`conv_tool.exe` e `conv_bt4.dll`). Aprendizados em "A conversão no Windows", na seção 6 |
 | `teste_iso_avisos.py` | F8: o leitor `iso360.c` real sobre a API de teste do Linux, com cabeçalhos, diretórios e AFS inventados em imagens esparsas; confere identificação, recusas e escolha da convertida, exige falha numa cópia estragada e acusa seis mutantes em execução; sem console nem emulador |
 | `elfdados.py` | retipa as tabelas de dados do executável (o splat põe `.long` em tudo) pela largura lida |
 | `bitfields.py` | reescreve os campos de bits do C pré-processado para o GCC big-endian ter a ordem do PS2 (no 360 é `#pragma bitfield_order(lsb_to_msb)`) |
@@ -5487,3 +5488,33 @@ Aprendizados que custaram rodada:
 - Profundidade: com A em GEQUAL e escrita e B em GEQUAL, B só passa no último triângulo de A que passou no pixel, e a
   junção dá o mesmo, a não ser num empate exato de z entre dois triângulos da mesma parte (B subtrairia duas vezes). Nenhum
   estado exclui isso; só a comparação das capturas no console.
+
+### A conversão no Windows (pacote de PC, 13/11/2026)
+
+- O conversor para Windows sai do Linux sem sudo: `pip install ziglang` num venv e `python -m ziglang cc -target
+  x86_64-windows-gnu -mcpu=baseline`, com os mesmos fontes e o mesmo `-std=c89 -O2` do gcc (`conv_windows.sh`). O lld
+  exporta as funções globais da DLL sem `__declspec` (`-Wl,--export-all-symbols`), e o `ctypes.CDLL` acha
+  `Conv_Formato` como no `.so`. O `unsigned long` de 32 bits do Windows não muda nada: o mesmo código já roda no 360,
+  onde o `long` também é de 32 bits.
+- Sem `-s`, o executável leva o caminho da pasta de quem compila (o PDB) e o carimbo do PE muda com a pasta: dois
+  `conv_tool.exe` dos mesmos fontes saíam diferentes. Com `-s` saem iguais byte a byte em qualquer pasta, o que importa
+  porque o `convert_iso.py` grava o SHA-256 do `conv_tool` na marca da ISO (e não vaza o caminho da máquina no pacote).
+- A ISO do BT3 convertida no Windows é igual à do Linux byte a byte, menos os 32 bytes da marca com o SHA-256 do
+  `conv_tool` usado (o `.exe` e o ELF são programas diferentes; o leitor do 360 só registra esse campo no diário).
+  Para provar, trocar esse campo na referência do Linux pelo SHA-256 do `.exe` e comparar o MD5. A do BT4 sai igual
+  inteira (a cauda não guarda o conversor).
+- O `write_text` do upstream (`extract_bt4.write_catalog`) grava em modo texto: no Windows o `native-roster.tsv` sai com
+  `\r\n` e a parte `.001` do BT4 muda (mutante visto falhando: `.001` com MD5 diferente). O `imagem_bt4.py` desfaz a
+  troca ao ler (inverso exato), sem mexer no upstream. No `os.open` de arquivo binário, `os.O_BINARY` (só existe no
+  Windows); `os.pread`/`os.pwrite` não existem lá: posicionar e ler ou gravar.
+- O conv_tool imprime UTF-8 ("números"); fora do modo UTF-8 do Python, o `subprocess` com `text=True` decodifica pela
+  página de código do Windows e a conferência da cobertura por expressão regular falharia. Passar `encoding="utf-8"`.
+- O Python embutido tem o `python3XX._pth`, que liga o modo isolado: ignora `PYTHONUTF8` e não põe a pasta do script no
+  `sys.path`. O `.bat` passa `-X utf8` e os scripts já se põem no `sys.path` sozinhos.
+- No Windows o `os.rename` (MoveFileExW sem `MOVEFILE_REPLACE_EXISTING`) recusa destino existente com `FileExistsError`
+  e, no mesmo volume, é atômico: serve de `renameat2(RENAME_NOREPLACE)`. O `os.link` do `dividir_imagem.py` funciona no
+  NTFS e também recusa destino existente.
+- Pela sessão do OpenSSH do Windows o `\\wsl.localhost\...` não aparece (o provedor de rede do WSL é da sessão
+  interativa). Para levar uma ISO do WSL ao Windows: `wsl.exe -d Ubuntu-24.04 -- cp ... /mnt/c/...`.
+- Tempos no Windows do mantenedor (SSD, ISO no mesmo disco): BT3 em 66 s, BT4 `--teste` em 85 s, contra uns 6 min do
+  BT3 no Linux de trabalho.
