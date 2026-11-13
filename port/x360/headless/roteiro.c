@@ -96,6 +96,7 @@ extern struct { int count; unsigned char *chars; } *gBtlChars;
 #ifdef PORT_X360
 void Diario_Escrever(const char *formato, ...);
 void Port_Abortar(void); /* main360.cpp: log e tela vermelha */
+void Port_Sair(int codigo); /* main360.cpp: a saída normal do jogo (log, memória, capturas) */
 #endif
 
 #ifndef PORT_X360
@@ -1098,8 +1099,12 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         p->par = sAbertos[--sNAbertos];
         sPassos[p->par].par = sN - 1;
         i = 1;
-    } else if (igual(pal[0], "fim")) {
+    } else if (igual(pal[0], "fim") || igual(pal[0], "sai")) {
+        /* "sai" (roteiros de console de ponta a ponta): como o "fim", mas no 360 também encerra o jogo pela saída
+           normal (Port_Sair), que grava a linha de memória do pico e fecha o diário e as capturas; o "fim" do 360
+           só solta o controle. Sem janela os dois são o exit(0). */
         p = novo(onde, P_FIM);
+        p->valor = igual(pal[0], "sai");
         i = 1;
     } else {
         erro_linha(onde, "passo desconhecido", pal[0]);
@@ -1738,6 +1743,10 @@ static unsigned quadro(void) {
             sNLaco = 0;
 #ifndef PORT_X360
             exit(0);
+#else
+            if (p->valor) {
+                Port_Sair(0);
+            }
 #endif
             return 0;
         }
