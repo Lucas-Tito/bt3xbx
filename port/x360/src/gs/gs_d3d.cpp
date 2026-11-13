@@ -7688,9 +7688,9 @@ static int toon_autoteste(void) {
     return ok;
 }
 
-/* BT3_TOON_UNICO=1 (padrão 0): os shaders do desenho único e o autoteste; desligado se algo faltar ou não bater */
+/* BT3_TOON_UNICO (padrão 1 desde 13/11/2026; =0 desliga): os shaders do desenho único e o autoteste; desligado se algo faltar ou não bater */
 static void toon_init(void) {
-    sToon = env_num("BT3_TOON_UNICO", 0) != 0;
+    sToon = env_num("BT3_TOON_UNICO", 1) != 0; /* (13/11/2026) ligada por padrão */
     if (!sToon) {
         return;
     }

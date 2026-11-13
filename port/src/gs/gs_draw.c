@@ -3188,7 +3188,7 @@ static uint32_t toon_entrada(int layer, const float *v, uint32_t n) {
     uint32_t a = 0xFFFFFFFFu;
     if (sToonAnt.ligado < 0) {
         const char *e = getenv("BT3_TOON_UNICO");
-        sToonAnt.ligado = e != NULL && atoi(e) != 0;
+        sToonAnt.ligado = e == NULL || atoi(e) != 0; /* (13/11/2026) ligada por padrão; BT3_TOON_UNICO=0 desliga */
     }
     if (!sToonAnt.ligado) {
         return a;
@@ -7049,7 +7049,7 @@ static void vu_direto_liga(void) {
 }
 
 #ifdef PORT_X360
-/* (BT3_VISTAS_UNICO=1, padrão 0) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
+/* (BT3_VISTAS_UNICO, padrão 1 desde 13/11/2026; =0 desliga) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
    com o BT3_VU1_DIRETO (os buffers do quadro inteiro na gravação; sem ele a cópia do backend pega cada desenho pela faixa
    dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. */
 static void vistas_liga(void) {
@@ -7058,7 +7058,7 @@ static void vistas_liga(void) {
     VvEntrada *tab;
     uint64_t *soma = NULL;
     char m[300];
-    if (e == NULL || atoi(e) == 0) {
+    if (e != NULL && atoi(e) == 0) { /* (13/11/2026) ligado por padrão; BT3_VISTAS_UNICO=0 desliga */
         return;
     }
     if (!sVuDir) {

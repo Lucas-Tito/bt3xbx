@@ -35,7 +35,7 @@ static struct {
 
 static void le_chave(void) {
     const char *e = getenv("BT3_VISTAS_TURNO");
-    sChave = e != NULL && atoi(e) != 0;
+    sChave = e == NULL || atoi(e) != 0; /* (13/11/2026) ligadas por padrão; BT3_VISTAS_TURNO=0 desliga */
     gVistasTurnoLigado = sChave;
     if (sChave) {
         Diario_Escrever("vistas por turno: ligadas (BT3_VISTAS_TURNO=1): com 3 ou 4 vistas, metade desenhada por quadro, a "
