@@ -2511,6 +2511,12 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
         }
         d.scissor[0]=timer?0:(int)x*SCALE; d.scissor[1]=(int)y*SCALE;
         d.scissor[2]=r[2]*SCALE; d.scissor[3]=r[3]*SCALE;
+#ifdef PORT_X360
+        /* (360, pendência 27) a arte 2D do jogo reduzida na vista: o backend prende as leituras aos texels da peça
+           (reduzida_usa no gs_d3d.cpp). O orig[2] é o alfa do pacote de texturas, modo 3, que o 360 não tem; fica 0
+           em todo desenho sem redução. */
+        if(scale!=1.0f && d.mode[0]==1 && d.misc[3]>0.0f) d.orig[2]=scale;
+#endif
     }
     d.count = gsVertCount - d.first;
     gsTargets[d.target].draws++;
