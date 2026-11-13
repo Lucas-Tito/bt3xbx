@@ -44,7 +44,11 @@ extern void Mem360_SpuEscrita(unsigned fim);
 #endif
 #include "../port_addr.h"
 
+#ifdef PORT_X360
+#define SPU_SIZE 0x800000 /* (pendencia 37) 8 MB no 360, o pico escrito foi 2,8 MB; igual ao SPU_HEAP_SIZE de spu_heap.h */
+#else
 #define SPU_SIZE 0x1000000
+#endif
 #define BANK_COUNT 14
 /* The console's 48 voices covered two fighters. Ten native fighters can queue
    several strikes, shouts and loops each without cutting one another off. */

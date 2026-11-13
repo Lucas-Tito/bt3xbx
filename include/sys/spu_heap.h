@@ -9,7 +9,10 @@
  */
 
 #define SPU_HEAP_BASE 0x5010     /* first SPU address managed */
-#ifdef PORT
+#ifdef PORT_X360
+/* (pendencia 37) Xbox 360: 8 MB de RAM de som (o pico escrito foi 2,8 MB). Igual ao SPU_SIZE do snd_se.c. */
+#define SPU_HEAP_SIZE (0x800000 - SPU_HEAP_BASE)
+#elif defined(PORT)
 /* Native audio uses host memory. Keep this in sync with snd_se.c. */
 #define SPU_HEAP_SIZE (0x1000000 - SPU_HEAP_BASE)
 #else

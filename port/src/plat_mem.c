@@ -21,7 +21,7 @@
 #define HEAP_BASE 0x003BE000u  /* page that holds the first address */
 #define HEAP_FIRST 0x003BE730u /* what the PS2's malloc returns for the game heap (gHeapStart in a PCSX2 save state) */
 #if defined(PORT_X360) || defined(PORT_TEST_X360)
-#define HEAP_END 0x06000000u
+#define HEAP_END 0x05800000u /* (pendencia 37) 8 MB a menos que 0x06000000; anda junto com o tamanho em src/sys/heap.c */
 #else
 #define HEAP_END 0x02000000u
 #endif
