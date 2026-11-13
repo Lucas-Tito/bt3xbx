@@ -18,6 +18,13 @@ extern s32 gHeapUnk78[HEAP_COUNT];
 
 void Heap_ReportBadFree(void);
 
+#ifdef PORT_X360
+/* (pendência 37) o pico de uso do heap, só com BT3_LOG=1 (port/x360/src/f2/memoria360.c) */
+extern void Mem360_Reserva(int quem, unsigned bytes);
+extern void Mem360_HeapAlloc(int bytes);
+extern void Mem360_HeapFree(int bytes);
+#endif
+
 u32 Heap_BlockData(HeapBlock *block) {
     return (u32)block + sizeof(HeapBlock);
 }
@@ -83,6 +90,9 @@ void Heap_Create(void) {
     gHeapEnd[0] = (HeapBlock *)((u8 *)start + size);
     gHeapStart[0] = start;
     Heap_InitFreeBlock(start, size);
+#ifdef PORT_X360
+    Mem360_Reserva(0, (u32)size);
+#endif
 }
 
 HeapBlock *Heap_FindBlock(u32 data) {
@@ -198,6 +208,9 @@ HeapBlock *Heap_AllocBlock(s32 size, u32 align, s32 fromTail, s32 heap) {
         need = block->size;
     }
     Heap_InitUsedBlock(block, need, size, align, fromTail);
+#ifdef PORT_X360
+    Mem360_HeapAlloc(block->size);
+#endif
     return block;
 }
 
@@ -206,6 +219,9 @@ void Heap_FreeBlock(HeapBlock *block) {
     HeapBlock *next;
     s32 merge = 0;
 
+#ifdef PORT_X360
+    Mem360_HeapFree(block->size);
+#endif
     Heap_InitFreeBlock(block, block->size);
     prev = Heap_PrevBlock(block);
     next = Heap_NextBlock(block);

@@ -79,6 +79,7 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include "diario.h"
+#include "f2/memoria360.h"
 extern "C" {
 #include "gs_internal.h"
 #include "gs_draw.h"
@@ -6186,6 +6187,16 @@ static void mem_buffers(const GsQuadro *q) {
     if (q->vuIdxCount > sMem.maxIdx) sMem.maxIdx = q->vuIdxCount;
     if (q->vuUniCount > sMem.maxUni) sMem.maxUni = q->vuUniCount;
     if (q->drawCount > sMem.maxDraws) sMem.maxDraws = q->drawCount;
+    if (gX360Log) { /* (pendência 37) o pico da execução inteira e da luta, no diário "memoria: pico" */
+        static int config = 0;
+        if (!config) {
+            const unsigned cap[5] = {MAX_VERTS, MAX_VU_VERTS, MAX_VU_IDX, MAX_VU_UNIFORMS, MAX_DRAWS};
+            const unsigned tam[5] = {sizeof(Vtx), 12 * sizeof(float), sizeof(uint32_t), sizeof(Vu0Uniform), sizeof(GsDraw)};
+            Mem360_QuadroConfig(cap, tam);
+            config = 1;
+        }
+        Mem360_Quadro(q->vertCount, q->vuVertCount, q->vuIdxCount, q->vuUniCount, q->drawCount);
+    }
 }
 
 static void log_memoria_zera(void) {

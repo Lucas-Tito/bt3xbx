@@ -17,6 +17,12 @@ extern s32 gDmaBufIdx;
 extern u32 *gDmaCur;
 extern s32 gDmaVif1Started;
 
+#ifdef PORT_X360
+/* (pendência 37) o pico de uso dos buffers de DMA, só com BT3_LOG=1 (port/x360/src/f2/memoria360.c) */
+extern void Mem360_Reserva(int quem, unsigned bytes);
+extern void Mem360_Dma(int buffer, unsigned usado);
+#endif
+
 #ifdef PORT
 static void Dma_CheckRoom(s32 bytes) {
     extern void Port_TagTeamFatal(const char *);
@@ -38,6 +44,9 @@ void Dma_InitBuffers(void) {
     gDmaBufSize = DMA_BUF_SIZE;
     gDmaCur = (u32 *)gDmaBuf[0];
     gDmaBufIdx = 0;
+#ifdef PORT_X360
+    Mem360_Reserva(3, DMA_BUF_SIZE);
+#endif
 }
 
 /* Copies `size` bytes (whole quadwords) of ready-made packet data to the display list. */
@@ -94,6 +103,9 @@ void Dma_Flush(void) {
     p[1] = 0;
     p[2] = 0;
     p[3] = 0;
+#ifdef PORT_X360
+    Mem360_Dma(gDmaBufIdx, (u32)p - gDmaBuf[gDmaBufIdx] + 16);
+#endif
     Dma_SendVif1(gDmaBuf[gDmaBufIdx]);
     gDmaBufIdx ^= 1;
     gDmaCur = (u32 *)gDmaBuf[gDmaBufIdx];

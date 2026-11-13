@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include "diario.h"
 #include "iso360.h"
+#include "memoria360.h"
 
 FILE *Port_X360Fopen(const char *caminho, const char *modo);
 
@@ -65,6 +66,7 @@ static void resumo(const char *quando, double total, unsigned n, double piorPar)
 
 void Estado_Resumo(void) {
     if (!gX360Log) return;
+    Mem360_Saida();
     resumo("total", sTotal, sVblanks, sPiorPar);
     Diario_Escrever("pares de vblanks (quadros a 30 fps) acima de 33,3 ms: %u de %u; na luta: %u vblanks, %.2f do "
                     "tempo real, %u pares acima de 33,3 ms", sParesAcima, sPares, sLuta,
@@ -196,6 +198,16 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
             sPreAtiva = 0;
             Diario_Escrever("vblank %u: pré-carga da seleção liberada (a seleção terminou)", vblank);
         }
+    }
+    /* (pendência 37) o pico das reservas: a memória livre se mede a cada 30 vblanks, o resto é contado onde acontece */
+    {
+        unsigned livresKB = 0;
+        if (vblank % 30 == 0) {
+            MEMORYSTATUS m;
+            GlobalMemoryStatus(&m);
+            livresKB = (unsigned)m.dwAvailPhys >> 10;
+        }
+        Mem360_Vblank(vblank, fight != NULL, GetTickCount(), livresKB);
     }
     if ((fight != NULL) != luta) {
         luta = fight != NULL;

@@ -39,6 +39,8 @@
 extern unsigned Som360_Agora(void);                  /* port/x360/src/som/som360.cpp: microseconds */
 extern void Som360_Latencia(int tipo, unsigned us);  /* 0: from the command to the effect's first mix */
 extern void Som360_CustoJogo(int tipo, unsigned us); /* time spent on the game's thread */
+extern void Mem360_Reserva(int quem, unsigned bytes); /* (pendência 37) the peak of the sound RAM, port/x360/src/f2/memoria360.c */
+extern void Mem360_SpuEscrita(unsigned fim);
 #endif
 #include "../port_addr.h"
 
@@ -551,6 +553,10 @@ int func_002967C0(int block, int cmd, int core, int mode, void *iopAddr, uint32_
         if (iopAddr != NULL && spuAddr < SPU_SIZE && size <= SPU_SIZE - spuAddr) {
             if (sStream != NULL) { SDL_LockAudioStream(sStream); }
             memcpy(&sSpu[spuAddr], iopAddr, size);
+#ifdef PORT_X360
+            Mem360_Reserva(2, SPU_SIZE);
+            Mem360_SpuEscrita(spuAddr + size);
+#endif
             if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
         }
 #ifdef PORT_X360
