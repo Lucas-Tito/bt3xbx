@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # (BT3_VISTAS_TURNO) O teste da decisão das vistas por turno (teste_turno.c) e os mutantes: a decisão estragada numa cópia
-# do vistas_turno.h tem de ser recusada (saída diferente de 0). Antes, o vistas_turno.h passa pelo gcc em C89 estrito (o cl
-# do 360 o compila em -TC). Só no host, sem emulador.
+# do vistas_turno.h tem de ser recusada (saída diferente de 0). Antes, o vistas_turno.h e a cola do jogo (vistas_turno360.c)
+# passam pelo gcc em C89 estrito (o cl do 360 compila os dois em -TC). Só no host, sem emulador.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../../.." && pwd)
 P=$(mktemp -d "${TMPDIR:-/tmp}/teste-turno.XXXXXX")
@@ -13,6 +13,9 @@ cc=(gcc -std=gnu99 -O2 -Wall -Wextra -Werror)
 printf '#include "vistas_turno.h"\nint main(void) { return 0; }\n' > "$P/c89.c"
 gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror -Wno-unused-function -fsyntax-only -I"$R/port/x360/include" "$P/c89.c"
 echo "C89: vistas_turno.h"
+gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror -Wno-unused-function -fsyntax-only -I"$R/port/x360/src" \
+    "$R/port/x360/src/f2/vistas_turno360.c"
+echo "C89: vistas_turno360.c"
 cp "$R/port/x360/include/vistas_turno.h" "$P/port/x360/include/"
 "${cc[@]}" "$P/port/x360/tools/teste_turno.c" -o "$P/bom"
 "$P/bom" | tail -3

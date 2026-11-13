@@ -8,6 +8,9 @@
 #include "sys/dma.h"
 #include "sys/job.h"
 #include "sys/pad.h"
+#ifdef PORT_X360
+#include "sys/gfx.h" /* (BT3_VISTAS_TURNO: gGfx.frame e GFX_FRAME_FBP na Battle_DrawSplit) */
+#endif
 
 /*
  * Battle scene top level, 0x12B570..0x12BD58. The frame order, the pause/restart/exit protocol and the
@@ -301,9 +304,43 @@ s32 Battle_Draw(void) {
     return 0;
 }
 
+#ifdef PORT_X360
+/* (BT3_VISTAS_TURNO, port/x360/include/vistas_turno.h) The views take turns only while nothing over the whole screen is
+   changing: fighting, not paused, no scene camera or priority view, no fade and no cross-fade. */
+static s32 Battle_TurnStable(void) {
+    extern s32 BtlSeq_IsFighting(void);
+    extern s32 DemoCam_IsActive(void);
+    extern s32 BtlCam_GetPriorityView(void);
+    extern s32 Fade_IsActive(s32 idx);
+    extern s32 ScrXfade_IsActive(void);
+    return !(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) && BtlSeq_IsFighting() && !DemoCam_IsActive() &&
+           BtlCam_GetPriorityView() < 0 && !Fade_IsActive(0) && !Fade_IsActive(1) && !Fade_IsActive(2) &&
+           !ScrXfade_IsActive();
+}
+
+/* (BT3_VISTAS_TURNO) After a per-view loop that left the last visible view out, its camera becomes the current one again,
+   as when every view is drawn. */
+static void Battle_TurnLastView(void) {
+    extern s32 Port_VistasTurnoUltima(void);
+    s32 last = Port_VistasTurnoUltima();
+    if (last >= 0) {
+        BtlCam_SelectView(last);
+        BtlCam_ApplyView(1);
+    }
+}
+#endif
+
 /* Draws the frame with two views: the stage pass and the fighter pass run once per view, the rest once. */
 s32 Battle_DrawSplit(void) {
     s32 i;
+#ifdef PORT_X360
+    /* (BT3_VISTAS_TURNO) the views out of this frame's turn are left out up to the point before the HUD, and the first one
+       drawn gets BtlScene_Draw's first-view work */
+    extern void Port_VistasTurnoComeca(s32 frame, s32 stable);
+    extern void Port_VistasTurnoPonto(s32 fbp);
+    s32 first = 1;
+    Port_VistasTurnoComeca(gGfx.frame, Battle_TurnStable());
+#endif
 
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(1);
@@ -317,6 +354,9 @@ s32 Battle_DrawSplit(void) {
         StgModel_Cull(gBtlCamView);
         StgModel_Draw(gBtlCamView);
     }
+#ifdef PORT_X360
+    Battle_TurnLastView();
+#endif
 #ifdef PORT
     gPortStgHalf = 0;
 #endif
@@ -340,13 +380,26 @@ s32 Battle_DrawSplit(void) {
         if (!TagTeam_ViewVisible(i)) continue;
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
+#ifdef PORT_X360
+        BtlScene_Draw(first);
+        first = 0;
+#else
         BtlScene_Draw(i == 0);
+#endif
         Ot_Draw();
     }
+#ifdef PORT_X360
+    Battle_TurnLastView();
+#endif
     Dbg_ProfColor(gBattleProf, 0x804040FF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(3);
     StgFx_DrawPost();
+#ifdef PORT_X360
+    /* (BT3_VISTAS_TURNO) the point P: the views out of turn come back from their kept picture, the drawn ones are kept;
+       the HUD and everything after it are drawn over every view in every frame */
+    Port_VistasTurnoPonto(GFX_FRAME_FBP());
+#endif
     Dbg_ProfColor(gBattleProf, 0x80FFFFFF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(0);

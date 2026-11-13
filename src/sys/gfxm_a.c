@@ -153,6 +153,12 @@ void StgPanBlur_Draw(void) {
     if (TagTeam_Active()) {
         s32 i, r[4], enabled[4]={0,0,0,0}, any=0;
         s32 split=TagPost_Split(), count=split ? TagTeam_ViewCount() : 1;
+#ifdef PORT_X360
+        /* (BT3_VISTAS_TURNO) the views out of turn are updated as visible (the strength follows the camera every frame) */
+        extern s32 gTagVistasDesenho;
+        s32 turn=gTagVistasDesenho;
+        gTagVistasDesenho=0;
+#endif
         for (i=0;i<count;i++) {
             StgPanBlurView *v=&tagPanViews[i];
             BtlCamView *cam;
@@ -173,6 +179,13 @@ void StgPanBlur_Draw(void) {
             any|=enabled[i];
             if(enabled[i]) Port_TagPostTrace(2,i,split,(u32)r);
         }
+#ifdef PORT_X360
+        if (turn!=0) {
+            /* (BT3_VISTAS_TURNO) every view keeps its blur state above; only the views of this turn are drawn */
+            gTagVistasDesenho=turn;
+            if (split) for (any=0,i=0;i<count;i++) { enabled[i]&=(turn>>i)&1; any|=enabled[i]; }
+        }
+#endif
         if (!any || Port_FxOff(32)) return;
         Gfx_AddDefaultEnv();
         Dma_AddZbuf(0xE0,1);

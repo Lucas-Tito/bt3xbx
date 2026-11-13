@@ -224,6 +224,12 @@ static void view_layout(s32 rects[4][4],s32 visible[4]) {
 }
 s32 TagTeam_ViewVisible(s32 view) {
     s32 r[4][4],visible[4];
+#ifdef PORT_X360
+    /* (BT3_VISTAS_TURNO, port/x360/src/f2/vistas_turno360.c) while a frame with views taking turns is drawn, up to the
+       point before the HUD, a view out of turn is not drawn; 0 outside that stretch */
+    extern s32 gTagVistasDesenho;
+    if(gTagVistasDesenho!=0 && (u32)view<4 && !((gTagVistasDesenho>>view)&1)) return 0;
+#endif
     if(!TagTeam_Active()) return 1;
 #if defined(PORT_X360) || defined(PORT_TEST_X360)
     if(0)return view==0;
