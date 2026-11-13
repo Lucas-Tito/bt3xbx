@@ -3024,9 +3024,44 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #endif
 }
 
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+/* (port/x360, pendência 28, BT3_TOON_UNICO=1) A marca de geometria igual para o desenho único das duas camadas do programa 0
+   (toon_par no port/x360/src/gs/gs_d3d.cpp): o hle_program0 chama a camada 0 e logo depois a 1 com os mesmos vértices e a
+   mesma contagem, e o backend não tem como conferir isso (com o BT3_VU1_DIRETO os vértices ficam em memória de escrita
+   combinada). A última chamada (sempre registrada na entrada, até a que não desenha) e o desenho que ela abriu; um desenho
+   da camada 1 aberto quando a chamada anterior foi a camada 0 com os mesmos vértices e contagem e o desenho dela ainda é o
+   último leva src 1 (que nos desenhos da VU1 ninguém lê nem compara). Sem a chave nada muda. */
+static struct {
+    const float *v;
+    uint32_t n, desenho;
+    int layer, ligado;
+} sToonAnt = {NULL, 0, 0xFFFFFFFFu, -1, -1};
+static uint32_t toon_entrada(int layer, const float *v, uint32_t n) {
+    uint32_t a = 0xFFFFFFFFu;
+    if (sToonAnt.ligado < 0) {
+        const char *e = getenv("BT3_TOON_UNICO");
+        sToonAnt.ligado = e != NULL && atoi(e) != 0;
+    }
+    if (!sToonAnt.ligado) {
+        return a;
+    }
+    if (layer == 1 && sToonAnt.layer == 0 && sToonAnt.v == v && sToonAnt.n == n) {
+        a = sToonAnt.desenho;
+    }
+    sToonAnt.v = v;
+    sToonAnt.n = n;
+    sToonAnt.layer = layer;
+    sToonAnt.desenho = 0xFFFFFFFFu;
+    return a;
+}
+#endif
+
 /* Vertex program 0 as a shader: one strip of the fighters' models (see shaders/vu0.vert and gs_vu1.c). The strip
    becomes a triangle list of the program's own 48-byte vertices; the constants go into a uniform block. */
 void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, const float *consts) {
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    uint32_t toonA = toon_entrada(layer, vertices, count), toonAntes;
+#endif
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
@@ -3185,7 +3220,18 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
         lo = gsVuVertCount - count;
         hi = gsVuVertCount - 1;
     }
+#ifdef PORT_X360
+    toonAntes = gsDrawCount;
+    if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount) {
+        d.src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+    }
+#endif
     vu_fecho(&d, pu, lo, hi);
+#ifdef PORT_X360
+    if (gsDrawCount == toonAntes + 1) {
+        sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+    }
+#endif
 #else
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
