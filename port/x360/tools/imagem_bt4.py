@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Constrói a imagem convertida do BT4 B14 Rev2 inglês para o Xbox 360, em partes FATX.
 
-Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste]
+Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste] [--conversor BIBLIOTECA]
 
 Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes pelo mesmo
 caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
@@ -9,6 +9,7 @@ resultado em `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx`. Para o console, use SA
 que o leitor procura sozinho, sem o jogador do BT4 ter arquivo com "bt3" no nome; decisão 40). Sem `--diagnostico`, qualquer
 entrada recusada ou sem receita impede a imagem. Contrato: docs/x360/formatos/imagem-bt4.md.
 Nenhum byte do jogo vai para o repositório: a saída fica fora do git.
+Roda no Linux e no Windows; no Windows, sem gcc, com `--conversor` apontando o conv_bt4.dll do conv_windows.sh.
 """
 import argparse
 import collections
@@ -60,7 +61,7 @@ class Origem:
         partes = []
         falta = n
         while falta:
-            b = os.pread(self.f.fileno(), falta, pos + n - falta)
+            b = _pread(self.f, falta, pos + n - falta)
             if not b:
                 raise ValueError(f'leitura além do fim da ISO em 0x{pos:X}')
             partes.append(b)
@@ -69,6 +70,28 @@ class Origem:
 
     def fechar(self):
         self.f.close()
+
+
+if hasattr(os, 'pread'):
+    def _pread(f, n, pos):
+        return os.pread(f.fileno(), n, pos)
+
+    def _pwrite(fd, dados, pos):
+        return os.pwrite(fd, dados, pos)
+else:
+    # Windows: sem pread/pwrite no os. Cada arquivo é usado por uma thread só, então posicionar e ler (ou gravar) dá o
+    # mesmo resultado.
+    def _pread(f, n, pos):
+        f.seek(pos)
+        return f.read(n)
+
+    def _pwrite(fd, dados, pos):
+        os.lseek(fd, pos, os.SEEK_SET)
+        feito = 0
+        with memoryview(dados) as m:
+            while feito < len(m):
+                feito += os.write(fd, m[feito:])
+        return feito
 
 
 def duplo(b, pos, n):
@@ -235,9 +258,11 @@ def trocar_icones(conversor, rel, dados):
     return novos
 
 
-def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True), teste=False):
+def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True), teste=False,
+                     conversor=None):
     """Constrói a imagem e as partes. Devolve um dicionário de resumo. ValueError/Pendencias recusam
-    sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita)."""
+    sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita). `conversor`: a biblioteca do conversor já
+    compilada (o conv_bt4.dll do Windows); sem ela, compila com gcc como o censo."""
     t0 = time.time()
     base = Path(base)
     conferir_saida(base)
@@ -261,16 +286,20 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
     entradas_teste = []
     try:
         with tempfile.TemporaryDirectory(prefix='.conv-', dir=base.parent) as tmp:
-            lib = Path(tmp)/'conv.so'
-            censo.construir(lib)
+            if conversor is None:
+                lib = Path(tmp)/'conv.so'
+                censo.construir(lib)
+            else:
+                lib = Path(conversor)
             conversor = censo.Conversor(lib)
-            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            # O_BINARY só existe no Windows: sem ele o os.write troca \n por \r\n.
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o644)
             try:
                 # Cópia byte a byte da ISO; depois cada entrada convertida é gravada por cima.
                 pos = 0
                 while pos < origem.tamanho:
                     b = origem.ler(pos, min(BLOCO, origem.tamanho-pos))
-                    os.pwrite(fd, b, pos)
+                    _pwrite(fd, b, pos)
                     pos += len(b)
                 log(f'ISO copiada ({origem.tamanho} bytes); convertendo {sum(censo.CONTAGENS)} entradas')
                 feitos = 0
@@ -288,7 +317,7 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                             dados = trocar_icones(conversor, rel, dados)
                             if len(dados) != tam:
                                 raise ValueError(f'{rel}: a conversão não preservou o tamanho')
-                            os.pwrite(fd, dados, pos)
+                            _pwrite(fd, dados, pos)
                         elif estado not in ('cru', 'vazio'):
                             raise ValueError(f'{rel}: estado inesperado {estado}')
                         if estado == 'teste':
@@ -307,7 +336,7 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                 rodape = collections.Counter(contagem)
                 rodape['convertido'] += rodape.pop('teste', 0)
                 cauda, total = montar_cauda(origem.tamanho, arquivos, flags, rodape, len(pendentes))
-                os.pwrite(fd, cauda, origem.tamanho)
+                _pwrite(fd, cauda, origem.tamanho)
                 os.fsync(fd)
             finally:
                 os.close(fd)
@@ -348,6 +377,11 @@ def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp, entrada
     (pasta/'pzs4us1/00450.bin').write_bytes(ler('pzs4us1/00450.bin'))
     extract_bt4.write_catalog(pasta)
     roster = (pasta/'native-roster.tsv').read_bytes()
+    if os.linesep != '\n':
+        # O write_text do upstream grava em modo texto: no Windows cada \n vira \r\n. Trocar todo \r\n de volta por
+        # \n é o inverso exato (no arquivo gravado todo \n vem precedido do \r acrescentado), e a cauda sai igual à
+        # do Linux.
+        roster = roster.replace(os.linesep.encode('ascii'), b'\n')
     receitas = json.loads(native_tables.RECIPES.read_text(encoding='utf-8'))
     perfil_t = [p for p in receitas['profiles'] if p['id'] == 'bt4-en'][0]
     por_nome = {'/SLUS_219.78;1': slus, '/BIN/DBZP.BIN;1': dbzp, '/BIN/DBZ4.BIN;1': dbz4}
@@ -364,13 +398,16 @@ def main():
                    help='aceita pendências (entradas cruas, bit parcial): nunca vai para o console')
     p.add_argument('--teste', action='store_true',
                    help='liga as receitas de TESTE (bit 1 das flags): nunca é release')
+    p.add_argument('--conversor', type=Path,
+                   help='biblioteca do conversor já compilada (conv_bt4.dll do conv_windows.sh); sem ela, compila com gcc')
     a = p.parse_args()
     try:
         origem = Origem(a.iso)
     except OSError as e:
         p.exit(1, f'RECUSADO: {e}\n')
     try:
-        r = construir_imagem(origem, a.saida, a.diagnostico, teste=a.teste)
+        r = construir_imagem(origem, a.saida, a.diagnostico, teste=a.teste,
+                             conversor=a.conversor.resolve(strict=True) if a.conversor else None)
     except Pendencias as e:
         sys.stderr.write(f'RECUSADO: {e}; use --diagnostico só para inspeção\n')
         for rel, formato, estado, motivo in e.pendentes:

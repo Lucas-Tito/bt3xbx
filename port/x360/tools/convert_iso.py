@@ -2,7 +2,8 @@
 """Converts and verifies your own USA ISO of the game (SLUS-21678) for the Xbox 360 port, on a PC,
 with the BPE menu packs anticipated (ISO version 4).
 
-Usage: convert_iso.py ORIGINAL.iso bt3-x360.iso [--conv-tool PATH]. Requires Python 3 and conv_tool.
+Usage: convert_iso.py ORIGINAL.iso bt3-x360.iso [--conv-tool PATH]. Requires Python 3 and conv_tool
+(conv_tool.exe on Windows). Runs on Linux, WSL and Windows.
 Temporary files are created next to the output, never next to the original, which is never modified.
 (Contract of the format, in Portuguese: docs/x360/formatos/iso-convertida.md.)
 """
@@ -160,7 +161,7 @@ def inventario(f):
 
 
 def selecionados(tool, entradas):
-    r = subprocess.run([tool, "--lista-conversores"], check=True, capture_output=True, text=True)
+    r = subprocess.run([tool, "--lista-conversores"], check=True, capture_output=True, encoding="utf-8")
     nomes = r.stdout.splitlines()
     exigir(nomes and len(nomes) == len(set(nomes)), "conv_tool: empty or duplicated converter list")
     exigir(all(re.fullmatch(r"pzs3us[0-2]/[0-9]{5}\.bin", n) for n in nomes), "conv_tool: invalid file name")
@@ -174,7 +175,7 @@ def converter(tool, dados, saida, nomes, icones=True):
     for i in range(0, len(nomes), 200):
         lote = nomes[i:i + 200]
         r = subprocess.run([tool, *(["--icones360"] if icones else []), "--saida", str(saida), str(dados), *lote],
-                           check=True, capture_output=True, text=True)
+                           check=True, capture_output=True, encoding="utf-8")
         linhas = r.stdout.splitlines()
         exigir(len(linhas) == len(lote), "conv_tool: missing results for a batch")
         for nome, linha in zip(lote, linhas):
@@ -243,7 +244,11 @@ def publicar(temporario, destino):
             erro = ctypes.get_errno()
             raise OSError(erro, os.strerror(erro), str(destino))
     elif os.name == "nt":
-        os.rename(temporario, destino)  # No Windows, recusa destino existente.
+        # No Windows o os.rename é o MoveFileExW sem MOVEFILE_REPLACE_EXISTING: recusa (FileExistsError) um destino
+        # que já exista, nunca o substitui, e, no mesmo volume (o temporário fica numa subpasta ao lado da saída), é
+        # uma troca de nome só nos metadados do NTFS: a saída ou não existe ou é o arquivo inteiro já conferido. O
+        # os.replace substituiria; aqui não se quer.
+        os.rename(temporario, destino)
     else:
         raise ValueError("this script runs only on Linux, WSL or Windows")
 
@@ -302,7 +307,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("origem", type=Path, metavar="ORIGINAL", help="your original USA ISO")
     p.add_argument("saida", type=Path, metavar="OUTPUT", help="the converted ISO to create (bt3-x360.iso)")
-    p.add_argument("--conv-tool", type=Path, default=RAIZ / "port/build/conv_tool")
+    p.add_argument("--conv-tool", type=Path,
+                   default=RAIZ / ("port/build/conv_tool.exe" if os.name == "nt" else "port/build/conv_tool"))
     p.add_argument("--conferir", action="store_true", help="reopen the output and compare it with the converter output of extracted data (developer check)")
     p.add_argument("--dados", type=Path, help="extracted original data, required with --conferir")
     # (só desenvolvimento) a prova do leitor de ISO contra a x86, que lê a arte original dos botões: sem isso a troca
