@@ -135,6 +135,15 @@ static uint16_t sIn32[32][64], sIn16[2][64][64], sIn8[64][128], sIn4[128][128];
 #include "../../x360/include/envio_igual.h"
 static EnvioIgual sEi;
 #endif
+#if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_ORIGEM)) && defined(BT3_GS_ESPERAS)
+/* (BT3_ENVIO_ORIGEM=1, padrão 0) o hash de página e o da paleta pela origem dos envios que escreveram cada bloco
+   (port/x360/include/envio_origem.h). sEo.sig NULL: desligado. */
+#define GS_ENVIO_ORIGEM 1
+#include "../../x360/include/envio_origem.h"
+static EnvioOrigem sEo;
+static int sEoLido;
+static void envio_origem_le(void);
+#endif
 
 static void tables_init(void) {
     int y, x;
@@ -180,6 +189,15 @@ static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint
 #ifdef GS_ENVIO_IGUAL
     if (write && sEi.tab != NULL) {
         ei_externa(&sEi, ei_bloco(bp, bw, psm, x, y)); /* (BT3_ENVIO_IGUAL) o bloco foi escrito por outro caminho */
+    }
+#endif
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) { /* (BT3_ENVIO_ORIGEM) escrito por outro caminho: sem assinatura; lido: a estimativa da cópia adiada */
+        if (write) {
+            eo_externa(&sEo, ei_bloco(bp, bw, psm, x, y));
+        } else {
+            eo_lido(&sEo, ei_bloco(bp, bw, psm, x, y));
+        }
     }
 #endif
     if (bw == 0) {
@@ -271,6 +289,11 @@ void Gs_StateBack(void) {
 #ifdef GS_ENVIO_IGUAL
     if (sEi.tab != NULL) {
         ei_tudo_fora(&sEi); /* (BT3_ENVIO_IGUAL) a VRAM voltou de outro lugar */
+    }
+#endif
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) {
+        eo_tudo_fora(&sEo); /* (BT3_ENVIO_ORIGEM) a VRAM voltou de outro lugar: nenhum bloco tem assinatura */
     }
 #endif
     gGs = sKept.gs;
@@ -454,10 +477,44 @@ uint32_t Gs_PageHash(uint32_t page) {
     uint64_t famT;
 #endif
 
+#ifdef GS_ENVIO_ORIGEM
+    uint64_t eoSig = 0, eoT0 = 0;
+    uint32_t eoHash = 0;
+    int eoTinha = 0;
+#endif
+
     page &= 511;
     if (valid[page] && seen[page] == gGsPageGen[page]) {
         return hash[page];
     }
+#ifdef GS_ENVIO_ORIGEM
+    /* (BT3_ENVIO_ORIGEM) o conteúdo da página já foi hasheado: o mesmo hash, sem ler os 8 KB */
+    if (sEo.sig != NULL) {
+        eoT0 = GS_FAM_TIQUE();
+        sEo.pgPedidos++;
+        eoSig = eo_pagina(&sEo, page);
+        if (eoSig == 0) {
+            sEo.pgSemSig++;
+        } else if (eo_acha(sEo.memo, EO_MEMO, eoSig, &eoHash)) {
+            if (!sEo.confere) {
+                sEo.pgEvitados++;
+                hash[page] = eoHash;
+                seen[page] = gGsPageGen[page];
+                valid[page] = 1;
+                sEo.tMemo += GS_FAM_TIQUE() - eoT0;
+                return eoHash;
+            }
+            eoTinha = 1; /* (BT3_ENVIO_ORIGEM_CONFERE) calculado também, abaixo, e comparado */
+        }
+        sEo.tMemo += GS_FAM_TIQUE() - eoT0;
+        {
+            uint32_t i0;
+            for (i0 = 0; i0 < 32; i0++) {
+                eo_lido(&sEo, page * 32 + i0); /* (a estimativa da cópia adiada: esta leitura precisa dos bytes) */
+            }
+        }
+    }
+#endif
 #ifdef BT3_GS_ESPERAS
     GS_FAM_INI(famT);
 #endif
@@ -499,6 +556,20 @@ uint32_t Gs_PageHash(uint32_t page) {
     hash[page] = h;
     seen[page] = gGsPageGen[page];
     valid[page] = 1;
+#ifdef GS_ENVIO_ORIGEM
+    if (eoSig != 0) {
+        if (eoTinha) {
+            if (eoHash == h) {
+                sEo.pgConferidos++;
+            } else {
+                sEo.pgDivergencias++; /* o calculado vale; a memória é corrigida abaixo */
+            }
+        } else {
+            sEo.pgNovos++;
+        }
+        eo_poe(&sEo, sEo.memo, EO_MEMO, eoSig, h);
+    }
+#endif
 #ifdef BT3_GS_ESPERAS
     if (gGsFam) {
         uint64_t d = GS_FAM_TIQUE() - famT;
@@ -943,6 +1014,15 @@ static void transfer_begin(void) {
 #ifdef GS_ENVIO_IGUAL
     ei_envio_novo(&sEi); /* (BT3_ENVIO_IGUAL) */
 #endif
+#ifdef GS_ENVIO_ORIGEM
+    if (!sEoLido) {
+        envio_origem_le();
+    }
+    if (sEo.sig != NULL && gs.transfer) { /* (BT3_ENVIO_ORIGEM) a semente do destino */
+        eo_envio_novo(&sEo, (uint32_t)((gs.bitbltbuf >> 32) & 0x3FFF), (uint32_t)((gs.bitbltbuf >> 48) & 0x3F),
+                      (uint32_t)((gs.bitbltbuf >> 56) & 0x3F), gs.tx, gs.ty, gs.tw, gs.th);
+    }
+#endif
     if (sDumpFrame == (int)sFrame) {
         fprintf(stderr, "  upload dbp %04x dbw %u psm %02x at %u,%u size %ux%u\n", (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF),
                 (unsigned)((gs.bitbltbuf >> 48) & 0x3F), (unsigned)((gs.bitbltbuf >> 56) & 0x3F), gs.tx, gs.ty, gs.tw, gs.th);
@@ -1078,6 +1158,17 @@ static void envio_igual_liga(int confere) {
 static void envio_igual_le(void) {
     const char *e = getenv("BT3_ENVIO_IGUAL"), *c = getenv("BT3_ENVIO_CONFERE");
     sEiLido = 1;
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) { /* (BT3_ENVIO_ORIGEM: as duas não andam juntas; o pulo deixaria o envio sem a vez do pedaço) */
+#ifdef PORT_X360
+        extern void Diario_Escrever(const char *formato, ...);
+        if (e != NULL && atoi(e) != 0) {
+            Diario_Escrever("gs: BT3_ENVIO_IGUAL=1 ignorada: o BT3_ENVIO_ORIGEM est\303\241 ligado");
+        }
+#endif
+        return;
+    }
+#endif
     if (e != NULL && atoi(e) != 0) {
         envio_igual_liga(c != NULL && atoi(c) != 0);
     }
@@ -1114,6 +1205,126 @@ void Gs_EnvioIgualResumo(void) {
 #endif
 #endif
 
+#ifdef GS_ENVIO_ORIGEM
+/* (BT3_ENVIO_ORIGEM) confere: BT3_ENVIO_ORIGEM_CONFERE. Uns 370 KB: as assinaturas dos blocos, a estimativa e as memórias. */
+static void envio_origem_liga(int confere) {
+    uint64_t *sig = (uint64_t *)malloc(EO_BLOCOS * sizeof(uint64_t));
+    uint32_t *quadroBl = (uint32_t *)malloc(EO_BLOCOS * sizeof(uint32_t));
+    uint8_t *lido = (uint8_t *)malloc(EO_BLOCOS);
+    EoMemo *memo = (EoMemo *)malloc(EO_MEMO * sizeof(EoMemo)), *clut = (EoMemo *)malloc(EO_CLUT * sizeof(EoMemo));
+    unsigned kb = (unsigned)((EO_BLOCOS * (sizeof(uint64_t) + sizeof(uint32_t) + 1) + (EO_MEMO + EO_CLUT) * sizeof(EoMemo)) >> 10);
+#ifdef PORT_X360
+    extern void Diario_Escrever(const char *formato, ...);
+#endif
+    if (sig == NULL || quadroBl == NULL || lido == NULL || memo == NULL || clut == NULL) {
+        free(sig);
+        free(quadroBl);
+        free(lido);
+        free(memo);
+        free(clut);
+#ifdef PORT_X360
+        Diario_Escrever("gs: BT3_ENVIO_ORIGEM=1: ERRO: sem mem\303\263ria para as assinaturas (%u KB); o hash segue como antes", kb);
+#endif
+        return;
+    }
+    eo_inicia(&sEo, sig, quadroBl, lido, memo, clut, confere);
+#ifdef PORT_X360
+    Diario_Escrever("gs: BT3_ENVIO_ORIGEM=1: o hash de p\303\241gina e o da paleta pela origem dos envios (a soma de cada peda\303\247o, "
+                    "o destino e a posi\303\247\303\243o), sem reler a VRAM quando o conte\303\272do volta (%u blocos, mem\303\263ria de "
+                    "%u p\303\241ginas e %u paletas, %u KB)%s", EO_BLOCOS, EO_MEMO, EO_CLUT, kb,
+                    confere ? "; confer\303\252ncia total (BT3_ENVIO_ORIGEM_CONFERE=1): cada hash da mem\303\263ria \303\251 "
+                              "calculado tamb\303\251m e comparado" : "");
+#else
+    (void)kb;
+#endif
+}
+
+static void envio_origem_le(void) {
+    const char *e = getenv("BT3_ENVIO_ORIGEM"), *c = getenv("BT3_ENVIO_ORIGEM_CONFERE");
+    sEoLido = 1;
+    if (e != NULL && atoi(e) != 0) {
+        envio_origem_liga(c != NULL && atoi(c) != 0);
+    }
+}
+
+/* (gs_draw.c, clut_hash) 1: h tem o hash da paleta, da memória (contado como evitado); 0: quem chama calcula e, com *sig
+   diferente de 0, chama o Gs_EoClutFim com o resultado. Desligado: 0 e *sig 0. */
+int Gs_EoClut(uint32_t cbp, uint32_t cpsm, uint32_t count, uint64_t *sig, uint32_t *h) {
+    uint64_t t0;
+    *sig = 0;
+    if (sEo.sig == NULL) {
+        return 0;
+    }
+    t0 = GS_FAM_TIQUE();
+    sEo.clPedidos++;
+    sEo.clutTinha = 0;
+    *sig = eo_paleta(&sEo, cbp, cpsm, count);
+    if (*sig == 0) {
+        sEo.clSemSig++;
+    } else if (eo_acha(sEo.clut, EO_CLUT, *sig, &sEo.clutHash)) {
+        if (!sEo.confere) {
+            *h = sEo.clutHash;
+            sEo.clEvitados++;
+            sEo.tMemo += GS_FAM_TIQUE() - t0;
+            return 1;
+        }
+        sEo.clutTinha = 1;
+    }
+    sEo.tMemo += GS_FAM_TIQUE() - t0;
+    return 0;
+}
+
+void Gs_EoClutFim(uint64_t sig, uint32_t h) {
+    if (sEo.sig == NULL || sig == 0) {
+        return;
+    }
+    if (sEo.clutTinha) {
+        if (sEo.clutHash == h) {
+            sEo.clConferidos++;
+        } else {
+            sEo.clDivergencias++;
+        }
+        sEo.clutTinha = 0;
+    }
+    eo_poe(&sEo, sEo.clut, EO_CLUT, sig, h);
+}
+
+#ifdef PORT_X360
+/* (BT3_ENVIO_ORIGEM) o trecho no diário, junto da divisão (gs_draw.c, GsDraw_DesenhoResumo) */
+void Gs_EnvioOrigemResumo(void) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    EnvioOrigem *e = &sEo;
+    unsigned nq = sFrame - sQuadroAntes;
+    double q = nq ? (double)nq : 1.0;
+    if (e->sig == NULL) {
+        return;
+    }
+    sQuadroAntes = sFrame;
+    Diario_Escrever("gs: envio pela origem (BT3_ENVIO_ORIGEM): %u quadros; por quadro %.1f peda\303\247os de imagem (%.0f KB), %.1f "
+                    "rastreados pela origem (%.0f KB somados), recusados %.2f pelo formato e %.2f por escrita externa no envio, "
+                    "%.2f fora do ret\303\242ngulo; blocos %.1f completos, %.1f parciais, %.1f de borda com assinatura e %.1f sem",
+                    nq, e->pedacos / q, (double)e->bytes / 1024.0 / q, e->rastreados / q, (double)e->bytesRastreados / 1024.0 / q,
+                    e->recFormato / q, e->recExterna / q, e->fora / q, e->blCompletos / q, e->blParciais / q, e->blBorda / q,
+                    e->blBordaSem / q);
+    Diario_Escrever("gs: envio pela origem: por quadro, hash de p\303\241gina %.1f pedidos com a gera\303\247\303\243o mudada, %.1f "
+                    "evitados pela mem\303\263ria (%.0f KB n\303\243o relidos), %.1f sem assinatura, %.1f novos na mem\303\263ria; "
+                    "paleta %.1f pedidas, %.1f evitadas, %.1f sem assinatura; bytes n\303\243o copiados 0 (a c\303\263pia segue); a "
+                    "c\303\263pia adiada pularia %.0f KB (blocos completos de novo no quadro sem leitura no meio); custo por quadro: "
+                    "a soma %.3f ms, os blocos %.3f ms, as mem\303\263rias %.3f ms",
+                    e->pgPedidos / q, e->pgEvitados / q, e->pgEvitados * 8.0 / q, e->pgSemSig / q, e->pgNovos / q, e->clPedidos / q,
+                    e->clEvitados / q, e->clSemSig / q, (double)e->bytesSuperados / 1024.0 / q, Gs_FamMs(e->tSoma) / q,
+                    Gs_FamMs(e->tBlocos) / q, Gs_FamMs(e->tMemo) / q);
+    if (e->confere) {
+        Diario_Escrever("gs: envio pela origem: confer\303\252ncia total (BT3_ENVIO_ORIGEM_CONFERE): %u hashes de p\303\241gina e %u "
+                        "de paleta da mem\303\263ria calculados e iguais, %u e %u diverg\303\252ncias (a assinatura diria igual)",
+                        e->pgConferidos, e->clConferidos, e->pgDivergencias, e->clDivergencias);
+    }
+    eo_zera(e);
+}
+#endif
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 static void transfer_data_cortes_corpo(const uint8_t *p, uint32_t bytes);
 static void transfer_data(const uint8_t *p, uint32_t bytes) {
@@ -1137,6 +1348,11 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     static int sEnvioContaLida;
     struct timespec ct0;
     uint32_t ctpos = gs.tpos, cfaixas = 0;
+#endif
+#ifdef GS_ENVIO_ORIGEM
+    int eoTem = 0;                /* (BT3_ENVIO_ORIGEM) os blocos do pedaço são atualizados depois da cópia */
+    uint32_t eoT0 = 0, eoT1 = 0;  /* os pixels do retângulo que este pedaço escreve */
+    uint64_t eoR = 0, eoTq = 0;
 #endif
 #ifdef GS_ENVIO_IGUAL
     int eiTem = 0, eiConf = 0; /* (BT3_ENVIO_IGUAL) o pedaço entra na tabela depois de escrito; o pulo vai ser conferido */
@@ -1198,6 +1414,29 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     }
     bits = (uint32_t)Gs_PsmBits(dpsm);
     total = gs.tw * gs.th;
+#ifdef GS_ENVIO_ORIGEM
+    /* (BT3_ENVIO_ORIGEM, envio_origem.h) a identidade do pedaço, antes da cópia (a soma deixa a origem no cache dela) */
+    if (!sEoLido) {
+        envio_origem_le();
+    }
+    if (sEo.sig != NULL) {
+        sEo.pedacos++;
+        sEo.bytes += bytes;
+        if (gs.tpos < total && eo_formato_tabela(dpsm)) {
+            uint32_t n = bytes * 8 / bits;
+            eoTq = GS_FAM_TIQUE();
+            eoTem = 1;
+            eoT0 = gs.tpos;
+            eoT1 = gs.tpos + n > total ? total : gs.tpos + n;
+            eoR = eo_pedaco(&sEo, p, bytes, gs.tpos);
+            sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+        } else if (gs.tpos >= total) {
+            sEo.fora++; /* (nada escrito) */
+        } else {
+            (void)eo_pedaco(&sEo, p, bytes, gs.tpos); /* (só conta a recusa: o vram_rw zera os blocos que escreve) */
+        }
+    }
+#endif
 #ifdef GS_ENVIO_IGUAL
     /* (BT3_ENVIO_IGUAL, envio_igual.h) os formatos do envio por tabelas; o pedaço que o destino já tem não é escrito */
     if (!sEiLido) {
@@ -1392,6 +1631,13 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         gGsPageEpoch++;
 #endif
     }
+#ifdef GS_ENVIO_ORIGEM
+    if (eoTem) { /* (BT3_ENVIO_ORIGEM) escrito: as assinaturas dos blocos que o pedaço tocou */
+        eoTq = GS_FAM_TIQUE();
+        eo_blocos(&sEo, dbp, dbw, dpsm, gs.tx, gs.ty, gs.tw, gs.th, eoT0, eoT1, eoR, sFrame);
+        sEo.tBlocos += GS_FAM_TIQUE() - eoTq;
+    }
+#endif
 #ifdef GS_ENVIO_IGUAL
     if (eiTem) { /* (BT3_ENVIO_IGUAL) escrito: um selo novo nos blocos dele, e a vez na tabela */
         eiT0 = GS_FAM_TIQUE();

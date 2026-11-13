@@ -552,9 +552,25 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
     uint32_t key = cbp << 5 | cpsm << 1 | (count == 256), slot = (key * 2654435761u) >> 22, h = 2166136261u, i;
     uint32_t g0 = gGsPageGen[(cbp / 32) & 511], g1 = gGsPageGen[(cbp / 32 + 1) & 511];
 
+#ifdef PORT_X360
+    /* (BT3_ENVIO_ORIGEM, gs_core.c) a paleta com um conteúdo já hasheado: o mesmo hash sem as leituras */
+    extern int Gs_EoClut(uint32_t cbp, uint32_t cpsm, uint32_t count, uint64_t *sig, uint32_t *h);
+    extern void Gs_EoClutFim(uint64_t sig, uint32_t h);
+    uint64_t eoSig;
+#endif
+
     if (memo[slot].key == key + 1 && memo[slot].gen0 == g0 && memo[slot].gen1 == g1) {
         return memo[slot].hash;
     }
+#ifdef PORT_X360
+    if (Gs_EoClut(cbp, cpsm, count, &eoSig, &h)) {
+        memo[slot].key = key + 1;
+        memo[slot].gen0 = g0;
+        memo[slot].gen1 = g1;
+        memo[slot].hash = h;
+        return h;
+    }
+#endif
     for (i = 0; i < count; i++) {
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
         /* CLUT16 em CSM1: duas linhas de oito cores, como na decodificação. */
@@ -563,6 +579,9 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
         COR_MISTURA(h, Gs_VramRead(cbp, 1, cpsm, i & 15, i >> 4));
 #endif
     }
+#ifdef PORT_X360
+    Gs_EoClutFim(eoSig, h);
+#endif
     memo[slot].key = key + 1;
     memo[slot].gen0 = g0;
     memo[slot].gen1 = g1;
@@ -6724,7 +6743,9 @@ void GsDraw_DesenhoResumo(void) {
         }
         {
             extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
+            extern void Gs_EnvioOrigemResumo(void); /* gs_core.c: o do BT3_ENVIO_ORIGEM, se ligado */
             Gs_EnvioIgualResumo();
+            Gs_EnvioOrigemResumo();
         }
         return;
     }
