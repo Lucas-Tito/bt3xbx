@@ -26,9 +26,10 @@ extern int gsScale;
    gravação, como antes. */
 #ifdef PORT_X360
 /* (pendencia 37) No 360, dois jogos destas listas custavam ~31 MiB; o maior quadro medido do BT4 (Tag Team em quatro vistas e
-   1x1 pesado) foi 13.407 vertices de CPU, 5.300 constantes, 5.871 desenhos: cada capacidade em pelo menos 2 vezes o pico. */
+   1x1 pesado) foi 13.407 vertices de CPU: 32768 e pelo menos 2 vezes o pico. Os desenhos ficam como antes: com o buffer da
+   VU1 que nao corta mais, as quatro vistas chegaram a 12.288 desenhos (o teto do primeiro corte, 13/11/2026). */
 #define MAX_VERTS 32768
-#define MAX_DRAWS 12288
+#define MAX_DRAWS (1 << 14)
 #else
 #define MAX_VERTS 470000
 #define MAX_DRAWS (1 << 14)
@@ -45,11 +46,8 @@ extern int gsScale;
 /* Four views can submit all four fighters plus scenery in each view. The old
  * 8192 limit silently truncated the bottom views midway through their models.
  * Keep indices within the interpolation path's signed 16-bit range. */
-#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
-#define MAX_VU_UNIFORMS 12288 /* (pendencia 37) 2,3 vezes o pico medido (5.300); os vetores do interpolador usam o mesmo */
-#else
+/* (pendencia 37) o corte para 12288 no 360 bateu no teto com as quatro vistas (12.246 em 13/11/2026): fica 32768 */
 #define MAX_VU_UNIFORMS 32768
-#endif
 #define MAX_TEX 8192
 #define TEX_BUCKETS 32768 /* a power of two, four times MAX_TEX */
 #define MAX_CLUTS 64
