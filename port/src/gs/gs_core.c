@@ -1898,6 +1898,378 @@ int GsGpu_Enabled(void) {
     return sGpu;
 }
 
+#ifdef GS_GIF_VERT
+/* (BT3_GIF_VERTICES=1, padrão 0) O decodificador de um GIFtag inteiro. Os efeitos, as partículas e o HUD chegam como um
+   GIFtag por primitiva (src/battle/eft_*.c: REGLIST de 12 ou 14 registradores, PRIM, TEX0 e três ou quatro vezes RGBAQ, ST
+   e XYZ2), e cada registrador passava pelo laço do Gs_Gif, pelo reg_write (uma chamada, o switch, o contador e a pergunta do
+   BT3_GS_DUMP) e cada XYZ pelo vertex (a busca do alvo do rasterizador de software, o BT3_GS_STOP, o BT3_GS_DUMP, um getenv
+   por sprite e o salvamento de quase todos os registradores): no Tag Team em quatro vistas uns 6.240 vértices diretos por
+   quadro, o reg_write com 7,8 ms inclusivos e o vertex com 6,9 (perfil do console, 14/11). Aqui o GIFtag inteiro (PACKED ou
+   REGLIST, com os dados todos neste pedaço e sem A+D no PACKED) num laço só, cada registrador com o efeito que o reg_write e
+   o caminho do Gs_Gif lhe dão (os registradores 0x00 a 0x0D só gravam no gs; os contadores sStat iguais), e cada XYZ pelo
+   gv_vertex, o vertex sem o que só vale nas chaves de diagnóstico (que levam o GIFtag ao caminho de sempre: o rasterizador
+   de software, BT3_GS_DUMP, BT3_GS_FROM, BT3_GS_STOP, BT3_GS_ZDUMP) e com a busca do alvo lembrada por fbp (o target_get só
+   cria um alvo na primeira vez que vê o fbp e depois devolve sempre o mesmo). O GsGpu_Draw é chamado com os mesmos
+   vértices e o mesmo gs.
+   BT3_GIF_VERTICES_CONFERE=1 (com a chave): cada GIFtag vai primeiro pelo decodificador sem desenhar (as chamadas ao
+   GsGpu_Draw gravadas, com o gs de cada uma), o gs e os contadores voltam, e o GIFtag vai pelo caminho de sempre, com as
+   chamadas gravadas pelo próprio GsGpu_Draw (gGsGifVertGrava) e desenhadas: a imagem fica a de sem a chave, e as chamadas,
+   os vértices e o gs diferentes contam divergências no diário. O teste no host: port/x360/tools/teste_gif_vertices.sh. */
+typedef struct GifVert {
+    uint32_t tags[2], regs, vertices; /* GIFtags pelo decodificador (PACKED, REGLIST), registradores e vértices deles */
+    uint32_t foraAd, foraPedaco, foraConfig, foraImagem; /* GIFtags pelo caminho de sempre: A+D, além do pedaço, chaves, IMAGE */
+    uint32_t conferidas, naoConferidas, divergencias, divDesenhos, divVertices, divEstado;
+    uint32_t quadros;
+} GifVert;
+static GifVert sGv, sGvTotal;
+int gGsGifVert = -1, gGsGifVertConf;
+void (*gGsGifVertGrava)(int type, int ctx, const GsVertex *v);
+static int sGvStop, sGvZdump, sGvGenerico;
+static uint32_t sGvAlvoFbp = 0xFFFFFFFFu;
+static Target *sGvAlvo;
+#ifdef BT3_TESTE_GIF_VERT
+static int sGvEstraga; /* (o teste no host) 1: o decodificador erra o x de um vértice em cada 7 */
+#endif
+
+/* (a conferência) uma chamada ao GsGpu_Draw: o tipo, o contexto, os vértices que ele lê e o gs */
+#define GV_GRAVA_MAX 64
+typedef struct GvChamada {
+    int type, ctx, n;
+    GsVertex v[3];
+    GsState gs;
+} GvChamada;
+static GvChamada *sGvA, *sGvB;
+static int sGvNa, sGvNb, sGvGravando, sGvAborta;
+
+void Gs_Gif_cortes_corpo(const uint8_t *p, uint32_t qwc);
+
+void Gs_GifVertLe(void) {
+    const char *e = getenv("BT3_GIF_VERTICES"), *c = getenv("BT3_GIF_VERTICES_CONFERE");
+    gGsGifVert = e != NULL && atoi(e) != 0;
+    sGvStop = getenv("BT3_GS_STOP") != NULL ? atoi(getenv("BT3_GS_STOP")) : 0;
+    sGvZdump = getenv("BT3_GS_ZDUMP") != NULL;
+    if (gGsGifVert && c != NULL && atoi(c) != 0) {
+        sGvA = (GvChamada *)malloc(GV_GRAVA_MAX * sizeof(GvChamada));
+        sGvB = (GvChamada *)malloc(GV_GRAVA_MAX * sizeof(GvChamada));
+        gGsGifVertConf = sGvA != NULL && sGvB != NULL;
+    }
+#ifdef PORT_X360
+    if (gGsGifVert) {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_GIF_VERTICES=1: o GIFtag inteiro dos v\303\251rtices diretos num la\303\247o s\303\263 (sem o "
+                        "reg_write e o vertex por registrador) e o desenho seguido com o mesmo estado sem refazer o estado%s",
+                        gGsGifVertConf ? "; confer\303\252ncia total (BT3_GIF_VERTICES_CONFERE=1): cada GIFtag tamb\303\251m "
+                        "pelo caminho de sempre e as chamadas ao GsGpu_Draw comparadas, e cada desenho seguido tamb\303\251m pelo "
+                        "GsGpu_Draw completo" : c != NULL && atoi(c) != 0 ? "; ERRO: sem mem\303\263ria para a confer\303\252ncia" : "");
+    }
+#endif
+}
+
+static void gv_grava(GvChamada *l, int *n, int type, int ctx, const GsVertex *v) {
+    GvChamada *c;
+    if (*n >= GV_GRAVA_MAX) {
+        sGvAborta = 1;
+        return;
+    }
+    c = &l[(*n)++];
+    memset(c, 0, sizeof(*c));
+    c->type = type;
+    c->ctx = ctx;
+    c->n = type == 6 ? 2 : type == 3 ? 3 : type == 1 ? 2 : 1;
+    memcpy(c->v, v, c->n * sizeof(GsVertex));
+    c->gs = gs;
+}
+
+/* (a conferência) o gancho do GsGpu_Draw durante a passada pelo caminho de sempre */
+static void gv_grava_b(int type, int ctx, const GsVertex *v) {
+    gv_grava(sGvB, &sGvNb, type, ctx, v);
+}
+
+static void gv_desenha(int type, int ctx, const Vertex *v) {
+    if (sGvGravando) {
+        gv_grava(sGvA, &sGvNa, type, ctx, v);
+        return;
+    }
+    GsGpu_Draw(type, ctx, v);
+}
+
+/* O vertex com o rasterizador da GPU e as chaves de diagnóstico desligadas (gv_config): os mesmos v, fila e chamadas. */
+static void gv_vertex(uint32_t x, uint32_t y, uint32_t z, int kick) {
+    int ctx = (gs.prim >> 9) & 1, type = gs.prim & 7;
+    uint32_t fbp;
+    Vertex v;
+
+    if (GS_NO_PICTURE) {
+        if (sGvGravando) {
+            sGvAborta = 1; /* (o vertex de sempre desenharia de verdade: esta passada não se compara) */
+            return;
+        }
+        vertex(x, y, z, kick);
+        return;
+    }
+    sStat[5]++;
+    v.x = ((float)(int)x - (float)(gs.xyoffset[ctx] & 0xFFFF)) / 16.0f;
+    v.y = ((float)(int)y - (float)((gs.xyoffset[ctx] >> 32) & 0xFFFF)) / 16.0f;
+#ifdef BT3_TESTE_GIF_VERT
+    if (sGvEstraga && sStat[5] % 7 == 0) {
+        v.x += 1.0f;
+    }
+#endif
+    v.z = z;
+    v.r = gs.rgbaq & 0xFF; v.g = (gs.rgbaq >> 8) & 0xFF; v.b = (gs.rgbaq >> 16) & 0xFF; v.a = (gs.rgbaq >> 24) & 0xFF;
+#ifdef PORT_BIG_ENDIAN
+    { uint32_t ss = (uint32_t)gs.st; memcpy(&v.s, &ss, 4); }
+#else
+    memcpy(&v.s, &gs.st, 4);
+#endif
+    { uint32_t tt = (uint32_t)(gs.st >> 32); memcpy(&v.t, &tt, 4); }
+    v.q = gs.q;
+    v.u = gs.uv & 0x3FFF; v.v = (gs.uv >> 16) & 0x3FFF;
+    if (gs.vcount < 3) {
+        gs.vtx[gs.vcount++] = v;
+    } else {
+        gs.vtx[0] = gs.vtx[1]; gs.vtx[1] = gs.vtx[2]; gs.vtx[2] = v;
+    }
+    gs.strip++;
+    fbp = (uint32_t)(gs.frame[ctx] & 0x1FF);
+    if (fbp != sGvAlvoFbp) { /* (o target_get de cada vértice do vertex: só a primeira vez de um fbp cria o alvo) */
+        sGvAlvo = target_get(fbp);
+        sGvAlvoFbp = fbp;
+    }
+    switch (type) {
+    case 0: if (kick) { gv_desenha(0, ctx, &v); } gs.vcount = 0; break;
+    case 1: if (gs.vcount == 2) { if (kick) { gv_desenha(1, ctx, gs.vtx); } gs.vcount = 0; } break;
+    case 2: if (gs.vcount == 2) { if (kick) { gv_desenha(1, ctx, gs.vtx); } gs.vtx[0] = gs.vtx[1]; gs.vcount = 1; } break;
+    case 3: if (gs.vcount == 3) { if (kick) { gv_desenha(3, ctx, gs.vtx); } gs.vcount = 0; } break;
+    case 4: if (gs.vcount == 3 && kick) { gv_desenha(3, ctx, gs.vtx); } break;
+    case 5:
+        if (gs.vcount == 3) {
+            if (kick) { gv_desenha(3, ctx, gs.vtx); }
+            gs.vtx[1] = gs.vtx[2];
+            gs.vcount = 2;
+        }
+        break;
+    case 6:
+        if (gs.vcount == 2) {
+            /* (o retângulo na memória de TEXTURA: o mesmo do vertex) */
+            if (kick && ((gs.frame[ctx] >> 16) & 0x3F) == 1 && gGsPageGen[fbp] != 0) {
+                if (sGvGravando) {
+                    sGvAborta = 1; /* (mexe na VRAM: só o caminho de sempre o faz, e esta passada não se compara) */
+                } else {
+                    draw_sprite(sGvAlvo, ctx, &gs.vtx[0], &gs.vtx[1]);
+                    gGsPageGen[fbp]++;
+                    gGsPageGen[(fbp + 1) & 511]++;
+                    gGsPageEpoch++;
+                }
+            } else if (kick) {
+                gv_desenha(6, ctx, gs.vtx);
+            }
+            gs.vcount = 0;
+        }
+        break;
+    default: break;
+    }
+}
+
+/* as chaves de diagnóstico que só o caminho de sempre atende, e a imagem do quadro */
+static int gv_config(void) {
+    return sGpu && sDumpFrame < 0 && sDrawFrom <= 0 && sGvStop <= 0 && !sGvZdump && !GS_NO_PICTURE;
+}
+
+/* O resto do GIFtag (loops voltas de nreg registradores, a partir do registrador 0) pelo decodificador. */
+static void gv_corre(const uint64_t *q, uint64_t tag_lo, uint64_t tag_hi, uint32_t loops) {
+    uint32_t flg = (tag_lo >> 58) & 3, nreg = (tag_lo >> 60) & 15, total, k, i = 0, regs = 0;
+    uint8_t r[16];
+
+    if (nreg == 0) {
+        nreg = 16;
+    }
+    for (k = 0; k < nreg; k++) {
+        r[k] = (uint8_t)((tag_hi >> (4 * k)) & 15);
+    }
+    total = loops * nreg;
+    if (flg == 0) { /* PACKED: um quadword por registrador (as conversões do Gs_Gif) */
+        for (k = 0; k < total; k++, q += 2) {
+            uint64_t lo = PS2_PKT64(q[0]), hi = PS2_PKT64(q[1]);
+            switch (r[i]) {
+            case 0x0: gs.primRaw = lo & 0x7FF; prim_update(); gs.vcount = 0; gs.strip = 0; regs++; break;
+            case 0x1:
+                gs.rgbaq = (lo & 0xFF) | ((lo >> 32) & 0xFF) << 8 | (hi & 0xFF) << 16 | ((hi >> 32) & 0xFF) << 24 |
+                           (uint64_t)*(uint32_t *)&gs.q << 32;
+                { uint32_t qq = (uint32_t)(gs.rgbaq >> 32); memcpy(&gs.q, &qq, 4); }
+                regs++;
+                break;
+            case 0x2: gs.st = lo; { uint32_t qq = (uint32_t)hi; memcpy(&gs.q, &qq, 4); } break;
+            case 0x3: gs.uv = (lo & 0x3FFF) | ((lo >> 32) & 0x3FFF) << 16; regs++; break;
+            case 0x4: gv_vertex(lo & 0xFFFF, (lo >> 32) & 0xFFFF, (uint32_t)((hi >> 4) & 0xFFFFFF), !((hi >> 47) & 1)); break;
+            case 0x5: gv_vertex(lo & 0xFFFF, (lo >> 32) & 0xFFFF, (uint32_t)hi, !((hi >> 47) & 1)); break;
+            case 0x6: case 0x7: gs.tex0[r[i] - 6] = lo; regs++; break;
+            case 0x8: case 0x9: gs.clamp[r[i] - 8] = lo; regs++; break;
+            case 0xC: gv_vertex(lo & 0xFFFF, (lo >> 32) & 0xFFFF, (uint32_t)((hi >> 4) & 0xFFFFFF), 0); break;
+            case 0xD: gv_vertex(lo & 0xFFFF, (lo >> 32) & 0xFFFF, (uint32_t)hi, 0); break;
+            case 0xF: break;
+            default: regs++; break; /* 0xA (FOG) e 0xB: o reg_write não guarda */
+            }
+            if (++i == nreg) {
+                i = 0;
+            }
+        }
+        sGv.tags[0]++;
+    } else { /* REGLIST: 64 bits por registrador, os quadwords em sequência (as metades sem registrador no fim) */
+        for (k = 0; k < total; k++) {
+            uint64_t d = PS2_PKT64(q[k]);
+            switch (r[i]) {
+            case 0x0: gs.primRaw = d; prim_update(); gs.vcount = 0; gs.strip = 0; regs++; break;
+            case 0x1: gs.rgbaq = d; { uint32_t qq = (uint32_t)(d >> 32); memcpy(&gs.q, &qq, 4); } regs++; break;
+            case 0x2: gs.st = d; regs++; break;
+            case 0x3: gs.uv = d; regs++; break;
+            case 0x4: gv_vertex(d & 0xFFFF, (d >> 16) & 0xFFFF, (uint32_t)((d >> 32) & 0xFFFFFF), 1); regs++; break;
+            case 0x5: gv_vertex(d & 0xFFFF, (d >> 16) & 0xFFFF, (uint32_t)(d >> 32), 1); regs++; break;
+            case 0x6: case 0x7: gs.tex0[r[i] - 6] = d; regs++; break;
+            case 0x8: case 0x9: gs.clamp[r[i] - 8] = d; regs++; break;
+            case 0xC: gv_vertex(d & 0xFFFF, (d >> 16) & 0xFFFF, (uint32_t)((d >> 32) & 0xFFFFFF), 0); regs++; break;
+            case 0xD: gv_vertex(d & 0xFFFF, (d >> 16) & 0xFFFF, (uint32_t)(d >> 32), 0); regs++; break;
+            case 0xE: case 0xF: break; /* (o Gs_Gif pula os dois) */
+            default: regs++; break;
+            }
+            if (++i == nreg) {
+                i = 0;
+            }
+        }
+        sGv.tags[1]++;
+    }
+    sStat[4] += regs;
+    sGv.regs += regs;
+}
+
+/* O GIFtag corrente (loops voltas a partir do registrador 0) pelo decodificador: os quadwords consumidos (o resto do GIFtag),
+   ou 0 para o caminho de sempre. Na conferência, também pelo caminho de sempre, que fica valendo. */
+static uint32_t gv_entra(const uint64_t *q, uint32_t qwc, uint64_t tag_lo, uint64_t tag_hi, uint32_t loops) {
+    uint32_t flg = (tag_lo >> 58) & 3, nreg = (tag_lo >> 60) & 15, nq, k, v0;
+
+    if (nreg == 0) {
+        nreg = 16;
+    }
+    if (flg > 1) {
+        sGv.foraImagem++;
+        return 0;
+    }
+    if (!gv_config()) {
+        sGv.foraConfig++;
+        return 0;
+    }
+    if (flg == 0) {
+        for (k = 0; k < nreg; k++) {
+            if (((tag_hi >> (4 * k)) & 15) == 0xE) {
+                sGv.foraAd++; /* (A+D: qualquer registrador, com efeitos fora do gs) */
+                return 0;
+            }
+        }
+    }
+    nq = flg == 0 ? loops * nreg : (loops * nreg + 1) / 2;
+    if (nq > qwc) {
+        sGv.foraPedaco++;
+        return 0;
+    }
+    v0 = sStat[5];
+    if (!gGsGifVertConf) {
+        gv_corre(q, tag_lo, tag_hi, loops);
+        sGv.vertices += sStat[5] - v0;
+        return nq;
+    }
+    {
+        GsState g0 = gs, gA;
+        unsigned st0[8], stA[8];
+        int i, dd = 0, dv = 0, de = 0;
+        memcpy(st0, sStat, sizeof(st0));
+        sGvNa = sGvNb = 0;
+        sGvAborta = 0;
+        sGvGravando = 1;
+        gv_corre(q, tag_lo, tag_hi, loops);
+        sGvGravando = 0;
+        sGv.vertices += sStat[5] - v0;
+        gA = gs;
+        memcpy(stA, sStat, sizeof(stA));
+        gs = g0;
+        memcpy(sStat, st0, sizeof(st0));
+        /* o caminho de sempre, o mesmo código: o Gs_Gif com o GIFtag ainda aberto (os loops e o reg estáticos dele), só com
+           os quadwords dele */
+        gGsGifVertGrava = gv_grava_b;
+        sGvGenerico = 1;
+        Gs_Gif_cortes_corpo((const uint8_t *)q, nq);
+        sGvGenerico = 0;
+        gGsGifVertGrava = NULL;
+        if (sGvAborta) {
+            sGv.naoConferidas++;
+            return nq;
+        }
+        sGv.conferidas++;
+        dd = sGvNa != sGvNb;
+        for (i = 0; i < sGvNa && i < sGvNb; i++) {
+            const GvChamada *a = &sGvA[i], *b = &sGvB[i];
+            dd |= a->type != b->type || a->ctx != b->ctx || a->n != b->n;
+            dv |= a->n == b->n && memcmp(a->v, b->v, a->n * sizeof(GsVertex)) != 0;
+            de |= memcmp(&a->gs, &b->gs, sizeof(GsState)) != 0;
+        }
+        de |= memcmp(&gA, &gs, sizeof(GsState)) != 0 || memcmp(stA, sStat, sizeof(stA)) != 0;
+        if (dd || dv || de) {
+            sGv.divergencias++;
+            sGv.divDesenhos += dd;
+            sGv.divVertices += dv;
+            sGv.divEstado += de;
+        }
+    }
+    return nq;
+}
+
+#ifdef PORT_X360
+/* (BT3_GIF_VERTICES) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair) */
+void Gs_GifVertResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    GifVert *g = &sGv;
+    double q;
+    if (gGsGifVert != 1) {
+        return;
+    }
+    sGv.quadros = sFrame - sQuadroAntes;
+    sQuadroAntes = sFrame;
+    sGvTotal.tags[0] += sGv.tags[0];
+    sGvTotal.tags[1] += sGv.tags[1];
+    sGvTotal.regs += sGv.regs;
+    sGvTotal.vertices += sGv.vertices;
+    sGvTotal.foraAd += sGv.foraAd;
+    sGvTotal.foraPedaco += sGv.foraPedaco;
+    sGvTotal.foraConfig += sGv.foraConfig;
+    sGvTotal.foraImagem += sGv.foraImagem;
+    sGvTotal.conferidas += sGv.conferidas;
+    sGvTotal.naoConferidas += sGv.naoConferidas;
+    sGvTotal.divergencias += sGv.divergencias;
+    sGvTotal.divDesenhos += sGv.divDesenhos;
+    sGvTotal.divVertices += sGv.divVertices;
+    sGvTotal.divEstado += sGv.divEstado;
+    sGvTotal.quadros += sGv.quadros;
+    if (final) {
+        g = &sGvTotal;
+    }
+    q = g->quadros ? (double)g->quadros : 1.0;
+    Diario_Escrever("gs: v\303\251rtices da GIF (BT3_GIF_VERTICES)%s: %u quadros; por quadro, pelo decodificador %.1f GIFtags "
+                    "PACKED e %.1f REGLIST (%.0f registradores, %.0f v\303\251rtices); pelo caminho de sempre %.1f com A+D, %.1f "
+                    "al\303\251m do peda\303\247o, %.1f pelas chaves de diagn\303\263stico, %.1f IMAGE",
+                    final ? ", a rodada inteira" : "", g->quadros, g->tags[0] / q, g->tags[1] / q, g->regs / q,
+                    g->vertices / q, g->foraAd / q, g->foraPedaco / q, g->foraConfig / q, g->foraImagem / q);
+    if (gGsGifVertConf) {
+        Diario_Escrever("gs: v\303\251rtices da GIF: confer\303\252ncia do decodificador (BT3_GIF_VERTICES_CONFERE)%s: %u GIFtags "
+                        "pelos dois caminhos, %u diverg\303\252ncias (chamadas ao GsGpu_Draw %u, v\303\251rtices %u, gs %u), %u "
+                        "n\303\243o comparados (desenho fora do quadro, ret\303\242ngulo na textura, mais de %d chamadas)",
+                        final ? ", a rodada inteira" : "", g->conferidas, g->divergencias, g->divDesenhos, g->divVertices,
+                        g->divEstado, g->naoConferidas, GV_GRAVA_MAX);
+    }
+    memset(&sGv, 0, sizeof(sGv));
+}
+#endif
+#endif
+
 /* ------------------------------------------------------------------------------------------------ GIF */
 
 /* One run of GIF data (whole quadwords). */
@@ -1932,6 +2304,21 @@ void Gs_Gif(const uint8_t *p, uint32_t qwc) {
             }
             continue;
         }
+#ifdef GS_GIF_VERT
+        if (gGsGifVert != 0 && reg == 0 && !sGvGenerico) { /* (BT3_GIF_VERTICES) o resto do GIFtag de uma vez */
+            uint32_t n;
+            if (gGsGifVert < 0) {
+                Gs_GifVertLe();
+            }
+            n = gGsGifVert ? gv_entra(q, qwc, tag_lo, tag_hi, loops) : 0;
+            if (n != 0) {
+                q += 2 * n;
+                qwc -= n;
+                loops = 0;
+                continue;
+            }
+        }
+#endif
         flg = (tag_lo >> 58) & 3;
         nreg = (tag_lo >> 60) & 15;
         if (nreg == 0) {

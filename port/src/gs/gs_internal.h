@@ -208,6 +208,17 @@ extern int gPortResim;
 extern int gsSkipFrame;
 #define GS_NO_PICTURE (gPortResim || gsSkipFrame)
 
+/* (BT3_GIF_VERTICES=1, padrão 0) Os vértices diretos da GIF: o decodificador de um GIFtag inteiro (gs_core.c, gv_entra) e a
+   continuação de um desenho com o mesmo estado (gs_draw.c, segue_*). gGsGifVert: -1 ainda não lida, 0 desligada, 1 ligada;
+   gGsGifVertConf: BT3_GIF_VERTICES_CONFERE=1. gGsGifVertGrava: na conferência do decodificador, o GsGpu_Draw entrega a
+   chamada a ele antes de desenhar (a gravação do caminho de sempre). */
+#if defined(BT3_GS_ESPERAS) && (defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_VERT))
+#define GS_GIF_VERT 1
+extern int gGsGifVert, gGsGifVertConf;
+void Gs_GifVertLe(void);
+extern void (*gGsGifVertGrava)(int type, int ctx, const GsVertex *v);
+#endif
+
 /* Settings are read from the environment all over the renderer, some of them for every batch a model sends
    (tens of thousands of times per frame). The C library's getenv is cheap on Linux and slow on Windows (a lock
    and a case-insensitive search of a much larger environment): there it cost more than half of a frame. In the
