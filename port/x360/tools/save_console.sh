@@ -16,7 +16,9 @@
 set -euo pipefail
 RAIZ=$(cd "$(dirname "$0")/../../.." && pwd); cd "$RAIZ"
 T=port/x360/tools; DADOS=BASLUS-21678DBZT3; ARQS=(icon.sys dbzsm.ico $DADOS)
-CONSOLE=/Hdd1/HOMEBREW/bt3xbx
+. "$T/maquinas.sh"
+CONSOLE=${BT3_CONSOLE_PASTA:-}
+[ -n "$CONSOLE" ] || { echo "ERRO: sem BT3_CONSOLE_PASTA em ~/.config/bt3xbx/maquinas.env (modelo em port/x360/maquinas.env.example)" >&2; exit 1; }
 
 case "${1:-}" in
     traz-wsl)

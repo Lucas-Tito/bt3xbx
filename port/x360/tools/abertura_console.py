@@ -24,7 +24,6 @@ Desenho do envio igual ao de subir.py (nome temporário, DELE, RNFR/RNTO, md5 co
 import argparse, ftplib, hashlib, io, os, re, socket, subprocess, sys, time
 
 USUARIO, SENHA = "xbox", "xbox"
-PASTA_JOGO = "/Hdd1/HOMEBREW/bt3xbx"  # a mesma de subir.py e do guia de port (1.3)
 TENTATIVAS = 5
 PAUSA = 2.0
 ARQUIVOS_COLETA = ("bt3xbx.log", "output.txt")
@@ -32,6 +31,15 @@ ARQUIVOS_COLETA = ("bt3xbx.log", "output.txt")
 
 def avisar(texto):
     print(texto, file=sys.stderr)
+
+
+def pasta_jogo(valor=None):
+    """A pasta do jogo no console: --pasta-jogo, senão BT3_CONSOLE_PASTA (ambiente vence o maquinas.env)."""
+    v = valor or os.environ.get("BT3_CONSOLE_PASTA") or ler_maquinas_env().get("BT3_CONSOLE_PASTA")
+    if not v:
+        raise SystemExit("ERRO: sem a pasta do jogo no console: passe --pasta-jogo ou ponha BT3_CONSOLE_PASTA em "
+                         "~/.config/bt3xbx/maquinas.env (modelo em port/x360/maquinas.env.example)")
+    return v
 
 
 def ler_maquinas_env():
@@ -52,8 +60,8 @@ def ler_maquinas_env():
 class Sessao:
     """Parâmetros de conexão e a repetição de tentativas. Cada tentativa abre uma conexão nova."""
 
-    def __init__(self, ip, porta=21, pasta=PASTA_JOGO, tentativas=TENTATIVAS, pausa=PAUSA):
-        self.ip, self.porta, self.pasta = ip, porta, pasta
+    def __init__(self, ip, porta=21, pasta=None, tentativas=TENTATIVAS, pausa=PAUSA):
+        self.ip, self.porta, self.pasta = ip, porta, pasta_jogo(pasta)
         self.tentativas, self.pausa = tentativas, pausa
         self.usadas = []  # tentativas gastas por operação, para o relatório
 
@@ -279,7 +287,7 @@ def main(argv=None):
     ap.add_argument("--autoteste", action="store_true")
     ap.add_argument("--ip")
     ap.add_argument("--porta", type=int, default=21)
-    ap.add_argument("--pasta-jogo", default=PASTA_JOGO)
+    ap.add_argument("--pasta-jogo")
     ap.add_argument("--tentativas", type=int, default=TENTATIVAS)
     ap.add_argument("--pausa", type=float, default=PAUSA)
     sub = ap.add_subparsers(dest="cmd")

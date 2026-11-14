@@ -12,7 +12,8 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("abertura_console", os.path.join(AQUI, "abertura_console.py"))
 ac = importlib.util.module_from_spec(spec); spec.loader.exec_module(ac)
 
-PASTA = "/Hdd1/HOMEBREW/bt3xbx"
+PASTA = "/Hdd1/PASTA_INVENTADA"
+os.environ["BT3_CONSOLE_PASTA"] = PASTA
 
 
 class Servidor:

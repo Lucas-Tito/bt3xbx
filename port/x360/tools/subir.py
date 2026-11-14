@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Envia arquivos ao console pelo FTP da FreeStyle e confere o md5 de volta.
 
-Uso: subir.py [--ip IP] [--destino /Hdd1/HOMEBREW/bt3xbx] [--nome NOME] ARQUIVO...
+Uso: subir.py [--ip IP] [--destino PASTA_NO_CONSOLE] [--nome NOME] ARQUIVO...
      subir.py [--ip IP] --baixar NOME [--destino ...]       (ex.: o log bt3xbx.log)
      subir.py [--ip IP] --baixar-pasta shots --para DIR     (todos os arquivos de uma pasta: as capturas do
                                                             BT3_SHOT; só no WSL, são imagens do jogo)
@@ -11,15 +11,16 @@ Configuração: subir.py --nome environment.txt CAMINHO/environment_teste.txt
 Saída de texto: subir.py --baixar output.txt > CAMINHO/output.txt
 O diário continua bt3xbx.log. Os nomes são usados literalmente, sem tradução automática.
 
-Regras do servidor da FreeStyle (hiddriver/docs/ftp-no-xbox.md): só responde com o console parado
+Regras do servidor da FreeStyle (estudo em docs/x360/pesquisa/01): só responde com o console parado
 na FreeStyle; uma conexão por vez; não responde ao QUIT (fechar com close()); sem REST; RETR só
 depois de CWD; ler arquivo sendo gravado trava o servidor. Por isso: envia com nome temporário,
 apaga o antigo, renomeia, e baixa de volta para conferir.
 """
 import argparse, concurrent.futures, ftplib, hashlib, io, os, socket, subprocess, sys, time
 
+from abertura_console import pasta_jogo  # BT3_CONSOLE_PASTA: ambiente ou maquinas.env
+
 USUARIO, SENHA = "xbox", "xbox"
-DESTINO = "/Hdd1/HOMEBREW/bt3xbx"
 
 
 def porta_aberta(ip, porta=21, espera=2.0):
@@ -194,7 +195,7 @@ def baixar_pasta(f, pasta, para):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ip")
-    ap.add_argument("--destino", default=DESTINO)
+    ap.add_argument("--destino", help="padrão: BT3_CONSOLE_PASTA (ambiente ou ~/.config/bt3xbx/maquinas.env)")
     ap.add_argument("--achar", action="store_true")
     ap.add_argument("--baixar")
     ap.add_argument("--listar", action="store_true")
@@ -204,6 +205,8 @@ def main():
     ap.add_argument("arquivos", nargs="*")
     a = ap.parse_args()
 
+    if not a.destino:
+        a.destino = pasta_jogo()
     ip = a.ip or achar()
     if not ip:
         sys.exit("console não encontrado na rede (porta 21). Ligue o FTP na FreeStyle ou passe --ip.")
