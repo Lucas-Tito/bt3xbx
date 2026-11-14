@@ -8296,7 +8296,7 @@ static int cc_sombra_aloca(void) {
 static void cenario_liga(void) {
     const char *e = getenv("BT3_CENARIO_CADEIA"), *c = getenv("BT3_CENARIO_CADEIA_CONFERE"), *r = getenv("BT3_CENARIO_CADEIA_REUSA");
     const char *ex = getenv("BT3_CENARIO_ENXUTO"), *exc = getenv("BT3_CENARIO_ENXUTO_CONFERE"), *exe = getenv("BT3_CENARIO_ENXUTO_ESTRAGA");
-    const int enx = ex != NULL && atoi(ex) != 0, enxConf = enx && exc != NULL && atoi(exc) != 0;
+    const int enx = GS_CHAVE(ex) /* padrão 1 no 360 desde 14/11/2026, consolidado 7 */, enxConf = enx && exc != NULL && atoi(exc) != 0;
     int conf = (c != NULL && atoi(c) != 0) || enxConf; /* (BT3_CENARIO_ENXUTO_CONFERE leva a conferência total junto) */
     char m[360];
     if (!GS_CHAVE(e)) {

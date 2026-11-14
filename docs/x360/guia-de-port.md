@@ -5685,7 +5685,14 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_SOMA_MEMO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_SOMA_MEMO=0` (só age com o
   `BT3_ENVIO_ORIGEM`).
 - `BT3_TRANSICAO_B14`: padrão 1 em toda parte desde a pendência 41 (só age no BT4); desliga com `BT3_TRANSICAO_B14=0`.
-- Ambiente de referência de uma rodada: as doze `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
+- `BT3_CENARIO_ENXUTO`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_CENARIO_ENXUTO=0` (só age com o
+  `BT3_CENARIO_CADEIA`).
+- `BT3_VU0_DIRETO2`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_VU0_DIRETO2=0` (a linha `vu0: direto2`
+  diz a origem).
+- `BT3_BRILHO_GPU`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_BRILHO_GPU=0`. Muda a imagem de propósito
+  (o brilho depois do especial do Hit volta à GPU), então a referência dele é a captura de antes do especial e o par do BT3.
+- O `BT3_PALETA_RAPIDA` (provado no console, 14/11) segue padrão 0: com o brilho na GPU ele só pega a passada das paletas.
+- Ambiente de referência de uma rodada: as quinze `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
   fora, porque muda a cena e não só o tempo.
 
 ### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)

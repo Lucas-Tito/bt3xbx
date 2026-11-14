@@ -500,13 +500,14 @@ void __cdecl main() {
         Vn_ConfigurarDireto(getenv("BT3_VU0_DIRETO") ? getenv("BT3_VU0_DIRETO") : "1", getenv("BT3_VU0_DIRETO_CONFERE"));
         Diario_Escrever("vu0: direto %s (%s)", gVnDireto == 2 ? "em conferência (BT3_VU0_DIRETO_CONFERE)" : gVnDireto ? "ligado (BT3_VU0_DIRETO)" : "desligado",
                         getenv("BT3_VU0_DIRETO") ? "pelo environment.txt" : "por padrão");
-        /* (BT3_VU0_DIRETO2, padrão 0) o que restava emulado nas chamas da aura (Vec3_Normalize, Vu0Cur_ProjectPoint, Vec3_Dot,
+        /* (BT3_VU0_DIRETO2; padrão 1 no 360 desde 14/11/2026, consolidado 7, "0" desliga) o que restava emulado nas chamas da aura (Vec3_Normalize, Vu0Cur_ProjectPoint, Vec3_Dot,
            Vec3_Cross, Vec3_Scale, Vec4_Scale, Vec4_Sub e as raízes do GetNodeFade) direto pela FPU; o _CONFERE calcula pelos dois
            caminhos e conta as divergências (vu0_nativo.h) */
-        Vn_ConfigurarDireto2(getenv("BT3_VU0_DIRETO2"), getenv("BT3_VU0_DIRETO2_CONFERE"));
+        Vn_ConfigurarDireto2(getenv("BT3_VU0_DIRETO2") ? getenv("BT3_VU0_DIRETO2") : "1", getenv("BT3_VU0_DIRETO2_CONFERE"));
         gVnDireto2Estraga = gVnDireto2 == 2 && getenv("BT3_VU0_DIRETO2_ESTRAGA") && getenv("BT3_VU0_DIRETO2_ESTRAGA")[0] == '1';
         if (gVnDireto2Estraga) Diario_Escrever("vu0: direto2 com a conferência estragada de propósito (BT3_VU0_DIRETO2_ESTRAGA)");
-        Diario_Escrever("vu0: direto2 %s", gVnDireto2 == 2 ? "em conferência (BT3_VU0_DIRETO2_CONFERE)" : gVnDireto2 ? "ligado (BT3_VU0_DIRETO2)" : "desligado");
+        Diario_Escrever("vu0: direto2 %s (%s)", gVnDireto2 == 2 ? "em conferência (BT3_VU0_DIRETO2_CONFERE)" : gVnDireto2 ? "ligado (BT3_VU0_DIRETO2)" : "desligado",
+                        getenv("BT3_VU0_DIRETO2") ? "pelo environment.txt" : "por padrão");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);

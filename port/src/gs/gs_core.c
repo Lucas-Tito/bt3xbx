@@ -923,7 +923,7 @@ static void paleta_le(void) {
     sPrLido = 1;
     sPrLiga = e != NULL && atoi(e) != 0; /* (padrão 0 em toda parte: não é GS_CHAVE) */
     sPdLiga = d != NULL && atoi(d) != 0;
-    sBgLiga = g != NULL && atoi(g) != 0; /* (BT3_BRILHO_GPU: padrão 0 em toda parte) */
+    sBgLiga = GS_CHAVE(g); /* (BT3_BRILHO_GPU: padrão 1 no 360 desde 14/11/2026, consolidado 7; "0" desliga) */
     if (sPrLiga && c != NULL && atoi(c) != 0) {
         sPrCopia = (uint32_t *)malloc(sizeof(sVram));
         sPrConfere = sPrCopia != NULL;
@@ -1279,7 +1279,7 @@ static void pd_fim(void) {
 #define PD_ENVIO(pg) do { if (sPdEnvio[(pg)].quadro == 0 && gGsPageGen[(pg)] == 0) { sPdEnvio[(pg)].quadro = sFrame + 1; \
     sPdEnvio[(pg)].bitblt = gs.bitbltbuf; sPdEnvio[(pg)].pos = gs.trxpos; sPdEnvio[(pg)].reg = gs.trxreg; } sPdEnvio[(pg)].ultimo = sFrame; } while (0)
 
-/* (BT3_BRILHO_GPU=1, padrão 0) A regra do caso 6 com volta. A de sempre manda à memória de textura (o rasterizador de
+/* (BT3_BRILHO_GPU=1; padrão 1 no 360 desde 14/11/2026, consolidado 7) A regra do caso 6 com volta. A de sempre manda à memória de textura (o rasterizador de
    software, sprite_memoria) todo sprite de FBW 1 numa página com gGsPageGen diferente de 0, e a geração só sobe: um único
    envio que toque a página a manda ao software para sempre, e o próprio desenho em software sobe a geração de novo. É o
    que acontece ao brilho (GfxPost_DrawGlow, src/sys/gfxm_a.c: dois sprites da 0x170 para a 0x1F6 e dez passadas entre a
