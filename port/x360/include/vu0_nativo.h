@@ -100,4 +100,16 @@ int Vn_RaizPerto(const VnBits *x, VnBits *out);
 /* A raiz truncada do vu0_a.c (RefVu0_SqrtBits: a raiz de |x|, zero com expoente 0) pela FPU, para o teste no host;
  * só para expoente < 255. */
 void Vn_RaizTruncaBits(const VnBits *x, VnBits *out);
+
+/* (BT3_VU0_LUZ, padrão 0) O Mtx_MakeNormalLight de vu0_a.c (uma vez por parte no desenho dos modelos, sempre com a
+ * mesma direção da luz e o vetor zero duas vezes) lembrado: o resultado e tudo o que as instruções deixam no modelo da
+ * VU0 (vf4, vf5, vf6, ACC.x, Q, as flags e $t0..$t7) ficam numa tabela pelas entradas (l0, l1, l2, vf0, vf3), e a
+ * chamada repetida escreve o registro em vez de emular as instruções (vu0_a.c diz por que é o mesmo estado).
+ * gVnLuz: 0, 1 ligado, 2 conferência (BT3_VU0_LUZ_CONFERE=1: aplica o registro numa cópia, roda as instruções, compara
+ * m e o modelo inteiro dos registradores, fica o das instruções e conta as divergências no diário). Lido antes de a
+ * thread do jogo começar. */
+void Vn_ConfigurarLuz(const char *liga, const char *confere);
+extern int gVnLuz;
+/* BT3_VU0_LUZ_ESTRAGA=1 (só com a conferência): estraga uma comparação em 1024, para se ver no console que ela conta. */
+extern int gVnLuzEstraga;
 #endif

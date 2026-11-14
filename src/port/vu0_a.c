@@ -2062,7 +2062,12 @@ void Ref_Mtx_SetRows(RefMtx44 *m, RefVec4 *r0, RefVec4 *r1, RefVec4 *r2, RefVec4
 
 /* 0x120728 (compiled C; sceVu0NormalLightMatrix): row i of a temporary = normalize(l_i * -1) (w = 0), row 3 =
  * (0, 0, 0, 1); m = its transpose. */
+#ifdef PORT_X360
+#pragma auto_inline(off)
+static VN_SEM_INLINE void light_instructions(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+#else
 void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+#endif
     RefMtx44 mt;
     RefVec4 t;
     uint32_t minusOne = 0xBF800000u;
@@ -2076,6 +2081,199 @@ void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2)
     b_Vec4_SetZeroW1(&mt.r[3]);
     Ref_Mtx_Transpose(m, &mt);
 }
+#ifdef PORT_X360
+#pragma auto_inline(on)
+
+/* (BT3_VU0_LUZ, port/x360/include/vu0_nativo.h) The model drawing calls this once per part with the same three
+ * vectors (the view's light direction and the zero vector twice), and the instructions are a pure function of
+ * what they read:
+ *   - l0, l1, l2 and vf0, vf3 (the key below; vf3.x is the vmaddz.x factor, vf0 the vaddq / vdiv / vsub / sqc2
+ *     operand). ACC.yzw only decides whether Vn_Bc4 refuses, and on the 360 the refused path (Sf_AddBits /
+ *     Sf_MulBits) is the same fadds / fmuls on each component, so ACC.x does not depend on it.
+ *   - $t0 bits 64..127, which mfc1 keeps and qmtc2 copies to vf5: only vf5.w is left with them (vf5.xyz are
+ *     overwritten by the vmul.xyz / vmaddz.x / vaddq.x of the third Normalize).
+ *   - the status flags, when setFlags runs (key BT3_VU0_BLOCOS != 1, or inside a flags window): each instruction
+ *     does s = (s & 0xFC0) | c | c << 6, so the end is (s & 0xFC0) | (the OR of every c) << 6 | the last c.
+ * What the instructions leave: m, vf4 (l2 * -1), vf5 (len, y*y, z*z, $t0.w), vf6 (the third row, w = +0), ACC.x,
+ * Q, the flags and $t0..$t7 (all eight rewritten by the transpose from the temporary alone). Nothing else of
+ * gRefVu0 changes (vf0 cannot be written; no vi, no VU memory).
+ * Key 1: a small table of those results by key; a miss runs the instructions once on a saved copy of the touched
+ * registers, with the flags forced on from zero, and records them. Every call (hit or miss) then writes the record.
+ * Key 2 (BT3_VU0_LUZ_CONFERE=1): the record is applied to a copy, the instructions run on the real state, and m and
+ * the whole register model (vf, ACC, Q, vi, status, $t) are compared; the instructions' result is kept. */
+extern void Diario_Escrever(const char *fmt, ...);
+#define LIGHT_KEY 20 /* words: l0, l1, l2, vf0, vf3 */
+#define LIGHT_SLOTS 4
+typedef struct LightRecord {
+    uint32_t key[LIGHT_KEY];
+    RefMtx44 m;
+    RefVec4 vf4, vf6, gpr[8];
+    uint32_t vf5[3], accX, q, flags;
+    int used;
+} LightRecord;
+static LightRecord sLight[LIGHT_SLOTS];
+static unsigned sLightLast, sLightNext, sLightCalls, sLightHits, sLightChecked, sLightDiffer;
+
+static int light_same(const uint32_t *a, const uint32_t *b) {
+    int i;
+
+    for (i = 0; i < LIGHT_KEY; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* the instructions on the real l0..l2, into the record, with the registers they touch restored afterwards */
+static void light_record(LightRecord *r, const uint32_t *key, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+    RefVec4 s4 = VF(4), s5 = VF(5), s6 = VF(6), acc = gRefVu0.acc, gpr[8];
+    uint32_t q = gRefVu0.q, status = gRefVu0.status;
+    int live = sFlagsLive;
+
+    memcpy(gpr, gRefVu0.gpr, sizeof(gpr));
+    gRefVu0.status = 0;
+    sFlagsLive = 1;
+    light_instructions(&r->m, l0, l1, l2);
+    memcpy(r->key, key, sizeof(r->key));
+    r->vf4 = VF(4);
+    r->vf5[0] = VF(5).u[X];
+    r->vf5[1] = VF(5).u[Y];
+    r->vf5[2] = VF(5).u[Z];
+    r->vf6 = VF(6);
+    r->accX = gRefVu0.acc.u[X];
+    r->q = gRefVu0.q;
+    r->flags = gRefVu0.status;
+    memcpy(r->gpr, gRefVu0.gpr, sizeof(r->gpr));
+    r->used = 1;
+    sFlagsLive = live;
+    gRefVu0.status = status;
+    gRefVu0.q = q;
+    gRefVu0.acc = acc;
+    memcpy(gRefVu0.gpr, gpr, sizeof(gpr));
+    VF(4) = s4;
+    VF(5) = s5;
+    VF(6) = s6;
+}
+
+/* what the instructions would leave, from the record (the inputs were all read into the key before this) */
+static void light_apply(const LightRecord *r, RefMtx44 *m) {
+    uint32_t t0w = gRefVu0.gpr[T0].u[W]; /* before the transpose's $t0 */
+
+    memcpy(m, &r->m, sizeof(*m));
+    VF(4) = r->vf4;
+    VF(5).u[X] = r->vf5[0];
+    VF(5).u[Y] = r->vf5[1];
+    VF(5).u[Z] = r->vf5[2];
+    VF(5).u[W] = t0w;
+    VF(6) = r->vf6;
+    gRefVu0.acc.u[X] = r->accX;
+    gRefVu0.q = r->q;
+    if (gVnBlocos != 1 || sFlagsLive) {
+        gRefVu0.status = (gRefVu0.status & 0xFC0) | r->flags;
+    }
+    memcpy(gRefVu0.gpr, r->gpr, sizeof(r->gpr));
+}
+
+/* the register model without the VU memory, for the check */
+typedef struct LightRegs {
+    RefVec4 vf[32], acc, gpr[8];
+    uint32_t q, status;
+    uint16_t vi[16];
+} LightRegs;
+
+static void light_save(LightRegs *s) {
+    memcpy(s->vf, gRefVu0.vf, sizeof(s->vf));
+    s->acc = gRefVu0.acc;
+    memcpy(s->gpr, gRefVu0.gpr, sizeof(s->gpr));
+    s->q = gRefVu0.q;
+    s->status = gRefVu0.status;
+    memcpy(s->vi, gRefVu0.vi, sizeof(s->vi));
+}
+
+static void light_restore(const LightRegs *s) {
+    memcpy(gRefVu0.vf, s->vf, sizeof(s->vf));
+    gRefVu0.acc = s->acc;
+    memcpy(gRefVu0.gpr, s->gpr, sizeof(s->gpr));
+    gRefVu0.q = s->q;
+    gRefVu0.status = s->status;
+    memcpy(gRefVu0.vi, s->vi, sizeof(s->vi));
+}
+
+static void light_count(void) {
+    sLightCalls++;
+    if (sLightCalls == 1 || (sLightCalls & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 luz: %u chamadas, %u lembradas, %u calculadas, %u conferidas, %u divergências", sLightCalls,
+                        sLightHits, sLightCalls - sLightHits, sLightChecked, sLightDiffer);
+    }
+}
+
+void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+    static LightRegs before, fast;
+    uint32_t key[LIGHT_KEY];
+    LightRecord *r;
+    RefMtx44 mf;
+    unsigned i;
+    int bad;
+
+    if (!gVnLuz) {
+        light_instructions(m, l0, l1, l2);
+        return;
+    }
+    memcpy(&key[0], l0, 16);
+    memcpy(&key[4], l1, 16);
+    memcpy(&key[8], l2, 16);
+    memcpy(&key[12], &VF(0), 16);
+    memcpy(&key[16], &VF(3), 16);
+    r = &sLight[sLightLast];
+    if (!r->used || !light_same(r->key, key)) {
+        r = NULL;
+        for (i = 0; i < LIGHT_SLOTS; i++) {
+            if (sLight[i].used && light_same(sLight[i].key, key)) {
+                r = &sLight[i];
+                sLightLast = i;
+                break;
+            }
+        }
+    }
+    if (r != NULL) {
+        sLightHits++;
+    } else {
+        sLightLast = sLightNext;
+        sLightNext = (sLightNext + 1) % LIGHT_SLOTS;
+        r = &sLight[sLightLast];
+        light_record(r, key, l0, l1, l2);
+    }
+    if (gVnLuz == 1) {
+        light_apply(r, m);
+        light_count();
+        return;
+    }
+    /* 2: the record on a copy, the instructions on the real state */
+    light_save(&before);
+    light_apply(r, &mf);
+    light_save(&fast);
+    light_restore(&before);
+    light_instructions(m, l0, l1, l2);
+    light_save(&before);
+    sLightChecked++;
+    if (gVnLuzEstraga && (sLightChecked & 1023) == 0) {
+        mf.r[0].u[0] ^= 1u; /* BT3_VU0_LUZ_ESTRAGA: one comparison in 1024 spoiled on purpose */
+    }
+    bad = memcmp(&mf, m, sizeof(mf)) != 0 || memcmp(fast.vf, before.vf, sizeof(fast.vf)) != 0 ||
+          memcmp(&fast.acc, &before.acc, sizeof(fast.acc)) != 0 || memcmp(fast.gpr, before.gpr, sizeof(fast.gpr)) != 0 ||
+          fast.q != before.q || fast.status != before.status || memcmp(fast.vi, before.vi, sizeof(fast.vi)) != 0;
+    if (bad) {
+        sLightDiffer++;
+        if (sLightDiffer <= 8) {
+            Diario_Escrever("vu0 luz: DIVERGÊNCIA (conferência %u): m %08x %08x q %08x status %03x, instruções %08x %08x q %08x status %03x",
+                            sLightChecked, mf.r[0].u[0], mf.r[2].u[2], fast.q, fast.status, m->r[0].u[0], m->r[2].u[2],
+                            before.q, before.status);
+        }
+    }
+    light_count();
+}
+#endif
 
 /* 0x1207E0 (compiled C, FPU; sceVu0ViewScreenMatrix). The ten float operations in the original's order:
  *   cz = ((-zmax * nearz) + (zmin * farz)) / (farz - nearz)

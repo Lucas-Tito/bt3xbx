@@ -187,6 +187,11 @@ int gVnDireto2Estraga = 0;
 void Vn_ConfigurarDireto2(const char *liga, const char *confere) {
     gVnDireto2 = vn_um(confere) ? 2 : vn_um(liga) ? 1 : 0;
 }
+int gVnLuz = 0;
+int gVnLuzEstraga = 0;
+void Vn_ConfigurarLuz(const char *liga, const char *confere) {
+    gVnLuz = vn_um(confere) ? 2 : vn_um(liga) ? 1 : 0;
+}
 /* 2^-126 (o menor normal) e o maior float: lidos da memória, sem conversão de bits na conta */
 static const VnBits vnMenorNormal = 0x00800000u, vnMaior = 0x7f7fffffu;
 #define VN_F(b) (*(const float *)&(b))

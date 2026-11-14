@@ -40,6 +40,9 @@ extern "C" int gVnDireto;
 extern "C" void Vn_ConfigurarDireto2(const char *liga, const char *confere);
 extern "C" int gVnDireto2;
 extern "C" int gVnDireto2Estraga;
+extern "C" void Vn_ConfigurarLuz(const char *liga, const char *confere);
+extern "C" int gVnLuz;
+extern "C" int gVnLuzEstraga;
 
 extern "C" {
 void Port_MapMemory(void);              /* port/src/plat_mem.c, ramo PORT_X360 */
@@ -501,6 +504,12 @@ void __cdecl main() {
         gVnDireto2Estraga = gVnDireto2 == 2 && getenv("BT3_VU0_DIRETO2_ESTRAGA") && getenv("BT3_VU0_DIRETO2_ESTRAGA")[0] == '1';
         if (gVnDireto2Estraga) Diario_Escrever("vu0: direto2 com a conferência estragada de propósito (BT3_VU0_DIRETO2_ESTRAGA)");
         Diario_Escrever("vu0: direto2 %s", gVnDireto2 == 2 ? "em conferência (BT3_VU0_DIRETO2_CONFERE)" : gVnDireto2 ? "ligado (BT3_VU0_DIRETO2)" : "desligado");
+        /* (BT3_VU0_LUZ, padrão 0) o Mtx_MakeNormalLight lembrado pelas entradas, com o estado da VU0 que as instruções deixam;
+           o _CONFERE aplica o registro numa cópia, roda as instruções e conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarLuz(getenv("BT3_VU0_LUZ"), getenv("BT3_VU0_LUZ_CONFERE"));
+        gVnLuzEstraga = gVnLuz == 2 && getenv("BT3_VU0_LUZ_ESTRAGA") && getenv("BT3_VU0_LUZ_ESTRAGA")[0] == '1';
+        if (gVnLuzEstraga) Diario_Escrever("vu0: luz com a conferência estragada de propósito (BT3_VU0_LUZ_ESTRAGA)");
+        Diario_Escrever("vu0: luz %s", gVnLuz == 2 ? "em conferência (BT3_VU0_LUZ_CONFERE)" : gVnLuz ? "ligada (BT3_VU0_LUZ)" : "desligada");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);
