@@ -138,6 +138,34 @@ int Vn_Bloco(const VnBits *r0, const VnBits *r1, const VnBits *r2, const VnBits 
     VN_RESTAURA;
     return 1;
 }
+/* (BT3_VU0_DIRETO) */
+int gVnDireto = 0;
+void Vn_ConfigurarDireto(const char *liga, const char *confere) {
+    gVnDireto = vn_um(confere) ? 2 : vn_um(liga) ? 1 : 0;
+}
+static VN_INLINE int vn_255(VnBits u) { return (u & 0x7f800000u) == 0x7f800000u; }
+int Vn_Dist2(const VnBits *p, const VnBits *nos, int n, const VnBits *um, VnBits *out) {
+    const float *fp = (const float *)p;
+    float px, py, pz, u;
+    int i;
+    VN_DECLARA_MODO;
+    if (vn_255(p[0]) | vn_255(p[1]) | vn_255(p[2]) | vn_255(*um)) return 0;
+    for (i = 0; i < n; i++) {
+        if (vn_255(nos[4 * i]) | vn_255(nos[4 * i + 1]) | vn_255(nos[4 * i + 2])) return 0;
+    }
+    px = fp[0]; py = fp[1]; pz = fp[2]; u = *(const float *)um;
+    VN_TRUNCA;
+    for (i = 0; i < n; i++) {
+        const float *q = (const float *)nos + 4 * i;
+        float dx = px + -q[0], dy = py + -q[1], dz = pz + -q[2];
+        float tx = dx * dx, ty = dy * dy, tz = dz * dz, a;
+        a = tx + ty;
+        tz = u * tz;
+        ((float *)out)[i] = a + tz;
+    }
+    VN_RESTAURA;
+    return 1;
+}
 #ifdef _MSC_VER
 #pragma fp_contract(on)
 #endif

@@ -1320,12 +1320,64 @@ void Ref_Vec3_Copy(RefVec4f *dst, const RefVec4f *src) {
  *   vmulax.xyzw ACC, vf4, vf8x / vmadday ACC, vf5, vf8y / vmaddaz ACC, vf6, vf8z / vmaddw.xyzw vf8, vf7, vf8w
  * out = ((row0 * v.x + row1 * v.y) + row2 * v.z) + row3 * v.w, four components. out may be v or a row of m.
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+/* (BT3_VU0_DIRETO) The check mode's count of differences, in the log (vu0_nativo.h). */
+extern void Diario_Escrever(const char *fmt, ...);
+static unsigned sDirectChecked, sDirectDiffer;
+void Port_Vu0DirectCheck(const void *fast, const void *ref, int bytes, const char *name) {
+    sDirectChecked++;
+    if (memcmp(fast, ref, (size_t)bytes) != 0) {
+        sDirectDiffer++;
+        if (sDirectDiffer <= 8) {
+            Diario_Escrever("vu0 direto: DIVERGÊNCIA em %s (conferência %u): %08x contra %08x", name, sDirectChecked,
+                            *(const uint32_t *)fast, *(const uint32_t *)ref);
+        }
+    }
+    if (sDirectChecked == 1 || (sDirectChecked & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 direto: %u conferidas, %u divergências", sDirectChecked, sDirectDiffer);
+    }
+}
+
+/* (BT3_VU0_DIRETO) out[i] = Vec3_LengthSq(p - nodes[i]), i < n, in one call (Vn_Dist2: the same operations as
+   Ref_Vec4_Sub and Ref_Vec3_LengthSq with this file's 360 arithmetic, vf3.x included). 0: refused, nothing written. */
+int Port_Vu0Dist2(const RefVec4f *p, const RefVec4f *nodes, int n, float *out) {
+    if (mode(0) || mode(2)) {
+        return 0;
+    }
+    return Vn_Dist2((const uint32_t *)p, (const uint32_t *)nodes, n, (const uint32_t *)&VF3X, (uint32_t *)out);
+}
+#endif
+
 void Ref_Mtx_MulVec4(RefVec4f *out, const RefMtx44f *m, const RefVec4f *v) {
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    RefVec4f in;
+#else
     RefVec4f in = *v;
+#endif
     RefVec4f rows[4];
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    /* (BT3_VU0_DIRETO) mtx_apply's own native core straight on m and v, without the copies of v, of the four rows
+       and of the result (Port_FastMtxApply reads everything before it writes). Refused: as before. */
+    extern int Port_FastMtxApply(const uint32_t *r, const uint32_t *v, uint32_t *out);
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto && !mode(0) && !mode(2)) {
+        ok = Port_FastMtxApply((const uint32_t *)m, (const uint32_t *)v, gVnDireto == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto == 1) {
+            return;
+        }
+    }
+    in = *v; /* the copy the declaration made before: v is still untouched here */
+#endif
 
     mtx_load(rows, m);
     *out = mtx_apply(rows, in);
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    if (ok) {
+        Port_Vu0DirectCheck(&fast, out, 16, "Mtx_MulVec4");
+    }
+#endif
 }
 
 /*

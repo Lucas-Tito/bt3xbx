@@ -156,9 +156,38 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
     f32 limit;
     s32 i;
 
+#ifdef PORT_X360
+    /* (BT3_VU0_DIRETO) the seven squared distances in one call (Port_Vu0Dist2, vu0_b.c): the same operations as
+       Vec4_Sub + Vec3_LengthSq without the structure copies between them. 1: used; 2: computed and checked against
+       the calls, whose result is kept. */
+    extern int gVnDireto;
+    extern int Port_Vu0Dist2(Vec4 *p, Vec4 *nodes, s32 n, f32 *out);
+    extern void Port_Vu0DirectCheck(const void *fast, const void *ref, s32 bytes, const char *name);
+    f32 nearDist[7];
+    s32 fast = gVnDireto && Port_Vu0Dist2(pos, nodes, 7, nearDist) ? gVnDireto : 0;
+#endif
+
     dist = 0.0f;
     ratio = 1.0f;
     for (i = 0; i < 7; i++) {
+#ifdef PORT_X360
+        f32 t;
+
+        if (fast == 1) {
+            t = nearDist[i];
+        } else {
+            Vec4_Sub(&d, pos, &nodes[i]);
+            t = Vec3_LengthSq(&d);
+            if (fast == 2) {
+                Port_Vu0DirectCheck(&nearDist[i], &t, 4, "EftAura_GetNodeFade");
+            }
+        }
+        if (i == 0) {
+            dist = t;
+        } else if (t < dist) {
+            dist = t;
+        }
+#else
         Vec4_Sub(&d, pos, &nodes[i]);
         if (i == 0) {
             dist = Vec3_LengthSq(&d);
@@ -168,6 +197,7 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
                 dist = t;
             }
         }
+#endif
         if (best[0] < 0.0f) {
             best[0] = dist;
         } else if (best[1] < 0.0f) {

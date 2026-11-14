@@ -35,6 +35,8 @@
 extern "C" void Vn_Configurar(const char *valor);
 extern "C" void Vn_ConfigurarBlocos(const char *liga, const char *confere);
 extern "C" int gVnBlocos;
+extern "C" void Vn_ConfigurarDireto(const char *liga, const char *confere);
+extern "C" int gVnDireto;
 
 extern "C" {
 void Port_MapMemory(void);              /* port/src/plat_mem.c, ramo PORT_X360 */
@@ -480,6 +482,10 @@ void __cdecl main() {
         Vn_ConfigurarBlocos(getenv("BT3_VU0_BLOCOS") ? getenv("BT3_VU0_BLOCOS") : "1", getenv("BT3_VU0_BLOCOS_CONFERE"));
         Diario_Escrever("vu0: blocos %s (%s)", gVnBlocos == 2 ? "em conferência (BT3_VU0_BLOCOS_CONFERE)" : gVnBlocos ? "ligados (BT3_VU0_BLOCOS)" : "desligados",
                         getenv("BT3_VU0_BLOCOS") ? "pelo environment.txt" : "por padrão");
+        /* (BT3_VU0_DIRETO, padrão 0) as distâncias das chamas da aura e o Mtx_MulVec4 sem as cópias entre as funções da
+           VU0; o _CONFERE calcula pelos dois caminhos e conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarDireto(getenv("BT3_VU0_DIRETO"), getenv("BT3_VU0_DIRETO_CONFERE"));
+        Diario_Escrever("vu0: direto %s", gVnDireto == 2 ? "em conferência (BT3_VU0_DIRETO_CONFERE)" : gVnDireto ? "ligado (BT3_VU0_DIRETO)" : "desligado");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);
