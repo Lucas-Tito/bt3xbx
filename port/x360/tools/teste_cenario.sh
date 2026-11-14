@@ -18,7 +18,7 @@ echo "ordem do 360: $("$P/bom_be" | tail -1)"
 printf '#include <stdint.h>\n#include <string.h>\n#include "cenario_cadeia.h"\n' > "$P/c89.c"
 gcc -std=gnu89 -Wdeclaration-after-statement -Wall -Wextra -Werror -Wno-unused-function -I"$P/port/x360/include" -c "$P/c89.c" -o "$P/c89.o"
 for mutante in toggle flg cabecalho_obj contagem corrida_junta ultima_escrita constantes verifica_codigos verifica_cab \
-               verifica_contagem truncada ignorado origem_vertices top_final acha nao_ret imagem_trecho; do
+               verifica_contagem truncada ignorado origem_vertices voff_cabecalho top_final acha nao_ret imagem_trecho; do
     cp "$R/port/x360/include/cenario_cadeia.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include/cenario_cadeia.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -37,7 +37,8 @@ pares = {
     'verifica_contagem': ('(uint32_t)(CC_PKT64(t2) & 0x7FFF) != x->count', '0'),
     'truncada': ('if (pos + n * 4 > fim) {', 'if (0) {'),
     'ignorado': ('case 0x05: case 0x14:', 'case 0x05:'),
-    'origem_vertices': ('if (k < n) {\n                    e->recusa = CC_ORIGEM;', 'if (0) {\n                    e->recusa = CC_ORIGEM;'),
+    'origem_vertices': ('if (v == CC_SEM || k < n) {', 'if (v == CC_SEM) {'),
+    'voff_cabecalho': ('a->lote[a->nLote].voff = v;', 'a->lote[a->nLote].voff = o + 48;'),
     'top_final': ('e->top = top;', 'e->top = tops;'),
     'acha': ('        k = (k + 1) & a->mascara;\n    }\n}', '        return NULL;\n    }\n}'),
     'nao_ret': ('if (((w[0] >> 28) & 7) != 6) {', 'if (((w[0] >> 28) & 7) != 6 && 0) {'),

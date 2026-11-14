@@ -7333,8 +7333,8 @@ int GsGpu_CcSombra(int liga, uint32_t nv, uint32_t ni, uint32_t ncorr) {
 static int sCcReusa;
 /* Uma corrida de lotes de uma cadeia repetida: o GsGpu_DrawVu4 de cada lote, com o estado, o uniforme e o fecho uma vez
    (os lotes da corrida mandam o mesmo A+D e o mesmo PRIM, então o estado e o uniforme são os mesmos, e o caminho normal
-   juntaria todos num desenho só: os índices seguem um ao outro). Os vértices vêm da cadeia (o +3 de cada lote), como o
-   Unpack os poria na vu.mem. A mesma corrida já gravada inteira neste quadro (a outra vista) aponta para os índices dela. */
+   juntaria todos num desenho só: os índices seguem um ao outro). Os vértices vêm da cadeia (o UNPACK que pôs o +3 de cada
+   lote), como o Unpack os poria na vu.mem. A mesma corrida já gravada inteira neste quadro (a outra vista) aponta para os índices dela. */
 void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lotes, CcCorrida *c) {
     Vu0Uniform *pu;
     GsDraw d;
@@ -7384,7 +7384,7 @@ void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lo
                 idx[n + 2] = v + i + 2;
                 n += 3;
             }
-            memcpy(&vv[v * 12], cadeia + lotes[j].off + 48, cont * 48);
+            memcpy(&vv[v * 12], cadeia + lotes[j].voff, cont * 48);
             v += cont;
         }
         gsVuIdxCount = n;
@@ -7403,7 +7403,7 @@ void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lo
             cc_item(&sCcS.itR[sCcS.nR++], &d, pu, d.count);
         }
         for (j = 0; j < c->nlotes; j++) {
-            sCcS.somaR = cc_soma(sCcS.somaR, cadeia + lotes[j].off + 48, lotes[j].count * 48);
+            sCcS.somaR = cc_soma(sCcS.somaR, cadeia + lotes[j].voff, lotes[j].count * 48);
             sCcS.vertR += lotes[j].count;
         }
         if (sCcS.nFaixa < CC_SOMBRA_D) {

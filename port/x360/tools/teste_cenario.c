@@ -129,7 +129,7 @@ static int ref_executa(const uint32_t *w, int tte, uint32_t base, uint32_t ofst,
 
 /* ---- as cadeias ---- */
 static uint32_t sCad[1 << 16] __attribute__((aligned(16)));
-enum { E_NADA, E_MASCARA, E_MSCAL, E_STCYCL, E_CONST, E_TRUNCA, E_POUCOS, E_LONGE, E_SEM_UNPACK, E_DIVIDIDO, E_NAO_RET, E_N };
+enum { E_NADA, E_MASCARA, E_MSCAL, E_STCYCL, E_CONST, E_TRUNCA, E_POUCOS, E_LONGE, E_SEM_UNPACK, E_VERT_DIVIDIDOS, E_NAO_RET, E_N };
 
 static uint64_t pkt(uint64_t logico) { return CC_PKT64(logico); }
 
@@ -146,7 +146,11 @@ static uint32_t gera(int e, int tte, uint32_t *nlotesOut) {
     sCad[1] = 0;
     sCad[2] = 0x10000000u; /* (com tte: FLUSHE, NOP) */
     sCad[3] = 0;
-    /* o cabeçalho do objeto: UNPACK de 1 quadword em TOP e o MSCNT */
+    /* o cabeçalho do objeto: UNPACK de 1 quadword em TOP e o MSCNT; como no arquivo do cenário, o UNPACK pode ser a
+       palavra 2 da etiqueta, com os dados a partir da 3 (só lido com o tte) */
+    if (tte && aleat() % 2) {
+        p = 2;
+    }
     sCad[p++] = 0x6C018000u;
     for (k = 0; k < 4; k++) sCad[p++] = aleat();
     sCad[p++] = 0x17000000u;
@@ -160,14 +164,26 @@ static uint32_t gera(int e, int tte, uint32_t *nlotesOut) {
         if (e == E_LONGE && l == nl - 1) { c = 400; estragou = 1; }
         n = 3 + 3 * c;
         tira = (uint64_t)c | 1ull << 15 | 1ull << 46 | ((uint64_t)prim | (uint64_t)ctx << 9) << 47 | 3ull << 60;
-        if (e == E_DIVIDIDO && l == nl - 1) { /* o cabeçalho e os vértices em dois UNPACKs */
+        if (e == E_VERT_DIVIDIDOS && l == nl - 1) { /* o cabeçalho e os vértices em três UNPACKs (os vértices em dois) */
+            uint32_t m = 1 + aleat() % (c * 3 - 1);
             sCad[p++] = 0x6C038000u;
             memcpy(&sCad[p], ad, 16); memcpy(&sCad[p + 4], tex, 16);
             { uint64_t t2[2]; t2[0] = pkt(tira); t2[1] = pkt(0x512ull); memcpy(&sCad[p + 8], t2, 16); }
             p += 12;
+            sCad[p++] = 0x6C008003u | (m & 0xFF) << 16;
+            for (k = 0; k < m * 4; k++) sCad[p++] = aleat();
+            sCad[p++] = 0x6C008000u | ((c * 3 - m) & 0xFF) << 16 | (3 + m);
+            for (k = 0; k < (c * 3 - m) * 4; k++) sCad[p++] = aleat();
+            estragou = 1;
+        } else if (e != E_MASCARA && e != E_CONST && e != E_LONGE && aleat() % 4 != 0) {
+            /* o formato do cenário do BT4 (e do BT3): o cabeçalho num UNPACK de 3 e os vértices em outro, em TOP + 3 */
+            sCad[p++] = 0x6C038000u;
+            memcpy(&sCad[p], ad, 16); memcpy(&sCad[p + 4], tex, 16);
+            { uint64_t t2[2]; t2[0] = pkt(tira); t2[1] = pkt(0x512ull); memcpy(&sCad[p + 8], t2, 16); }
+            p += 12;
+            if (aleat() % 8 == 0) sCad[p++] = 0; /* (um NOP entre os dois) */
             sCad[p++] = 0x6C008003u | ((c * 3) & 0xFF) << 16;
             for (k = 0; k < c * 12; k++) sCad[p++] = aleat();
-            estragou = 1;
         } else {
             uint32_t cmd = (e == E_MASCARA && l == nl - 1) ? 0x7C : 0x6C;
             uint32_t imm = (e == E_CONST && l == nl - 1) ? 0x0004 : 0x8000;
@@ -244,7 +260,7 @@ static void confere_repeticao(const CcEntrada *e, const unsigned char *mem0, con
             if (n >= r->nlotes) { FALHA("%s: lote %u a mais", onde, n); return; }
             if (memcmp(b + l->off, r->lote[n].cab, 48) != 0) FALHA("%s: o cabeçalho do lote %u difere", onde, n);
             if (l->count != r->lote[n].count) FALHA("%s: lote %u com %u vértices, a referência %u", onde, n, l->count, r->lote[n].count);
-            if (memcmp(b + l->off + 48, r->lote[n].vbytes, r->lote[n].count * 48) != 0) FALHA("%s: os vértices do lote %u diferem", onde, n);
+            if (memcmp(b + l->voff, r->lote[n].vbytes, r->lote[n].count * 48) != 0) FALHA("%s: os vértices do lote %u diferem", onde, n);
             if (memcmp(b + l->off, c->cab, 32) != 0 || cc_u64(b + l->off + 40) != c->cab[5] ||
                 cc_sem_contagem(cc_u64(b + l->off + 32)) != c->cab[4]) FALHA("%s: o lote %u não tem o cabeçalho da corrida", onde, n);
             memcpy(&t2, r->lote[n].cab + 32, 8);
@@ -292,14 +308,14 @@ int main(void) {
             recusas[e]++;
             continue;
         }
-        if (est && e != E_DIVIDIDO) FALHA("%s: estragada e aceita", onde);
+        if (est) FALHA("%s: estragada e aceita", onde);
         aceitas++;
         confere_repeticao(en, mem0, &r, onde);
         if (!cc_verifica(&sA, en)) FALHA("%s: a cadeia sem mudança não passou na verificação", onde);
         /* a verificação: cada mudança */
         if (en->nlotes > 0) {
             const CcLote *l = &sA.lote[en->lotes + aleat() % en->nlotes];
-            uint32_t *w = (uint32_t *)((unsigned char *)sCad + l->off), guarda, q;
+            uint32_t *w = (uint32_t *)((unsigned char *)sCad + l->off), *wv = (uint32_t *)((unsigned char *)sCad + l->voff), guarda, q;
             static const uint32_t palavras[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
             for (q = 0; q < 12; q++) { /* cada palavra do cabeçalho */
                 guarda = w[palavras[q]];
@@ -308,12 +324,12 @@ int main(void) {
                 w[palavras[q]] = guarda;
             }
             /* um vértice: passa, e a repetição lê o novo como a referência */
-            q = 12 + aleat() % (l->count * 12);
-            w[q] ^= 0x5A5A5A5Au;
+            q = aleat() % (l->count * 12);
+            wv[q] ^= 0x5A5A5A5Au;
             if (!cc_verifica(&sA, en)) FALHA("%s: um vértice mudou e a verificação recusou", onde);
             ref_executa(sCad, tte, base, ofst, mem0, &r);
             confere_repeticao(en, mem0, &r, onde);
-            w[q] ^= 0x5A5A5A5Au;
+            wv[q] ^= 0x5A5A5A5Au;
             verif++;
         }
         {   /* cada palavra de código */
@@ -349,7 +365,7 @@ int main(void) {
     }
     printf("cadeias: %u aceitas (repetição igual à referência), %u verificações com mudanças; recusas por estrago:", aceitas, verif);
     for (e = 0; e < E_N; e++) printf(" %u", recusas[e]);
-    printf("; %u recusas conservadoras (só o cabeçalho e os vértices em dois UNPACKs)\n", conservadoras);
+    printf("; %u recusas conservadoras (só os vértices de um lote em dois UNPACKs)\n", conservadoras);
     if (sFalhas) {
         printf("FALHA: %u\n", sFalhas);
         return 1;

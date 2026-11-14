@@ -9,7 +9,7 @@
    inteiro na gravação (VIF, Unpack, a chamada da VU1, o hle_program4, o estado e o uniforme do GsGpu_DrawVu4, o fecho).
 
    A compilação (cc_compila) lê o fluxo da cadeia uma vez e guarda: os códigos VIF e as posições deles, os lotes (o
-   deslocamento do +0 de cada lote na cadeia e a contagem de vértices, o que o hle_program4 leria em TOP), as corridas
+   deslocamento do cabeçalho e o dos vértices de cada lote na cadeia e a contagem, o que o hle_program4 leria em TOP), as corridas
    (lotes seguidos com o mesmo cabeçalho fora a contagem: o mesmo registrador A+D, o mesmo PRIM, o mesmo contexto) e o
    estado que a cadeia deixa: o TOP, o TOPS e o DBF do double buffer e a imagem final da memória da VU1 (de onde veio a
    última escrita de cada quadword que a cadeia toca).
@@ -35,7 +35,7 @@
 #define CC_CODIGO 2       /* um código VIF que o caminho normal executaria (fora NOP, MSCNT, UNPACK V4-32 e os ignorados) */
 #define CC_TRUNCADA 3     /* um UNPACK passa do fim da cadeia (o caminho normal leria a etiqueta seguinte) */
 #define CC_LOTE 4         /* um lote que o hle_program4 recusa (menos de 3 vértices, ou passa de 1024): o interpretador */
-#define CC_ORIGEM 5       /* um lote cuja região não veio inteira e contígua de um UNPACK desta cadeia */
+#define CC_ORIGEM 5       /* um lote cujo cabeçalho ou cujos vértices não vieram, cada um contíguo, de UNPACKs desta cadeia */
 #define CC_CONSTANTES 6   /* um UNPACK nas quadwords 0..11 (as constantes do programa 4, que o uniforme lê) */
 #define CC_GRANDE 7       /* a cadeia não cabe nas áreas */
 #define CC_RECUSAS 8
@@ -45,7 +45,9 @@
 #define CC_MAX_LOTES 1024u  /* por cadeia */
 
 typedef struct CcLote {
-    uint32_t off;          /* bytes da etiqueta ao +0 do lote */
+    uint32_t off;          /* bytes da etiqueta ao +0 do lote (os três quadwords do cabeçalho, contíguos) */
+    uint32_t voff;         /* bytes da etiqueta ao +3 (os vértices, contíguos; no cenário do BT3 e do BT4 vêm de outro
+                              UNPACK, logo depois do cabeçalho: um código VIF entre os dois) */
     uint32_t count;        /* vértices */
 } CcLote;
 
@@ -209,7 +211,7 @@ static uint32_t cc_compila(CcAreas *a, CcEntrada *e, uint32_t base, uint32_t ofs
                 dbf = 1;
             }
             if (mscnt++ != 0) { /* (o primeiro depois do MSCALF é o cabeçalho do objeto: o hle_program4 não lê) */
-                uint32_t t = top & 0x3FF, o, n, cont;
+                uint32_t t = top & 0x3FF, o, v, n, cont;
                 uint64_t cab[6];
                 if (t + 3 > CC_QW || a->origem[t] == CC_SEM) {
                     e->recusa = CC_ORIGEM;
@@ -233,13 +235,15 @@ static uint32_t cc_compila(CcAreas *a, CcEntrada *e, uint32_t base, uint32_t ofs
                     e->recusa = CC_LOTE;
                     break;
                 }
-                n = 3 + cont * 3;
-                for (k = 3; k < n; k++) {
-                    if (a->origem[t + k] != o + 16u * k) {
+                /* os vértices: contíguos entre si, de qualquer UNPACK desta cadeia (o do cabeçalho ou o seguinte) */
+                n = cont * 3;
+                v = a->origem[t + 3];
+                for (k = 0; k < n && v != CC_SEM; k++) {
+                    if (a->origem[t + 3 + k] != v + 16u * k) {
                         break;
                     }
                 }
-                if (k < n) {
+                if (v == CC_SEM || k < n) {
                     e->recusa = CC_ORIGEM;
                     break;
                 }
@@ -262,6 +266,7 @@ static uint32_t cc_compila(CcAreas *a, CcEntrada *e, uint32_t base, uint32_t ofs
                     e->ncorridas++;
                 }
                 a->lote[a->nLote].off = o;
+                a->lote[a->nLote].voff = v;
                 a->lote[a->nLote].count = cont;
                 a->nLote++;
                 e->nlotes++;
