@@ -5637,3 +5637,13 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
 - `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
 - Ambiente de referência de uma rodada: as oito `=0` explícitas (`environment_*off.txt`).
+
+### O custo por desenho dos lutadores (BT3_LUTADOR_ENXUTO, 14/11/2026)
+
+- Juntar lotes seguidos da mesma camada num desenho só não cabe na ordem A1 B1 A2 B2: entre A1 e A2 há sempre o desenho
+  B1, e a junção (por constante indexada ou por instância) mudaria a ordem. O que juntaria sem mudar a ordem é o par
+  fundido A+B de lotes seguidos, mas ele é decidido no backend (toon_par) e precisaria das fronteiras dos lotes para
+  voltar atrás; ficou fora desta frente.
+- Sobrou tirar o que é fixo de cada desenho: o primeiro lote da corrida pelo mesmo caminho do lote rápido, sem as cópias do
+  GsDraw (o cl chama o memcpy para copiar uma struct de 140 bytes), sem chamar o date_snapshot quando ele voltaria logo, e
+  o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada.

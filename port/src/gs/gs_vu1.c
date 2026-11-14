@@ -1514,6 +1514,7 @@ void GsVu1_CenarioResumo(unsigned quadros) {
 static LcAreas sLc;
 static int sLcConfere;
 static int sLcRapidoV; /* (BT3_LUTADOR_RAPIDO, gs_draw.c) */
+static int sLcEnxutoV; /* (BT3_LUTADOR_ENXUTO, gs_draw.c) */
 static struct {
     uint32_t chamadas[2], repetidas[2], lotes[2], corridas[2], rapidas, compiladas, variantes, mudaram, recusadas;
     uint32_t semEspaco, zeradas, semEntrada, conferidas, naoConferidas, divergencias, div[8];
@@ -1535,6 +1536,13 @@ uint32_t GsGpu_LcQuadro(void);
 void GsVu1_LutadorRapido(int liga) {
     sLcRapidoV = liga;
 }
+void GsVu1_LutadorEnxuto(int liga) {
+    sLcEnxutoV = liga;
+}
+void GsGpu_LcEnxLote(int prog2, int layer, const unsigned char *b, LcLote *l, uint32_t i, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst);
+void GsGpu_LcEnxRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                        uint32_t ofst);
 
 /* liga a chave (gs_draw.c, no fim do GsGpu_Init, só com o BT3_VU1_DIRETO); 0 sem memória */
 int GsVu1_LutadorLiga(int confere) {
@@ -1614,6 +1622,49 @@ static void lc_constantes2(float *consts) {
 }
 
 /* os lotes, por corrida: o que o hle_program0 (prog2 = 0) ou o hle_program2 manda ao GS e os desenhos */
+/* (BT3_LUTADOR_ENXUTO) o lc_emite com o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada, e cada lote pelo
+   GsGpu_LcEnxLote / GsGpu_LcEnxRapidos (gs_draw.c). A ordem do que vai ao GS e aos desenhos é a do hle_program0, fora o
+   TEX0 da camada 1, escrito antes do PRIM e do desenho da camada 0, que não o leem (lutador_cadeia.h, lc_pacote_ad). */
+static void lc_emite_enxuto(const LcEntrada *e, const LcVariante *v, int prog2, const unsigned char *b, const float *c2) {
+    const LcCorrida *c = &sLc.corr[e->corridas];
+    LcLote *l = &sLc.lote[e->lotes];
+    const unsigned char *vm = (const unsigned char *)vu.mem;
+    uint64_t pkt[8];
+    uint32_t k, j;
+    int rapido;
+
+    GsGpu_LcInicio();
+    for (k = 0; k < e->ncorridas; k++) {
+        lc_pacote_ad(&c[k], pkt, prog2 ? 1 : 2);
+        for (j = 0; j < c[k].nlotes; j++) {
+            const uint32_t i = c[k].lote + j;
+            if (!prog2) {
+                Gs_Gif((const uint8_t *)pkt, 4); /* the TEX0 of both layers */
+                Gs_RegWrite(0, lc_prim(&c[k], 0));
+                GsGpu_LcEstado(0, lc_ctx(&c[k], 0), (const float *)vu.mem);
+                GsGpu_LcEnxLote(0, 0, b, l, i, vm, v->base, v->ofst);
+                Gs_RegWrite(0, lc_prim(&c[k], 1));
+                GsGpu_LcEstado(1, lc_ctx(&c[k], 1), (const float *)vu.mem);
+                GsGpu_LcEnxLote(0, 1, b, l, i, vm, v->base, v->ofst);
+            } else {
+                Gs_Gif((const uint8_t *)pkt, 2);
+                Gs_RegWrite(0, lc_prim(&c[k], 1));
+                /* (o contexto do PRIM em vigor: o PRMODECONT das passadas da sombra, como no hle_program2) */
+                GsGpu_LcEstado(2, (int)((gGs.prim >> 9) & 1), c2);
+                GsGpu_LcEnxLote(1, 2, b, l, i, vm, v->base, v->ofst);
+            }
+            if (j == 0 && c[k].nlotes > 1) {
+                rapido = prog2 ? GsGpu_LcReusa(2) : GsGpu_LcReusa(0) && GsGpu_LcReusa(1);
+                sLcN.rapidas += (uint32_t)rapido;
+                if (rapido) { /* o resto da corrida de uma vez */
+                    GsGpu_LcEnxRapidos(prog2, b, l, i + 1, c[k].nlotes - 1, vm, v->base, v->ofst);
+                    break;
+                }
+            }
+        }
+    }
+}
+
 static void lc_emite(const LcEntrada *e, const LcVariante *v, int prog2, const unsigned char *b, const float *c2) {
     const LcCorrida *c = &sLc.corr[e->corridas];
     LcLote *l = &sLc.lote[e->lotes];
@@ -1787,7 +1838,11 @@ int GsVu1_LutadorCadeia(const uint32_t *cadeia, int tte) {
     if (prog2) {
         lc_constantes2(c2);
     }
-    lc_emite(e, v, prog2, b, c2);
+    if (sLcEnxutoV) {
+        lc_emite_enxuto(e, v, prog2, b, c2); /* (BT3_LUTADOR_ENXUTO) */
+    } else {
+        lc_emite(e, v, prog2, b, c2);
+    }
     /* o estado que a cadeia deixa */
     vu.top = v->top;
     vu.tops = v->tops;
