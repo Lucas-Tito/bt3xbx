@@ -1198,6 +1198,7 @@ static struct {
     uint32_t chamadas, repetidas, compiladas, mudaram, recusadas, condicao, semEspaco, zeradas, semEntrada;
     uint32_t lotes, corridas, conferidas, naoConferidas, divergencias, div[8];
     uint32_t motivo[CC_RECUSAS], cond[12];
+    uint32_t prog[7]; /* (o motivo "programa", pelo carregado: 0/1 lutadores, 2 sombra, 8 objetos, 7 destroços, 6 chão, outro) */
 } sCcN;
 int GsGpu_Vu4CadeiaCabe(uint32_t nv, uint32_t ni, uint32_t ncorr);                       /* gs_draw.c */
 void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lotes, CcCorrida *c); /* gs_draw.c */
@@ -1270,7 +1271,11 @@ static uint64_t cc_mem_soma(void) {
 /* o motivo de não repetir agora (sCcN.cond), ou -1 */
 static int cc_condicao(int limpo) {
     if (!limpo) return 0;
-    if (sProgSize != 399) return 1;
+    if (sProgSize != 399) { /* (um CALL de outro programa: o run_chain pergunta em todo CALL) */
+        sCcN.prog[sProgSize == 127 || sProgSize == 124 ? 0 : sProgSize == 99 || sProgSize == 101 ? 1 : sProgSize == 94 ? 2 :
+                  sProgSize == 104 ? 3 : sProgSize == 451 ? 4 : sProgSize == 0 ? 5 : 6]++;
+        return 1;
+    }
     if (!sCcVu1On || !GsGpu_Enabled() || VU_ENV_INTERP != NULL) return 2;
     if (GS_NO_PICTURE) return 3;
     if (sP4Batches != 0) return 4;
@@ -1447,12 +1452,14 @@ void GsVu1_CenarioResumo(unsigned quadros) {
                     "corridas), %.2f compilados, %.2f que mudaram, %.2f recusados, %.2f fora das condi\303\247\303\265es "
                     "(VIF %u, programa %u, VU1/GPU %u, sem imagem %u, lote %u, double buffer %u, Unpack %u), %.2f sem espa\303\247o "
                     "no quadro; recusas na compila\303\247\303\243o: RET %u, c\303\263digo %u, truncada %u, lote %u, origem %u, "
-                    "constantes %u, grande %u; %u entradas, %u vezes zeradas, %u sem entrada",
+                    "constantes %u, grande %u; %u entradas, %u vezes zeradas, %u sem entrada; CALLs de outro programa: "
+                    "0/1 %u, 2 %u, 8 %u, 7 %u, 6 %u, nenhum %u, outro %u",
                     quadros, sCcN.chamadas / q, sCcN.repetidas / q, sCcN.lotes / q, sCcN.corridas / q, sCcN.compiladas / q,
                     sCcN.mudaram / q, sCcN.recusadas / q, sCcN.condicao / q, sCcN.cond[0], sCcN.cond[1], sCcN.cond[2],
                     sCcN.cond[3], sCcN.cond[4], sCcN.cond[5], sCcN.cond[6], sCcN.semEspaco / q, sCcN.motivo[CC_NAO_RET],
                     sCcN.motivo[CC_CODIGO], sCcN.motivo[CC_TRUNCADA], sCcN.motivo[CC_LOTE], sCcN.motivo[CC_ORIGEM],
-                    sCcN.motivo[CC_CONSTANTES], sCcN.motivo[CC_GRANDE], sCc.nEnt, sCcN.zeradas, sCcN.semEntrada);
+                    sCcN.motivo[CC_CONSTANTES], sCcN.motivo[CC_GRANDE], sCc.nEnt, sCcN.zeradas, sCcN.semEntrada,
+                    sCcN.prog[0], sCcN.prog[1], sCcN.prog[2], sCcN.prog[3], sCcN.prog[4], sCcN.prog[5], sCcN.prog[6]);
     if (sCcConfere) {
         Diario_Escrever("gs: cen\303\241rio: confer\303\252ncia total (BT3_CENARIO_CADEIA_CONFERE): %u repeti\303\247\303\265es "
                         "conferidas contra o caminho normal, %u diverg\303\252ncias (desenhos %u, v\303\251rtices %u, \303\255ndices "
