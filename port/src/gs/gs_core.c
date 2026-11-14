@@ -144,6 +144,29 @@ static EnvioOrigem sEo;
 static int sEoLido;
 static void envio_origem_le(void);
 #endif
+#if (defined(PORT_X360) || defined(BT3_TESTE_TEX_ADIADA)) && defined(BT3_GS_ESPERAS)
+/* (BT3_TEX_ADIADA=1, padrão 0) a cópia adiada dos envios de textura: port/x360/include/tex_adiada.h. sAd.src NULL:
+   desligada. */
+#define GS_TEX_ADIADA 1
+#include "../../x360/include/tex_adiada.h"
+static int sAdLido;
+static void tex_adiada_le(void);
+/* o Gs_Gif de memória do jogo citada pelo DMA (o DIRECT do vif, o canal da GIF): só o que ele envia pode ser adiado */
+#define AD_ORIGEM_JOGO() do { if (!sAdLido) tex_adiada_le(); sAd.origem = sAd.src != NULL; } while (0)
+#define AD_ORIGEM_FIM() (sAd.origem = 0)
+#else
+#define AD_TUDO(m) ((void)0)
+#define AD_LINHA(l, m) ((void)0)
+#define AD_PAGINA(p, m) ((void)0)
+#define AD_RET(bp, bw, psm, x, y, w, h, m) ((void)0)
+#define AD_ORIGEM_JOGO() ((void)0)
+#define AD_ORIGEM_FIM() ((void)0)
+#endif
+/* (BT3_TEX_ADIADA) o fim de um trabalho da gravação (uma lista, uma transferência pelo canal da GIF), antes de o jogo ser
+   solto: o que ficou pendente vai à VRAM enquanto a origem ainda é a que a lista citou */
+static void gs_trabalho_fim(void) {
+    AD_TUDO(AD_FIM);
+}
 
 static void tables_init(void) {
     int y, x;
@@ -212,21 +235,25 @@ static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint
         a = ((bp + ((y >> 1) & ~0x1Fu) * bw + ((x >> 1) & ~0x1Fu) +
               ((psm == 0x0A ? kBlock16S : kBlock16)[(y >> 3) & 7][(x >> 4) & 3] ^ zx)) << 7) + kCol16[y & 7][x & 15];
         w = &sVram[(a >> 1) & 0xFFFFF];
+        AD_LINHA((uint32_t)(w - sVram) >> 5, AD_VRAMRW); /* (BT3_TEX_ADIADA) */
         if (write) { *w = GS_LE32((GS_LE32(*w) & ~(0xFFFFu << ((a & 1) * 16))) | (v & 0xFFFF) << ((a & 1) * 16)); return 0; }
         return (GS_LE32(*w) >> ((a & 1) * 16)) & 0xFFFF;
     case 0x13: /* 8 bits */
         a = ((bp + ((y >> 1) & ~0x1Fu) * (bw >> 1) + ((x >> 2) & ~0x1Fu) + kBlock32[(y >> 4) & 3][(x >> 4) & 7]) << 8) + sCol8[y & 15][x & 15];
         w = &sVram[(a >> 2) & 0xFFFFF];
+        AD_LINHA((uint32_t)(w - sVram) >> 5, AD_VRAMRW);
         if (write) { *w = GS_LE32((GS_LE32(*w) & ~(0xFFu << ((a & 3) * 8))) | (v & 0xFF) << ((a & 3) * 8)); return 0; }
         return (GS_LE32(*w) >> ((a & 3) * 8)) & 0xFF;
     case 0x14: /* 4 bits */
         a = ((bp + ((y >> 2) & ~0x1Fu) * (bw >> 1) + ((x >> 2) & ~0x1Fu) + kBlock16[(y >> 4) & 7][(x >> 5) & 3]) << 9) + sCol4[y & 15][x & 31];
         w = &sVram[(a >> 3) & 0xFFFFF];
+        AD_LINHA((uint32_t)(w - sVram) >> 5, AD_VRAMRW);
         if (write) { *w = GS_LE32((GS_LE32(*w) & ~(0xFu << ((a & 7) * 4))) | (v & 0xF) << ((a & 7) * 4)); return 0; }
         return (GS_LE32(*w) >> ((a & 7) * 4)) & 0xF;
     default: /* 32 bits, and the formats that live inside a 32-bit pixel */
         a = ((bp + (y & ~0x1Fu) * bw + ((x >> 1) & ~0x1Fu) + (kBlock32[(y >> 3) & 3][(x >> 3) & 7] ^ zx)) << 6) + kCol32[y & 7][x & 7];
         w = &sVram[a & 0xFFFFF];
+        AD_LINHA((uint32_t)(w - sVram) >> 5, AD_VRAMRW);
         switch (psm) {
         case 0x01: if (write) { *w = GS_LE32((GS_LE32(*w) & 0xFF000000u) | (v & 0xFFFFFF)); return 0; } return GS_LE32(*w) & 0xFFFFFF;
         case 0x1B: if (write) { *w = GS_LE32((GS_LE32(*w) & 0x00FFFFFFu) | v << 24); return 0; } return GS_LE32(*w) >> 24;
@@ -250,6 +277,8 @@ const uint8_t *Gs_BlockPtr(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, u
     } else {
         bn = bp + (y & ~0x1Fu) * bw + ((x >> 1) & ~0x1Fu) + kBlock32[(y >> 3) & 3][(x >> 3) & 7];
     }
+    AD_LINHA((bn & 0x3FFF) * 2, AD_BLOCO); /* (BT3_TEX_ADIADA) as duas linhas do bloco */
+    AD_LINHA((bn & 0x3FFF) * 2 + 1, AD_BLOCO);
     return (const uint8_t *)sVram + ((bn & 0x3FFF) << 8);
 }
 
@@ -269,6 +298,7 @@ void Gs_StateKeep(void) {
     if (sKept.vram == NULL) {
         sKept.vram = malloc(sizeof(sVram));
     }
+    AD_TUDO(AD_ESTADO); /* (BT3_TEX_ADIADA) */
     memcpy(sKept.vram, sVram, sizeof(sVram));
     sKept.gs = gGs;
     memcpy(sKept.gen, gGsPageGen, sizeof(sKept.gen));
@@ -285,6 +315,9 @@ void Gs_StateBack(void) {
     if (!sKept.valid) {
         return;
     }
+#ifdef GS_TEX_ADIADA
+    ad_esquece(); /* (BT3_TEX_ADIADA) a VRAM inteira volta: nada pendente vale */
+#endif
     memcpy(sVram, sKept.vram, sizeof(sVram));
 #ifdef GS_ENVIO_IGUAL
     if (sEi.tab != NULL) {
@@ -329,6 +362,8 @@ uint32_t Gs_VramRead(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_
 int Gs_TexDecode(uint32_t *px, uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32_t th, uint32_t cbp, uint32_t cpsm) {
     const uint8_t *v8 = (const uint8_t *)sVram;
     uint32_t bw = tbw ? tbw : 1, x, y, i, pal[256];
+
+    AD_RET(tbp, tbw, psm, 0, 0, tw, th, AD_DECODE); /* (BT3_TEX_ADIADA) as páginas da textura (a paleta: o vram_rw) */
 
     if (psm == 0x13 || psm == 0x14) {
         uint32_t n = psm == 0x13 ? 256 : 16;
@@ -392,6 +427,8 @@ static void origem_bloco(uint64_t *l, uint32_t b) {
     const uint32_t *w = &sVram[(b & 0x3FFF) << 6];
     uint64_t q;
     uint32_t i, j;
+    AD_LINHA((b & 0x3FFF) * 2, AD_ORIGEM); /* (BT3_TEX_ADIADA) */
+    AD_LINHA((b & 0x3FFF) * 2 + 1, AD_ORIGEM);
     for (i = 0; i < 64; i += 8) {
         for (j = 0; j < 4; j++) {
             memcpy(&q, &w[i + j * 2], 8);
@@ -521,6 +558,7 @@ uint32_t Gs_PageHash(uint32_t page) {
 #ifdef PORT_X360
     gPicosHash++;
 #endif
+    AD_PAGINA(page, AD_HASH); /* (BT3_TEX_ADIADA) a página é lida */
     w = &sVram[page * 2048];
     {   /* four independent 64-bit lanes (the processor runs them side by side), folded at the end */
         uint64_t l[4] = {0x9E3779B97F4A7C15ull, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull}, q;
@@ -1065,11 +1103,24 @@ static void envio_faixa32(const uint32_t *s, const uint8_t *pede_de, uint32_t pe
     const uint16_t *in = sIn32[y & 31];
     uint32_t base = (dbp + (y >> 5) * 32 * bw) << 6, fim = x + tw, o, r;
 
+#ifdef GS_TEX_ADIADA
+    if (sAd.origem) { /* (BT3_TEX_ADIADA) a origem é a memória do jogo citada pelo DMA: cada linha só lembra de onde viria */
+        for (; x < fim; x += 8, s += 8) {
+            ad_adia(((base + ((x >> 6) << 11) + (in[x & 63] & ~31u)) & 0xFFFFF) >> 5, s, tw);
+        }
+        return;
+    }
+#endif
     for (o = 0; o < pede; o += 128) {
         ENVIO_PEDE(o, pede_de);
     }
     for (; x < fim; x += 8, s += 8) {
         uint32_t *d = &sVram[(base + ((x >> 6) << 11) + (in[x & 63] & ~31u)) & 0xFFFFF];
+#ifdef GS_TEX_ADIADA
+        if (sAd.total != 0) {
+            ad_solta((uint32_t)(d - sVram) >> 5); /* (escrita inteira agora: a pendência não vale mais) */
+        }
+#endif
         if (zera) {
             ENVIO_ZERA(d);
         }
@@ -1109,6 +1160,7 @@ static uint64_t envio_igual_soma(uint32_t first, uint32_t last) {
     uint32_t pg, i, j;
     for (pg = first; pg <= last; pg++) {
         const uint32_t *w = &sVram[(pg & 511) * 2048];
+        AD_PAGINA(pg, AD_IGUAL); /* (BT3_TEX_ADIADA) */
         for (i = 0; i < 2048; i += 8) {
             for (j = 0; j < 4; j++) {
                 memcpy(&q, &w[i + j * 2], 8);
@@ -1406,10 +1458,14 @@ static void envio_pixel(uint32_t *vram, const uint8_t *p, uint32_t n, uint32_t t
             run = n - k;
         }
         for (j = 0; j < run; j++, x++, k++) {
-            uint32_t *w = &vram[(base + ((x >> 6) << 11) + in[x & 63]) & 0xFFFFF], v = GS_LE32(*w);
+            uint32_t *w = &vram[(base + ((x >> 6) << 11) + in[x & 63]) & 0xFFFFF], v;
             if (ganchos && (j == 0 || (x & 7) == 0)) { /* (um bloco tem 8 pixels de largura, alinhados a 8) */
                 envio_pixel_ganchos(dbp, dbw, dpsm, x, y);
             }
+            if (ganchos) {
+                AD_LINHA((uint32_t)(w - sVram) >> 5, AD_PIXEL); /* (BT3_TEX_ADIADA) a palavra é lida e reescrita em parte */
+            }
+            v = GS_LE32(*w);
             switch (dpsm) {
             case 0x01: v = (v & 0xFF000000u) | (p[k * 3] | p[k * 3 + 1] << 8 | (uint32_t)p[k * 3 + 2] << 16); break;
             case 0x1B: v = (v & 0x00FFFFFFu) | (uint32_t)p[k] << 24; break;
@@ -1463,6 +1519,110 @@ void Gs_EnvioPixelResumo(int final) {
                         e->divergentes, e->palavras);
     }
     memset(&sEp, 0, sizeof(sEp));
+}
+#endif
+#endif
+
+#ifdef GS_TEX_ADIADA
+/* (BT3_TEX_ADIADA, tex_adiada.h) a chave e a conferência, lidas uma vez (o primeiro Gs_Gif de memória do jogo) */
+static void tex_adiada_le(void) {
+    const char *e = getenv("BT3_TEX_ADIADA"), *c = getenv("BT3_TEX_ADIADA_CONFERE");
+    int confere = c != NULL && atoi(c) != 0;
+    const uint32_t **src;
+    uint32_t *tw, *ref = NULL;
+    sAdLido = 1;
+    if (e == NULL || atoi(e) == 0) {
+        return;
+    }
+    src = (const uint32_t **)calloc(AD_LINHAS, sizeof(src[0]));
+    tw = (uint32_t *)calloc(AD_LINHAS, sizeof(tw[0]));
+    if (confere) {
+        ref = (uint32_t *)malloc(sizeof(sVram));
+    }
+    if (src == NULL || tw == NULL || (confere && ref == NULL)) {
+        free((void *)src);
+        free(tw);
+        free(ref);
+#ifdef PORT_X360
+        {
+            extern void Diario_Escrever(const char *formato, ...);
+            Diario_Escrever("gs: BT3_TEX_ADIADA=1: ERRO: sem mem\303\263ria para a tabela das linhas; a c\303\263pia segue na hora");
+        }
+#endif
+        return;
+    }
+    memset(&sAd, 0, sizeof(sAd));
+    sAd.tw = tw;
+    sAd.ref = ref;
+    sAd.confere = confere;
+    sAd.src = src; /* (por último: liga) */
+#ifdef PORT_X360
+    {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_TEX_ADIADA=1: a c\303\263pia dos envios de textura adiada por linha de 128 bytes at\303\251 algu\303\251m "
+                        "ler a VRAM ou o fim do trabalho da grava\303\247\303\243o (%u linhas, %u KB de tabela)%s", AD_LINHAS,
+                        (unsigned)(AD_LINHAS * (sizeof(src[0]) + sizeof(tw[0])) >> 10),
+                        confere ? "; confer\303\252ncia total (BT3_TEX_ADIADA_CONFERE=1): a linha do caminho normal guardada "
+                                  "ao adiar, um veneno na VRAM e cada linha materializada comparada com a guardada" : "");
+    }
+#endif
+}
+
+#ifdef PORT_X360
+/* (BT3_TEX_ADIADA) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair: a
+   janela do roteiro emudece os trechos) */
+void Gs_TexAdiadaResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes, tQuadros;
+    static uint32_t tAdiadas, tSuperadas, tSoltas, tEsquecidas, tConferidas, tDiverg, tTudo, tMat[AD_N];
+    uint32_t adiadas, superadas, soltas, esquecidas, conferidas, diverg, tudo, mat[AD_N], quadros, k, matTotal = 0;
+    double q;
+    if (sAd.src == NULL) {
+        return;
+    }
+    quadros = sFrame - sQuadroAntes;
+    sQuadroAntes = sFrame;
+    tQuadros += quadros;
+    tAdiadas += sAd.adiadas;
+    tSuperadas += sAd.superadas;
+    tSoltas += sAd.soltas;
+    tEsquecidas += sAd.esquecidas;
+    tConferidas += sAd.conferidas;
+    tDiverg += sAd.divergencias;
+    tTudo += sAd.chamadasTudo;
+    for (k = 0; k < AD_N; k++) {
+        tMat[k] += sAd.mat[k];
+    }
+    if (final) {
+        quadros = tQuadros; adiadas = tAdiadas; superadas = tSuperadas; soltas = tSoltas; esquecidas = tEsquecidas;
+        conferidas = tConferidas; diverg = tDiverg; tudo = tTudo;
+        memcpy(mat, tMat, sizeof(mat));
+    } else {
+        adiadas = sAd.adiadas; superadas = sAd.superadas; soltas = sAd.soltas; esquecidas = sAd.esquecidas;
+        conferidas = sAd.conferidas; diverg = sAd.divergencias; tudo = sAd.chamadasTudo;
+        memcpy(mat, sAd.mat, sizeof(mat));
+    }
+    for (k = 0; k < AD_N; k++) {
+        matTotal += mat[k];
+    }
+    q = quadros ? (double)quadros : 1.0;
+    Diario_Escrever("gs: c\303\263pia adiada (BT3_TEX_ADIADA)%s: %u quadros; por quadro, linhas de 128 bytes: %.0f adiadas, %.0f "
+                    "trocadas antes de escritas e %.0f soltas por uma escrita inteira (%.0f KB n\303\243o copiados), %.0f "
+                    "materializadas (%.0f KB): pelo vram_rw %.0f, bloco %.0f, hash %.0f, decodifica\303\247\303\243o %.0f, "
+                    "origem %.0f, envio igual %.0f, escrita parcial %.0f, envio por pixel %.0f, fim do trabalho %.0f, estado %.0f; "
+                    "esquecidas pelo StateBack %u; %.1f materializa\303\247\303\265es inteiras",
+                    final ? ", a rodada inteira" : "", quadros, adiadas / q, superadas / q, soltas / q,
+                    (superadas + soltas) * 0.125 / q, matTotal / q, matTotal * 0.125 / q, mat[AD_VRAMRW] / q, mat[AD_BLOCO] / q,
+                    mat[AD_HASH] / q, mat[AD_DECODE] / q, mat[AD_ORIGEM] / q, mat[AD_IGUAL] / q, mat[AD_ESCRITA] / q,
+                    mat[AD_PIXEL] / q, mat[AD_FIM] / q, mat[AD_ESTADO] / q, esquecidas, tudo / q);
+    if (sAd.confere) {
+        Diario_Escrever("gs: c\303\263pia adiada: confer\303\252ncia total (BT3_TEX_ADIADA_CONFERE)%s: %u linhas materializadas "
+                        "comparadas com a do caminho normal, %u diverg\303\252ncias (a origem mudou antes do fim do trabalho, ou a "
+                        "materializa\303\247\303\243o errou); pendentes agora %u", final ? ", a rodada inteira" : "", conferidas,
+                        diverg, (unsigned)sAd.total);
+    }
+    sAd.adiadas = sAd.superadas = sAd.soltas = sAd.esquecidas = sAd.conferidas = sAd.divergencias = sAd.chamadasTudo = 0;
+    memset(sAd.mat, 0, sizeof(sAd.mat));
 }
 #endif
 #endif
@@ -1682,6 +1842,7 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
             if (run > count - i) {
                 run = count - i;
             }
+            AD_RET(dbp, bw, dpsm, x, y, run, 1, AD_ESCRITA); /* (BT3_TEX_ADIADA) um trecho de linha: as linhas dele em parte */
             if (dpsm == 0x13) {
                 const uint16_t *in = sIn8[y & 63];
                 uint32_t base = (dbp + (y >> 6) * 32 * (bw >> 1)) << 8;
@@ -1760,6 +1921,7 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         }
         if (sEpLiga && f >= 0 && i == 0) {
             if (sEpConfere) {
+                AD_TUDO(AD_PIXEL); /* (BT3_TEX_ADIADA: a VRAM inteira é lida) */
                 memcpy(sEpCopia, sVram, sizeof(sVram));
                 envio_pixel(sEpCopia, p, n, gs.tpos, dbp, dbw, dpsm, 0);
                 epConf = 1;
@@ -2018,7 +2180,9 @@ static void vif(const uint32_t *w, uint32_t count) {
                 break; /* misaligned run: drop it */
             }
             sStat[2] += qwc;
+            AD_ORIGEM_JOGO(); /* (BT3_TEX_ADIADA) os dados do DMA da lista */
             Gs_Gif((const uint8_t *)&w[i], qwc);
+            AD_ORIGEM_FIM();
             i += qwc * 4;
             direct -= qwc;
             continue;
@@ -2726,13 +2890,17 @@ static void gif_corpo(uint32_t addr, uint32_t qwc, int chain) {
     }
 #endif
     if (!chain) {
+        AD_ORIGEM_JOGO(); /* (BT3_TEX_ADIADA) a memória do jogo, pelo canal da GIF */
         Gs_Gif((const uint8_t *)Port_Ptr(addr), qwc);
+        AD_ORIGEM_FIM();
+        gs_trabalho_fim(); /* (o fim do trabalho: o jogo vai ser solto) */
         return;
     }
     for (guard = 0; guard < 100000; guard++) {
         const uint32_t *tag = (const uint32_t *)Port_Ptr(addr);
         uint32_t n = tag[0] & 0xFFFF, id = (tag[0] >> 28) & 7, ref = tag[1];
 
+        AD_ORIGEM_JOGO();
         if (id == 0 || id == 3 || id == 4) {
             Gs_Gif((const uint8_t *)Port_Ptr(ref), n);
             addr += 16;
@@ -2740,10 +2908,12 @@ static void gif_corpo(uint32_t addr, uint32_t qwc, int chain) {
             Gs_Gif((const uint8_t *)(tag + 4), n);
             addr = id == 2 ? ref : addr + 16 + n * 16;
         }
+        AD_ORIGEM_FIM();
         if (id == 0 || id == 7) {
             break;
         }
     }
+    gs_trabalho_fim();
 }
 
 /* Carries out a source-chain transfer on VIF1 that starts at `tadr` (PS2 address = host address). */
@@ -3050,6 +3220,7 @@ static void run_chain(uint32_t tadr, int tte) {
     Gs_CortesFim();
 #endif
     screenshot();
+    gs_trabalho_fim(); /* (BT3_TEX_ADIADA) o fim da lista */
     if (sMissingTex != 0 && getenv("BT3_GS_VERBOSE") != NULL) {
         fprintf(stderr, "gs: frame %u: %u texel reads from textures that were never uploaded\n", sFrame, sMissingTex);
     }

@@ -5575,3 +5575,18 @@ Aprendizados que custaram rodada:
   Não há conferência de listas que prove isso; ficou de fora.
 - Um verificador novo da gravação só vale visto falhando: `BT3_LUTADOR_RAPIDO_ESTRAGA=1` tira de propósito a marca do toon
   dos lotes rápidos, na lista e na coleta, e a conferência tem de contar divergências de desenhos.
+
+### A cópia adiada dos envios de textura (BT3_TEX_ADIADA, 14/11/2026)
+
+- **Adiar uma escrita na VRAM emulada só é seguro se a origem for lida dentro do mesmo trabalho que a citou.** O jogo
+  reescreve dados da lista depois de esperar a gravação (Port_GsEspera, a entrega, o canal da GIF), e os REF pequenos
+  que ele refaz antes já vão copiados na entrega. Por isso a materialização do que ficou pendente é no fim de cada
+  trabalho (o run_chain de uma lista, o gif_corpo do canal da GIF), antes de o jogo ser solto, e nunca no quadro
+  seguinte. Um pacote da GIF montado fora da memória do jogo (o XGKICK do interpretador, num buffer da pilha) não se adia.
+- **Achar todos os leitores antes de adiar.** A sVram é estática no gs_core.c e só é lida por funções dele (vram_rw,
+  Gs_BlockPtr, Gs_PageHash, Gs_TexDecode, Gs_TexOrigem, o envio igual, o StateKeep); as escritas que não cobrem a linha
+  inteira também leem o conteúdo velho. Cada uma tem um gancho e um mutante no teste; a conferência no console põe um
+  veneno na VRAM no lugar da linha adiada, para um leitor esquecido mudar a imagem.
+- Um teste que roda várias rodadas no mesmo processo tem de zerar o estado estático de quem ele inclui: o deslocamento
+  das gerações do StateBack (sMoved) se acumulava de uma rodada para a outra e fez o hash de página da referência sair
+  da memória de outra rodada, uma falsa divergência.
