@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# (BT3_CENARIO_CADEIA) O teste da compilação, da verificação e da reposição do estado das cadeias do cenário
+# (BT3_CENARIO_CADEIA, BT3_CENARIO_ENXUTO) O teste da compilação, da verificação e da reposição do estado das cadeias do cenário
 # (teste_cenario.c, contra um modelo de referência do caminho normal) e os mutantes: o header estragado numa cópia tem de
 # ser recusado (saída diferente de 0). Só no host, sem emulador.
 set -euo pipefail
@@ -18,7 +18,8 @@ echo "ordem do 360: $("$P/bom_be" | tail -1)"
 printf '#include <stdint.h>\n#include <string.h>\n#include "cenario_cadeia.h"\n' > "$P/c89.c"
 gcc -std=gnu89 -Wdeclaration-after-statement -Wall -Wextra -Werror -Wno-unused-function -I"$P/port/x360/include" -c "$P/c89.c" -o "$P/c89.o"
 for mutante in toggle flg cabecalho_obj contagem corrida_junta ultima_escrita constantes verifica_codigos verifica_cab \
-               verifica_contagem truncada ignorado origem_vertices voff_cabecalho top_final acha nao_ret imagem_trecho; do
+               verifica_contagem truncada ignorado origem_vertices voff_cabecalho top_final acha nao_ret imagem_trecho \
+               enx_entre_quadros enx_quadro_zero enx_nao_marca enx_marca_falha enx_conferencia pacote_ad; do
     cp "$R/port/x360/include/cenario_cadeia.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include/cenario_cadeia.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -43,6 +44,12 @@ pares = {
     'acha': ('        k = (k + 1) & a->mascara;\n    }\n}', '        return NULL;\n    }\n}'),
     'nao_ret': ('if (((w[0] >> 28) & 7) != 6) {', 'if (((w[0] >> 28) & 7) != 6 && 0) {'),
     'imagem_trecho': ('a->origem[q] == a->origem[q - 1] + 16u', 'a->origem[q] != CC_SEM'),
+    'enx_entre_quadros': ('const int poupa = quadro != 0 && e->verificada == quadro;', 'const int poupa = quadro != 0 && e->verificada != 0;'),
+    'enx_quadro_zero': ('const int poupa = quadro != 0 && e->verificada == quadro;', 'const int poupa = e->verificada == quadro;'),
+    'enx_nao_marca': ('e->verificada = ok ? quadro : 0;', 'e->verificada = 0;'),
+    'enx_marca_falha': ('e->verificada = ok ? quadro : 0;', 'e->verificada = quadro;'),
+    'enx_conferencia': ('if (poupa && !sempre) {', 'if (poupa && (!sempre || 1)) {'),
+    'pacote_ad': ('    return c->cab;\n}', '    return &c->cab[2];\n}'),
 }
 a, b = pares[sys.argv[2]]
 s = p.read_text()

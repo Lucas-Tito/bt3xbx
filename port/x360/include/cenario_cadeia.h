@@ -81,6 +81,7 @@ typedef struct CcEntrada {
     uint32_t nv, ni;          /* vértices e índices de todos os lotes */
     uint32_t top, tops, dbf;  /* o double buffer no fim (TOP como o vu1_call o deixa, sem a máscara) */
     uint32_t quadroRecusa;    /* (a recusa vale até a cadeia mudar; o quadro em que foi dada, para o diário) */
+    uint32_t verificada;      /* (BT3_CENARIO_ENXUTO) o quadro da gravação em que a cadeia foi lida por último (0: nenhum) */
 } CcEntrada;
 
 /* as áreas de todas as entradas; cheias, tudo recomeça (cc_zera) */
@@ -379,6 +380,33 @@ static int cc_verifica(const CcAreas *a, const CcEntrada *e) {
         }
     }
     return 1;
+}
+
+/* (BT3_CENARIO_ENXUTO) A verificação de uma entrada compilada uma vez por quadro da gravação: a memória citada pela lista
+   não muda até o jogo ser solto (a mesma regra do BT3_LUTADOR_RAPIDO), então a cadeia lida neste quadro (verificada ou
+   compilada) vale nas outras vistas dele. quadro 0 (sem a chave): toda vez, como antes. sempre (a conferência): verifica
+   toda vez e conta em conta[2] as vezes em que poupar teria deixado passar uma cadeia mudada. conta[0] as verificações
+   feitas, conta[1] as poupadas. 1 se a cadeia vale. */
+static int cc_vale_no_quadro(const CcAreas *a, CcEntrada *e, uint32_t quadro, int sempre, uint32_t *conta) {
+    const int poupa = quadro != 0 && e->verificada == quadro;
+    int ok;
+    if (poupa && !sempre) {
+        conta[1]++;
+        return 1;
+    }
+    conta[0]++;
+    ok = cc_verifica(a, e);
+    if (poupa && !ok) {
+        conta[2]++;
+    }
+    e->verificada = ok ? quadro : 0;
+    return ok;
+}
+
+/* (BT3_CENARIO_ENXUTO) o pacote do A+D de uma corrida (os quadwords +0 e +1 dos lotes dela, como estão na cadeia: o que o
+   hle_program4 manda ao Gs_Gif), tirado da compilação em vez da cadeia; vale enquanto a verificação vale */
+static const void *cc_pacote_ad(const CcCorrida *c) {
+    return c->cab;
 }
 
 #endif

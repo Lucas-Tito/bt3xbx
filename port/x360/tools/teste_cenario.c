@@ -10,7 +10,11 @@
        lotes, nos mesmos bytes;
      - a verificação: a cadeia sem mudança passa; uma palavra de código, um cabeçalho de lote, uma contagem ou a etiqueta
        mudados são recusados; um vértice mudado passa, e a repetição o lê da cadeia como a referência;
-     - a tabela das entradas (cc_acha / cc_nova) com colisões, e o zera.
+     - a tabela das entradas (cc_acha / cc_nova) com colisões, e o zera;
+     - (BT3_CENARIO_ENXUTO) o pacote do A+D de cada corrida tirado da compilação igual ao +0 e +1 do lote na referência, e a
+       verificação uma vez por quadro (cc_vale_no_quadro): a primeira vez no quadro verifica, as seguintes poupam, o quadro
+       seguinte verifica de novo e recusa a cadeia mudada, o quadro 0 (sem a chave) verifica sempre, e a conferência verifica
+       sempre e conta a poupança que teria deixado passar a mudança.
    Com -DTESTE_BE, o CC_PKT64 troca as metades (a ordem do 360). */
 #include <stdint.h>
 #include <stdio.h>
@@ -261,6 +265,8 @@ static void confere_repeticao(const CcEntrada *e, const unsigned char *mem0, con
             if (memcmp(b + l->off, r->lote[n].cab, 48) != 0) FALHA("%s: o cabeçalho do lote %u difere", onde, n);
             if (l->count != r->lote[n].count) FALHA("%s: lote %u com %u vértices, a referência %u", onde, n, l->count, r->lote[n].count);
             if (memcmp(b + l->voff, r->lote[n].vbytes, r->lote[n].count * 48) != 0) FALHA("%s: os vértices do lote %u diferem", onde, n);
+            if (j == 0 && memcmp(cc_pacote_ad(c), r->lote[n].cab, 32) != 0)
+                FALHA("%s: o pacote do A+D da corrida %u difere do +0 e +1 do lote na referência", onde, k);
             if (memcmp(b + l->off, c->cab, 32) != 0 || cc_u64(b + l->off + 40) != c->cab[5] ||
                 cc_sem_contagem(cc_u64(b + l->off + 32)) != c->cab[4]) FALHA("%s: o lote %u não tem o cabeçalho da corrida", onde, n);
             memcpy(&t2, r->lote[n].cab + 32, 8);
@@ -272,6 +278,35 @@ static void confere_repeticao(const CcEntrada *e, const unsigned char *mem0, con
         if (k > 0 && memcmp(sA.corr[e->corridas + k - 1].cab, c->cab, sizeof(c->cab)) == 0)
             FALHA("%s: corridas %u e %u com o mesmo cabeçalho (não juntou)", onde, k - 1, k);
     }
+}
+
+/* (BT3_CENARIO_ENXUTO) a verificação uma vez por quadro, numa entrada aceita (a cadeia em sCad) */
+static uint32_t sPoupadas, sPegas;
+static void enxuto(CcEntrada *en, uint32_t it, const char *onde) {
+    uint32_t c[3] = {0, 0, 0}, q0 = 2 + it * 2, guarda, pos;
+    const CcCodigo *d = &sA.cod[en->codigos + aleat() % en->ncodigos];
+    en->verificada = 0;
+    if (!cc_vale_no_quadro(&sA, en, q0, 0, c) || c[0] != 1 || c[1] != 0) FALHA("%s: a primeira vez no quadro não verificou", onde);
+    if (!cc_vale_no_quadro(&sA, en, q0, 0, c) || c[0] != 1 || c[1] != 1) FALHA("%s: a segunda vez no quadro não poupou", onde);
+    pos = d->pos;
+    guarda = sCad[pos];
+    sCad[pos] ^= 1u << (16 + aleat() % 16); /* a cadeia muda */
+    if (!cc_vale_no_quadro(&sA, en, q0, 0, c) || c[1] != 2) FALHA("%s: no mesmo quadro a verificação não foi poupada", onde);
+    if (cc_vale_no_quadro(&sA, en, q0, 1, c) || c[2] != 1 || c[0] != 2)
+        FALHA("%s: a conferência não verificou ou não contou a poupança que deixaria passar", onde);
+    if (cc_vale_no_quadro(&sA, en, q0, 0, c) || c[0] != 3) FALHA("%s: depois de uma recusa, o mesmo quadro poupou", onde);
+    sCad[pos] = guarda;
+    if (!cc_vale_no_quadro(&sA, en, q0 + 1, 0, c) || c[0] != 4) FALHA("%s: de volta, o quadro seguinte não verificou", onde);
+    sCad[pos] ^= 1u << (16 + aleat() % 16);
+    if (cc_vale_no_quadro(&sA, en, q0 + 2, 0, c) || c[0] != 5) FALHA("%s: o quadro seguinte poupou a cadeia mudada", onde);
+    sCad[pos] = guarda;
+    if (!cc_vale_no_quadro(&sA, en, 0, 0, c) || !cc_vale_no_quadro(&sA, en, 0, 0, c) || c[0] != 7 || c[1] != 2)
+        FALHA("%s: sem a chave (quadro 0) a verificação foi poupada", onde);
+    sCad[pos] ^= 1u << (16 + aleat() % 16);
+    if (cc_vale_no_quadro(&sA, en, 0, 0, c)) FALHA("%s: sem a chave, a cadeia mudada passou", onde);
+    sCad[pos] = guarda;
+    sPoupadas += c[1];
+    sPegas += c[2];
 }
 
 int main(void) {
@@ -345,6 +380,7 @@ int main(void) {
             sCad[0] = guarda;
             if (!cc_verifica(&sA, en)) FALHA("%s: de volta, não passou", onde);
         }
+        enxuto(en, it, onde);
     }
     /* a tabela: colisões e o zera */
     {
@@ -365,7 +401,8 @@ int main(void) {
     }
     printf("cadeias: %u aceitas (repetição igual à referência), %u verificações com mudanças; recusas por estrago:", aceitas, verif);
     for (e = 0; e < E_N; e++) printf(" %u", recusas[e]);
-    printf("; %u recusas conservadoras (só os vértices de um lote em dois UNPACKs)\n", conservadoras);
+    printf("; %u recusas conservadoras (só os vértices de um lote em dois UNPACKs); enxuto: %u verificações poupadas, %u "
+           "mudanças pegas pela conferência\n", conservadoras, sPoupadas, sPegas);
     if (sFalhas) {
         printf("FALHA: %u\n", sFalhas);
         return 1;
