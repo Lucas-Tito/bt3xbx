@@ -12,7 +12,9 @@
 #    REGLIST que não esvazia a fila, o ADC do PACKED ignorado, o GIFtag aceito com um quadword a menos no pedaço, o A+D aceito
 #    pelo decodificador e a conferência que nunca conta. No desenho seguido: a testemunha sem o TEX0, sem a época das
 #    páginas, sem a contagem de desenhos, sem o espaço na lista e sem o PRIM, a cor sempre lisa, o
-#    armado com FST e a conferência que nunca conta.
+#    armado com FST e a conferência que nunca conta. No laço do A+D: a última escrita esquecida e o GIFtag aceito com um
+#    quadword a menos. No diagnóstico (BT3_GIF_VERTICES_DIAG): um motivo de não armar esquecido e o contexto diferente fora
+#    dos motivos de não seguir (as somas não fecham).
 # Sai com 0 só se o teste passou e todos os mutantes foram acusados.
 set -uo pipefail
 RAIZ=${RAIZ:-$(cd "$(dirname "$0")/../../.." && pwd)}
@@ -21,7 +23,7 @@ trap 'rm -rf "$T"' EXIT
 falhas=0
 falha() { echo ">> FALHA: $*"; falhas=$((falhas + 1)); }
 
-MUTANTES="st_q xyz3 conta_uv prim_fila adc pedaco ad confere_gv tex0 epoca desenhos espaco prim lisa fst confere_seg"
+MUTANTES="st_q xyz3 conta_uv prim_fila adc pedaco ad confere_gv tex0 epoca desenhos espaco prim lisa fst confere_seg ad_falta ad_pedaco diag_motivo diag_seguir"
 for m in ok $MUTANTES; do
     mkdir -p "$T/$m/port/src" "$T/$m/port/x360/src"
     cp -r "$RAIZ/port/src" "$T/$m/port/"
@@ -56,6 +58,12 @@ mut = {
     "prim": (D, "    if (a->prim != gGs.prim || a->t0 != gGs.tex0[ctx] ||", "    if (a->t0 != gGs.tex0[ctx] ||"),
     "lisa": (D, "        const GsVertex *c = a->gouraud ? &v[i] : &v[2];", "        const GsVertex *c = &v[2];"),
     "fst": (D, "    if (type != 3 || fst || tbo || battleText ||", "    if (type != 3 || tbo || battleText ||"),
+    "ad_falta": (C, "        for (k = 0; k < loops; k++) {\n            uint64_t lo = PS2_PKT64(q[2 * k]), hi = PS2_PKT64(q[2 * k + 1]);",
+                 "        for (k = 0; k + 1 < loops; k++) {\n            uint64_t lo = PS2_PKT64(q[2 * k]), hi = PS2_PKT64(q[2 * k + 1]);"),
+    "ad_pedaco": (C, "(tag_hi & 15) == 0xE && loops <= qwc && !gGsGifVertConf", "(tag_hi & 15) == 0xE && loops <= qwc + 1 && !gGsGifVertConf"),
+    "diag_motivo": (D, "fst ? SA_FST : tbo ? SA_TBO :", "tbo ? SA_TBO :"),
+    "diag_seguir": (D, "        } else if (type == 3 && !segue_valida(ctx)) {\n            sSvN[segue_motivo(ctx)]++;",
+                    "        } else if (type == 3 && !segue_valida(ctx) && sSeg.ctx == ctx) {\n            sSvN[segue_motivo(ctx)]++;"),
     "confere_seg": (D, "            if (dd || dv || de) {\n                sSegN.divergencias++;", "            if (0) {\n                sSegN.divergencias++;"),
 }
 for nome, (arq, (a, b)) in ((n, (v[0], v[1:])) for n, v in mut.items()):
