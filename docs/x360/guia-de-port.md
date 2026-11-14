@@ -5204,6 +5204,27 @@ muda), com o teste no host `teste_histsel_bt4.py`.
   e `lfsx`. O contador da VU0 agora mostra também as formas indexadas e com atualização; separar
   contagem estática de operações executadas e distinguir stores no destino de temporários na pilha.
 
+### A VU0 em blocos na thread do jogo (BT3_VU0_BLOCOS, 14/11/2026)
+
+- **No 360 a guarda de faixa da VU0 nativa não muda bits.** O código vetorial do 360 soma e multiplica pela FPU
+  também fora da faixa (`port/x360/src/hw/softfloat_ps2_inl.h`): o Vn_Op4 e o Sf_*Bits fazem as mesmas `fmuls`/`fadds`
+  em truncamento. Um mutante que alarga a faixa só é visto no modelo inteiro; o teste de bits roda os dois modelos e
+  diz onde cada mutante se aplica (`teste_vu0_blocos.py`, função `aplica`).
+- **O custo da VU0 emulada era de passagem, não de conta.** No Tag Team de 4 jogadores, Mtx_Mul custava 6,2 ms por
+  quadro lento para 16 instruções de 4 componentes: cada uma passava por op_*, Vn_Bc4 (que grava o escalar na pilha e
+  o relê), Vn_Op4, setFlags e put, com o resultado indo e voltando pela memória. Juntar as 4n instruções de uma rotina
+  de matriz numa chamada (Vn_Bloco) mantém as mesmas contas e tira a passagem; o ACC intermediário não precisa da
+  guarda, porque com as entradas na faixa nenhum resultado parcial sai de normal ou zero.
+- **As flags da VU0 só são lidas em quatro janelas** (seam_c e os três IVec4_InGsRange, mais o cfc2 do interpretador
+  da conferência do seam), cada uma limpa com ctc2 e só com vsub antes da leitura; o vu0_b.c não guarda flags. Fora
+  delas o status pode ficar velho: o teste da chave compara o estado sem o status e cobra o retorno das leituras,
+  com vários passos sobre o mesmo estado para uma flag velha não vazar.
+- **O amostrador não dá a pilha inteira:** `pilha` no despejo é o inclusivo por função e `par` só o chamador imediato.
+  Para atribuir o Vn_Op4 às rotinas usar o inclusivo de cada rotina (Mtx_Mul, Mtx_RotateZ, Vu0Cur_MulMtx), não a
+  soma dos pares.
+- **`teste_vu0_nativo.py` em x86 no modelo 360 já falha na base b66791e2** (Vu0_SinCos, caso 258, sinal de um NaN:
+  `ffc00001` contra `7fc00001`, comparando com 9c69c4ba). Não é desta frente; o teste dos blocos compara com b66791e2.
+
 ### Relendo a coleta da VU0 (05/11/2026)
 
 - Um mapa preservado ao lado de duas coletas pode corresponder só a uma delas.
