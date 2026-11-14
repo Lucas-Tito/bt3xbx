@@ -21,6 +21,13 @@
  *   D. com a conferência e a memória envenenada de propósito (um bit do pipeline guardado trocado antes de algumas
  *      primitivas): tudo igual à A (vale o draw_state completo) e as divergências contadas.
  * Montado pelo port/x360/tools/teste_gif_estado.sh, com os mutantes que têm de falhar.
+ *
+ * Com -DTESTE_CENARIO_ESTADO (port/x360/tools/teste_cenario_estado.sh, BT3_CENARIO_ENXUTO): o mesmo mundo e o mesmo sorteio,
+ * mas cada passo é o estado de uma corrida do cenário (o lote da VU1 do programa 4, vu 2) pelo cc_estado real (extraído para
+ * o cc_extraido.h: a memória com vagas escolhidas pela chave), contra a referência que chama o draw_state a cada corrida:
+ *   A. a referência; B. pelas vagas: em cada passo o retorno, o desenho, o sLast, os alvos, o cache e os contadores iguais aos
+ *   da A, e o sEstBase de volta à memória da VU1; C. com a conferência: igual e 0 divergências; D. com a conferência e as
+ *   vagas envenenadas (um bit do pipeline guardado trocado): as divergências contadas.
  */
 #define BT3_GS_ESPERAS 1
 #define BT3_TESTE_GIF_ESTADO 1
@@ -167,6 +174,9 @@ int Gs_PsmBits(uint32_t psm) {
 }
 
 #include "gif_extraido.h" /* o draw_state, a memória (EstMem, est_acerta, est_guarda) e o draw_state_gif reais */
+#ifdef TESTE_CENARIO_ESTADO
+#include "cc_extraido.h" /* (BT3_CENARIO_ENXUTO) o cc_estado real e as vagas dele */
+#endif
 
 /* ---- o sorteio ---- */
 static uint32_t sSemente;
@@ -305,6 +315,11 @@ static uint64_t digere(int r, const GsDraw *d, float us, float vs) {
 }
 
 static void comeca(int chave, int confere) {
+#ifdef TESTE_CENARIO_ESTADO
+    memset(sEstCc, 0, sizeof(sEstCc));
+    memset(sCcEst, 0, sizeof(sCcEst));
+    sCcEnxConf = confere;
+#endif
     memset(&gGs, 0, sizeof(gGs));
     memset(gGsPageGen, 0, sizeof(gGsPageGen));
     memset(gsTargets, 0, sizeof(gsTargets));
@@ -357,15 +372,41 @@ static void rodada(int chave, int confere, int veneno, const char *nome) {
             int ctx = (int)(sorteia() & 1), r;
             uint64_t h;
             memset(&d, 0xA5, sizeof(d));
+#ifdef TESTE_CENARIO_ESTADO
+            if (veneno && ++venenos % 4 == 0) { /* (sem o sorteio: a sequência fica a da A) */
+                uint32_t v;
+                for (v = 0; v < CC_EST_VAGAS; v++) {
+                    sEstCc[v][ctx].d.pipeline ^= 1;
+                }
+            }
+            if (!chave) {
+                r = draw_state(ctx, 0, 0, 2, &d, &us, &vs);
+            } else {
+                r = cc_estado(ctx, &d);
+                if (sEstBase != sEst) {
+                    falha("o cc_estado não pôs o sEstBase de volta na memória da VU1", k);
+                }
+            }
+            if (r) { /* (o fecho do GsGpu_DrawVu4Corrida) */
+                gsTargets[d.target].draws++;
+                gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
+            }
+            us = vs = -1.0f; /* (o cc_estado não dá a escala: o GsGpu_DrawVu4Corrida não a lê) */
+#else
             if (veneno && sEstGif[ctx].valido && ++venenos % 4 == 0) { /* (sem o sorteio: a sequência fica a da A) */
                 sEstGif[ctx].d.pipeline ^= 1;
             }
             r = primitiva(ctx, &d, &us, &vs);
+#endif
             h = digere(r, &d, us, vs);
             prims++;
             if (!chave) {
                 sDigA[k] = h;
+#ifdef TESTE_CENARIO_ESTADO
+            } else if (sDigA[k] != h && !veneno) { /* (o cc_estado fica com a memória envenenada: a D só conta) */
+#else
             } else if (sDigA[k] != h) {
+#endif
                 falha("a primitiva saiu diferente da referência (o desenho, a escala, o sLast, o sWholeFrame, os alvos, o "
                       "cache ou os contadores)", k);
             }
@@ -381,6 +422,32 @@ static void rodada(int chave, int confere, int veneno, const char *nome) {
            (unsigned)sGif.divInteira);
 }
 
+#ifdef TESTE_CENARIO_ESTADO
+int main(void) {
+    rodada(0, 0, 0, "A, a referência (o draw_state a cada corrida)");
+    rodada(1, 0, 0, "B, pelas vagas");
+    printf("   cc_estado: %u pedidos, %u pela memória, %u completos, %u recusados\n", sCcEst[0], sCcEst[1], sCcEst[2], sCcEst[3]);
+    if (sCcEst[1] < sPrimsA / 4 || sCcEst[3] == 0) {
+        falha("o sorteio não exercitou as vagas (poucos acertos ou nenhuma recusa)", PASSOS);
+    }
+    rodada(1, 1, 0, "C, com a conferência");
+    printf("   cc_estado: %u acertos refeitos pelo draw_state completo, %u diferentes\n", sCcEst[4], sCcEst[5]);
+    if (sCcEst[4] == 0 || sCcEst[5] != 0) {
+        falha("a conferência não conferiu ou contou divergência nas vagas certas", PASSOS);
+    }
+    rodada(1, 1, 1, "D, com a conferência e as vagas envenenadas");
+    printf("   cc_estado: %u acertos refeitos pelo draw_state completo, %u diferentes\n", sCcEst[4], sCcEst[5]);
+    if (sCcEst[5] == 0) {
+        falha("a conferência não viu as vagas envenenadas", PASSOS);
+    }
+    if (sFalhas) {
+        printf("%d falhas\n", sFalhas);
+        return 1;
+    }
+    printf("tudo certo\n");
+    return 0;
+}
+#else
 int main(void) {
     rodada(0, 0, 0, "A, sem a chave");
     rodada(1, 0, 0, "B, com a chave");
@@ -402,3 +469,4 @@ int main(void) {
     printf("tudo certo\n");
     return 0;
 }
+#endif

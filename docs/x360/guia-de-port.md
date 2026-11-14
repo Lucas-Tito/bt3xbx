@@ -5683,6 +5683,27 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   GsDraw (o cl chama o memcpy para copiar uma struct de 140 bytes), sem chamar o date_snapshot quando ele voltaria logo, e
   o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada.
 
+### O custo fixo das corridas do cenário (BT3_CENARIO_ENXUTO, 14/11/2026)
+
+- **O inclusivo de uma função que despacha para outra conta a outra.** No perfil da gravação do consolidado 6 (Tag Team,
+  quadros lentos) o `GsVu1_CenarioCadeia` tinha 14,8 ms inclusivos, mas ele passa os CALLs dos programas 0 e 2 ao
+  `GsVu1_LutadorCadeia` (10,9 ms) e o `lc_verifica` aparece como filho dele (0,7 ms): o cenário mesmo era uns 3,1 ms, mais
+  o `cc_verifica` (0,6 ms), que o amostrador põe embaixo do `run_chain`. Antes de atacar o maior inclusivo, subtrair o que
+  ele chama de outra frente.
+- **No amostrador do 360, a folha que monta quadro sem guardar o LR perde o chamador direto** (o `cc_verifica`, chamado só
+  pelo `GsVu1_CenarioCadeia`, sai como filho do `run_chain`; o `lc_verifica`, do `GsVu1_LutadorCadeia`, sai como filho do
+  `GsVu1_CenarioCadeia`), e o inclusivo do chamador pulado não a conta. O `memcpy`, que não monta quadro, sai com o chamador
+  certo. Ratear com isso em mente.
+- **"Normal" e "lento" do amostrador misturam vistas.** Com o `BT3_VISTAS_TURNO` o quadro estável desenha duas vistas e o
+  cheio quatro: os quadros lentos da luta são os de quatro vistas (uns 660 CALLs repetidos e 4.200 lotes do cenário), e os
+  normais incluem menus. O crescimento de normal para lento não é o custo de um quadro pesado, é outro trabalho.
+- Cada CALL do cenário é uma corrida só (um material por malha), e cada vista repete as mesmas: a verificação da cadeia
+  uma vez por quadro (como no `BT3_LUTADOR_RAPIDO`) e o A+D tirado da corrida compilada deixam as outras vistas sem tocar
+  a cadeia. O estado de cada corrida pedia o draw_state completo, porque a memória da VU1 guarda um estado por contexto e
+  cada material a trocava; a memória com vagas pela chave dos lutadores serve igual (o teste do host reaproveita o
+  `teste_gif_estado.c` com `-DTESTE_CENARIO_ESTADO`, o draw_state e o est_acerta reais). As vistas diferem na tesoura,
+  que está na chave: uma vista não acerta o estado de outra.
+
 ### A soma lembrada no trabalho (BT3_SOMA_MEMO, 14/11/2026)
 
 - **Adiar a soma junto da cópia não rende.** As linhas trocadas antes de escritas na VRAM ainda são usadas: cada vista

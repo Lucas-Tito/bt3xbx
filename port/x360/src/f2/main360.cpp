@@ -54,6 +54,7 @@ void Gs_TexAdiadaResumo(int final);        /* gs_core.c: o BT3_TEX_ADIADA da rod
 void Gs_SomaMemoResumo(int final);         /* gs_core.c: o BT3_SOMA_MEMO da rodada inteira */
 void Gs_GifVertResumo(int final);          /* gs_core.c: o decodificador do BT3_GIF_VERTICES da rodada inteira */
 void GsDraw_GifSegueResumo(int final);     /* gs_draw.c: o desenho seguido do BT3_GIF_VERTICES da rodada inteira */
+void GsVu1_CenarioEnxutoResumo(int final); /* gs_vu1.c: o BT3_CENARIO_ENXUTO da rodada inteira */
 void Port_X360FecharSaida(void);           /* posix360.c */
 extern const char *volatile gPortStage;    /* plat_mem.c: até onde o arranque chegou */
 void GsD3d_Soltar(void);                   /* port/x360/src/gs/gs_d3d.cpp */
@@ -180,6 +181,7 @@ extern "C" void Port_Sair(int codigo) {
     Gs_SomaMemoResumo(1);
     Gs_GifVertResumo(1);
     GsDraw_GifSegueResumo(1);
+    GsVu1_CenarioEnxutoResumo(1);
     gPortStage = "game shutdown";
     /* A main usa a mesma desmontagem com teto para a saída normal e para a queda. */
     GsD3d_Soltar();

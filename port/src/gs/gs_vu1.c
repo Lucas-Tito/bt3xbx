@@ -1217,6 +1217,38 @@ void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lo
 int GsGpu_CcColeta(int liga);                                                            /* gs_draw.c (a conferência) */
 int GsGpu_CcSombra(int liga, uint32_t nv, uint32_t ni, uint32_t ncorr);
 extern int gGsVifLimpo;                                                                  /* gs_core.c */
+uint32_t GsGpu_CcQuadro(void);                                                           /* gs_draw.c (BT3_CENARIO_ENXUTO) */
+void GsGpu_CcEstConta(uint32_t *c);
+
+/* (BT3_CENARIO_ENXUTO=1, padrão 0; só com o BT3_CENARIO_CADEIA; gs_draw.c cenario_liga) O trabalho fixo de cada repetição
+   do cenário que não depende do quadro. Perfil do console com tudo ligado (bt4-consolidado6, Tag Team, quadros lentos, em
+   quatro vistas: uns 660 CALLs repetidos e 4.200 lotes por quadro, cada CALL uma corrida): o cc_verifica a 0,58 ms (a
+   mesma cadeia verificada em cada vista), o GsGpu_DrawVu4Corrida a 2,2 ms inclusivos. Os desenhos, a ordem e o estado que a
+   cadeia deixa são os mesmos; sai:
+     - a verificação da cadeia uma vez por quadro da gravação (cc_vale_no_quadro, cenario_cadeia.h), como no
+       BT3_LUTADOR_RAPIDO: a memória citada pela lista não muda até o jogo ser solto;
+     - o A+D de cada corrida lido da compilação (cc_pacote_ad), não da cadeia: com a verificação poupada, a repetição das
+       outras vistas não toca o cabeçalho dos lotes na memória do jogo;
+     - no gs_draw.c, o estado de cada corrida numa memória com vagas escolhidas pela chave (como a dos lutadores no
+       BT3_LUTADOR_RAPIDO; a da VU1 guarda um estado por contexto, trocado a cada corrida de outro material) e o
+       date_snapshot chamado só quando faria algo.
+   BT3_CENARIO_ENXUTO_CONFERE=1: a conferência total do BT3_CENARIO_CADEIA_CONFERE (a repetição contra o caminho normal na
+   sombra das listas) e mais: a verificação feita toda vez (contando a poupança que teria deixado passar uma cadeia mudada),
+   o A+D da compilação contra a cadeia, e cada acerto da memória do estado refeito pelo draw_state completo.
+   BT3_CENARIO_ENXUTO_ESTRAGA=1 (para ver a conferência acusar): uma corrida em cada sete manda o A+D da corrida anterior. */
+static int sCcEnx, sCcEnxConf, sCcEnxEstraga;
+typedef struct CcEnxConta {
+    uint32_t quadros, repetidas, corridas, verif[3], ad, divAd, estragadas, conferidas, divergencias;
+    uint32_t est[6]; /* (gs_draw.c) pedidos, pela memória, completos, recusados, acertos refeitos, diferentes */
+} CcEnxConta;
+static CcEnxConta sCcE, sCcET;
+
+/* liga a chave (gs_draw.c, cenario_liga) */
+void GsVu1_CenarioEnxuto(int liga, int confere, int estraga) {
+    sCcEnx = liga;
+    sCcEnxConf = liga && confere;
+    sCcEnxEstraga = liga && estraga;
+}
 
 /* a vu.mem, de onde o GsGpu_DrawVu4Corrida tira a matriz da tela (as constantes 0..3, como o hle_program4) */
 const void *GsVu1_Constantes(void) {
@@ -1302,7 +1334,7 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
     const CcLote *l;
     const CcImagem *im;
     const unsigned char *b = (const unsigned char *)cadeia;
-    uint32_t k;
+    uint32_t k, quadro;
     int m;
 
     if ((gGsCenarioCadeia & 2) && (sProgSize == 127 || sProgSize == 99 || sProgSize == 101)) {
@@ -1327,8 +1359,9 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
         e->recusa = CC_OK; /* (a etiqueta mudou: compila de novo, abaixo) */
         e->ncodigos = 0;
     }
+    quadro = sCcEnx ? GsGpu_CcQuadro() : 0; /* (BT3_CENARIO_ENXUTO: a verificação uma vez por quadro; sem a chave, sempre) */
     if (e != NULL && (e->base != vu.base || e->ofst != vu.ofst || e->tte != (uint32_t)(tte != 0) || e->ncodigos == 0 ||
-                      !cc_verifica(&sCc, e))) {
+                      !cc_vale_no_quadro(&sCc, e, quadro, sCcEnxConf, sCcE.verif))) {
         sCcN.mudaram++;
         if (cc_compila(&sCc, e, vu.base, vu.ofst, tte) == CC_GRANDE) {
             sCcN.zeradas++;
@@ -1336,6 +1369,7 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
             e = NULL; /* (de novo, nas áreas vazias) */
         } else {
             sCcN.compiladas++;
+            e->verificada = quadro; /* (a compilação acabou de ler a cadeia) */
         }
     }
     if (e == NULL) {
@@ -1354,6 +1388,7 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
             return 0;
         }
         sCcN.compiladas++;
+        e->verificada = quadro;
     }
     if (e->recusa != CC_OK) {
         sCcN.motivo[e->recusa]++;
@@ -1388,7 +1423,18 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
     c = &sCc.corr[e->corridas];
     l = &sCc.lote[e->lotes];
     for (k = 0; k < e->ncorridas; k++) {
-        Gs_Gif(b + l[c[k].lote].off, 2);
+        const void *ad = b + l[c[k].lote].off;
+        if (sCcEnx) { /* (BT3_CENARIO_ENXUTO) o A+D da compilação, sem ler a cadeia */
+            ad = cc_pacote_ad(&c[k]);
+            if (sCcEnxEstraga && k > 0 && ++sCcE.estragadas % 7 == 0) {
+                ad = cc_pacote_ad(&c[k - 1]); /* (BT3_CENARIO_ENXUTO_ESTRAGA: o erro de propósito) */
+            }
+            if (sCcEnxConf && memcmp(ad, b + l[c[k].lote].off, 32) != 0) {
+                sCcE.divAd++;
+            }
+            sCcE.ad++;
+        }
+        Gs_Gif((const uint8_t *)ad, 2);
         Gs_RegWrite(0, c[k].prim);
         GsGpu_DrawVu4Corrida((int)c[k].ctx, b, &l[c[k].lote], &c[k]);
     }
@@ -1491,6 +1537,62 @@ void GsVu1_CenarioResumo(unsigned quadros) {
                         sCcN.div[4], sCcN.div[5], sCcN.div[6], sCcN.naoConferidas);
     }
     memset(&sCcN, 0, sizeof(sCcN));
+}
+
+/* (BT3_CENARIO_ENXUTO) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo, antes do GsVu1_CenarioResumo, que zera os
+   contadores do cenário) e, com final 1, o acumulado da rodada inteira (o Port_Sair: a janela do roteiro emudece os trechos,
+   e é nela que fica a luta) */
+void GsVu1_CenarioEnxutoResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    const CcEnxConta *t = final ? &sCcET : &sCcE;
+    uint32_t est[6], k;
+    double q;
+    if (!sCcEnx) {
+        return;
+    }
+    GsGpu_CcEstConta(est); /* (o trecho, ou o que ainda não entrou num trecho, entra no acumulado) */
+    sCcE.quadros = gGsFrame - sQuadroAntes;
+    sQuadroAntes = gGsFrame;
+    sCcE.repetidas = sCcN.repetidas;
+    sCcE.corridas = sCcN.corridas;
+    sCcE.conferidas = sCcN.conferidas;
+    sCcE.divergencias = sCcN.divergencias;
+    for (k = 0; k < 6; k++) {
+        sCcE.est[k] += est[k];
+        sCcET.est[k] += sCcE.est[k];
+    }
+    for (k = 0; k < 3; k++) {
+        sCcET.verif[k] += sCcE.verif[k];
+    }
+    sCcET.quadros += sCcE.quadros;
+    sCcET.repetidas += sCcE.repetidas;
+    sCcET.corridas += sCcE.corridas;
+    sCcET.ad += sCcE.ad;
+    sCcET.divAd += sCcE.divAd;
+    sCcET.conferidas += sCcE.conferidas;
+    sCcET.divergencias += sCcE.divergencias;
+    q = t->quadros ? (double)t->quadros : 1.0;
+    Diario_Escrever("gs: cen\303\241rio enxuto (BT3_CENARIO_ENXUTO)%s: %u quadros; por quadro %.1f repeti\303\247\303\265es (%.1f "
+                    "corridas), verifica\303\247\303\265es da cadeia %.1f feitas e %.1f poupadas (uma vez por quadro), %.1f A+D "
+                    "da compila\303\247\303\243o; estados %.1f pedidos, %.1f pela mem\303\263ria das vagas (%.1f%%), %.1f "
+                    "pelo draw_state completo, %.1f recusados", final ? ", a rodada inteira" : "", t->quadros, t->repetidas / q,
+                    t->corridas / q, t->verif[0] / q, t->verif[1] / q, t->ad / q, t->est[0] / q, t->est[1] / q,
+                    t->est[0] ? 100.0 * t->est[1] / t->est[0] : 0.0, t->est[2] / q, t->est[3] / q);
+    if (sCcEnxConf) {
+        Diario_Escrever("gs: cen\303\241rio enxuto: confer\303\252ncia (BT3_CENARIO_ENXUTO_CONFERE)%s: %u repeti\303\247\303\265es "
+                        "conferidas contra o caminho normal, %u diverg\303\252ncias; %u verifica\303\247\303\265es que a "
+                        "poupan\303\247a teria pulado com a cadeia mudada; %u A+D da compila\303\247\303\243o diferentes da "
+                        "cadeia%s; %u acertos da mem\303\263ria do estado refeitos pelo draw_state completo, %u diferentes",
+                        final ? ", a rodada inteira" : "", t->conferidas, t->divergencias, t->verif[2], t->divAd,
+                        sCcEnxEstraga ? " (BT3_CENARIO_ENXUTO_ESTRAGA: uma corrida em cada sete com o A+D da anterior)" : "",
+                        t->est[4], t->est[5]);
+    }
+    {
+        const uint32_t estragadas = sCcE.estragadas;
+        memset(&sCcE, 0, sizeof(sCcE));
+        sCcE.estragadas = estragadas;
+    }
 }
 
 /* ---------------------------------------------------------------------------------------------- (BT3_LUTADOR_CADEIA)

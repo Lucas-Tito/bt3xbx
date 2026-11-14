@@ -7469,6 +7469,8 @@ void GsDraw_DesenhoResumo(void) {
             v4_zera(&sCont);
         }
         if (sCcLiga) { /* (BT3_CENARIO_CADEIA) o trecho */
+            extern void GsVu1_CenarioEnxutoResumo(int final); /* gs_vu1.c (BT3_CENARIO_ENXUTO, antes: o outro zera) */
+            GsVu1_CenarioEnxutoResumo(0);
             GsVu1_CenarioResumo(sCcQuadros);
             sCcQuadros = 0;
         }
@@ -8099,6 +8101,55 @@ int GsGpu_CcSombra(int liga, uint32_t nv, uint32_t ni, uint32_t ncorr) {
 }
 
 static int sCcReusa;
+/* (BT3_CENARIO_ENXUTO=1, padrão 0; gs_vu1.c, antes do GsVu1_CenarioCadeia) o estado de cada corrida numa memória com vagas
+   escolhidas pela chave, como a dos lutadores no BT3_LUTADOR_RAPIDO: a memória da VU1 (sEst) guarda um estado por contexto, e
+   cada corrida do cenário de outro material a trocava, então quase toda corrida pedia o draw_state completo. A vaga é só
+   onde procurar: o acerto é o do est_acerta, com a chave inteira (EST_ENTRADA), e o draw_state que deu certo entra pelo
+   est_guarda, como na memória da VU1. A conferência (BT3_CENARIO_ENXUTO_CONFERE) refaz cada acerto pelo draw_state completo
+   e conta os desenhos diferentes. */
+#define CC_EST_VAGAS 128u
+static EstMem sEstCc[CC_EST_VAGAS][2];
+static int sCcEnx, sCcEnxConf;
+static uint32_t sCcEst[6]; /* pedidos, pela memória, completos, recusados, acertos refeitos, diferentes */
+static int cc_estado(int ctx, GsDraw *d) {
+    const uint64_t h = gGs.tex0[ctx] ^ (gGs.prim << 23) ^ (gGs.scissor[ctx] * 0x9E3779B97F4A7C15ull) ^ (gGs.frame[ctx] << 7);
+    EstMem *const par = sEstCc[(uint32_t)(h ^ (h >> 29) ^ (h >> 47)) % CC_EST_VAGAS], *const antes = sEstBase;
+    float us, vs;
+    int r;
+    sCcEst[0]++;
+    sEstBase = par;
+    if (est_acerta(ctx, 2, d)) {
+        r = 1;
+        sCcEst[1]++;
+        if (sCcEnxConf) {
+            GsDraw c;
+            sCcEst[4]++;
+            if (draw_state(ctx, 0, 0, 2, &c, &us, &vs) != 1 || memcmp(&c, d, sizeof(c)) != 0) {
+                sCcEst[5]++;
+            }
+        }
+    } else {
+        r = draw_state(ctx, 0, 0, 2, d, &us, &vs);
+        if (r) {
+            est_guarda(ctx, 2, d, us, vs);
+        } else {
+            par[ctx & 1].valido = 0;
+            sCcEst[3]++;
+        }
+        sCcEst[2]++;
+    }
+    sEstBase = antes;
+    return r;
+}
+/* (BT3_CENARIO_ENXUTO) o número do quadro em gravação (a verificação uma vez por quadro, gs_vu1.c) */
+uint32_t GsGpu_CcQuadro(void) {
+    return sVdSeq;
+}
+/* (BT3_CENARIO_ENXUTO) os contadores do estado, para o diário (gs_vu1.c); quem lê zera */
+void GsGpu_CcEstConta(uint32_t *c) {
+    memcpy(c, sCcEst, sizeof(sCcEst));
+    memset(sCcEst, 0, sizeof(sCcEst));
+}
 /* Uma corrida de lotes de uma cadeia repetida: o GsGpu_DrawVu4 de cada lote, com o estado, o uniforme e o fecho uma vez
    (os lotes da corrida mandam o mesmo A+D e o mesmo PRIM, então o estado e o uniforme são os mesmos, e o caminho normal
    juntaria todos num desenho só: os índices seguem um ao outro). Os vértices vêm da cadeia (o UNPACK que pôs o +3 de cada
@@ -8109,14 +8160,24 @@ void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lo
     float us, vs;
     uint32_t j, lo, hi, n0, dc;
 
-    if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
+    if (sCcEnx) { /* (BT3_CENARIO_ENXUTO) o estado pela memória das vagas */
+        if (!cc_estado(ctx, &d)) {
+            for (j = 1; j < c->nlotes; j++) { /* (o caminho normal pediria o estado a cada lote: os mesmos efeitos) */
+                cc_estado(ctx, &d);
+            }
+            return;
+        }
+    } else if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
         for (j = 1; j < c->nlotes; j++) { /* (o caminho normal pediria o estado a cada lote: os mesmos efeitos) */
             DRAW_STATE_VU(ctx, 2, &d, &us, &vs);
         }
         return;
     }
     dc = gsDrawCount;
-    date_snapshot(&d);
+    if (!sCcEnx || !(d.misc[1] == 0.0f || (dc != 0 && !gsDraws[dc - 1].native && gsDraws[dc - 1].misc[1] != 0.0f &&
+                                           gsDraws[dc - 1].target == d.target))) {
+        date_snapshot(&d); /* (BT3_CENARIO_ENXUTO: chamado só quando faria algo, a mesma condição da volta dele) */
+    }
     if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
         cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
     }
@@ -8207,9 +8268,14 @@ static int cc_sombra_aloca(void) {
 
 static void cenario_liga(void) {
     const char *e = getenv("BT3_CENARIO_CADEIA"), *c = getenv("BT3_CENARIO_CADEIA_CONFERE"), *r = getenv("BT3_CENARIO_CADEIA_REUSA");
-    int conf = c != NULL && atoi(c) != 0;
+    const char *ex = getenv("BT3_CENARIO_ENXUTO"), *exc = getenv("BT3_CENARIO_ENXUTO_CONFERE"), *exe = getenv("BT3_CENARIO_ENXUTO_ESTRAGA");
+    const int enx = ex != NULL && atoi(ex) != 0, enxConf = enx && exc != NULL && atoi(exc) != 0;
+    int conf = (c != NULL && atoi(c) != 0) || enxConf; /* (BT3_CENARIO_ENXUTO_CONFERE leva a conferência total junto) */
     char m[360];
     if (!GS_CHAVE(e)) {
+        if (enx) {
+            divisao_log("BT3_CENARIO_ENXUTO=1 recusado: s\303\263 com o BT3_CENARIO_CADEIA");
+        }
         return;
     }
     if (!sVuDir) {
@@ -8226,6 +8292,25 @@ static void cenario_liga(void) {
     }
     sCcLiga = 1;
     sCcReusa = r == NULL || atoi(r) != 0;
+    { /* (BT3_CENARIO_ENXUTO, padrão 0) */
+        extern void GsVu1_CenarioEnxuto(int liga, int confere, int estraga); /* gs_vu1.c */
+        const int estraga = enx && exe != NULL && atoi(exe) != 0;
+        sCcEnx = enx;
+        sCcEnxConf = enxConf;
+        GsVu1_CenarioEnxuto(enx, enxConf, estraga);
+        if (enx) {
+            divisao_log(enxConf ? "BT3_CENARIO_ENXUTO=1: a verifica\303\247\303\243o da cadeia uma vez por quadro, o A+D da "
+                                  "compila\303\247\303\243o, o estado pela mem\303\263ria das vagas e o DATE s\303\263 quando faz "
+                                  "algo; confer\303\252ncia (BT3_CENARIO_ENXUTO_CONFERE=1) com a total do BT3_CENARIO_CADEIA"
+                                : "BT3_CENARIO_ENXUTO=1: a verifica\303\247\303\243o da cadeia uma vez por quadro, o A+D da "
+                                  "compila\303\247\303\243o, o estado pela mem\303\263ria das vagas e o DATE s\303\263 quando faz "
+                                  "algo");
+            if (estraga) {
+                divisao_log("BT3_CENARIO_ENXUTO_ESTRAGA=1: uma corrida em cada sete manda o A+D da anterior (a confer\303\252ncia "
+                            "tem de acusar; a imagem fica errada)");
+            }
+        }
+    }
     sprintf(m, "BT3_CENARIO_CADEIA=1 (%s): as cadeias do cen\303\241rio (programa 4) compiladas uma vez e repetidas sem o VIF, o Unpack e "
                "a VU1 de cada lote (%u KB); reaproveitamento dentro do quadro %s (BT3_CENARIO_CADEIA_REUSA)%s",
             GS_CHAVE_ORIGEM(e), GsVu1_CenarioBytes() >> 10, sCcReusa ? "sim" : "n\303\243o",
