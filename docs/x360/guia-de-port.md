@@ -5652,7 +5652,16 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_GIF_ESTADO`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_ESTADO=0`.
 - `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
 - `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
-- Ambiente de referência de uma rodada: as oito `=0` explícitas (`environment_*off.txt`).
+- `BT3_ENTREGA_UNICA`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_ENTREGA_UNICA=0`.
+- `BT3_LUTADOR_ENXUTO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_LUTADOR_ENXUTO=0` (e só age com o
+  `BT3_LUTADOR_RAPIDO`).
+- `BT3_VU0_DIRETO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_VU0_DIRETO=0` (a linha `vu0: direto` diz
+  a origem).
+- `BT3_SOMA_MEMO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_SOMA_MEMO=0` (só age com o
+  `BT3_ENVIO_ORIGEM`).
+- `BT3_TRANSICAO_B14`: padrão 1 em toda parte desde a pendência 41 (só age no BT4); desliga com `BT3_TRANSICAO_B14=0`.
+- Ambiente de referência de uma rodada: as doze `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
+  fora, porque muda a cena e não só o tempo.
 
 ### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)
 

@@ -1306,9 +1306,9 @@ static void envio_origem_le(void) {
     if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
     }
-    if (sEo.sig != NULL) { /* (BT3_SOMA_MEMO, envio_origem.h) a soma lembrada dentro do trabalho */
+    if (sEo.sig != NULL) { /* (BT3_SOMA_MEMO, envio_origem.h; padrão 1 no 360 desde 14/11/2026, "0" desliga) a soma lembrada dentro do trabalho */
         const char *m = getenv("BT3_SOMA_MEMO"), *mc = getenv("BT3_SOMA_MEMO_CONFERE");
-        if (m != NULL && atoi(m) != 0) {
+        if (GS_CHAVE(m)) {
             EoSomaMemo *v = (EoSomaMemo *)calloc(EO_SOMA_MEMO, sizeof(EoSomaMemo));
             if (v != NULL) {
                 sEoSm.trabalho = 1;
@@ -1319,8 +1319,8 @@ static void envio_origem_le(void) {
             {
                 extern void Diario_Escrever(const char *formato, ...);
                 Diario_Escrever(v == NULL ? "gs: BT3_SOMA_MEMO=1: ERRO: sem mem\303\263ria para as vagas; a soma segue como antes" :
-                                "gs: BT3_SOMA_MEMO=1: a soma de cada peda\303\247o da mem\303\263ria do jogo lembrada dentro do "
-                                "trabalho da grava\303\247\303\243o (%u vagas)%s", EO_SOMA_MEMO, sEoSm.confere ?
+                                "gs: BT3_SOMA_MEMO=1 (%s): a soma de cada peda\303\247o da mem\303\263ria do jogo lembrada dentro do "
+                                "trabalho da grava\303\247\303\243o (%u vagas)%s", GS_CHAVE_ORIGEM(m), EO_SOMA_MEMO, sEoSm.confere ?
                                 "; confer\303\252ncia total (BT3_SOMA_MEMO_CONFERE=1): todo acerto somado tamb\303\251m e "
                                 "comparado" : "");
             }

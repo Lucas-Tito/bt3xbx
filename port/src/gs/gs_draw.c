@@ -8940,15 +8940,17 @@ static void lutador_liga(void) {
                                      "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro");
         }
     }
-    { /* (BT3_LUTADOR_ENXUTO, padrão 0; só com o BT3_LUTADOR_RAPIDO) */
+    { /* (BT3_LUTADOR_ENXUTO; padrão 1 no 360 desde 14/11/2026, "0" desliga; só com o BT3_LUTADOR_RAPIDO) */
         const char *ex = getenv("BT3_LUTADOR_ENXUTO");
-        sLcEnxuto = sLcRapido && ex != NULL && atoi(ex) != 0;
+        sLcEnxuto = sLcRapido && GS_CHAVE(ex);
         GsVu1_LutadorEnxuto(sLcEnxuto);
         if (sLcEnxuto) {
-            divisao_log("BT3_LUTADOR_ENXUTO=1: o primeiro lote da corrida pelo caminho do lote r\303\241pido, o fecho e o DATE "
+            char me[320];
+            sprintf(me, "BT3_LUTADOR_ENXUTO=1 (%s): o primeiro lote da corrida pelo caminho do lote r\303\241pido, o fecho e o DATE "
                         "sem c\303\263pia do desenho, o A+D das duas camadas num Gs_Gif s\303\263 tirado da compila\303\247\303\243o "
-                        "e o GsGpu_LcReusa sem comparar o desenho inteiro");
-        } else if (ex != NULL && atoi(ex) != 0) {
+                        "e o GsGpu_LcReusa sem comparar o desenho inteiro", GS_CHAVE_ORIGEM(ex));
+            divisao_log(me);
+        } else if (GS_CHAVE(ex)) {
             divisao_log("BT3_LUTADOR_ENXUTO=1 recusado: s\303\263 com o BT3_LUTADOR_RAPIDO");
         }
     }
@@ -9070,7 +9072,7 @@ static void desenho_entrega(void) {
            limpa[] e o refaz do zero (na passada única com as outras), e esta passada pela lista inteira ia fora */
         static int eu = -1;
         if (eu < 0) {
-            eu = getenv("BT3_ENTREGA_UNICA") != NULL && atoi(getenv("BT3_ENTREGA_UNICA")) != 0;
+            eu = GS_CHAVE(getenv("BT3_ENTREGA_UNICA")); /* padrão 1 no 360 desde 14/11/2026 */
         }
         if (eu && sBackend->entrega != NULL) {
             nLimpa = 0;

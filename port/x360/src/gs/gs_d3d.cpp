@@ -8537,7 +8537,7 @@ static int eu_liga(void) {
     if (!sEu.lido) {
         const char *e = getenv("BT3_ENTREGA_UNICA"), *c = getenv("BT3_ENTREGA_UNICA_CONFERE");
         sEu.lido = 1;
-        sEu.modo = e != NULL && atoi(e) != 0 ? 1 : 0;
+        sEu.modo = GS_CHAVE(e) ? 1 : 0; /* padrão 1 no 360 desde 14/11/2026, "0" desliga */
         if (sEu.modo && c != NULL && atoi(c) != 0) {
             sEu.ini = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
             sEu.lo = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
@@ -8545,8 +8545,8 @@ static int eu_liga(void) {
             sEu.modo = sEu.ini != NULL && sEu.lo != NULL && sEu.nv != NULL ? 2 : 1;
         }
         if (sEu.modo) {
-            Diario_Escrever("gs_d3d: BT3_ENTREGA_UNICA=1: a entrega numa passada s\303\263 pelos desenhos (o plano da VU1, o "
-                            "cleared, as profundidades e a procura das vistas por turno)%s", sEu.modo == 2 ?
+            Diario_Escrever("gs_d3d: BT3_ENTREGA_UNICA=1 (%s): a entrega numa passada s\303\263 pelos desenhos (o plano da VU1, o "
+                            "cleared, as profundidades e a procura das vistas por turno)%s", GS_CHAVE_ORIGEM(e), sEu.modo == 2 ?
                             "; confer\303\252ncia total (BT3_ENTREGA_UNICA_CONFERE=1): a passada \303\272nica roda \303\240 parte "
                             "e as quatro de antes valem e s\303\243o comparadas" : "");
         }
