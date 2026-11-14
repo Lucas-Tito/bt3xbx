@@ -5590,3 +5590,33 @@ Aprendizados que custaram rodada:
 - Um teste que roda várias rodadas no mesmo processo tem de zerar o estado estático de quem ele inclui: o deslocamento
   das gerações do StateBack (sMoved) se acumulava de uma rodada para a outra e fez o hash de página da referência sair
   da memória de outra rodada, uma falsa divergência.
+
+### Os vértices diretos da GIF de uma vez (BT3_GIF_VERTICES, 14/11/2026)
+
+- **Ratear o perfil pelos inclusivos encaixados antes de desenhar a solução.** No Tag Team em quatro vistas (quadros
+  lentos, gravação): reg_write 7,8 ms inclusivos, que contêm o vertex (6,9), que contém o GsGpu_Draw (5,3), que contém o
+  draw_state_gif (2,3). Separando: despacho (Gs_Gif e reg_write próprios) uns 2 ms, montar o vértice 1,4 ms, corpo do
+  GsGpu_Draw (put, same_state, conversões) uns 3 ms e o estado 2,3 ms, para umas 2.240 primitivas e 6.240 vértices.
+- **Os efeitos do jogo são um GIFtag por primitiva** (`src/battle/eft_*.c`: REGLIST de 12 ou 14 registradores, com o PRIM
+  e o TEX0 regravados iguais em cada partícula), não PACKED com NLOOP grande. Ler os construtores de pacote no código do
+  jogo antes de escolher o formato a acelerar; o PACKED só vale para o resto (sprite.c, xgkick).
+- **A junção de primitivas já existia no fim** (same_state junta ao desenho anterior): o custo era refazer o estado e o
+  corpo para chegar lá. O desenho seguido arma no fim de um GsGpu_Draw completo e só segue com uma testemunha igual; a
+  testemunha é a chave do est_acerta mais o que pode mudar sem desenho novo: um draw_state recusado (da VU1 ou de outra
+  primitiva) liga o `cleared` de um alvo sem abrir desenho (por isso a checagem do alvo em tbp / 32), um desenho da VU1
+  mexe no sLast sem mexer nos vértices da CPU (por isso a contagem de desenhos e o sLast reposto), um marcador muda a
+  âncora, a vista e a cadeia do desfoque sem desenho (por isso o contador do GsGpu_Native).
+- **Mutante que sobrevive mostra verificação redundante no domínio do teste.** O tipo 3 na continuação é redundante com o
+  PRIM na testemunha (o tipo vem do PRIM); a contagem de desenhos só morreu quando o teste pôs um desenho da VU1 entre
+  duas partículas iguais (o contorno nativo vinha por marcador, que o contador dos marcadores já via); o XYZ3 do REGLIST
+  só quando o sorteio passou a gerar REGLIST com registradores sorteados.
+- **O gs_draw.c inteiro roda no host** sem janela: compilado como na x86gv (`-Iport/x360/src/gs/sdl -include
+  port/x360/headless/gpu_pivos.h`, `-DBT3_TESTE_VU1`), com um backend mínimo que numera texturas e pipelines, os stubs que
+  o caminho dos desenhos chama (Port_Setting, MenuText_Render e RenderGlyphs, MenuText_IsBattleTexture, TagView_HudRect) e
+  `-Wl,--unresolved-symbols=ignore-all` para o resto. Um modo por processo filho (fork, resultado em mmap compartilhado):
+  o estado estático do GS não precisa ser zerado entre os modos.
+- **Digestão por passo só do que o passo pode ter mudado.** Com a lista inteira a cada passo o teste ficou quadrático
+  (minutos por modo e os mutantes em paralelo sem terminar); os desenhos a partir do penúltimo, os vértices novos e o
+  estado por passo, e a lista inteira e a VRAM no fim de cada quadro: um segundo por rodada de sete modos.
+- **`pkill -f` com o caminho do teste matou o próprio shell** (saída 144): o mesmo cuidado do `pgrep -f` acima vale para
+  diretórios temporários que aparecem na linha de comando do shell.

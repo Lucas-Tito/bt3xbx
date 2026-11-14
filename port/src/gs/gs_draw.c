@@ -2562,10 +2562,291 @@ void GsDraw_GifEstadoResumo(int final) {
 #define DRAW_STATE_GIF(ctx, type, d, us, vs) draw_state(ctx, (type) == 1 ? 1 : (type) == 0 ? 2 : 0, (type) == 6, 0, d, us, vs)
 #endif
 
+#ifdef GS_GIF_VERT
+/* (BT3_GIF_VERTICES=1, com o decodificador do gs_core.c) O desenho seguido com o mesmo estado. Um efeito manda uma
+   primitiva depois da outra com os mesmos registradores (o PRIM e o TEX0 regravados iguais), e cada uma refazia o estado
+   (o draw_state, ou a memória do BT3_GIF_ESTADO) e o corpo do GsGpu_Draw para no fim juntar os vértices ao desenho
+   anterior (same_state). Aqui, depois de um triângulo (tipo 3, sem FST) que o GsGpu_Draw completo juntou ou abriu, o
+   estado fica armado com a testemunha de que nada que ele lê mudou: os registradores da chave do est_acerta no contexto, o
+   quadro, a tabela de alvos (sAlvosMuda), a época das páginas, a branca, o pacote, a entrada do cache da textura ainda no
+   lugar com o mesmo TEX0, TEXA e gen, o alvo em tbp / 32 que não virou textura, a contagem de desenhos e de vértices da
+   lista (nenhum desenho, de nenhum caminho, entrou no meio), os marcadores (GsGpu_Native: âncora do HUD, vista do Tag Team,
+   cadeia do desfoque), o FX_OFF, o alvo principal e a textura da parede. Com a testemunha igual, o draw_state daria o mesmo
+   desenho (o est_acerta já se apoia nisso, com menos), e o corpo, para um triângulo sem FST fora do HUD do Tag Team, do 16:9
+   e da parede, só põe os três vértices (put, com a mesma escala da textura e o mesmo zmax), conta o desenho no alvo e junta
+   ao último (same_state daria igual: o último é ele, ou um com os mesmos campos comparados; e o date_snapshot não faz nada
+   com o último de mesmo alvo e DATE). Os efeitos fora do d que o draw_state deixaria: o sLast (a mesma entrada) e o
+   sWholeFrame (0 num triângulo). Qualquer GsGpu_Draw pelo caminho completo desarma, e só um que chega ao fim arma.
+   Na conferência (BT3_GIF_VERTICES_CONFERE=1) a continuação é calculada e desfeita, o GsGpu_Draw completo roda (a imagem é a
+   dele), e os desenhos, os vértices e o estado diferentes contam divergências. */
+typedef struct Segue {
+    int armado, ctx, gouraud, src;
+    uint64_t prim, t0, test, cl, sc, frame, zbuf, alpha, fba, tex1, texa;
+    uint32_t quadro, alvos, epoch, gen, nativos, fx, hud, nDraws, nVerts;
+    int anchor, mainFbp, target, pack;
+    uint64_t wall;
+    GsTex white, dtex;
+    Tex *tex;
+    GsDraw *draws;
+    float us, vs, zmax;
+} Segue;
+static Segue sSeg;
+static uint32_t sSegNativos; /* sobe a cada GsGpu_Native (os marcadores mudam a âncora, a vista, a cadeia do desfoque) */
+typedef struct SegueN {
+    uint32_t chamadas, seguidas, armados, conferidas, divergencias, divDesenhos, divVertices, divEstado, quadros;
+} SegueN;
+static SegueN sSegN, sSegTotal;
+#ifdef BT3_TESTE_GIF_VERT
+static int sSegEstraga; /* (o teste no host) 1: a continuação erra a cor do segundo vértice */
+#endif
+
+/* o fim do GsGpu_Draw completo: arma se a próxima primitiva igual pode seguir sem ele */
+static void segue_arma(int type, int ctx, int fst, int tbo, int battleText, const GsDraw *d, float us, float vs, float zmax,
+                       int gouraud) {
+    uint64_t t0 = gGs.tex0[ctx];
+    int tme = (int)((gGs.prim >> 4) & 1);
+    Segue *a = &sSeg;
+
+    if (type != 3 || fst || tbo || battleText || d->tex_is_target || d->wall || d->native || gsAnchor == 8 ||
+        (tagHudViewport && gsTargets[d->target].fbp == (uint32_t)gGsMainFbp) ||
+        (tme && (sLast == NULL || sLast->tex != d->tex || sLast->replaced || d->tex == gsWhite))) {
+        return;
+    }
+    a->ctx = ctx;
+    a->gouraud = gouraud;
+    a->prim = gGs.prim;
+    a->t0 = t0;
+    a->test = gGs.test[ctx];
+    a->cl = gGs.clamp[ctx];
+    a->sc = gGs.scissor[ctx];
+    a->frame = gGs.frame[ctx];
+    a->zbuf = gGs.zbuf[ctx];
+    a->alpha = gGs.alpha[ctx];
+    a->fba = gGs.fba[ctx];
+    a->tex1 = gGs.tex1[ctx];
+    a->texa = gGs.texa;
+    a->quadro = gGsFrame;
+    a->alvos = sAlvosMuda;
+    a->epoch = gGsPageEpoch;
+    a->white = gsWhite;
+    a->pack = sTexPackOn;
+    a->nativos = sSegNativos;
+    a->fx = gsFxOff;
+    a->hud = (uint32_t)tagHudViewport;
+    a->anchor = gsAnchor;
+    a->mainFbp = gGsMainFbp;
+    a->wall = sWallTex0;
+    a->draws = gsDraws;
+    a->nDraws = gsDrawCount;
+    a->nVerts = gsVertCount;
+    a->target = d->target;
+    a->dtex = d->tex;
+    a->tex = tme ? sLast : NULL;
+    a->gen = tme ? sLast->gen : 0;
+    a->src = tme ? alvo_acha((uint32_t)((t0 & 0x3FFF) / 32)) : -1;
+    a->us = us;
+    a->vs = vs;
+    a->zmax = zmax;
+    a->armado = 1;
+    sSegN.armados++;
+}
+
+/* 1: o triângulo pode seguir o desenho armado (a testemunha igual e espaço na lista, como o GsGpu_Draw pede) */
+static int segue_valida(int ctx) {
+    const Segue *a = &sSeg;
+    const Tex *t;
+
+    if (!a->armado || a->ctx != ctx || GS_NO_PICTURE || gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS ||
+        a->draws != gsDraws || a->nDraws != gsDrawCount || a->nVerts != gsVertCount || a->quadro != gGsFrame ||
+        a->alvos != sAlvosMuda || a->epoch != gGsPageEpoch || a->white != gsWhite || a->pack != sTexPackOn ||
+        a->nativos != sSegNativos || a->fx != gsFxOff || a->hud != (uint32_t)tagHudViewport || a->anchor != gsAnchor ||
+        a->mainFbp != gGsMainFbp || a->wall != sWallTex0) {
+        return 0;
+    }
+    if (a->prim != gGs.prim || a->t0 != gGs.tex0[ctx] || a->test != gGs.test[ctx] || a->cl != gGs.clamp[ctx] ||
+        a->sc != gGs.scissor[ctx] || a->frame != gGs.frame[ctx] || a->zbuf != gGs.zbuf[ctx] || a->alpha != gGs.alpha[ctx] ||
+        a->fba != gGs.fba[ctx] || a->tex1 != gGs.tex1[ctx] || a->texa != gGs.texa) {
+        return 0;
+    }
+    if (a->tex != NULL) {
+        t = a->tex;
+        if (!(t < &sTex[gsTexCount] && t->tex == a->dtex && t->tex0 == (a->t0 & 0x1FFFFFFFFFFFFFFFull) && t->texa == a->texa &&
+              t->gen == a->gen)) {
+            return 0;
+        }
+        if (a->src >= 0 && (a->t0 & 0x1F) == 0 && gsTargets[a->src].cleared &&
+            gsTargets[a->src].gen == gGsPageGen[gsTargets[a->src].fbp & 511]) {
+            return 0; /* (o alvo em tbp / 32 viraria a textura) */
+        }
+    }
+    return 1;
+}
+
+/* o que o GsGpu_Draw completo faz com um triângulo armado: os três vértices, o alvo e a junção ao último desenho */
+static void segue_emite(const GsVertex *v, int junta_alfa) {
+    const Segue *a = &sSeg;
+    GsDraw *last = &gsDraws[gsDrawCount - 1];
+    int i;
+
+#ifdef GS_ALFA
+    sAlfaCpu = 0;
+#endif
+    for (i = 0; i < 3; i++) {
+        const GsVertex *c = a->gouraud ? &v[i] : &v[2];
+        float s = v[i].s * a->us, t = v[i].t * a->vs, q = v[i].q != 0.0f ? v[i].q : 1.0f;
+#ifdef BT3_TESTE_GIF_VERT
+        if (sSegEstraga && i == 1) {
+            put(&v[i], v[i].x, v[i].y, s, t, q, (uint8_t)(c->r ^ 1), c->g, c->b, c->a, a->zmax);
+            continue;
+        }
+#endif
+        put(&v[i], v[i].x, v[i].y, s, t, q, c->r, c->g, c->b, c->a, a->zmax);
+    }
+    gsTargets[a->target].draws++;
+    gsTargets[a->target].gen = gGsPageGen[gsTargets[a->target].fbp & 511];
+#ifdef GS_ALFA
+    if (junta_alfa) {
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, sAlfaCpu, 1);
+    }
+#endif
+    (void)junta_alfa;
+    last->count += 3;
+    if (a->tex != NULL) {
+        sLast = a->tex;
+    }
+    sWholeFrame = 0;
+    sSeg.nVerts = gsVertCount;
+}
+
+void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v);
+/* o GsGpu_Draw com a chave: a gravação da conferência do decodificador, a continuação ou o corpo completo */
+static void segue_desenha(int type, int ctx, const GsVertex *v) {
+    if (gGsGifVertGrava != NULL) {
+        gGsGifVertGrava(type, ctx, v);
+    }
+    sSegN.chamadas++;
+    if (type == 3 && segue_valida(ctx)) {
+        if (!gGsGifVertConf) {
+            segue_emite(v, 1);
+            sSegN.seguidas++;
+            return;
+        }
+        {
+            GsDraw *last = &gsDraws[gsDrawCount - 1];
+            uint32_t first = gsVertCount, nDraws = gsDrawCount, cnt0 = last->count, draws0, gen0, pDraws, pGen, pCount;
+            int t = sSeg.target, wf0 = sWholeFrame, dd, dv, de;
+            Tex *last0 = sLast, *pLast;
+            float zm0 = gsZMax;
+            Vtx pv[3];
+            draws0 = gsTargets[t].draws;
+            gen0 = gsTargets[t].gen;
+            segue_emite(v, 0);
+            memcpy(pv, &gsVerts[first], sizeof(pv));
+            pCount = last->count;
+            pLast = sLast;
+            pDraws = gsTargets[t].draws;
+            pGen = gsTargets[t].gen;
+            gsVertCount = first; /* desfeita: o GsGpu_Draw completo vale */
+            last->count = cnt0;
+            gsTargets[t].draws = draws0;
+            gsTargets[t].gen = gen0;
+            sLast = last0;
+            gsZMax = zm0;
+            sWholeFrame = wf0;
+            sSeg.armado = 0;
+            GsGpu_Draw_cortes_corpo(type, ctx, v);
+            sSegN.conferidas++;
+            dd = gsDrawCount != nDraws || last->count != pCount;
+            dv = gsVertCount != first + 3 || memcmp(&gsVerts[first], pv, sizeof(pv)) != 0;
+            de = sLast != pLast || gsTargets[t].draws != pDraws || gsTargets[t].gen != pGen || sWholeFrame != 0;
+            if (dd || dv || de) {
+                sSegN.divergencias++;
+                sSegN.divDesenhos += dd;
+                sSegN.divVertices += dv;
+                sSegN.divEstado += de;
+            }
+            return;
+        }
+    }
+    sSeg.armado = 0;
+    GsGpu_Draw_cortes_corpo(type, ctx, v);
+}
+
+#ifdef BT3_TESTE_GIF_VERT
+/* (o teste no host) liga o erro de propósito da continuação e devolve os contadores: chamadas, seguidas, armados,
+   conferidas, divergências, desenhos, vértices, estado */
+void GsDraw_SegueTeste(int estraga, uint32_t *n) {
+    sSegEstraga = estraga;
+    n[0] = sSegN.chamadas;
+    n[1] = sSegN.seguidas;
+    n[2] = sSegN.armados;
+    n[3] = sSegN.conferidas;
+    n[4] = sSegN.divergencias;
+    n[5] = sSegN.divDesenhos;
+    n[6] = sSegN.divVertices;
+    n[7] = sSegN.divEstado;
+}
+#ifdef GS_ALFA
+/* (o teste no host, com o BT3_ALFA_ORIGEM) o alfa exato de cada desenho da lista da gravação */
+const unsigned char *GsDraw_AlfaTeste(void) {
+    return sAlfa[sJogo];
+}
+#endif
+#endif
+#ifdef PORT_X360
+/* (BT3_GIF_VERTICES) o trecho no diário e, com final 1, a rodada inteira (o Port_Sair) */
+void GsDraw_GifSegueResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    SegueN *g = &sSegN;
+    double q;
+    if (gGsGifVert != 1) {
+        return;
+    }
+    sSegN.quadros = gGsFrame - sQuadroAntes;
+    sQuadroAntes = gGsFrame;
+    sSegTotal.chamadas += sSegN.chamadas;
+    sSegTotal.seguidas += sSegN.seguidas;
+    sSegTotal.armados += sSegN.armados;
+    sSegTotal.conferidas += sSegN.conferidas;
+    sSegTotal.divergencias += sSegN.divergencias;
+    sSegTotal.divDesenhos += sSegN.divDesenhos;
+    sSegTotal.divVertices += sSegN.divVertices;
+    sSegTotal.divEstado += sSegN.divEstado;
+    sSegTotal.quadros += sSegN.quadros;
+    if (final) {
+        g = &sSegTotal;
+    }
+    q = g->quadros ? (double)g->quadros : 1.0;
+    Diario_Escrever("gs: v\303\251rtices da GIF, desenho seguido (BT3_GIF_VERTICES)%s: %u quadros; por quadro %.1f primitivas "
+                    "diretas, %.1f seguidas sem refazer o estado (%.1f%%), %.1f armadas pelo GsGpu_Draw completo",
+                    final ? ", a rodada inteira" : "", g->quadros, g->chamadas / q, g->seguidas / q,
+                    g->chamadas ? 100.0 * g->seguidas / g->chamadas : 0.0, g->armados / q);
+    if (gGsGifVertConf) {
+        Diario_Escrever("gs: v\303\251rtices da GIF: confer\303\252ncia do desenho seguido (BT3_GIF_VERTICES_CONFERE)%s: %u "
+                        "continua\303\247\303\265es refeitas pelo GsGpu_Draw completo, %u diverg\303\252ncias (desenhos %u, "
+                        "v\303\251rtices %u, estado %u)", final ? ", a rodada inteira" : "", g->conferidas, g->divergencias,
+                        g->divDesenhos, g->divVertices, g->divEstado);
+    }
+    memset(&sSegN, 0, sizeof(sSegN));
+}
+#endif
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v);
 void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     GS_CORTES_ENTRA(COR_CPU);
+#ifdef GS_GIF_VERT
+    if (gGsGifVert < 0) {
+        Gs_GifVertLe();
+    }
+    if (gGsGifVert) { /* (BT3_GIF_VERTICES) */
+        segue_desenha(type, ctx, v);
+        GS_CORTES_SAI();
+        return;
+    }
+#endif
     GsGpu_Draw_cortes_corpo(type, ctx, v);
     GS_CORTES_SAI();
 }
@@ -2875,6 +3156,11 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     GS_RELOGIO();
 #endif
     }
+#ifdef GS_GIF_VERT
+    if (gGsGifVert == 1) { /* (BT3_GIF_VERTICES) a próxima primitiva igual pode seguir este desenho */
+        segue_arma(type, ctx, fst, tbo, battleText, &d, us, vs, zmax, gouraud);
+    }
+#endif
 }
 
 #ifdef BT3_GS_ESPERAS
@@ -3834,6 +4120,9 @@ void GsGpu_FbUpload(int second) {
 }
 
 void GsGpu_Native(int effect) {
+#ifdef GS_GIF_VERT
+    sSegNativos++; /* (BT3_GIF_VERTICES: a testemunha do desenho seguido) */
+#endif
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
@@ -7097,6 +7386,13 @@ void GsDraw_DesenhoResumo(void) {
                 Gs_TexAdiadaResumo(0);
             }
             GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
+#ifdef GS_GIF_VERT
+            {
+                extern void Gs_GifVertResumo(int final); /* gs_core.c: o decodificador do BT3_GIF_VERTICES, se ligado */
+                Gs_GifVertResumo(0);
+                GsDraw_GifSegueResumo(0);
+            }
+#endif
         }
         return;
     }
