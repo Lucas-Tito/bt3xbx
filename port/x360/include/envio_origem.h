@@ -48,6 +48,9 @@
    envio) teria de materializar antes. A linha do diário estima o ganho dela: os bytes de blocos completos que outro envio
    completou de novo no mesmo quadro sem nenhuma leitura no meio (o hash refeito, o vram_rw, uma escrita parcial).
 
+   Ligado por padrão no 360 desde 13/11/2026 (aprovado no console: Tag Team em quatro vistas de 52,3 para 48,3 ms por
+   quadro, 60 capturas idênticas, a conferência total com 0 divergências); BT3_ENVIO_ORIGEM=0 desliga.
+
    A conferência total (BT3_ENVIO_ORIGEM_CONFERE=1): todo hash que viria da memória é calculado também e comparado; o calculado
    vale, e a diferença é uma divergência contada. A imagem fica a da build sem a chave; a contagem tem de dar 0.
 

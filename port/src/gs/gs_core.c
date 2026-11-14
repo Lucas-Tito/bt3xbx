@@ -136,8 +136,8 @@ static uint16_t sIn32[32][64], sIn16[2][64][64], sIn8[64][128], sIn4[128][128];
 static EnvioIgual sEi;
 #endif
 #if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_ORIGEM)) && defined(BT3_GS_ESPERAS)
-/* (BT3_ENVIO_ORIGEM=1, padrão 0) o hash de página e o da paleta pela origem dos envios que escreveram cada bloco
-   (port/x360/include/envio_origem.h). sEo.sig NULL: desligado. */
+/* (BT3_ENVIO_ORIGEM, padrão 1 desde 13/11/2026; =0 desliga) o hash de página e o da paleta pela origem dos envios que
+   escreveram cada bloco (port/x360/include/envio_origem.h). sEo.sig NULL: desligado. */
 #define GS_ENVIO_ORIGEM 1
 #include "../../x360/include/envio_origem.h"
 static EnvioOrigem sEo;
@@ -1242,7 +1242,7 @@ static void envio_origem_liga(int confere) {
 static void envio_origem_le(void) {
     const char *e = getenv("BT3_ENVIO_ORIGEM"), *c = getenv("BT3_ENVIO_ORIGEM_CONFERE");
     sEoLido = 1;
-    if (e != NULL && atoi(e) != 0) {
+    if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
     }
 }
