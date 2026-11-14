@@ -8153,6 +8153,7 @@ static void cenario_liga(void) {
 #include "../../x360/include/lutador_cadeia.h"
 int GsVu1_LutadorLiga(int confere); /* gs_vu1.c */
 void GsVu1_LutadorRapido(int liga);
+void GsVu1_LutadorEnxuto(int liga);
 unsigned GsVu1_LutadorBytes(void);
 void GsVu1_LutadorResumo(unsigned quadros);
 static int sLcReusa;
@@ -8182,7 +8183,7 @@ static struct {
        junta só com os índices contíguos), o resto (a marca do toon, o DATE, o alfa, a faixa, a coleta da conferência) como no
        GsGpu_LcDesenha. */
 #define LC_EST_VAGAS 64u
-static int sLcRapido, sLcEstraga;
+static int sLcRapido, sLcEstraga, sLcEnxuto; /* (sLcEnxuto: BT3_LUTADOR_ENXUTO, mais abaixo) */
 static EstMem sEstLc[LC_EST_VAGAS][2];
 static EstMem *sLcEst[3]; /* a vaga do estado de cada camada na corrida */
 
@@ -8250,7 +8251,9 @@ void GsGpu_LcEstado(int layer, int ctx, const float *consts) {
         sLcEst[layer] = &sEst[ctx & 1];
     }
     if (sLcCam[layer].ok) {
-        sLcCam[layer].d0 = sLcCam[layer].d;
+        if (!sLcEnxuto) { /* (BT3_LUTADOR_ENXUTO: o GsGpu_LcReusa não compara o desenho) */
+            sLcCam[layer].d0 = sLcCam[layer].d;
+        }
         if (layer == 2 && sLcCam[layer].d.misc[1] == 1.0f && sLcCam[layer].d.misc[2] != 0.0f) {
             sLcCam[layer].d.pipeline = pipeline_get(ctx, 0, 1, 1); /* (como no GsGpu_DrawVu0) */
         }
@@ -8269,7 +8272,7 @@ int GsGpu_LcReusa(int layer) {
         e->prim != sLcCam[layer].prim || e->t0 != gGs.tex0[ctx] || e->test != gGs.test[ctx] || e->cl != gGs.clamp[ctx] ||
         e->sc != gGs.scissor[ctx] || e->frame != gGs.frame[ctx] || e->zbuf != gGs.zbuf[ctx] || e->alpha != gGs.alpha[ctx] ||
         e->fba != gGs.fba[ctx] || e->tex1 != gGs.tex1[ctx] || e->texa != gGs.texa || e->white != gsWhite ||
-        e->pack != sTexPackOn || memcmp(&e->d, &sLcCam[layer].d0, sizeof(GsDraw)) != 0) {
+        e->pack != sTexPackOn || (!sLcEnxuto && memcmp(&e->d, &sLcCam[layer].d0, sizeof(GsDraw)) != 0)) {
         return 0;
     }
     t = e->tex;
@@ -8560,6 +8563,189 @@ void GsGpu_LcRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, 
     }
 }
 
+/* (BT3_LUTADOR_ENXUTO=1, padrão 0; só com o BT3_LUTADOR_RAPIDO) O custo por desenho dos lutadores (perfil do console com
+   tudo ligado, bt4-consolidado5: uns 3.500 desenhos por quadro, o GsGpu_LcRapidos a 1,1 us e o GsGpu_LcDesenha a 1,6 us por
+   desenho, e um Gs_Gif por camada de cada corrida). Os desenhos, a ordem e o fecho são os mesmos; sai o que é fixo:
+     - o primeiro lote de cada corrida também vai pelo caminho do lote rápido (lc_enx_um), não pelo GsGpu_LcDesenha: o
+       fecho completo só quando o anterior não é conhecido (nativo, ou o uniforme da outra camada, não juntam);
+     - a pergunta do fecho e a do DATE sem cópia do desenho (o estado da corrida é lido no lugar; os campos que o
+       same_state_vu compara são os mesmos), a chamada do date_snapshot só quando ele faria algo, e o desenho copiado para a
+       lista palavra a palavra;
+     - no gs_vu1.c, o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada (lc_pacote_ad), com o PRIM e o
+       contexto da corrida (lc_prim, lc_ctx);
+     - o GsGpu_LcReusa sem a comparação do desenho inteiro com a memória do estado (com o BT3_LUTADOR_RAPIDO a vaga é a do
+       GsGpu_LcEstado, que acabou de pôr ou de copiar o mesmo desenho), e o GsGpu_LcEstado sem guardar a cópia dele. */
+/* um lote numa camada: o GsGpu_LcDesenha (rapido 0: o estado acabou de ser pedido) ou o lote do GsGpu_LcRapidos (1) */
+static void lc_enx_um(int layer, int rapido, int prog2, LcLote *m, const unsigned char *vd, const void *vid) {
+    GsDraw *t = &sLcCam[layer].d;
+    const uint32_t count = m->count;
+    uint32_t toonA = toon_entrada(layer, (const float *)vid, count), toonAntes, lo, hi, first, icount, k;
+    int junta, alto;
+
+    if (rapido) {
+        if (sLcCam[layer].etex != NULL) {
+            sLast = sLcCam[layer].etex; /* (o efeito do acerto do est_acerta) */
+        }
+        sLcD.rapidos++;
+    } else if (!sLcCam[layer].ok) {
+        return; /* (o draw_state recusou: o GsGpu_DrawVu0 volta aqui, depois da marca do toon) */
+    }
+    sLcD.desenhos++;
+    t->vu = 1;
+    { /* o date_snapshot, chamado só quando faria algo (a mesma condição da volta dele) */
+        const GsDraw *prev = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+        if (!(t->misc[1] == 0.0f || (prev != NULL && !prev->native && prev->misc[1] != 0.0f && prev->target == t->target))) {
+            const uint32_t dc = gsDrawCount;
+            date_snapshot(t);
+            if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+                cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+            }
+        }
+    }
+#ifdef GS_ALFA
+    sAlfaVu = 0;
+#endif
+    if (sLcReusa && !sCcS.sombra && m->quadro == sVdSeq && m->quadro != 0 && m->hi < gsVuVertCount &&
+        m->first + m->icount <= gsVuIdxCount) {
+        first = m->first;
+        icount = m->icount;
+        lo = m->lo;
+        hi = m->hi;
+        sLcD.reaproveitados++;
+    } else {
+        uint32_t *const idx = gsVuIdx;
+        const uint32_t vb = gsVuVertCount;
+        uint32_t q = gsVuIdxCount, i;
+        first = q;
+        for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como no GsGpu_DrawVu0 */
+            idx[q] = vb + i;
+            idx[q + 1] = vb + i + 1;
+            idx[q + 2] = vb + i + 2;
+            q += 3;
+        }
+        gsVuIdxCount = q;
+        icount = q - first;
+        memcpy(&gsVuVerts[vb * 12], vd, count * 48);
+        gsVuVertCount = vb + count;
+        lo = vb;
+        hi = vb + count - 1;
+        if (!sCcS.sombra) {
+            m->quadro = sVdSeq;
+            m->first = first;
+            m->icount = icount;
+            m->lo = lo;
+            m->hi = hi;
+        }
+        sLcD.gravados++;
+    }
+    toonAntes = gsDrawCount;
+    if (sCcS.coletando) {
+        GsDraw d = *t;
+        d.first = first;
+        d.count = icount;
+        if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+            d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
+        }
+        if (sCcS.nR < CC_SOMBRA_D) {
+            cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
+        }
+        sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
+        sCcS.vertR += count;
+        if (sCcS.nFaixa < CC_SOMBRA_D) {
+            sCcS.faixaR[sCcS.nFaixa][0] = first;
+            sCcS.faixaR[sCcS.nFaixa][1] = icount;
+            sCcS.faixaR[sCcS.nFaixa][2] = lo;
+            sCcS.faixaR[sCcS.nFaixa][3] = hi;
+            sCcS.nFaixa++;
+        }
+    }
+    /* o fecho (lc_fecho): o anterior nativo ou com o uniforme da outra camada não junta; senão as regras do vu_fecho, com o
+       estado da corrida no lugar do desenho (o same_state_vu não lê o first, o count, o src nem o uniform) */
+    gsTargets[t->target].draws++;
+    gsTargets[t->target].gen = gGsPageGen[gsTargets[t->target].fbp & 511];
+    junta = 0;
+    if (gsDrawCount != 0) {
+        const GsDraw *last = &gsDraws[gsDrawCount - 1];
+        const int outra = layer == 0 ? sLcCam[1].uni : layer == 1 ? sLcCam[0].uni : -1;
+        if (!last->native && !(!prog2 && outra >= 0 && last->uniform == outra)) {
+            junta = same_state_vu(last, t) &&
+                    ((!sVistasLiga && !sCcLiga && !sLcLiga) || vv_contiguo(last->first, last->count, first)) &&
+                    (last->uniform == sLcCam[layer].uni || vu_uniforme_igual(&gsVuUni[last->uniform], &sLcCam[layer].u));
+        }
+    }
+#ifdef GS_ALFA
+    alto = gs_alfa_vu(&sLcCam[layer].u, 0, icount);
+#else
+    alto = 0;
+#endif
+    if (junta) {
+#ifdef GS_ALFA
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, alto, 1);
+#endif
+        vu_faixa(gsDrawCount - 1, lo, hi, 1);
+        gsDraws[gsDrawCount - 1].count += icount;
+        sLcD.juntados++;
+    } else {
+        uint32_t *nd = (uint32_t *)&gsDraws[gsDrawCount];
+        const uint32_t *ts = (const uint32_t *)t;
+        if (sLcCam[layer].uni < 0) {
+            gsVuUni[gsVuUniCount] = sLcCam[layer].u;
+            sLcCam[layer].uni = (int)gsVuUniCount++;
+        }
+        for (k = 0; k < sizeof(GsDraw) / 4; k++) { /* (palavra a palavra: o memcpy de 140 bytes era uma chamada por desenho) */
+            nd[k] = ts[k];
+        }
+        gsDraws[gsDrawCount].first = first;
+        gsDraws[gsDrawCount].count = icount;
+        gsDraws[gsDrawCount].uniform = sLcCam[layer].uni;
+        if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+            gsDraws[gsDrawCount].src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+        }
+#ifdef GS_ALFA
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount, alto, 0);
+#endif
+        vu_faixa(gsDrawCount, lo, hi, 0);
+        gsDrawCount++;
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_GPU_FALSO)
+#ifdef GS_LOTES
+        GS_RELOGIO();
+        gs_lotes_passo();
+#else
+        GS_RELOGIO();
+#endif
+#else
+        GS_RELOGIO();
+#endif
+    }
+    if (gsDrawCount == toonAntes + 1) {
+        sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+    }
+}
+
+/* (BT3_LUTADOR_ENXUTO) o lote i da cadeia b na camada (o estado acabou de ser pedido); vmem, base e ofst como no
+   GsGpu_LcRapidos */
+void GsGpu_LcEnxLote(int prog2, int layer, const unsigned char *b, LcLote *l, uint32_t i, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst) {
+    lc_enx_um(layer, 0, prog2, &l[i], b + l[i].voff, vmem + (lc_topo(base, ofst, i) + LC_CAB) * 16);
+}
+
+/* (BT3_LUTADOR_ENXUTO) o GsGpu_LcRapidos */
+void GsGpu_LcEnxRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                        uint32_t ofst) {
+    uint32_t j;
+    for (j = 0; j < n; j++) {
+        LcLote *m = &l[i0 + j];
+        const unsigned char *vd = b + m->voff;
+        const void *vid = vmem + (lc_topo(base, ofst, i0 + j) + LC_CAB) * 16;
+        if (prog2) {
+            lc_enx_um(2, 1, 1, m, vd, vid);
+        } else {
+            lc_enx_um(0, 1, 0, m, vd, vid);
+            lc_enx_um(1, 1, 0, m, vd, vid);
+        }
+    }
+}
+
 /* (a conferência) 0: guarda a memória do estado, o sLast e a marca do toon de antes da repetição; 1: guarda os da
    repetição e põe de volta os de antes (a sombra começa de onde o caminho normal começaria); 2: 1 se os do caminho normal
    (a sombra) diferem dos da repetição (a marca do toon sem o número do desenho, que na sombra é outro) */
@@ -8650,6 +8836,18 @@ static void lutador_liga(void) {
                                      "ver o verificador falhar)"
                                    : "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
                                      "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro");
+        }
+    }
+    { /* (BT3_LUTADOR_ENXUTO, padrão 0; só com o BT3_LUTADOR_RAPIDO) */
+        const char *ex = getenv("BT3_LUTADOR_ENXUTO");
+        sLcEnxuto = sLcRapido && ex != NULL && atoi(ex) != 0;
+        GsVu1_LutadorEnxuto(sLcEnxuto);
+        if (sLcEnxuto) {
+            divisao_log("BT3_LUTADOR_ENXUTO=1: o primeiro lote da corrida pelo caminho do lote r\303\241pido, o fecho e o DATE "
+                        "sem c\303\263pia do desenho, o A+D das duas camadas num Gs_Gif s\303\263 tirado da compila\303\247\303\243o "
+                        "e o GsGpu_LcReusa sem comparar o desenho inteiro");
+        } else if (ex != NULL && atoi(ex) != 0) {
+            divisao_log("BT3_LUTADOR_ENXUTO=1 recusado: s\303\263 com o BT3_LUTADOR_RAPIDO");
         }
     }
     sprintf(m, "BT3_LUTADOR_CADEIA=1 (%s): as cadeias dos lutadores (programas 0 e 2) compiladas uma vez e repetidas sem o VIF, o "

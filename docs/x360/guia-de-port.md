@@ -5647,3 +5647,13 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   ver se ela cabe numa que já existe, e pedir a linha do desenho seguinte (dcbt) na que fica.
 - Um teste que extrai o laço de dentro de uma função pelo texto precisa achar o fim dele pela coluna: o primeiro "}"
   depois do corpo era o do if de dentro, e o laço extraído não fechava.
+
+### O custo por desenho dos lutadores (BT3_LUTADOR_ENXUTO, 14/11/2026)
+
+- Juntar lotes seguidos da mesma camada num desenho só não cabe na ordem A1 B1 A2 B2: entre A1 e A2 há sempre o desenho
+  B1, e a junção (por constante indexada ou por instância) mudaria a ordem. O que juntaria sem mudar a ordem é o par
+  fundido A+B de lotes seguidos, mas ele é decidido no backend (toon_par) e precisaria das fronteiras dos lotes para
+  voltar atrás; ficou fora desta frente.
+- Sobrou tirar o que é fixo de cada desenho: o primeiro lote da corrida pelo mesmo caminho do lote rápido, sem as cópias do
+  GsDraw (o cl chama o memcpy para copiar uma struct de 140 bytes), sem chamar o date_snapshot quando ele voltaria logo, e
+  o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada.

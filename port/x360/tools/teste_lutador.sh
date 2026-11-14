@@ -20,7 +20,7 @@ gcc -std=gnu89 -Wdeclaration-after-statement -Wall -Wextra -Werror -Wno-unused-f
 for mutante in toggle flg relativo contagem contagem2 corrida_junta ultima_escrita constantes verifica_codigos verifica_cab \
                verifica_contagem verifica_contagem2 truncada ignorado origem_vertices cab_contiguo voff_cabecalho top_final \
                acha nao_ret imagem_trecho ad_pre reg_ctx ctx_iguais variante_lote variante_conta vazia \
-               verifica_quadro0 verifica_quadro; do
+               verifica_quadro0 verifica_quadro pacote_meio pacote_tex1 pacote_um prim_camada ctx_camada topo_par; do
     cp "$R/port/x360/include/lutador_cadeia.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include/lutador_cadeia.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -54,6 +54,12 @@ pares = {
     'variante_lote': ('x->off != o || x->voff != vo || x->count != cont', 'x->count != cont'),
     'variante_conta': ('if (recusa == LC_OK && !primeira && nl != e->nlotes) {', 'if (0) {'),
     'vazia': ('if (recusa == LC_OK && nl == 0) {', 'if (0) {'),
+    'pacote_meio': ('        pkt[4] = c->cab[0];\n        pkt[5] = c->cab[1];', '        pkt[4] = c->cab[0];\n        pkt[5] = c->cab[3];'),
+    'pacote_tex1': ('        pkt[6] = c->cab[4];', '        pkt[6] = c->cab[2];'),
+    'pacote_um': ('    if (camadas == 2) {\n        pkt[4]', '    if (camadas >= 1) {\n        pkt[4]'),
+    'prim_camada': ('return (uint32_t)((LC_PKT64(c->cab[camada ? 8 : 6]) >> 47) & 0x7FF);', 'return (uint32_t)((LC_PKT64(c->cab[6 + 0 * camada]) >> 47) & 0x7FF);'),
+    'ctx_camada': ('return (int)((LC_PKT64(c->cab[camada ? 8 : 6]) >> 56) & 1);', 'return (int)((LC_PKT64(c->cab[camada ? 8 : 6]) >> 55) & 1);'),
+    'topo_par': ('return (base + ((i & 1) ? ofst : 0)) & 0x3FF;', 'return (base + ((i & 1) ? 0 : ofst)) & 0x3FF;'),
     'verifica_quadro0': ('return quadro == 0 || e->verificada != quadro;', 'return e->verificada != quadro;'),
     'verifica_quadro': ('return quadro == 0 || e->verificada != quadro;', 'return quadro == 0 || e->verificada < quadro;'),
 }
