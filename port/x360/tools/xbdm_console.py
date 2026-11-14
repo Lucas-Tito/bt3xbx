@@ -22,7 +22,9 @@ port/x360/maquinas.env.example), e a variável de ambiente de mesmo nome vence o
 A trava do console: todo subcomando pega, antes de falar com o console, a trava de uso em
 ~/.config/console360/uso.lock (fora de qualquer repositório; BT3_CONSOLE_TRAVA muda o caminho) e a segura até o fim.
 Outro projeto que use o mesmo console tem de pegar a mesma trava. Ocupada, o subcomando recusa (até o `estado`) e diz
-quem a tem. Por isso a abertura e a espera vão juntas no mesmo processo (`rodada` ou `fila`), sem intervalo sem trava.
+quem a tem. Por isso a abertura e a espera vão juntas no mesmo processo (`rodada` ou `fila`), sem intervalo sem trava. Para
+também cobrir o envio da build pelo FTP, envolva tudo com `flock -w SEGUNDOS ~/.config/console360/uso.lock ...` e passe
+BT3_CONSOLE_TRAVA_PRESA=1, que faz a ferramenta confiar na trava de fora em vez de pedir outra.
 
 Regras (guia de port, "O xbdm no console"): só abrir com o console na dashboard; toda abertura lançada daqui sai com
 um vigia (o `espera` ou a `fila`) que termina sozinho; nada de captura de tela nem leitura de arquivo pelo xbdm
@@ -88,6 +90,8 @@ def comando(ip, texto, porta=PORTA, tempo=10.0):
 
 def pega_trava(descricao):
     """Trava de uso do console, comum a todos os projetos que falam com ele. Fica presa até o processo terminar."""
+    if os.environ.get("BT3_CONSOLE_TRAVA_PRESA") == "1":
+        return None  # quem chamou já segura a trava (flock(1) em volta de envio e fila); ver o docstring
     caminho = os.environ.get("BT3_CONSOLE_TRAVA") or os.path.expanduser("~/.config/console360/uso.lock")
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     f = open(caminho, "a+")
