@@ -11,8 +11,8 @@
    dele, montada pela origem dos envios que o escreveram:
    - o envio (TRXDIR) começa com a semente do destino: dbp, dbw, formato, retângulo;
    - cada pedaço IMAGE tem a identidade: a origem na memória do jogo (o ponteiro), os bytes, a posição no envio (gs.tpos) e a
-     soma do pedaço inteiro (eo_soma: duas faixas de adições e deslocamentos, sem multiplicação, lida logo antes da cópia,
-     que então acha a origem no cache). A assinatura corrente do envio, R, encadeia a semente e as identidades dos pedaços
+     soma do pedaço inteiro (eo_soma: duas faixas de adições e deslocamentos, sem multiplicação; feita junto da cópia, a
+     seção "A soma junto da cópia" abaixo). A assinatura corrente do envio, R, encadeia a semente e as identidades dos pedaços
      já escritos: R determina todos os bytes que o envio escreveu até ali (o retângulo é escrito em ordem de linha, do
      começo para o fim, e cada pedaço continua de onde o anterior parou);
    - um bloco cujos pixels (um retângulo alinhado de 8 x 8, 16 x 8, 16 x 16 ou 32 x 16, ei_dims) estão todos dentro do
@@ -40,6 +40,20 @@
    deslocamento, que quebra a conta linear). Custa umas adições por 16 bytes já no cache, contra as multiplicações de 64
    bits do Gs_PageHash sobre 8 KB que talvez já tenham saído dele.
 
+   A soma junto da cópia (desde 13/11/2026): no console a soma numa passada à parte, logo antes da cópia, custava uns 7,1 ms
+   por quadro (os 10,9 MB do envio lidos duas vezes, a soma e a cópia). Agora o transfer_data soma a origem do pedaço em
+   partes, enquanto copia: a cada EO_SOMA_LOTE bytes que a cópia leu (as faixas de 4 linhas do envio_faixa32 e as linhas
+   dos outros caminhos), o eo_soma_ate soma o que ela acabou de ler, ainda no L1, e depois da cópia o eo_soma_fim soma o
+   que ela não leu (o pedaço menor que um lote, o que passa do fim do retângulo, a cauda de menos de 16 bytes) e mistura.
+   Cada quadword entra uma vez, na ordem e com as mesmas contas, em palavras de 64 bits: o resultado é o do eo_soma(p,
+   bytes), bit a bit, como quer que a cópia reparta o pedaço (o teste no host confere pedaço a pedaço, em partições
+   sorteadas e com as assinaturas da passada à parte). A soma não entra no laço de 8 pixels do envio_faixa32 porque ele
+   lê a faixa por grupos de 8 colunas (as 4 linhas de cada grupo) e a soma encadeia as somas parciais na ordem da memória:
+   somar ali daria outro número, e reordenar a cópia mexeria nas escritas que ela arruma por linha de cache. A identidade
+   continua decidida antes da cópia (a recusa pela escrita externa olha o envio antes da cópia, como antes) e misturada
+   depois dela. BT3_ENVIO_ORIGEM_SEPARADA=1 volta à passada à parte (para medir as duas na mesma build); com a
+   conferência total (BT3_ENVIO_ORIGEM_CONFERE=1) cada soma junto da cópia é refeita pelo eo_soma e comparada.
+
    O que fica igual: a VRAM (a cópia acontece sempre: a chave só evita o hash), as gerações das páginas, os alvos.
 
    A cópia adiada (a ideia (b): não copiar o pedaço que outro envio cobre antes de alguém ler) não está aqui: a origem teria
@@ -47,6 +61,9 @@
    VRAM (o vram_rw, o Gs_BlockPtr, a decodificação, o Gs_TexOrigem, o Gs_PageHash, o StateKeep, a escrita parcial de outro
    envio) teria de materializar antes. A linha do diário estima o ganho dela: os bytes de blocos completos que outro envio
    completou de novo no mesmo quadro sem nenhuma leitura no meio (o hash refeito, o vram_rw, uma escrita parcial).
+
+   Ligado por padrão no 360 desde 13/11/2026 (aprovado no console: Tag Team em quatro vistas de 52,3 para 48,3 ms por
+   quadro, 60 capturas idênticas, a conferência total com 0 divergências); BT3_ENVIO_ORIGEM=0 desliga.
 
    A conferência total (BT3_ENVIO_ORIGEM_CONFERE=1): todo hash que viria da memória é calculado também e comparado; o calculado
    vale, e a diferença é uma divergência contada. A imagem fica a da build sem a chave; a contagem tem de dar 0.
@@ -109,6 +126,12 @@ typedef struct EnvioOrigem {
     uint32_t clPedidos, clEvitados, clSemSig, clConferidos, clDivergencias;
     uint64_t bytes, bytesRastreados, bytesSuperados;
     uint64_t tSoma, tBlocos, tMemo;
+    /* (a soma junto da cópia) separada: 1 com a passada à parte de antes (BT3_ENVIO_ORIGEM_SEPARADA); os bytes somados
+       em lotes dentro da cópia, no fim do pedaço (já lidos pela cópia) e os que a cópia não leu; a cópia inteira (com a
+       soma dentro, ou sem ela na separada); as somas refeitas e comparadas (a conferência) */
+    int separada;
+    uint64_t bytesNaCopia, bytesDepois, bytesNaoLidos, tCopia;
+    uint32_t somaConferidas, somaDivergentes;
 } EnvioOrigem;
 
 static uint64_t eo_mistura(uint64_t h, uint64_t v) {
@@ -162,6 +185,82 @@ static uint64_t eo_soma(const uint8_t *p, uint32_t bytes) {
     return eo_mistura(eo_mistura(eo_mistura(eo_mistura(bytes, a0), a1), b0), b1);
 }
 
+/* (a soma junto da cópia) A mesma soma do eo_soma, em partes: eo_soma_comeca, eo_soma_ate a cada lote que a cópia leu (os
+   quadwords inteiros até ali, nunca além do pedaço) e eo_soma_fim (o resto, a cauda e a mistura). O resultado é o do
+   eo_soma(p, bytes) para qualquer sequência de chamadas ao eo_soma_ate: cada quadword entra uma vez, na ordem. */
+#define EO_SOMA_LOTE 4096u /* bytes lidos pela cópia entre duas somas (a origem deles ainda no L1 de 32 KB) */
+
+typedef struct EoSoma {
+    const uint8_t *p;
+    uint32_t bytes;
+    uint32_t feitos; /* os bytes já somados (múltiplo de 16) */
+    uint64_t a0, a1, b0, b1;
+} EoSoma;
+
+static void eo_soma_comeca(EoSoma *s, const uint8_t *p, uint32_t bytes) {
+    s->p = p;
+    s->bytes = bytes;
+    s->feitos = 0;
+    s->a0 = 0x243F6A8885A308D3ull;
+    s->a1 = 0x13198A2E03707344ull;
+    s->b0 = 0xA4093822299F31D0ull;
+    s->b1 = 0x082EFA98EC4E6C89ull;
+}
+
+/* soma os quadwords inteiros do começo do que falta até o byte ate (sem passar do pedaço) */
+static void eo_soma_ate(EoSoma *s, uint32_t ate) {
+    uint64_t a0 = s->a0, a1 = s->a1, b0 = s->b0, b1 = s->b1, x, y;
+    const uint8_t *q = s->p + s->feitos;
+    uint32_t n, i;
+    if (ate > s->bytes) {
+        ate = s->bytes;
+    }
+    if (ate < s->feitos + 16) {
+        return;
+    }
+    n = (ate - s->feitos) >> 4;
+    if (((uintptr_t)q & 7) == 0) {
+        const eo_u64 *w = (const eo_u64 *)q;
+        for (i = n; i != 0; i--, w += 2) { /* (sem dcbt: a cópia acabou de ler estes bytes) */
+            a0 += w[0];
+            a1 += w[1];
+            b0 += a0 ^ (a0 >> 29);
+            b1 += a1 ^ (a1 >> 29);
+        }
+    } else {
+        for (i = 0; i < n; i++, q += 16) {
+            memcpy(&x, q, 8);
+            memcpy(&y, q + 8, 8);
+            a0 += x;
+            a1 += y;
+            b0 += a0 ^ (a0 >> 29);
+            b1 += a1 ^ (a1 >> 29);
+        }
+    }
+    s->feitos += n << 4;
+    s->a0 = a0;
+    s->a1 = a1;
+    s->b0 = b0;
+    s->b1 = b1;
+}
+
+static uint64_t eo_soma_fim(EoSoma *s) {
+    uint64_t x, y;
+    eo_soma_ate(s, s->bytes); /* o que a cópia não leu */
+    if (s->bytes & 15) {
+        uint8_t t[16];
+        memset(t, 0, sizeof(t));
+        memcpy(t, s->p + s->feitos, s->bytes & 15);
+        memcpy(&x, t, 8);
+        memcpy(&y, t + 8, 8);
+        s->a0 += x;
+        s->a1 += y;
+        s->b0 += s->a0 ^ (s->a0 >> 29);
+        s->b1 += s->a1 ^ (s->a1 >> 29);
+    }
+    return eo_mistura(eo_mistura(eo_mistura(eo_mistura(s->bytes, s->a0), s->a1), s->b0), s->b1);
+}
+
 /* sig, quadroBl, lido, memo, clut: de quem chama (EO_BLOCOS, EO_BLOCOS, EO_BLOCOS, EO_MEMO e EO_CLUT posições) */
 static void eo_inicia(EnvioOrigem *e, uint64_t *sig, uint32_t *quadroBl, uint8_t *lido, EoMemo *memo, EoMemo *clut, int confere) {
     memset(e, 0, sizeof(*e));
@@ -186,6 +285,8 @@ static void eo_zera(EnvioOrigem *e) {
     e->clPedidos = e->clEvitados = e->clSemSig = e->clConferidos = e->clDivergencias = 0;
     e->bytes = e->bytesRastreados = e->bytesSuperados = 0;
     e->tSoma = e->tBlocos = e->tMemo = 0;
+    e->bytesNaCopia = e->bytesDepois = e->bytesNaoLidos = e->tCopia = 0;
+    e->somaConferidas = e->somaDivergentes = 0;
 }
 
 /* um bloco escrito por outro caminho */
@@ -227,10 +328,9 @@ static void eo_envio_novo(EnvioOrigem *e, uint32_t dbp, uint32_t dbw, uint32_t p
                                 (uint64_t)tx | (uint64_t)ty << 11 | (uint64_t)tw << 22 | (uint64_t)th << 34));
 }
 
-/* A identidade do pedaço (antes da cópia): a origem, os bytes, a posição no envio e a soma. Encadeia no R do envio; 0 se o
-   envio não completa blocos. */
-static uint64_t eo_pedaco(EnvioOrigem *e, const uint8_t *p, uint32_t bytes, uint32_t tpos) {
-    uint64_t id;
+/* Antes da cópia: 1 se o pedaço entra na cadeia do envio (a recusa pela escrita externa desde o começo do envio olha o
+   estado de antes da cópia); 0 conta a recusa. */
+static int eo_pedaco_vale(EnvioOrigem *e) {
     if (e->envio != 0 && e->externas != e->envioExt) {
         e->envio = 0;
         e->motivo = EO_REC_EXTERNA;
@@ -243,11 +343,27 @@ static uint64_t eo_pedaco(EnvioOrigem *e, const uint8_t *p, uint32_t bytes, uint
         }
         return 0;
     }
-    id = eo_mistura(eo_mistura(eo_mistura(e->envio, (uint64_t)(uintptr_t)p), (uint64_t)bytes << 32 | tpos), eo_soma(p, bytes));
+    return 1;
+}
+
+/* A identidade do pedaço que vale (eo_pedaco_vale 1): a origem, os bytes, a posição no envio e a soma. Encadeia no R do
+   envio e o devolve. */
+static uint64_t eo_pedaco_soma(EnvioOrigem *e, const uint8_t *p, uint32_t bytes, uint32_t tpos, uint64_t soma) {
+    uint64_t id;
+    id = eo_mistura(eo_mistura(eo_mistura(e->envio, (uint64_t)(uintptr_t)p), (uint64_t)bytes << 32 | tpos), soma);
     e->envio = eo_nz(id);
     e->rastreados++;
     e->bytesRastreados += bytes;
     return e->envio;
+}
+
+/* A identidade com a soma à parte, antes da cópia (BT3_ENVIO_ORIGEM_SEPARADA e as recusas); 0 se o envio não completa
+   blocos. */
+static uint64_t eo_pedaco(EnvioOrigem *e, const uint8_t *p, uint32_t bytes, uint32_t tpos) {
+    if (!eo_pedaco_vale(e)) {
+        return 0;
+    }
+    return eo_pedaco_soma(e, p, bytes, tpos, eo_soma(p, bytes));
 }
 
 /* Depois da cópia de um pedaço de formato das tabelas: os pixels t0 a t1 - 1 do retângulo (tx, ty, tw, th) foram escritos.

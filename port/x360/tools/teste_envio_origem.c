@@ -16,7 +16,8 @@
  * Os casos: repetido, alternância (A, B, A, B no mesmo destino), origem reescrita no meio com o mesmo ponteiro, vram_rw no
  * meio, vram_rw entre pedaços, pedaços de tamanhos quebrados, o pedaço que para antes da última linha dos blocos, retângulo fora dos blocos (bordas), envio abandonado no meio,
  * StateBack, formato fora das tabelas (24 bits), retângulo mais largo que o buffer, os formatos de 8, 4 e 16 bits, paletas
- * de 256 e de 16 cores, a conferência com a memória envenenada.
+ * de 256 e de 16 cores, outra assinatura na vaga da memória (o mutante memo sem depender do sorteio), a conferência com a
+ * memória envenenada.
  * Depois o sorteio: cenas de envios repetidas em vistas, com origens reescritas entre os quadros, escritas pelo vram_rw,
  * pedidos de hash de página e de paleta, envios abandonados, StateKeep e StateBack; sem a chave, com ela e com a conferência.
  * Montado incluindo o gs_core.c, pelo port/x360/tools/teste_envio_origem.sh (com os mutantes que têm de falhar).
@@ -36,6 +37,9 @@ static uint8_t sLido[EO_BLOCOS];
 static EoMemo sMemo[EO_MEMO], sClut[EO_CLUT];
 static uint32_t sSemente;
 static int sFalhas;
+static int sSeparada; /* 1: a soma numa passada à parte, antes da cópia (o caminho de antes de 13/11, a referência) */
+static uint64_t sSigSep[EO_BLOCOS], sSigSorteio[EO_BLOCOS];
+static EoMemo sMemoSep[EO_MEMO], sClutSep[EO_CLUT];
 
 static uint32_t sorteia(void) {
     sSemente = sSemente * 1103515245u + 12345u;
@@ -211,6 +215,7 @@ static void comeca(int chave) {
     sHashRuins = sClutRuins = 0;
     if (chave) {
         eo_inicia(&sEo, sSig, sQuadroBl, sLido, sMemo, sClut, chave == 2);
+        sEo.separada = sSeparada;
     }
 }
 
@@ -371,6 +376,22 @@ static void c_envenenada(void) { /* a memória com um hash errado para o conteú
     pede4();
 }
 
+static void c_vizinha(void) { /* outra assinatura na vaga da de agora (a mesma vaga, um bit diferente), com outro hash: a
+                                memória não pode devolvê-lo (o caso feito à mão do mutante memo: o sorteio só cai nele quando
+                                duas assinaturas dividem a vaga, o que depende dos ponteiros da origem) */
+    uint32_t i;
+    envia(0x00, D1, 2, 0, 0, 128, 64, O(2), 0);
+    for (i = 0; i < 4 && sEo.sig != NULL; i++) {
+        uint64_t sig = eo_pagina(&sEo, D1 / 32 + i);
+        eo_poe(&sEo, sEo.memo, EO_MEMO, sig ^ 1, 0xBAD1BAD1u + i);
+        eo_poe(&sEo, sEo.clut, EO_CLUT, eo_paleta(&sEo, D1 + 32 * i, 0x00, 256) ^ 1, 0xBAD2BAD2u + i);
+    }
+    pede4();
+    for (i = 0; i < 4; i++) {
+        (void)pede_clut(D1 + 32 * i, 0x00, 256);
+    }
+}
+
 #define CONTA_MAIS_DE_0 0xFFFFFFFFu
 /* roda o caso sem a chave e com ela; evitados: os hashes de página e de paleta que a memória tem de evitar (com a
    conferência: conferidos); diverg: as divergências esperadas; certo: 1 se os hashes têm de sair os do conteúdo */
@@ -381,12 +402,33 @@ static void caso(const char *nome, void (*f)(void), int chave, uint32_t evitados
     sSemente = 5;
     f();
     memcpy(sSemChave, sVram, sizeof(sVram));
+    /* a referência: a soma numa passada à parte (as assinaturas e as memórias têm de sair as mesmas da soma junto da cópia) */
+    sSeparada = 1;
+    comeca(chave);
+    sSeparada = 0;
+    sSemente = 5;
+    f();
+    memcpy(sSigSep, sSig, sizeof(sSig));
+    memcpy(sMemoSep, sMemo, sizeof(sMemo));
+    memcpy(sClutSep, sClut, sizeof(sClut));
+    if (sEo.bytesNaCopia != 0 || sEo.somaConferidas != 0) {
+        falha(nome, "a passada à parte somou junto da cópia");
+    }
     comeca(chave);
     sSemente = 5;
     f();
     confere_blocos();
     if (memcmp(sVram, sSemChave, sizeof(sVram)) != 0) {
         falha(nome, "a VRAM com a chave difere da de sem a chave");
+    }
+    if (memcmp(sSig, sSigSep, sizeof(sSig)) != 0 || memcmp(sMemo, sMemoSep, sizeof(sMemo)) != 0 ||
+        memcmp(sClut, sClutSep, sizeof(sClut)) != 0) {
+        falha(nome, "as assinaturas ou as memórias com a soma junto da cópia diferem das da passada à parte");
+    }
+    if (sEo.somaDivergentes != 0 || sEo.somaConferidas == 0) {
+        sprintf(m, "a soma junto da cópia: %u pedaços iguais aos da passada à parte, %u diferentes", (unsigned)sEo.somaConferidas,
+                (unsigned)sEo.somaDivergentes);
+        falha(nome, m);
     }
     if (certo && (sHashRuins != 0 || sClutRuins != 0)) {
         sprintf(m, "%u hashes de página e %u de paleta diferentes dos do conteúdo", (unsigned)sHashRuins, (unsigned)sClutRuins);
@@ -403,11 +445,12 @@ static void caso(const char *nome, void (*f)(void), int chave, uint32_t evitados
     }
     printf("caso %-20s chave %d: página %u pedidos, %u evitados, %u sem assinatura, %u novos; paleta %u pedidas, %u evitadas, "
            "%u sem assinatura; %u conferidos, %u divergências; blocos %u completos, %u parciais, %u de borda (%u sem); recusas "
-           "%u formato, %u externa\n", nome, chave, (unsigned)sEo.pgPedidos, (unsigned)sEo.pgEvitados, (unsigned)sEo.pgSemSig,
+           "%u formato, %u externa; a soma junto da cópia em %u pedaços (%u KB em lotes, %u KB no fim, %u KB não lidos)\n", nome, chave, (unsigned)sEo.pgPedidos, (unsigned)sEo.pgEvitados, (unsigned)sEo.pgSemSig,
            (unsigned)sEo.pgNovos, (unsigned)sEo.clPedidos, (unsigned)sEo.clEvitados, (unsigned)sEo.clSemSig,
            (unsigned)(sEo.pgConferidos + sEo.clConferidos), (unsigned)(sEo.pgDivergencias + sEo.clDivergencias),
            (unsigned)sEo.blCompletos, (unsigned)sEo.blParciais, (unsigned)sEo.blBorda, (unsigned)sEo.blBordaSem,
-           (unsigned)sEo.recFormato, (unsigned)sEo.recExterna);
+           (unsigned)sEo.recFormato, (unsigned)sEo.recExterna, (unsigned)sEo.somaConferidas, (unsigned)(sEo.bytesNaCopia >> 10),
+           (unsigned)(sEo.bytesDepois >> 10), (unsigned)(sEo.bytesNaoLidos >> 10));
 }
 
 /* ---- o sorteio ---- */
@@ -494,10 +537,13 @@ static uint32_t passo(uint32_t k) {
     return 0;
 }
 
+/* chave 3: a 1 com a soma numa passada à parte (a referência da 1: as mesmas assinaturas e memórias no fim) */
 static void sorteio(int chave) {
     uint32_t k, vramDif = 0, respDif = 0;
     char m[200];
-    comeca(chave);
+    sSeparada = chave == 3;
+    comeca(chave == 3 ? 1 : chave);
+    sSeparada = 0;
     /* os destinos inteiros escritos uma vez (as páginas que o sorteio pede passam a ter assinatura) */
     envia(0x00, 0x1000, 2, 0, 0, 128, 128, O(0), 4096);
     envia(0x00, 0x1100, 2, 0, 0, 128, 128, O(1), 4096);
@@ -523,19 +569,33 @@ static void sorteio(int chave) {
     printf("sorteio chave %d: %u passos; página %u pedidos, %u evitados (%u%%), %u sem assinatura; paleta %u pedidas, %u evitadas; "
            "%u conferidos, %u divergências; %u passos com a VRAM diferente, %u com o hash diferente do de sem a chave, %u hashes "
            "diferentes dos do conteúdo; %u blocos conferidos, %u com assinatura que já valeu outro conteúdo; blocos %u completos, "
-           "%u parciais, %u de borda (%u sem); recusas %u formato, %u externa; superados %u KB\n", chave, (unsigned)PASSOS,
+           "%u parciais, %u de borda (%u sem); recusas %u formato, %u externa; superados %u KB; a soma junto da cópia em %u "
+           "pedaços (%u KB em lotes, %u KB no fim, %u B não lidos), %u diferentes da passada à parte\n", chave, (unsigned)PASSOS,
            (unsigned)sEo.pgPedidos, (unsigned)sEo.pgEvitados, sEo.pgPedidos ? (unsigned)(100u * sEo.pgEvitados / sEo.pgPedidos) : 0u,
            (unsigned)sEo.pgSemSig, (unsigned)sEo.clPedidos, (unsigned)sEo.clEvitados,
            (unsigned)(sEo.pgConferidos + sEo.clConferidos), (unsigned)(sEo.pgDivergencias + sEo.clDivergencias), (unsigned)vramDif,
            (unsigned)respDif, (unsigned)(sHashRuins + sClutRuins), (unsigned)sBlocosVistos, (unsigned)sBlocosRuins,
            (unsigned)sEo.blCompletos, (unsigned)sEo.blParciais, (unsigned)sEo.blBorda, (unsigned)sEo.blBordaSem,
-           (unsigned)sEo.recFormato, (unsigned)sEo.recExterna, (unsigned)(sEo.bytesSuperados >> 10));
+           (unsigned)sEo.recFormato, (unsigned)sEo.recExterna, (unsigned)(sEo.bytesSuperados >> 10),
+           (unsigned)sEo.somaConferidas, (unsigned)(sEo.bytesNaCopia >> 10), (unsigned)(sEo.bytesDepois >> 10),
+           (unsigned)sEo.bytesNaoLidos, (unsigned)sEo.somaDivergentes);
     sprintf(m, "sorteio chave %d", chave);
     if (sHashRuins + sClutRuins != 0) falha(m, "hash diferente do do conteúdo");
     if (chave != 0) {
         if (vramDif != 0) falha(m, "a VRAM difere da de sem a chave");
         if (respDif != 0) falha(m, "um hash difere do de sem a chave");
-        if (chave == 1 && (sEo.pgEvitados == 0 || sEo.clEvitados == 0)) falha(m, "nada evitado: o sorteio não exercitou a chave");
+        if (chave != 2 && (sEo.pgEvitados == 0 || sEo.clEvitados == 0)) falha(m, "nada evitado: o sorteio não exercitou a chave");
+        if (sEo.somaDivergentes != 0) falha(m, "a soma junto da cópia difere da passada à parte");
+        if (chave != 3 && (sEo.somaConferidas == 0 || sEo.bytesNaCopia == 0 || sEo.bytesDepois == 0 || sEo.bytesNaoLidos == 0)) {
+            falha(m, "a soma junto da cópia não passou pelos lotes, pelo fim do pedaço e pelo que a cópia não leu");
+        }
+        if (chave == 3 && (sEo.somaConferidas != 0 || sEo.bytesNaCopia != 0)) falha(m, "a passada à parte somou junto da cópia");
+        if (chave == 1) {
+            memcpy(sSigSorteio, sSig, sizeof(sSig));
+        }
+        if (chave == 3 && memcmp(sSig, sSigSorteio, sizeof(sSig)) != 0) {
+            falha(m, "as assinaturas no fim diferem das da soma junto da cópia");
+        }
         if (chave == 2 && (sEo.pgConferidos == 0 || sEo.clConferidos == 0)) falha(m, "nada conferido");
         if (sEo.pgDivergencias + sEo.clDivergencias != 0) falha(m, "divergências");
         if (sEo.blBorda == 0 || sEo.recFormato == 0) falha(m, "o sorteio não passou pelas bordas e recusas");
@@ -584,6 +644,42 @@ int main(void) {
         printf("a soma: 4000 mudanças e trocas sorteadas e a troca só no bit de cima, %u não vistas\n", (unsigned)erros);
         if (erros) falha("a soma", "uma mudança passou sem mudar a soma");
     }
+    /* a soma em partes (junto da cópia) dá o número do eo_soma: pedaços de 0 a 8 KB, alinhados ou não, com cauda ou não,
+       repartidos em lotes sorteados (de 0 a 600 bytes, fora dos quadwords, além do fim, repetidos), como a cópia chamaria */
+    {
+        static uint8_t buf[8192 + 64];
+        uint32_t k, difs = 0, partes = 0;
+        for (k = 0; k < sizeof(buf); k++) {
+            buf[k] = (uint8_t)sorteia();
+        }
+        for (k = 0; k < 3000; k++) {
+            uint32_t desl = k % 3 == 0 ? sorteia() % 16 : (sorteia() % 4) * 16, bytes, ate = 0;
+            EoSoma es;
+            bytes = k % 5 == 0 ? sorteia() % 64 : k % 2 ? 16 * (sorteia() % 513) : sorteia() % 8193;
+            eo_soma_comeca(&es, buf + desl, bytes);
+            while (sorteia() % 8 != 0) {
+                ate += sorteia() % 601;
+                eo_soma_ate(&es, sorteia() % 9 == 0 ? ate + 4096 : ate);
+                partes++;
+            }
+            difs += eo_soma_fim(&es) != eo_soma(buf + desl, bytes);
+        }
+        printf("a soma em partes: 3000 pedaços em %u partes, %u diferentes da soma de uma vez\n", (unsigned)partes, (unsigned)difs);
+        if (difs) falha("a soma em partes", "o número difere do da soma de uma vez");
+    }
+    { /* a memória: uma assinatura ausente não acha o hash de outra na mesma vaga, e a presente acha o dela */
+        uint32_t h = 0, ruins = 0;
+        static EoMemo m[EO_MEMO];
+        EnvioOrigem e;
+        memset(&e, 0, sizeof(e));
+        eo_poe(&e, m, EO_MEMO, 0x1234567800000010ull, 111u);
+        eo_poe(&e, m, EO_MEMO, 0x1234567800000020ull, 222u);
+        ruins += eo_acha(m, EO_MEMO, 0x1234567800000011ull, &h) != 0; /* a mesma vaga, ausente */
+        ruins += !eo_acha(m, EO_MEMO, 0x1234567800000020ull, &h) || h != 222u;
+        ruins += !eo_acha(m, EO_MEMO, 0x1234567800000010ull, &h) || h != 111u;
+        printf("a memória: a vizinha ausente e as duas presentes, %u erradas\n", (unsigned)ruins);
+        if (ruins) falha("a memória", "achou o hash de outra assinatura, ou não achou o da própria");
+    }
     caso("repetido", c_repetido, 1, 4, 0, 1);
     caso("alternância", c_alternancia, 1, 8, 0, 1);
     caso("origem reescrita", c_reescrita, 1, 0, 0, 1); /* (um pedaço só: todas as páginas mudam de assinatura) */
@@ -598,6 +694,7 @@ int main(void) {
     caso("mais largo", c_largo, 1, 2, 0, 1);
     caso("formatos", c_formatos, 1, CONTA_MAIS_DE_0, 0, 1);
     caso("paletas", c_paletas, 1, 4, 0, 1);
+    caso("vizinha na memória", c_vizinha, 1, 0, 0, 1);
     caso("envenenada sem", c_envenenada, 1, 4, 0, 0);
     caso("envenenada", c_envenenada, 2, 0, 4, 1);
     caso("repetido conferido", c_repetido, 2, 4, 0, 1);
@@ -605,6 +702,7 @@ int main(void) {
     sorteio(0);
     sorteio(1);
     sorteio(2);
+    sorteio(3);
     if (sBlocosRuins != 0) {
         char m[120];
         sprintf(m, "%u blocos com uma assinatura que já valeu outro conteúdo (%u nos casos)", (unsigned)sBlocosRuins,

@@ -3,12 +3,16 @@
 # o transfer_data e o Gs_PageHash do port/src/gs/gs_core.c), pelo teste_envio_origem.c, num diretório temporário (sem build do
 # jogo, sem emulador, sem dados do jogo):
 #   port/x360/tools/teste_envio_origem.sh
-# 1. o teste na x86 (gcc, -DBT3_TESTE_VU1 -DBT3_TESTE_ENVIO -DBT3_TESTE_ENVIO_ORIGEM): a soma, os casos e o sorteio, sem a
-#    chave, com ela e com a conferência; tem de sair com 0 e dizer "tudo certo";
-# 2. os mutantes, em cópias dos fontes, cada um tem de ser acusado (saída 1): a soma que não lê o pedaço, sem o vram_rw
+# 1. o teste na x86 (gcc, -DBT3_TESTE_VU1 -DBT3_TESTE_ENVIO -DBT3_TESTE_ENVIO_ORIGEM): a soma (de uma vez e em partes), os
+#    casos e o sorteio, sem a chave, com ela e com a conferência; a soma junto da cópia conferida pedaço a pedaço contra a
+#    passada à parte, e as assinaturas e as memórias de cada caso e do sorteio iguais às da passada à parte; tem de sair
+#    com 0 e dizer "tudo certo";
+# 2. os mutantes, em cópias dos fontes, cada um tem de ser acusado (saída 1): a soma que não lê o pedaço, a soma junto da
+#    cópia que pula o último quadword de cada lote, a que não soma o que a cópia não leu, sem o vram_rw
 #    apagar o bloco, sem o StateBack apagar, sem a recusa da escrita externa no envio, a borda que guarda a assinatura antiga,
 #    o bloco parcial que guarda a antiga, o bloco dado como completo uma linha antes, o R sem a cadeia dos pedaços, a página
-#    com bloco desconhecido, a memória que não compara a assinatura, a conferência sempre igual, a paleta sem os blocos e o
+#    com bloco desconhecido, a memória que não compara a assinatura (pega sempre pelo caso
+#    "vizinha na memória" e pelo teste direto da memória, sem depender do sorteio), a conferência sempre igual, a paleta sem os blocos e o
 #    formato de 24 bits tratado como os das tabelas.
 # Sai com 0 só se o teste passou e todos os mutantes foram acusados.
 set -uo pipefail
@@ -18,7 +22,7 @@ trap 'rm -rf "$T"' EXIT
 falhas=0
 falha() { echo ">> FALHA: $*"; falhas=$((falhas + 1)); }
 
-MUTANTES="soma vramrw estado externa borda parcial fim cadeia pagina memo confere paleta formato"
+MUTANTES="soma somajunto somafim vramrw estado externa borda parcial fim cadeia pagina memo confere paleta formato"
 for m in ok $MUTANTES; do
     mkdir -p "$T/$m/port/x360/src"
     cp -r "$RAIZ/port/src" "$T/$m/port/"
@@ -32,6 +36,8 @@ H = "port/x360/include/envio_origem.h"
 C = "port/src/gs/gs_core.c"
 mut = {
     "soma": (H, "    return eo_mistura(eo_mistura(eo_mistura(eo_mistura(bytes, a0), a1), b0), b1);", "    return bytes;"),
+    "somajunto": (H, "        for (i = n; i != 0; i--, w += 2) {", "        for (i = n - 1; i != 0; i--, w += 2) {"),
+    "somafim": (H, "    eo_soma_ate(s, s->bytes); /* o que a cópia não leu */", "    (void)0; /* o que a cópia não leu */"),
     "vramrw": (C, "            eo_externa(&sEo, ei_bloco(bp, bw, psm, x, y));", "            (void)0;"),
     "estado": (C, "        eo_tudo_fora(&sEo); /* (BT3_ENVIO_ORIGEM) a VRAM voltou", "        (void)0; /* (BT3_ENVIO_ORIGEM) a VRAM voltou"),
     "externa": (H, "    if (e->envio != 0 && e->externas != e->envioExt) {", "    if (0) {"),
