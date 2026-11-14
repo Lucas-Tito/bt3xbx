@@ -476,8 +476,10 @@ void __cdecl main() {
         Diario_Escrever("vu0: nativo %s", getenv("BT3_VU0_NATIVO") && strcmp(getenv("BT3_VU0_NATIVO"), "0") == 0 ? "desligado" : "ligado");
         /* (BT3_VU0_BLOCOS) as rotinas de matriz da VU0 numa chamada, sem as flags que ninguém lê; o _CONFERE calcula
            pelos dois caminhos e conta as divergências (vu0_nativo.h) */
-        Vn_ConfigurarBlocos(getenv("BT3_VU0_BLOCOS"), getenv("BT3_VU0_BLOCOS_CONFERE"));
-        Diario_Escrever("vu0: blocos %s", gVnBlocos == 2 ? "em conferência (BT3_VU0_BLOCOS_CONFERE)" : gVnBlocos ? "ligados (BT3_VU0_BLOCOS)" : "desligados");
+        /* (14/11/2026) padrão 1 no 360: ausente = ligado, "0" desliga */
+        Vn_ConfigurarBlocos(getenv("BT3_VU0_BLOCOS") ? getenv("BT3_VU0_BLOCOS") : "1", getenv("BT3_VU0_BLOCOS_CONFERE"));
+        Diario_Escrever("vu0: blocos %s (%s)", gVnBlocos == 2 ? "em conferência (BT3_VU0_BLOCOS_CONFERE)" : gVnBlocos ? "ligados (BT3_VU0_BLOCOS)" : "desligados",
+                        getenv("BT3_VU0_BLOCOS") ? "pelo environment.txt" : "por padrão");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);

@@ -42,7 +42,7 @@ int Vn_Op4(const VnBits *a, const VnBits *b, const VnBits *acc, VnBits *out, int
 int Vn_Bc4(const VnBits *a, VnBits b, const VnBits *acc, VnBits *out, int op);
 int Vn_MtxApply(const VnBits *r, const VnBits *v, VnBits *out);
 
-/* (BT3_VU0_BLOCOS, padrão 0) As rotinas de matriz de vu0_a.c numa chamada só, no lugar de 4n instruções
+/* (BT3_VU0_BLOCOS; padrão 1 no 360 desde 14/11/2026, "0" desliga) As rotinas de matriz de vu0_a.c numa chamada só, no lugar de 4n instruções
  * emuladas uma a uma, e sem as flags que ninguém lê. gVnBlocos: 0 desligado, 1 ligado, 2 conferência
  * (BT3_VU0_BLOCOS_CONFERE=1: calcula pelo bloco e pelas instruções e conta as divergências no diário).
  * Lido antes de a thread do jogo começar, como o gVnAtivo. */

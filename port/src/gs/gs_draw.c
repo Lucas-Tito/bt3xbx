@@ -2408,7 +2408,7 @@ void GsGpu_PagesMoved(uint32_t delta) {
 }
 
 #if defined(BT3_GS_ESPERAS) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_ESTADO))
-/* (BT3_GIF_ESTADO=1, padrão 0) A memória do estado das primitivas diretas da GIF (o GsGpu_Draw: os efeitos que o jogo manda
+/* (BT3_GIF_ESTADO=1; padrão 1 no 360 desde 14/11/2026) A memória do estado das primitivas diretas da GIF (o GsGpu_Draw: os efeitos que o jogo manda
    vértice a vértice, como as chamas da aura e as partículas). No Tag Team em quatro vistas são uns 6.000 vértices por
    quadro por esse caminho, cada primitiva com o draw_state completo (a tabela de alvos andada duas vezes, o pipeline, o
    texture_get, o memset e as conversões): uns 2 a 3 ms da gravação por quadro (perfil do console, 13/11). Primitivas
@@ -2437,13 +2437,13 @@ static EstMem sEstGif[2];
 static void gif_estado_le(void) {
     const char *e = getenv("BT3_GIF_ESTADO"), *c = getenv("BT3_GIF_ESTADO_CONFERE");
     sGif.lido = 1;
-    sGif.liga = e != NULL && atoi(e) != 0;
+    sGif.liga = GS_CHAVE(e);
     sGif.confere = sGif.liga && c != NULL && atoi(c) != 0;
 #ifdef PORT_X360
     if (sGif.liga) {
         extern void Diario_Escrever(const char *formato, ...);
-        Diario_Escrever("gs: BT3_GIF_ESTADO=1: o estado das primitivas diretas da GIF pela mem\303\263ria do draw_state (a mesma dos "
-                        "lotes da VU1, em vagas pr\303\263prias)%s", sGif.confere ? "; confer\303\252ncia total "
+        Diario_Escrever("gs: BT3_GIF_ESTADO=1 (%s): o estado das primitivas diretas da GIF pela mem\303\263ria do draw_state (a mesma dos "
+                        "lotes da VU1, em vagas pr\303\263prias)%s", GS_CHAVE_ORIGEM(e), sGif.confere ? "; confer\303\252ncia total "
                         "(BT3_GIF_ESTADO_CONFERE=1): todo acerto refeito pelo draw_state completo e comparado" : "");
     }
 #endif
@@ -7785,7 +7785,7 @@ static void vistas_liga(void) {
 }
 
 #ifdef PORT_X360
-/* ---- (BT3_CENARIO_CADEIA=1, padrão 0; só com o BT3_VU1_DIRETO) a gravação das cadeias do cenário repetidas
+/* ---- (BT3_CENARIO_CADEIA=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_VU1_DIRETO) a gravação das cadeias do cenário repetidas
    (port/x360/include/cenario_cadeia.h, gs_vu1.c GsVu1_CenarioCadeia). BT3_CENARIO_CADEIA_CONFERE=1: cada repetição
    conferida contra o caminho normal numa sombra das listas. BT3_CENARIO_CADEIA_REUSA=0: sem o reaproveitamento dentro do
    quadro (a mesma cadeia outra vez no quadro, na outra vista, aponta para os índices da primeira). ---- */
@@ -8106,8 +8106,8 @@ static int cc_sombra_aloca(void) {
 static void cenario_liga(void) {
     const char *e = getenv("BT3_CENARIO_CADEIA"), *c = getenv("BT3_CENARIO_CADEIA_CONFERE"), *r = getenv("BT3_CENARIO_CADEIA_REUSA");
     int conf = c != NULL && atoi(c) != 0;
-    char m[320];
-    if (e == NULL || atoi(e) == 0) {
+    char m[360];
+    if (!GS_CHAVE(e)) {
         return;
     }
     if (!sVuDir) {
@@ -8124,14 +8124,14 @@ static void cenario_liga(void) {
     }
     sCcLiga = 1;
     sCcReusa = r == NULL || atoi(r) != 0;
-    sprintf(m, "BT3_CENARIO_CADEIA=1: as cadeias do cen\303\241rio (programa 4) compiladas uma vez e repetidas sem o VIF, o Unpack e "
+    sprintf(m, "BT3_CENARIO_CADEIA=1 (%s): as cadeias do cen\303\241rio (programa 4) compiladas uma vez e repetidas sem o VIF, o Unpack e "
                "a VU1 de cada lote (%u KB); reaproveitamento dentro do quadro %s (BT3_CENARIO_CADEIA_REUSA)%s",
-            GsVu1_CenarioBytes() >> 10, sCcReusa ? "sim" : "n\303\243o",
+            GS_CHAVE_ORIGEM(e), GsVu1_CenarioBytes() >> 10, sCcReusa ? "sim" : "n\303\243o",
             conf ? "; confer\303\252ncia total contra o caminho normal (BT3_CENARIO_CADEIA_CONFERE=1)" : "");
     divisao_log(m);
 }
 
-/* ---- (BT3_LUTADOR_CADEIA=1, padrão 0; só com o BT3_VU1_DIRETO) a gravação das cadeias dos lutadores repetidas
+/* ---- (BT3_LUTADOR_CADEIA=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_VU1_DIRETO) a gravação das cadeias dos lutadores repetidas
    (port/x360/include/lutador_cadeia.h, gs_vu1.c GsVu1_LutadorCadeia). BT3_LUTADOR_CADEIA_CONFERE=1: cada repetição
    conferida contra o caminho normal na sombra das listas do BT3_CENARIO_CADEIA_CONFERE. BT3_LUTADOR_CADEIA_REUSA=0: sem o
    reaproveitamento dos índices e dos vértices de um lote dentro do quadro.
@@ -8167,7 +8167,7 @@ static struct {
 static struct {
     uint32_t desenhos, rapidos, estados, gravados, reaproveitados, juntados, estAcertos, estCompletos;
 } sLcD;
-/* (BT3_LUTADOR_RAPIDO=1, padrão 0; só com o BT3_LUTADOR_CADEIA) O que ainda sobrava da repetição, no Tag Team de quatro
+/* (BT3_LUTADOR_RAPIDO=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_LUTADOR_CADEIA) O que ainda sobrava da repetição, no Tag Team de quatro
    vistas (perfil do console, bt4-consolidado3): o estado pedido no primeiro lote de cada corrida (uns 1.140 por quadro, a
    maior parte falhas da memória do estado, que guarda um só por contexto e é trocada a cada corrida de outro material) e
    o desenho de cada lote (o GsGpu_LcDesenha com o fecho completo, uns 3.500 por quadro). Com a chave:
@@ -8618,7 +8618,7 @@ static void lutador_liga(void) {
     const char *e = getenv("BT3_LUTADOR_CADEIA"), *c = getenv("BT3_LUTADOR_CADEIA_CONFERE"), *r = getenv("BT3_LUTADOR_CADEIA_REUSA");
     int conf = c != NULL && atoi(c) != 0;
     char m[360];
-    if (e == NULL || atoi(e) == 0) {
+    if (!GS_CHAVE(e)) {
         return;
     }
     if (!sVuDir) {
@@ -8637,10 +8637,12 @@ static void lutador_liga(void) {
     sLcReusa = r == NULL || atoi(r) != 0;
     {
         const char *rp = getenv("BT3_LUTADOR_RAPIDO"), *es = getenv("BT3_LUTADOR_RAPIDO_ESTRAGA");
-        sLcRapido = rp != NULL && atoi(rp) != 0;
+        sLcRapido = GS_CHAVE(rp);
         sLcEstraga = sLcRapido && es != NULL && atoi(es) != 0;
         GsVu1_LutadorRapido(sLcRapido);
         if (sLcRapido) {
+            sprintf(m, "BT3_LUTADOR_RAPIDO=1 (%s)", GS_CHAVE_ORIGEM(rp));
+            divisao_log(m);
             divisao_log(sLcEstraga ? "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
                                      "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro; "
                                      "BT3_LUTADOR_RAPIDO_ESTRAGA=1: a marca do toon tirada de prop\303\263sito nos lotes "
@@ -8650,10 +8652,10 @@ static void lutador_liga(void) {
                                      "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro");
         }
     }
-    sprintf(m, "BT3_LUTADOR_CADEIA=1: as cadeias dos lutadores (programas 0 e 2) compiladas uma vez e repetidas sem o VIF, o "
+    sprintf(m, "BT3_LUTADOR_CADEIA=1 (%s): as cadeias dos lutadores (programas 0 e 2) compiladas uma vez e repetidas sem o VIF, o "
                "Unpack, a VU1, a busca das vistas e o uniforme de cada lote (%u KB); reaproveitamento dentro do quadro %s "
                "(BT3_LUTADOR_CADEIA_REUSA)%s",
-            GsVu1_LutadorBytes() >> 10, sLcReusa ? "sim" : "n\303\243o",
+            GS_CHAVE_ORIGEM(e), GsVu1_LutadorBytes() >> 10, sLcReusa ? "sim" : "n\303\243o",
             conf ? "; confer\303\252ncia total contra o caminho normal (BT3_LUTADOR_CADEIA_CONFERE=1)" : "");
     divisao_log(m);
 }

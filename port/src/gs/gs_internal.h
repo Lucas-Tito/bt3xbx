@@ -234,4 +234,15 @@ const char *Port_GetEnv(const char *name);
 #define getenv(name) (__extension__({ static const char *v_; static int k_; if (!k_) { v_ = Port_GetEnv(name); k_ = 1; } v_; }))
 #endif
 
+
+/* (14/11/2026) as chaves de otimização já provadas no console: ausente = ligada no 360 (PORT_X360) e desligada fora dele;
+   "0" desliga e "1" liga em qualquer lugar. GS_CHAVE_ORIGEM diz de onde veio o estado, para o diário. */
+#ifdef PORT_X360
+#define GS_CHAVE_PADRAO 1
+#else
+#define GS_CHAVE_PADRAO 0
+#endif
+#define GS_CHAVE(e) ((e) != NULL ? atoi(e) != 0 : GS_CHAVE_PADRAO)
+#define GS_CHAVE_ORIGEM(e) ((e) != NULL ? "pelo environment.txt" : "por padr\303\243o")
+
 #endif

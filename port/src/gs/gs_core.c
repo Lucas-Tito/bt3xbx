@@ -145,7 +145,7 @@ static int sEoLido;
 static void envio_origem_le(void);
 #endif
 #if (defined(PORT_X360) || defined(BT3_TESTE_TEX_ADIADA)) && defined(BT3_GS_ESPERAS)
-/* (BT3_TEX_ADIADA=1, padrão 0) a cópia adiada dos envios de textura: port/x360/include/tex_adiada.h. sAd.src NULL:
+/* (BT3_TEX_ADIADA=1; padrão 1 no 360 desde 14/11/2026, 0 no resto) a cópia adiada dos envios de textura: port/x360/include/tex_adiada.h. sAd.src NULL:
    desligada. */
 #define GS_TEX_ADIADA 1
 #include "../../x360/include/tex_adiada.h"
@@ -1378,7 +1378,7 @@ void Gs_EnvioOrigemResumo(void) {
 #endif
 
 #if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_PIXEL)) && defined(BT3_GS_ESPERAS)
-/* (BT3_ENVIO_PIXEL=1, padrão 0) O envio nos formatos que moram dentro de um pixel de 32 bits e ficavam fora das tabelas: o
+/* (BT3_ENVIO_PIXEL=1; padrão 1 no 360 desde 14/11/2026) O envio nos formatos que moram dentro de um pixel de 32 bits e ficavam fora das tabelas: o
    PSMCT24 (0x01, os 24 bits de baixo), o PSMT8H (0x1B, o byte de cima), o PSMT4HL (0x24, os bits 24 a 27) e o PSMT4HH (0x2C,
    os bits 28 a 31). Eles iam pixel a pixel pelo vram_rw (uma chamada, o ei_bloco e os ganchos do BT3_ENVIO_ORIGEM em cada
    pixel): no Tag Team em quatro vistas uns 1,2 ms da gravação por quadro de luta (perfil do console, 13/11: o vram_rw
@@ -1414,7 +1414,7 @@ static int ep_formato(uint32_t psm) {
 static void envio_pixel_le(void) {
     const char *e = getenv("BT3_ENVIO_PIXEL"), *c = getenv("BT3_ENVIO_PIXEL_CONFERE");
     sEpLido = 1;
-    sEpLiga = e != NULL && atoi(e) != 0;
+    sEpLiga = GS_CHAVE(e);
     if (sEpLiga && c != NULL && atoi(c) != 0) {
         sEpCopia = (uint32_t *)malloc(sizeof(sVram));
         sEpConfere = sEpCopia != NULL;
@@ -1422,8 +1422,8 @@ static void envio_pixel_le(void) {
 #ifdef PORT_X360
     if (sEpLiga) {
         extern void Diario_Escrever(const char *formato, ...);
-        Diario_Escrever("gs: BT3_ENVIO_PIXEL=1: o envio em 24 bits, 8H, 4HL e 4HH pela tabela do PSMCT32, linha a linha, no "
-                        "lugar do vram_rw pixel a pixel%s", sEpConfere ? "; confer\303\252ncia total (BT3_ENVIO_PIXEL_CONFERE=1): "
+        Diario_Escrever("gs: BT3_ENVIO_PIXEL=1 (%s): o envio em 24 bits, 8H, 4HL e 4HH pela tabela do PSMCT32, linha a linha, no "
+                        "lugar do vram_rw pixel a pixel%s", GS_CHAVE_ORIGEM(e), sEpConfere ? "; confer\303\252ncia total (BT3_ENVIO_PIXEL_CONFERE=1): "
                         "cada peda\303\247o tamb\303\251m pelo vram_rw, numa c\303\263pia da VRAM, e os 4 MB comparados" :
                         c != NULL && atoi(c) != 0 ? "; ERRO: sem mem\303\263ria para a c\303\263pia da confer\303\252ncia" : "");
     }
@@ -1531,7 +1531,7 @@ static void tex_adiada_le(void) {
     const uint32_t **src;
     uint32_t *tw, *ref = NULL;
     sAdLido = 1;
-    if (e == NULL || atoi(e) == 0) {
+    if (!GS_CHAVE(e)) {
         return;
     }
     src = (const uint32_t **)calloc(AD_LINHAS, sizeof(src[0]));
@@ -1559,8 +1559,8 @@ static void tex_adiada_le(void) {
 #ifdef PORT_X360
     {
         extern void Diario_Escrever(const char *formato, ...);
-        Diario_Escrever("gs: BT3_TEX_ADIADA=1: a c\303\263pia dos envios de textura adiada por linha de 128 bytes at\303\251 algu\303\251m "
-                        "ler a VRAM ou o fim do trabalho da grava\303\247\303\243o (%u linhas, %u KB de tabela)%s", AD_LINHAS,
+        Diario_Escrever("gs: BT3_TEX_ADIADA=1 (%s): a c\303\263pia dos envios de textura adiada por linha de 128 bytes at\303\251 algu\303\251m "
+                        "ler a VRAM ou o fim do trabalho da grava\303\247\303\243o (%u linhas, %u KB de tabela)%s", GS_CHAVE_ORIGEM(e), AD_LINHAS,
                         (unsigned)(AD_LINHAS * (sizeof(src[0]) + sizeof(tw[0])) >> 10),
                         confere ? "; confer\303\252ncia total (BT3_TEX_ADIADA_CONFERE=1): a linha do caminho normal guardada "
                                   "ao adiar, um veneno na VRAM e cada linha materializada comparada com a guardada" : "");
@@ -2061,7 +2061,7 @@ int GsGpu_Enabled(void) {
 }
 
 #ifdef GS_GIF_VERT
-/* (BT3_GIF_VERTICES=1, padrão 0) O decodificador de um GIFtag inteiro. Os efeitos, as partículas e o HUD chegam como um
+/* (BT3_GIF_VERTICES=1; padrão 1 no 360 desde 14/11/2026) O decodificador de um GIFtag inteiro. Os efeitos, as partículas e o HUD chegam como um
    GIFtag por primitiva (src/battle/eft_*.c: REGLIST de 12 ou 14 registradores, PRIM, TEX0 e três ou quatro vezes RGBAQ, ST
    e XYZ2), e cada registrador passava pelo laço do Gs_Gif, pelo reg_write (uma chamada, o switch, o contador e a pergunta do
    BT3_GS_DUMP) e cada XYZ pelo vertex (a busca do alvo do rasterizador de software, o BT3_GS_STOP, o BT3_GS_DUMP, um getenv
@@ -2107,7 +2107,7 @@ void Gs_Gif_cortes_corpo(const uint8_t *p, uint32_t qwc);
 
 void Gs_GifVertLe(void) {
     const char *e = getenv("BT3_GIF_VERTICES"), *c = getenv("BT3_GIF_VERTICES_CONFERE");
-    gGsGifVert = e != NULL && atoi(e) != 0;
+    gGsGifVert = GS_CHAVE(e);
     sGvStop = getenv("BT3_GS_STOP") != NULL ? atoi(getenv("BT3_GS_STOP")) : 0;
     sGvZdump = getenv("BT3_GS_ZDUMP") != NULL;
     if (gGsGifVert && c != NULL && atoi(c) != 0) {
@@ -2118,8 +2118,8 @@ void Gs_GifVertLe(void) {
 #ifdef PORT_X360
     if (gGsGifVert) {
         extern void Diario_Escrever(const char *formato, ...);
-        Diario_Escrever("gs: BT3_GIF_VERTICES=1: o GIFtag inteiro dos v\303\251rtices diretos num la\303\247o s\303\263 (sem o "
-                        "reg_write e o vertex por registrador) e o desenho seguido com o mesmo estado sem refazer o estado%s",
+        Diario_Escrever("gs: BT3_GIF_VERTICES=1 (%s): o GIFtag inteiro dos v\303\251rtices diretos num la\303\247o s\303\263 (sem o "
+                        "reg_write e o vertex por registrador) e o desenho seguido com o mesmo estado sem refazer o estado%s", GS_CHAVE_ORIGEM(e),
                         gGsGifVertConf ? "; confer\303\252ncia total (BT3_GIF_VERTICES_CONFERE=1): cada GIFtag tamb\303\251m "
                         "pelo caminho de sempre e as chamadas ao GsGpu_Draw comparadas, e cada desenho seguido tamb\303\251m pelo "
                         "GsGpu_Draw completo" : c != NULL && atoi(c) != 0 ? "; ERRO: sem mem\303\263ria para a confer\303\252ncia" : "");

@@ -5620,3 +5620,20 @@ Aprendizados que custaram rodada:
   estado por passo, e a lista inteira e a VRAM no fim de cada quadro: um segundo por rodada de sete modos.
 - **`pkill -f` com o caminho do teste matou o próprio shell** (saída 144): o mesmo cuidado do `pgrep -f` acima vale para
   diretórios temporários que aparecem na linha de comando do shell.
+
+### As oito chaves de otimização viram padrão 1 no 360 (14/11/2026)
+
+Provadas no console (capturas idênticas, 0 divergências nas conferências), as chaves abaixo valem sem aparecer no
+`environment.txt`: ausente = ligada no 360, `=0` desliga, `=1` liga. Fora do 360 (PC, WSL) o padrão continua 0. As
+conferências (`*_CONFERE`) continuam padrão 0. A linha do diário de cada chave diz `(por padrão)` ou `(pelo environment.txt)`.
+As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `BT3_LUTADOR_RAPIDO` só com o `BT3_LUTADOR_CADEIA`.
+
+- `BT3_CENARIO_CADEIA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_CENARIO_CADEIA=0`.
+- `BT3_VU0_BLOCOS`: padrão 1 no 360 (14/11/2026); desliga com `BT3_VU0_BLOCOS=0` (a linha `vu0: blocos` diz a origem).
+- `BT3_LUTADOR_CADEIA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_LUTADOR_CADEIA=0` (e leva o rápido junto).
+- `BT3_LUTADOR_RAPIDO`: padrão 1 no 360 (14/11/2026); desliga com `BT3_LUTADOR_RAPIDO=0`.
+- `BT3_TEX_ADIADA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_TEX_ADIADA=0`.
+- `BT3_GIF_ESTADO`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_ESTADO=0`.
+- `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
+- `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
+- Ambiente de referência de uma rodada: as oito `=0` explícitas (`environment_*off.txt`).
