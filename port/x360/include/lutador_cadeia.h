@@ -97,6 +97,7 @@ typedef struct LcEntrada {
     uint32_t nv, ni;          /* vértices e índices de todos os lotes */
     LcVariante var[2];
     uint32_t quadroRecusa;    /* (para o diário) */
+    uint32_t verificada;      /* (BT3_LUTADOR_RAPIDO) o quadro da última verificação ou compilação; 0 nenhum */
 } LcEntrada;
 
 /* as áreas de todas as entradas; cheias, tudo recomeça (lc_zera) */
@@ -433,6 +434,14 @@ static int lc_variante(const LcEntrada *e, uint32_t base, uint32_t ofst, int *no
     }
     *nova = 1;
     return e->var[0].usada ? 1 : 0;
+}
+
+/* (BT3_LUTADOR_RAPIDO) 1 se a cadeia tem de ser verificada antes de repetir no quadro (quadro: o número do quadro em
+   gravação, 0 sem número): uma vez por quadro. Dentro do quadro a mesma cadeia volta nas outras vistas e no programa 2, e
+   os dados dela são do arquivo do modelo, que o jogo não muda com a lista do quadro na gravação: a mesma suposição do
+   reaproveitamento dos lotes e do BT3_VISTAS_UNICO, que reaproveitam os vértices sem os ler de novo no quadro. */
+static int lc_precisa_verificar(const LcEntrada *e, uint32_t quadro) {
+    return quadro == 0 || e->verificada != quadro;
 }
 
 /* 1 se a cadeia na memória ainda é a compilada: a etiqueta, cada código VIF na posição dele e o cabeçalho de cada lote com

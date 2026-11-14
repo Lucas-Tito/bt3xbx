@@ -19,7 +19,8 @@ printf '#include <stdint.h>\n#include <string.h>\n#include "lutador_cadeia.h"\n'
 gcc -std=gnu89 -Wdeclaration-after-statement -Wall -Wextra -Werror -Wno-unused-function -I"$P/port/x360/include" -c "$P/c89.c" -o "$P/c89.o"
 for mutante in toggle flg relativo contagem contagem2 corrida_junta ultima_escrita constantes verifica_codigos verifica_cab \
                verifica_contagem verifica_contagem2 truncada ignorado origem_vertices cab_contiguo voff_cabecalho top_final \
-               acha nao_ret imagem_trecho ad_pre reg_ctx ctx_iguais variante_lote variante_conta vazia; do
+               acha nao_ret imagem_trecho ad_pre reg_ctx ctx_iguais variante_lote variante_conta vazia \
+               verifica_quadro0 verifica_quadro; do
     cp "$R/port/x360/include/lutador_cadeia.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include/lutador_cadeia.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -53,6 +54,8 @@ pares = {
     'variante_lote': ('x->off != o || x->voff != vo || x->count != cont', 'x->count != cont'),
     'variante_conta': ('if (recusa == LC_OK && !primeira && nl != e->nlotes) {', 'if (0) {'),
     'vazia': ('if (recusa == LC_OK && nl == 0) {', 'if (0) {'),
+    'verifica_quadro0': ('return quadro == 0 || e->verificada != quadro;', 'return e->verificada != quadro;'),
+    'verifica_quadro': ('return quadro == 0 || e->verificada != quadro;', 'return quadro == 0 || e->verificada < quadro;'),
 }
 a, b = pares[sys.argv[2]]
 s = p.read_text()

@@ -398,6 +398,14 @@ int main(void) {
             if (lc_compila(&sA, en, 1, base[1], ofst[1], tte) != LC_OK) FALHA("%s: a outra variante não voltou", onde);
         }
         if (!lc_verifica(&sA, en)) FALHA("%s: a cadeia sem mudança não passou na verificação", onde);
+        /* (BT3_LUTADOR_RAPIDO) a verificação uma vez por quadro: nova, sem número de quadro e em outro quadro, verifica */
+        if (en->verificada != 0 || !lc_precisa_verificar(en, 0) || !lc_precisa_verificar(en, 5))
+            FALHA("%s: a cadeia nova ou sem número de quadro não pediu a verificação", onde);
+        en->verificada = 5;
+        if (lc_precisa_verificar(en, 5)) FALHA("%s: verificada no quadro e pedida de novo no mesmo quadro", onde);
+        if (!lc_precisa_verificar(en, 6) || !lc_precisa_verificar(en, 4) || !lc_precisa_verificar(en, 0))
+            FALHA("%s: outro quadro não pediu a verificação", onde);
+        en->verificada = 0;
         /* a verificação: cada mudança */
         {
             const LcLote *l = &sA.lote[en->lotes + aleat() % en->nlotes];
