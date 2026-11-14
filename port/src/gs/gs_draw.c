@@ -6921,8 +6921,10 @@ void GsDraw_DesenhoResumo(void) {
         {
             extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
             extern void Gs_EnvioOrigemResumo(void); /* gs_core.c: o do BT3_ENVIO_ORIGEM, se ligado */
+            extern void Gs_EnvioPixelResumo(int final); /* gs_core.c: o do BT3_ENVIO_PIXEL, se ligado */
             Gs_EnvioIgualResumo();
             Gs_EnvioOrigemResumo();
+            Gs_EnvioPixelResumo(0);
         }
         return;
     }
