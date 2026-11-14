@@ -121,6 +121,7 @@ static void vu_direto_liga(void); /* (BT3_VU1_DIRETO) */
 #ifdef PORT_X360
 static int desenho_init(void);
 static void vistas_liga(void); /* (BT3_VISTAS_UNICO) */
+static void continua_liga(void); /* (BT3_CENARIO_CONTINUA) */
 #endif
 static void backend_frame_end(void);
 #define BACKEND_FRAME_END() backend_frame_end()
@@ -419,6 +420,14 @@ static void vistas_grava(const float *vertices, uint32_t count, int tipo, const 
 /* o desenho d só se junta ao anterior (vu_fecho) se os índices dele continuam os do anterior: com a chave, um lote
    reaproveitado aponta para índices de antes */
 #define VISTAS_JUNTA(ant, d) (!sVistasLiga || vv_contiguo((ant)->first, (ant)->count, (d)->first))
+
+/* (BT3_CENARIO_CONTINUA=1, padrão 0; port/x360/include/vu4_continua.h) O lote do cenário que continua o anterior: com a
+   mesma entrada do estado, as mesmas constantes e o último desenho ainda sendo o dele, o GsGpu_DrawVu4 grava os índices e
+   os vértices e os soma ao último desenho, sem o draw_state_vu, o uniforme e a comparação do fecho. BT3_CENARIO_CONFERE=1:
+   no lote que continuaria, o caminho normal roda e confere a junção (as divergências contadas no diário). */
+#include "../../x360/include/vu4_continua.h"
+static V4Cont sCont;
+static int sContLiga, sContConfere;
 #endif
 
 #ifdef PORT_X360
@@ -2264,6 +2273,50 @@ static void est_confere_linha(void) {
 #else
 #define EST_CONTA_FECHO(last, d, u) ((void)0)
 #endif
+#ifdef PORT_X360
+/* (BT3_CENARIO_CONTINUA, vu4_continua.h) O acerto do est_acerta pelos dois caminhos que não chamam o texture_get, sem a
+   cópia do desenho: 1 se a memória vale como está (o estado é o e->d, o do último desenho), com o efeito dele (o sLast). */
+static int est_vale(int ctx, int vu) {
+    EstMem *e = &sEst[ctx & 1];
+    Tex *t;
+    if (!EST_ENTRADA(e, ctx, vu)) {
+        return 0;
+    }
+    if (e->tex == NULL) {
+        return 1;
+    }
+    if (e->src >= 0 && (e->t0 & 0x1F) == 0 && gsTargets[e->src].cleared &&
+        gsTargets[e->src].gen == gGsPageGen[gsTargets[e->src].fbp & 511]) {
+        return 0;
+    }
+    t = e->tex;
+    if (e->epoch == gGsPageEpoch && t < &sTex[gsTexCount] && t->tex == e->d.tex &&
+        t->tex0 == (e->t0 & 0x1FFFFFFFFFFFFFFFull) && t->texa == e->texa && t->gen == e->gen) {
+        sLast = t;
+        return 1;
+    }
+    return 0;
+}
+/* a entrada do estado do lote do contexto ctx (as palavras da chave do est_acerta, o XYOFFSET e o contexto) */
+static void cont_chave(int ctx, uint64_t *k) {
+    k[0] = gGs.prim;
+    k[1] = gGs.tex0[ctx];
+    k[2] = gGs.test[ctx];
+    k[3] = gGs.clamp[ctx];
+    k[4] = gGs.scissor[ctx];
+    k[5] = gGs.frame[ctx];
+    k[6] = gGs.zbuf[ctx];
+    k[7] = gGs.alpha[ctx];
+    k[8] = gGs.fba[ctx];
+    k[9] = gGs.tex1[ctx];
+    k[10] = gGs.texa;
+    k[11] = gGs.xyoffset[ctx];
+    k[12] = sAlvosMuda;
+    k[13] = (uint64_t)gsWhite;
+    k[14] = (uint64_t)sTexPackOn;
+    k[15] = (uint64_t)ctx;
+}
+#endif
 #else
 #define DRAW_STATE_VU(ctx, vu, d, us, vs) draw_state(ctx, 0, 0, vu, d, us, vs)
 #endif
@@ -3035,6 +3088,8 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     VvEntrada *vvaga;
     const void *vsrc;
     uint64_t vsoma;
+    uint64_t cchave[V4_CHAVE_N]; /* (BT3_CENARIO_CONTINUA) */
+    int cmotivo = -1, cconf = 0;
 #endif
 
 #ifdef PORT_X360
@@ -3051,6 +3106,62 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
         VU_SEM_ESPACO(1, count);
         return;
     }
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA, vu4_continua.h) o lote que continua o anterior */
+        uint64_t ct = gGsFam ? GS_FAM_TIQUE() : 0;
+        cont_chave(ctx, cchave);
+        if (ve != NULL) {
+            cmotivo = V4_VISTAS; /* (os índices de um lote anterior: o caminho normal) */
+        } else {
+            const GsDraw *ul = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+            cmotivo = v4_decide(&sCont, gGsFrame, gsDrawCount, ul != NULL ? ul->first + ul->count : 0, gsVuIdxCount, gsVuVerts,
+                                gsVuIdx, cchave, (const uint32_t *)consts);
+            if (cmotivo == V4_CONTINUA && !est_vale(ctx, 2)) {
+                cmotivo = V4_MEMORIA;
+            }
+        }
+        v4_conta(&sCont, cmotivo);
+        if (gGsFam) {
+            sCont.tiques += GS_FAM_TIQUE() - ct;
+        }
+        GS_VU_MARCA(GS_FAM_V_ESTADO);
+        if (cmotivo == V4_CONTINUA && sContConfere) {
+            cconf = 1; /* (o caminho normal roda e confere a junção abaixo) */
+        } else if (cmotivo == V4_CONTINUA) {
+            GsDraw *ul = &gsDraws[gsDrawCount - 1];
+            uint32_t *const idx = gsVuIdx;
+            const uint32_t base = gsVuVertCount;
+            uint32_t n = gsVuIdxCount, first = n;
+            for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como abaixo */
+                idx[n] = base + i;
+                idx[n + 1] = base + i + 1;
+                idx[n + 2] = base + i + 2;
+                n += 3;
+            }
+            gsVuIdxCount = n;
+            GS_VU_MARCA(GS_FAM_V_IDX);
+            memcpy(&gsVuVerts[base * 12], vertices, count * 48);
+            gsVuVertCount += count;
+            GS_VU_MARCA(GS_FAM_V_COPIA);
+            lo = base;
+            hi = gsVuVertCount - 1;
+            vistas_grava(vertices, count, VV_TIPO_48, vsrc, vvaga, vsoma, lo, first, n - first, lo, hi);
+            /* (o que o vu_fecho faz ao juntar: o alvo, o alfa, a faixa e a contagem do último desenho) */
+            gsTargets[ul->target].draws++;
+            gsTargets[ul->target].gen = gGsPageGen[gsTargets[ul->target].fbp & 511];
+#ifdef GS_ALFA
+            gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, gs_alfa_vu(&gsVuUni[ul->uniform], sAlfaVu, n - first), 1);
+#endif
+            vu_faixa(gsDrawCount - 1, lo, hi, 1);
+            ul->count += n - first;
+            v4_estende(&sCont, gsVuIdxCount);
+            GS_VU_MARCA(GS_FAM_V_FECHO);
+            return;
+        } else {
+            v4_esquece(&sCont);
+        }
+    }
+#endif
     if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
 #ifdef PORT_X360
         GS_VU_MARCA(GS_FAM_V_ESTADO);
@@ -3105,6 +3216,15 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #endif
     d.vu = 2;
 #if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (cconf) { /* (BT3_CENARIO_CONFERE) o lote que continuaria: o caminho normal também juntaria ao último desenho? */
+        const GsDraw *ul = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+        sCont.conferidos++;
+        if (ul == NULL || (uint32_t)gsDrawCount != sCont.desenho + 1u || !same_state_vu(ul, &d) ||
+            !vv_contiguo(ul->first, ul->count, gsVuIdxCount) || !iguais32(&gsVuUni[ul->uniform], pu, sizeof(Vu0Uniform) / 4)) {
+            sCont.divergencias++;
+        }
+        v4_esquece(&sCont);
+    }
     if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual */
         d.first = ve->first;
         d.count = ve->icount;
@@ -3157,6 +3277,16 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
     vistas_grava(vertices, count, VV_TIPO_48, vsrc, vvaga, vsoma, lo, d.first, d.count, lo, hi);
 #endif
     vu_fecho(&d, pu, lo, hi);
+#ifdef PORT_X360
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA) o desenho que este lote deixou por último, para o lote seguinte continuar */
+        const GsDraw *ul = &gsDraws[gsDrawCount - 1];
+        if (ul->vu == 2 && !ul->native && ul->first + ul->count == gsVuIdxCount && sEst[ctx & 1].valido) {
+            v4_grava(&sCont, gGsFrame, gsDrawCount - 1, gsVuIdxCount, gsVuVerts, gsVuIdx, cchave, (const uint32_t *)consts);
+        } else {
+            v4_esquece(&sCont);
+        }
+    }
+#endif
 #else
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
@@ -3982,6 +4112,7 @@ int GsGpu_Init(void) {
     vu_direto_liga(); /* (BT3_VU1_DIRETO: com a divisão e o backend pronto) */
 #ifdef PORT_X360
     vistas_liga(); /* (BT3_VISTAS_UNICO: só com o BT3_VU1_DIRETO) */
+    continua_liga(); /* (BT3_CENARIO_CONTINUA: só com o BT3_VU1_DIRETO) */
 #endif
 #endif
     return 1;
@@ -6696,6 +6827,9 @@ static void desenho_descarta(void) {
     gsAnchor = 0;
     gsSkipped = 0;
     gsNative = 0;
+#ifdef PORT_X360
+    v4_esquece(&sCont); /* (BT3_CENARIO_CONTINUA: a lista recomeçou) */
+#endif
 }
 #endif
 
@@ -6750,6 +6884,30 @@ void GsDraw_DesenhoResumo(void) {
             vv_zera(&sVistas);
             sVistasMaiorV = 0;
             sVistasMaiorSem = 0;
+        }
+        if (sContLiga) { /* (BT3_CENARIO_CONTINUA) a continuação no trecho, por quadro */
+            const V4Cont *c = &sCont;
+            double q = c->quadros ? (double)c->quadros : 1.0;
+            char dec[80];
+            if (gGsFam) {
+                snprintf(dec, sizeof(dec), "%.3f ms por quadro", Gs_FamMs(c->tiques) / q);
+            } else {
+                snprintf(dec, sizeof(dec), "sem medida (BT3_TEMPOS=1 mede)");
+            }
+            Diario_Escrever("gs: continua\303\247\303\243o do cen\303\241rio (BT3_CENARIO_CONTINUA): %u quadros; por quadro %.1f "
+                            "lotes do programa 4, %.1f continuados (sem o estado, o uniforme e o fecho); recusas por quadro: sem "
+                            "anterior %.1f, quadro %.1f, outro desenho %.1f, \303\255ndices %.1f, buffers %.1f, estado do GS %.1f, "
+                            "constantes %.1f, mem\303\263ria do estado %.1f, reaproveitado pelas vistas %.1f; a decis\303\243o %s; "
+                            "mem\303\263ria %u bytes", c->quadros, c->lotes / q, c->continuados / q, c->recusa[V4_SEM_ANTERIOR] / q,
+                            c->recusa[V4_QUADRO] / q, c->recusa[V4_DESENHO] / q, c->recusa[V4_INDICES] / q,
+                            c->recusa[V4_BUFFERS] / q, c->recusa[V4_ESTADO] / q, c->recusa[V4_CONSTANTES] / q,
+                            c->recusa[V4_MEMORIA] / q, c->recusa[V4_VISTAS] / q, dec, (unsigned)sizeof(sCont));
+            if (sContConfere) {
+                Diario_Escrever("gs: continua\303\247\303\243o: confer\303\252ncia (BT3_CENARIO_CONFERE): %u lotes que continuariam "
+                                "conferidos pelo caminho normal, %u diverg\303\252ncias (o caminho normal n\303\243o juntaria ao "
+                                "\303\272ltimo desenho)", c->conferidos, c->divergencias);
+            }
+            v4_zera(&sCont);
         }
         {
             extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
@@ -7025,6 +7183,10 @@ static void vu_direto_proximo(void) {
         /* (BT3_VISTAS_UNICO: nada do quadro anterior vale; parado até o marcador do quadro dividido, a origem também) */
         GsVu1_OrigemAtiva(vv_quadro(&sVistas, sVistasSempre));
     }
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA) nenhum lote continua de um quadro para o outro */
+        v4_esquece(&sCont);
+        sCont.quadros++;
+    }
 #endif
 }
 
@@ -7081,6 +7243,27 @@ static void vu_direto_liga(void) {
 }
 
 #ifdef PORT_X360
+/* (BT3_CENARIO_CONTINUA=1, padrão 0; vu4_continua.h) o lote do cenário que continua o anterior; só com o BT3_VU1_DIRETO (a
+   contagem dos quadros é a do rodízio dos buffers). BT3_CENARIO_CONFERE=1: a conferência pelo caminho normal. */
+static void continua_liga(void) {
+    const char *e = getenv("BT3_CENARIO_CONTINUA"), *c = getenv("BT3_CENARIO_CONFERE");
+    if (e == NULL || atoi(e) == 0) {
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_CENARIO_CONTINUA=1 recusado: s\303\263 com o BT3_VU1_DIRETO");
+        return;
+    }
+    memset(&sCont, 0, sizeof(sCont));
+    sContConfere = c != NULL && atoi(c) != 0;
+    sContLiga = 1;
+    divisao_log(sContConfere ? "BT3_CENARIO_CONTINUA=1: o lote do cen\303\241rio que continua o anterior soma os \303\255ndices ao "
+                               "\303\272ltimo desenho sem o estado, o uniforme e o fecho; confer\303\252ncia pelo caminho normal "
+                               "(BT3_CENARIO_CONFERE=1: o lote que continuaria segue o caminho normal)"
+                             : "BT3_CENARIO_CONTINUA=1: o lote do cen\303\241rio que continua o anterior soma os \303\255ndices ao "
+                               "\303\272ltimo desenho sem o estado, o uniforme e o fecho");
+}
+
 /* (BT3_VISTAS_UNICO, padrão 1 desde 13/11/2026; =0 desliga) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
    com o BT3_VU1_DIRETO (os buffers do quadro inteiro na gravação; sem ele a cópia do backend pega cada desenho pela faixa
    dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. Desde 14/11/2026 só nos quadros divididos (o marcador
