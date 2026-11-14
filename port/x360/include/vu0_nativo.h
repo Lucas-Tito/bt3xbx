@@ -41,4 +41,18 @@ extern int gVnAtivo;
 int Vn_Op4(const VnBits *a, const VnBits *b, const VnBits *acc, VnBits *out, int op);
 int Vn_Bc4(const VnBits *a, VnBits b, const VnBits *acc, VnBits *out, int op);
 int Vn_MtxApply(const VnBits *r, const VnBits *v, VnBits *out);
+
+/* (BT3_VU0_BLOCOS, padrão 0) As rotinas de matriz de vu0_a.c numa chamada só, no lugar de 4n instruções
+ * emuladas uma a uma, e sem as flags que ninguém lê. gVnBlocos: 0 desligado, 1 ligado, 2 conferência
+ * (BT3_VU0_BLOCOS_CONFERE=1: calcula pelo bloco e pelas instruções e conta as divergências no diário).
+ * Lido antes de a thread do jogo começar, como o gVnAtivo. */
+void Vn_ConfigurarBlocos(const char *liga, const char *confere);
+extern int gVnBlocos;
+/* n linhas (1 a 4), todas com máscara xyzw, na forma das rotinas de matriz da VU0:
+ *   ACC = R0 * V[i].x; ACC = ACC + R1 * V[i].y; ACC = ACC + R2 * V[i].z; s[i] = ACC + R3 * V[i].w
+ * (vmulax, vmadday, vmaddaz, vmaddw). Grava s1 (e s2, se não for NULL) e o ACC da última linha, só
+ * depois de aceitar as 16 + 4n entradas pela mesma faixa dos núcleos acima. s1 e s2 podem ser as
+ * próprias linhas de V ou as de R; sobreposição parcial com V recusa. */
+int Vn_Bloco(const VnBits *r0, const VnBits *r1, const VnBits *r2, const VnBits *r3,
+             const VnBits *v, int n, VnBits *s1, VnBits *s2, VnBits *acc);
 #endif

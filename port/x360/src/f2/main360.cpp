@@ -33,6 +33,8 @@
 #include "queda_teste360.h"
 #include "f2/amostra360.h"
 extern "C" void Vn_Configurar(const char *valor);
+extern "C" void Vn_ConfigurarBlocos(const char *liga, const char *confere);
+extern "C" int gVnBlocos;
 
 extern "C" {
 void Port_MapMemory(void);              /* port/src/plat_mem.c, ramo PORT_X360 */
@@ -462,6 +464,10 @@ void __cdecl main() {
         Som360_Iniciar(); /* (F6, etapa 3) com BT3_SOM=1 ou BT3_SOM_TESTE=1: o XAudio2 nas threads 4 e 5 e o vigia na 1 */
         Vn_Configurar(getenv("BT3_VU0_NATIVO"));
         Diario_Escrever("vu0: nativo %s", getenv("BT3_VU0_NATIVO") && strcmp(getenv("BT3_VU0_NATIVO"), "0") == 0 ? "desligado" : "ligado");
+        /* (BT3_VU0_BLOCOS) as rotinas de matriz da VU0 numa chamada, sem as flags que ninguém lê; o _CONFERE calcula
+           pelos dois caminhos e conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarBlocos(getenv("BT3_VU0_BLOCOS"), getenv("BT3_VU0_BLOCOS_CONFERE"));
+        Diario_Escrever("vu0: blocos %s", gVnBlocos == 2 ? "em conferência (BT3_VU0_BLOCOS_CONFERE)" : gVnBlocos ? "ligados (BT3_VU0_BLOCOS)" : "desligados");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);
