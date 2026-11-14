@@ -55,4 +55,15 @@ extern int gVnBlocos;
  * próprias linhas de V ou as de R; sobreposição parcial com V recusa. */
 int Vn_Bloco(const VnBits *r0, const VnBits *r1, const VnBits *r2, const VnBits *r3,
              const VnBits *v, int n, VnBits *s1, VnBits *s2, VnBits *acc);
+
+/* (BT3_VU0_DIRETO, padrão 0) Contas que o jogo faz por funções da VU0 de vu0_b.c sem nada de estado (Vec4_Sub,
+ * Vec3_LengthSq, Mtx_MulVec4) feitas direto, sem as cópias de estrutura entre elas. gVnDireto: 0, 1 ligado, 2
+ * conferência (BT3_VU0_DIRETO_CONFERE=1: calcula pelos dois caminhos, fica o de antes, conta as divergências). */
+void Vn_ConfigurarDireto(const char *liga, const char *confere);
+extern int gVnDireto;
+/* out[i] = Vec3_LengthSq(p - nos[i]) para i < n, como vu0_b.c no 360: dx = p.x + (-no.x) (o f_sub), depois
+ * (dx * dx + dy * dy) + um * (dz * dz), com um = vf3.x. Recusa (sem escrever) com expoente 255 em qualquer
+ * entrada: sem infinito nem NaN, as contas do IEEE em truncamento têm um resultado só, qualquer que seja a
+ * ordem dos operandos que o compilador escolher. out não pode cobrir p nem nos. */
+int Vn_Dist2(const VnBits *p, const VnBits *nos, int n, const VnBits *um, VnBits *out);
 #endif
