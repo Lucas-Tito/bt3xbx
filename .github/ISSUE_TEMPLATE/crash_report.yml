@@ -102,7 +102,7 @@ body:
     attributes:
       label: Console setup
       description: Dashboard and version, kernel, and where the game is (internal hard drive or USB).
-      placeholder: "FreeStyle 3.0.780, kernel 2.0.17150, internal hard drive"
+      placeholder: "Your dashboard and its version, kernel version, internal hard drive or USB"
     validations:
       required: true
   - type: textarea
