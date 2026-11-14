@@ -3152,6 +3152,17 @@ A instalação passa a exigir marca de versão 3 no instalador e no leitor do co
 continua com as transições cruas mesmo após recompilar o `.xex`. É preciso reconverter a ISO americana original,
 sem usar uma convertida como origem. `teste_iso_avisos.py` exercita também a recusa explícita da versão 2.
 
+**Efeito que some só no BT4: conferir primeiro se o port pede o mesmo arquivo que o B14** (pendência 41, 14/11/2026).
+O planeta destruído de South City aparecia no console sem explosão nenhuma; parecia defeito do backend (os desenhos das
+partículas iam à GPU, uns 200 por quadro), mas era o arquivo: o B14 trocou a escolha do BT3 (0x1BF/0x1C0) por
+0x1BB + o byte +0xC do registro de informação do cenário (SLUS_219.78 0x240940), e no disco B14 o 0x1C0 é a transição
+sem explosão (planeta sem a bandeira 0x800 e as sete CLUT das partículas zeradas), que só quatro cenários pedem.
+Ordem que teria poupado a rodada: (1) comparar a assinatura dos picos com a do BT3 (`qd_planeta`: ~3.200 desenhos e
+11 a 12 mil vértices; aqui ~210 e 7.500, sem a segunda passada do planeta); (2) os números dos arquivos candidatos
+(`bt4_transicoes.py DADOS`: grupos do modelo e alfa das CLUT, sem byte do jogo); (3) o leitor no SLUS do B14 (um
+desmontador MIPS de poucas instruções basta; `gp` 0x304270, o `lw -22160(gp)` é o `gBtlStage`). O conversor estava
+certo: todo arquivo com a receita certa e só o índice errado passa em qualquer conferência de conversão.
+
 
 Na investigação `queda-relocate`, a espera única pelo `flock ~/wsl.lock` ficou mais de 70 minutos sem obter
 a trava, acima do dobro do teto de 30 minutos preparado para a reprodução PPC inicial. A espera própria foi
