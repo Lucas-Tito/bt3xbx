@@ -870,6 +870,641 @@ static void draw_sprite(Target *sf, int ctx, const Vertex *a, const Vertex *b) {
     }
 }
 
+#if defined(PORT_X360) || defined(BT3_TESTE_PALETA)
+/* (BT3_PALETA_RAPIDA=1, padrão 0) O retângulo na memória de TEXTURA (o caso do sprite com FBW 1 numa página que já recebeu
+   envio, no vertex e no gv_vertex) vai sempre ao rasterizador de software, porque quem lê o resultado lê a VRAM: as
+   paletas dos lutadores pintadas pelo ObjDraw_AddClutPass (src/sys/gfxm_d_c.c: até quatro sprites de 64x64 sem textura) e,
+   desde que uma página de trabalho do brilho recebeu um envio, as passadas de 64x64 do GfxPost_DrawGlow
+   (src/sys/gfxm_a.c: as páginas 0x1F6 e 0x1F8, com textura). Depois do especial do Hit no BT4 isso custava uns 92 ms da
+   gravação por quadro (perfil do console, 14/11: pixel, vram_rw, shade, texel, Gs_PsmBits, as conversões de float do
+   draw_sprite em cada pixel). Aqui o mesmo retângulo com as coordenadas de textura de cada coluna e de cada linha
+   calculadas uma vez (as mesmas expressões do draw_sprite, que só dependem de x ou de y), o texel de 32 e 24 bits e o
+   pixel do quadro de 32 bits em linha, com o endereço do vram_rw e os ganchos dele (BT3_ENVIO_IGUAL, BT3_ENVIO_ORIGEM,
+   BT3_TEX_ADIADA) em cada acesso, na mesma ordem: a VRAM, o estado dos blocos, os contadores do quadro e o alvo ficam
+   como os do draw_sprite. O que não cabe (quadro que não é PSMCT32, profundidade de 16 bits em uso, textura indexada ou
+   de 16 bits, retângulo de mais de 1024 pixels de lado, o quadro do BT3_GS_DUMP) segue pelo draw_sprite e é contado.
+   BT3_PALETA_RAPIDA_CONFERE=1 (com a chave): o caminho novo numa cópia dos 4 MB (sem ganchos, com o que estava adiado já
+   materializado) e o draw_sprite na VRAM (a imagem fica a de sem a chave); as palavras diferentes contam divergências.
+   BT3_PALETA_RAPIDA_ESTRAGA=1 (com a conferência): o caminho novo erra o bit 0 de cada pixel na cópia, para ver a
+   conferência acusar. BT3_PALETA_DIAG=1 (independente): por quadro, os sprites de FBW 1 por página (os que vão à memória
+   e os que vão à GPU), a área, o recorte, a textura, o alfa e o teste, e o primeiro e o último envio de cada página.
+   O teste no host: port/x360/tools/teste_paleta.sh. */
+#define GS_PALETA 1
+typedef struct PaletaRapida {
+    uint32_t rapidos, recusados, conferidos, divergentes, palavras, quadros;
+    uint64_t pixels;
+} PaletaRapida;
+static int sPrLido, sPrLiga, sPrConfere, sPrEstraga, sPdLiga, sBgLiga;
+static PaletaRapida sPr, sPrTotal;
+static uint32_t *sPrCopia; /* (a conferência) a cópia da VRAM */
+static int sPrU[1024], sPrV[1024]; /* a coordenada de textura já dobrada pelo CLAMP, por coluna e por linha */
+
+/* (BT3_PALETA_DIAG) os grupos do quadro e o primeiro e o último envio de cada página */
+typedef struct PdGrupo {
+    uint32_t fbp, gpu, n, area, dentro, fbmsk;
+    uint64_t tex0, alpha, test, scissor, prim;
+} PdGrupo;
+#define PD_GRUPOS 8
+static PdGrupo sPdG[PD_GRUPOS];
+static uint32_t sPdN, sPdFora, sPdAssin, sPdIguais, sPdIgualDesde, sPdVistaQ[512];
+static struct { uint32_t quadro, ultimo; uint64_t bitblt, pos, reg; } sPdEnvio[512]; /* quadro: o do primeiro + 1 (0: nenhum) */
+static int pd_dentro(uint32_t pg, uint64_t bb, uint64_t ps, uint64_t rg);
+
+#ifdef PORT_X360
+extern void Diario_Escrever(const char *formato, ...);
+#define PR_ESCREVE Diario_Escrever
+#else
+#define PR_ESCREVE(...) (printf(__VA_ARGS__), printf("\n"))
+#endif
+
+static void paleta_le(void) {
+    const char *e = getenv("BT3_PALETA_RAPIDA"), *c = getenv("BT3_PALETA_RAPIDA_CONFERE"), *s = getenv("BT3_PALETA_RAPIDA_ESTRAGA");
+    const char *d = getenv("BT3_PALETA_DIAG"), *g = getenv("BT3_BRILHO_GPU");
+    sPrLido = 1;
+    sPrLiga = e != NULL && atoi(e) != 0; /* (padrão 0 em toda parte: não é GS_CHAVE) */
+    sPdLiga = d != NULL && atoi(d) != 0;
+    sBgLiga = g != NULL && atoi(g) != 0; /* (BT3_BRILHO_GPU: padrão 0 em toda parte) */
+    if (sPrLiga && c != NULL && atoi(c) != 0) {
+        sPrCopia = (uint32_t *)malloc(sizeof(sVram));
+        sPrConfere = sPrCopia != NULL;
+        sPrEstraga = sPrConfere && s != NULL && atoi(s) != 0;
+    }
+    if (sPrLiga) {
+        PR_ESCREVE("gs: BT3_PALETA_RAPIDA=1: o ret\303\242ngulo na mem\303\263ria de textura (sprite de FBW 1 numa p\303\241gina com "
+                   "envio) com as coordenadas por coluna e por linha e o texel e o pixel de 32 bits em linha, no lugar do "
+                   "draw_sprite%s%s", sPrConfere ? "; confer\303\252ncia total (BT3_PALETA_RAPIDA_CONFERE=1): o caminho novo numa "
+                   "c\303\263pia da VRAM, o draw_sprite na VRAM, os 4 MB comparados" : c != NULL && atoi(c) != 0 ?
+                   "; ERRO: sem mem\303\263ria para a c\303\263pia da confer\303\252ncia" : "",
+                   sPrEstraga ? "; ESTRAGADO de prop\303\263sito (BT3_PALETA_RAPIDA_ESTRAGA=1): a confer\303\252ncia tem de acusar" : "");
+    }
+    if (sPdLiga) {
+        PR_ESCREVE("gs: BT3_PALETA_DIAG=1: por quadro, os sprites de FBW 1 por p\303\241gina (mem\303\263ria ou GPU), a \303\241rea, o "
+                   "recorte, a textura, o alfa, o teste, e o primeiro e o \303\272ltimo envio de cada p\303\241gina");
+    }
+    if (sBgLiga) {
+        PR_ESCREVE("gs: BT3_BRILHO_GPU=1: o sprite de FBW 1 numa p\303\241gina com envio vai \303\240 GPU quando o que vale na "
+                   "p\303\241gina est\303\241 num alvo da GPU (o \303\272ltimo a escrever nela foi a GPU) ou quando a textura dele "
+                   "\303\251 um alvo da GPU; \303\240 mem\303\263ria de textura s\303\263 quando o que vale nela e o que ele l\303\252 "
+                   "est\303\243o na VRAM");
+    }
+}
+
+/* o bloco do pixel (x, y) num buffer de 32 bits (zx 0x18: o de profundidade), como o vram_rw o calcula */
+#define PR_BLOCO(bp, bw, x, y, zx) ((bp) + ((y) & ~0x1Fu) * (bw) + (((x) >> 1) & ~0x1Fu) + (kBlock32[((y) >> 3) & 3][((x) >> 3) & 7] ^ (zx)))
+
+/* a palavra do pixel, com os ganchos do vram_rw (ganchos 1: os da sVram; 0: a cópia da conferência, sem ganchos) */
+static __inline uint32_t *pr_palavra(uint32_t *vram, int ganchos, int escreve, uint32_t b, uint32_t col) {
+    uint32_t a = (b << 6) + col;
+    if (ganchos) {
+#ifdef GS_ENVIO_IGUAL
+        if (escreve && sEi.tab != NULL) {
+            ei_externa(&sEi, b & (EI_BLOCOS - 1));
+        }
+#endif
+#ifdef GS_ENVIO_ORIGEM
+        if (sEo.sig != NULL) {
+            if (escreve) {
+                eo_externa(&sEo, b & (EI_BLOCOS - 1));
+            } else {
+                eo_lido(&sEo, b & (EI_BLOCOS - 1));
+            }
+        }
+#endif
+        AD_LINHA((a & 0xFFFFF) >> 5, AD_VRAMRW);
+    }
+    (void)escreve;
+    return &vram[a & 0xFFFFF];
+}
+
+/* 1: o caminho novo faz este retângulo igual ao draw_sprite */
+static int sprite_rapido_cabe(int ctx, const Vertex *a, const Vertex *b) {
+    uint64_t fr = gs.frame[ctx], zb = gs.zbuf[ctx], test = gs.test[ctx], t0 = gs.tex0[ctx];
+    uint32_t zpsm = 0x30 | (uint32_t)((zb >> 24) & 15), tpsm = (uint32_t)((t0 >> 20) & 0x3F);
+    float x0 = a->x < b->x ? a->x : b->x, x1 = a->x < b->x ? b->x : a->x, y0 = a->y < b->y ? a->y : b->y, y1 = a->y < b->y ? b->y : a->y;
+    if (((fr >> 24) & 0x3F) != 0 || sDumpFrame == (int)sFrame) {
+        return 0;
+    }
+    if ((((test >> 16) & 1) || !((zb >> 32) & 1)) && zpsm != 0x30 && zpsm != 0x31) {
+        return 0; /* (a profundidade de 16 bits em uso) */
+    }
+    if (((gs.prim >> 4) & 1) && tpsm != 0x00 && tpsm != 0x01) {
+        return 0;
+    }
+    if (!(x1 - x0 < 1000.0f) || !(y1 - y0 < 1000.0f) || !(x0 > -4096.0f) || !(y0 > -4096.0f) || !(x1 < 8192.0f) || !(y1 < 8192.0f)) {
+        return 0; /* (as tabelas de coluna e de linha têm 1024 vagas) */
+    }
+    return 1;
+}
+
+/* O draw_sprite (e o pixel e o shade que ele chama) para um quadro PSMCT32, na VRAM vram. ganchos 1: a sVram, com os
+   ganchos do vram_rw e os contadores do quadro e do alvo; 0: a cópia da conferência, sem nada disso. */
+static void sprite_rapido(uint32_t *vram, Target *sf, int ctx, const Vertex *a, const Vertex *b, int ganchos) {
+    float x0 = a->x, x1 = b->x, y0 = a->y, y1 = b->y;
+    int xa, xb, ya, yb, x, y, i;
+    uint32_t col = vcol(b);
+    uint64_t pr = gs.prim, t0 = gs.tex0[ctx], cl = gs.clamp[ctx], test = gs.test[ctx], al = gs.alpha[ctx], zb = gs.zbuf[ctx];
+    uint64_t sc = gs.scissor[ctx], fr = gs.frame[ctx];
+    uint32_t fbp = (uint32_t)(fr & 0x1FF) << 5, fbw = (uint32_t)(fr >> 16) & 0x3F, m = (uint32_t)(fr >> 32), bwq = fbw ? fbw : 1;
+    uint32_t zbp = (uint32_t)(zb & 0x1FF) << 5, zpsm = 0x30 | (uint32_t)((zb >> 24) & 15), zmax, z;
+    uint32_t tbp = (uint32_t)(t0 & 0x3FFF), tbw = (uint32_t)(t0 >> 14) & 0x3F, tpsm = (uint32_t)(t0 >> 20) & 0x3F;
+    uint32_t tw = 1u << ((t0 >> 26) & 15), th = 1u << ((t0 >> 30) & 15), tfx = (uint32_t)(t0 >> 35) & 3, tcc = (uint32_t)(t0 >> 34) & 1;
+    uint32_t wms = (uint32_t)cl & 3, wmt = (uint32_t)(cl >> 2) & 3;
+    int minu = (int)((cl >> 4) & 0x3FF), maxu = (int)((cl >> 14) & 0x3FF), minv = (int)((cl >> 24) & 0x3FF), maxv = (int)((cl >> 34) & 0x3FF);
+    int sx0 = (int)(sc & 0x7FF), sx1 = (int)((sc >> 16) & 0x7FF), sy0 = (int)((sc >> 32) & 0x7FF), sy1 = (int)((sc >> 48) & 0x7FF);
+    int tme = (int)((pr >> 4) & 1), abe = (int)((pr >> 6) & 1), ate = (int)(test & 1), zte = (int)((test >> 16) & 1);
+    uint32_t atst = (uint32_t)(test >> 1) & 7, aref = (uint32_t)(test >> 4) & 0xFF, afail = (uint32_t)(test >> 12) & 3, ztst = (uint32_t)(test >> 17) & 3;
+    int zw0 = !((zb >> 32) & 1);
+    uint32_t ca = (uint32_t)(al >> 4) & 3, sa_ = (uint32_t)al & 3, sb_ = (uint32_t)(al >> 2) & 3, sd_ = (uint32_t)(al >> 6) & 3, fix = (uint32_t)(al >> 32) & 0xFF;
+
+    if (tbw == 0) {
+        tbw = 1;
+    }
+    if (x0 > x1) { const Vertex *t = a; a = b; b = t; x0 = a->x; x1 = b->x; }
+    xa = (int)(x0 + 0.9375f); xb = (int)(x1 + 0.9375f);
+    if (y0 <= y1) { ya = (int)(y0 + 0.9375f); yb = (int)(y1 + 0.9375f); } else { ya = (int)(y1 + 0.9375f); yb = (int)(y0 + 0.9375f); }
+    if (xb <= xa || yb <= ya) {
+        return;
+    }
+    zmax = zpsm == 0x30 ? 0xFFFFFFFFu : 0xFFFFFFu;
+    z = b->z > zmax ? zmax : b->z;
+    if (tme) {
+        /* as coordenadas de cada coluna e de cada linha, pelas expressões do draw_sprite e do shade, dobradas como o texel */
+        float q = b->q, w = q != 0.0f ? 1.0f / q : 1.0f;
+        for (x = xa; x < xb; x++) {
+            float fx = x1 != x0 ? ((float)x - x0) / (x1 - x0) : 0.0f, s = a->s + (b->s - a->s) * fx;
+            int u = (int)((float)a->u + (float)(b->u - a->u) * fx);
+            if ((pr >> 8) & 1) {
+                u = u >> 4;
+            } else {
+                u = (int)(s * w * (float)(1u << ((t0 >> 26) & 15)));
+            }
+            if (wms == 0) { u &= (int)tw - 1; } else if (wms == 1) { u = u < 0 ? 0 : u >= (int)tw ? (int)tw - 1 : u; }
+            else if (wms == 2) { u = u < minu ? minu : u > maxu ? maxu : u; } else { u = (u & minu) | maxu; }
+            sPrU[x - xa] = u;
+        }
+        for (y = ya; y < yb; y++) {
+            float fy = y1 != y0 ? ((float)y - y0) / (y1 - y0) : 0.0f, t = a->t + (b->t - a->t) * fy;
+            int v = (int)((float)a->v + (float)(b->v - a->v) * fy);
+            if ((pr >> 8) & 1) {
+                v = v >> 4;
+            } else {
+                v = (int)(t * w * (float)(1u << ((t0 >> 30) & 15)));
+            }
+            if (wmt == 0) { v &= (int)th - 1; } else if (wmt == 1) { v = v < 0 ? 0 : v >= (int)th ? (int)th - 1 : v; }
+            else if (wmt == 2) { v = v < minv ? minv : v > maxv ? maxv : v; } else { v = (v & minv) | maxv; }
+            sPrV[y - ya] = v;
+        }
+    }
+    for (y = ya; y < yb; y++) {
+        for (x = xa; x < xb; x++) {
+            uint32_t src = col, sa, d, out[3], *pw;
+            int write_rgb = 1, write_z = zw0;
+            if (tme) { /* o shade com o texel de 32 ou 24 bits */
+                uint32_t uu = (uint32_t)sPrU[x - xa], vv = (uint32_t)sPrV[y - ya], tc, c[4], o = 0;
+                pw = pr_palavra(vram, ganchos, 0, PR_BLOCO(tbp, tbw, uu, vv, 0u), kCol32[vv & 7][uu & 7]);
+                tc = GS_LE32(*pw);
+                if (tpsm == 0x01) {
+                    tc = Gs_Expand(tc & 0xFFFFFF, 0x01);
+                }
+                for (i = 0; i < 3; i++) {
+                    uint32_t cv = (col >> (8 * i)) & 0xFF, ct = (tc >> (8 * i)) & 0xFF, av = col >> 24;
+                    c[i] = tfx == 0 ? (ct * cv) >> 7 : tfx == 1 ? ct : ((ct * cv) >> 7) + av;
+                    if (c[i] > 255) { c[i] = 255; }
+                    o |= c[i] << (8 * i);
+                }
+                {
+                    uint32_t av = col >> 24, at = tc >> 24;
+                    c[3] = !tcc ? av : tfx == 0 ? (at * av) >> 7 : tfx == 2 ? at + av : at;
+                    if (c[3] > 255) { c[3] = 255; }
+                }
+                src = o | c[3] << 24;
+            }
+            if (x < sx0 || x > sx1 || y < sy0 || y > sy1 || x < 0 || y < 0 || x >= SURF_W || y >= SURF_H) {
+                if (ganchos) {
+                    sPix[0]++;
+                }
+                continue;
+            }
+            sa = src >> 24;
+            if (ate) {
+                int pass;
+                switch (atst) {
+                case 0: pass = 0; break;
+                case 1: pass = 1; break;
+                case 2: pass = sa < aref; break;
+                case 3: pass = sa <= aref; break;
+                case 4: pass = sa == aref; break;
+                case 5: pass = sa >= aref; break;
+                case 6: pass = sa > aref; break;
+                default: pass = sa != aref; break;
+                }
+                if (!pass) {
+                    if (afail == 0) {
+                        if (ganchos) {
+                            sPix[1]++;
+                        }
+                        continue;
+                    }
+                    if (afail == 2) {
+                        write_rgb = 0;
+                    } else {
+                        write_z = 0;
+                    }
+                }
+            }
+            if (zte) {
+                uint32_t zd;
+                pw = pr_palavra(vram, ganchos, 0, PR_BLOCO(zbp, bwq, (uint32_t)x, (uint32_t)y, 0x18u), kCol32[y & 7][x & 7]);
+                zd = zpsm == 0x30 ? GS_LE32(*pw) : GS_LE32(*pw) & 0xFFFFFF;
+                if (ztst == 0 || (ztst == 2 && z < zd) || (ztst == 3 && z <= zd)) {
+                    if (ganchos) {
+                        sPix[2]++;
+                    }
+                    continue;
+                }
+            }
+            pw = pr_palavra(vram, ganchos, 0, PR_BLOCO(fbp, bwq, (uint32_t)x, (uint32_t)y, 0u), kCol32[y & 7][x & 7]);
+            d = GS_LE32(*pw);
+            out[0] = src & 0xFF; out[1] = (src >> 8) & 0xFF; out[2] = (src >> 16) & 0xFF;
+            if (abe) {
+                uint32_t cc = ca == 0 ? sa : ca == 1 ? d >> 24 : fix;
+                for (i = 0; i < 3; i++) {
+                    int dc = (int)((d >> (8 * i)) & 0xFF), si = (int)((src >> (8 * i)) & 0xFF);
+                    int av = sa_ == 0 ? si : sa_ == 1 ? dc : 0;
+                    int bv = sb_ == 0 ? si : sb_ == 1 ? dc : 0;
+                    int dd = sd_ == 0 ? si : sd_ == 1 ? dc : 0;
+                    int v = (((av - bv) * (int)cc) >> 7) + dd;
+                    out[i] = v < 0 ? 0 : v > 255 ? 255 : (uint32_t)v;
+                }
+            }
+            if (write_rgb) {
+                uint32_t c = out[0] | out[1] << 8 | out[2] << 16 | sa << 24;
+                if (m != 0) {
+                    pw = pr_palavra(vram, ganchos, 0, PR_BLOCO(fbp, bwq, (uint32_t)x, (uint32_t)y, 0u), kCol32[y & 7][x & 7]);
+                    c = (GS_LE32(*pw) & m) | (c & ~m);
+                }
+                if (!ganchos && sPrEstraga) { /* (BT3_PALETA_RAPIDA_ESTRAGA: só na cópia da conferência) */
+                    c ^= 1u;
+                }
+                pw = pr_palavra(vram, ganchos, 1, PR_BLOCO(fbp, bwq, (uint32_t)x, (uint32_t)y, 0u), kCol32[y & 7][x & 7]);
+                *pw = GS_LE32(c);
+                if (ganchos) {
+                    sf->drawn++;
+                    sPix[3]++;
+                }
+            }
+            if (write_z) {
+                pw = pr_palavra(vram, ganchos, 1, PR_BLOCO(zbp, bwq, (uint32_t)x, (uint32_t)y, 0x18u), kCol32[y & 7][x & 7]);
+                *pw = zpsm == 0x30 ? GS_LE32(z) : GS_LE32((GS_LE32(*pw) & 0xFF000000u) | (z & 0xFFFFFF));
+            }
+        }
+    }
+}
+
+/* (BT3_PALETA_DIAG) um sprite de FBW 1 no grupo do quadro (gpu 1: o que foi à GPU, a página sem envio) */
+static void pd_conta(int ctx, const Vertex *a, const Vertex *b, int gpu) {
+    uint64_t sc = gs.scissor[ctx], t0 = (gs.prim >> 4) & 1 ? gs.tex0[ctx] : 0;
+    float x0 = a->x < b->x ? a->x : b->x, x1 = a->x < b->x ? b->x : a->x, y0 = a->y < b->y ? a->y : b->y, y1 = a->y < b->y ? b->y : a->y;
+    int xa = (int)(x0 + 0.9375f), xb = (int)(x1 + 0.9375f), ya = (int)(y0 + 0.9375f), yb = (int)(y1 + 0.9375f);
+    int cx0 = xa, cx1 = xb, cy0 = ya, cy1 = yb;
+    uint32_t fbp = (uint32_t)(gs.frame[ctx] & 0x1FF), fbmsk = (uint32_t)(gs.frame[ctx] >> 32), k;
+    PdGrupo *g = NULL;
+    if (cx0 < (int)(sc & 0x7FF)) { cx0 = (int)(sc & 0x7FF); }
+    if (cx1 > (int)((sc >> 16) & 0x7FF) + 1) { cx1 = (int)((sc >> 16) & 0x7FF) + 1; }
+    if (cy0 < (int)((sc >> 32) & 0x7FF)) { cy0 = (int)((sc >> 32) & 0x7FF); }
+    if (cy1 > (int)((sc >> 48) & 0x7FF) + 1) { cy1 = (int)((sc >> 48) & 0x7FF) + 1; }
+    for (k = 0; k < sPdN; k++) {
+        PdGrupo *h = &sPdG[k];
+        if (h->fbp == fbp && h->gpu == (uint32_t)gpu && h->tex0 == t0 && h->alpha == gs.alpha[ctx] && h->test == gs.test[ctx] &&
+            h->scissor == sc && h->fbmsk == fbmsk && h->prim == (gs.prim & 0x7FF)) {
+            g = h;
+            break;
+        }
+    }
+    if (g == NULL) {
+        if (sPdN == PD_GRUPOS) {
+            sPdFora++;
+            return;
+        }
+        g = &sPdG[sPdN++];
+        memset(g, 0, sizeof(*g));
+        g->fbp = fbp; g->gpu = (uint32_t)gpu; g->tex0 = t0; g->alpha = gs.alpha[ctx]; g->test = gs.test[ctx];
+        g->scissor = sc; g->fbmsk = fbmsk; g->prim = gs.prim & 0x7FF;
+    }
+    g->n++;
+    if (xb > xa && yb > ya) {
+        g->area += (uint32_t)(xb - xa) * (uint32_t)(yb - ya);
+    }
+    if (cx1 > cx0 && cy1 > cy0) {
+        g->dentro += (uint32_t)(cx1 - cx0) * (uint32_t)(cy1 - cy0);
+    }
+}
+
+/* (BT3_PALETA_DIAG) o fim do quadro: a linha do quadro (as iguais à anterior contadas) e a das páginas novas */
+static void pd_fim(void) {
+    char linha[1400];
+    uint32_t k, assin = 2166136261u, n = 0, area = 0;
+    size_t o = 0;
+    if (!sPdLiga) {
+        return;
+    }
+    if (sPdN == 0 && sPdFora == 0) {
+        if (sPdIguais != 0) {
+            PR_ESCREVE("paleta: quadros %u a %u iguais ao %u", sPdIgualDesde, sFrame - 1, sPdIgualDesde - 1);
+            sPdIguais = 0;
+        }
+        sPdAssin = 0;
+        return;
+    }
+    for (k = 0; k < sPdN; k++) {
+        const PdGrupo *g = &sPdG[k];
+        const uint32_t *p = (const uint32_t *)g;
+        uint32_t j;
+        for (j = 0; j < sizeof(*g) / 4; j++) {
+            assin = (assin ^ p[j]) * 16777619u;
+        }
+        if (!g->gpu) {
+            n += g->n;
+            area += g->dentro;
+        }
+        if (sPdVistaQ[g->fbp] != sPdEnvio[g->fbp].quadro + 1) { /* a página pela primeira vez, ou com outro primeiro envio */
+            sPdVistaQ[g->fbp] = sPdEnvio[g->fbp].quadro + 1;
+            if (sPdEnvio[g->fbp].quadro == 0) {
+                PR_ESCREVE("paleta: p\303\241gina %03X: gera\303\247\303\243o %u, nenhum envio desde o come\303\247o", g->fbp,
+                           gGsPageGen[g->fbp]);
+            } else {
+                uint64_t bb = sPdEnvio[g->fbp].bitblt, ps = sPdEnvio[g->fbp].pos, rg = sPdEnvio[g->fbp].reg;
+                PR_ESCREVE("paleta: p\303\241gina %03X: gera\303\247\303\243o %u; primeiro envio no quadro %u (dbp %04X dbw %u psm %02X, "
+                           "%u,%u %ux%u; %s); \303\272ltimo no quadro %u", g->fbp, gGsPageGen[g->fbp], sPdEnvio[g->fbp].quadro - 1,
+                           (unsigned)((bb >> 32) & 0x3FFF), (unsigned)((bb >> 48) & 0x3F), (unsigned)((bb >> 56) & 0x3F),
+                           (unsigned)((ps >> 32) & 0x7FF), (unsigned)((ps >> 48) & 0x7FF), (unsigned)(rg & 0xFFF),
+                           (unsigned)((rg >> 32) & 0xFFF), pd_dentro(g->fbp, bb, ps, rg) ? "dentro do ret\303\242ngulo do envio" :
+                           "FORA do ret\303\242ngulo do envio: a p\303\241gina a mais do la\303\247o do transfer_data", sPdEnvio[g->fbp].ultimo);
+            }
+        }
+    }
+    assin ^= sPdFora;
+    if (assin == sPdAssin && sPdIguais < 600) {
+        if (sPdIguais++ == 0) {
+            sPdIgualDesde = sFrame;
+        }
+    } else {
+        if (sPdIguais != 0) {
+            PR_ESCREVE("paleta: quadros %u a %u iguais ao %u", sPdIgualDesde, sFrame - 1, sPdIgualDesde - 1);
+            sPdIguais = 0;
+        }
+        sPdAssin = assin;
+        o += (size_t)snprintf(linha + o, sizeof(linha) - o, "paleta: quadro %u: %u sprites \303\240 mem\303\263ria (%u pixels no recorte)",
+                              sFrame, n, area);
+        for (k = 0; k < sPdN && o < sizeof(linha) - 200; k++) {
+            const PdGrupo *g = &sPdG[k];
+            o += (size_t)snprintf(linha + o, sizeof(linha) - o, "; %03X %s %ux, %u px (%u no recorte), prim %03X tex %s%04X/%02X "
+                                  "recorte %u-%u,%u-%u alfa %llX teste %llX m\303\241scara %08X ultimo envio %u", g->fbp,
+                                  g->gpu ? "gpu" : "mem", g->n, g->area, g->dentro, (unsigned)g->prim, g->tex0 ? "" : "sem ",
+                                  (unsigned)(g->tex0 & 0x3FFF), (unsigned)((g->tex0 >> 20) & 0x3F), (unsigned)(g->scissor & 0x7FF),
+                                  (unsigned)((g->scissor >> 16) & 0x7FF), (unsigned)((g->scissor >> 32) & 0x7FF),
+                                  (unsigned)((g->scissor >> 48) & 0x7FF), (unsigned long long)g->alpha,
+                                  (unsigned long long)g->test, g->fbmsk, sPdEnvio[g->fbp].ultimo);
+        }
+        if (sPdFora != 0) {
+            snprintf(linha + o, sizeof(linha) - o, "; e %u fora dos grupos", sPdFora);
+        }
+        PR_ESCREVE("%s", linha);
+    }
+    sPdN = 0;
+    sPdFora = 0;
+}
+
+/* (BT3_PALETA_DIAG) um envio tocou a página pg (o laço das páginas do transfer_data) */
+#define PD_ENVIO(pg) do { if (sPdEnvio[(pg)].quadro == 0 && gGsPageGen[(pg)] == 0) { sPdEnvio[(pg)].quadro = sFrame + 1; \
+    sPdEnvio[(pg)].bitblt = gs.bitbltbuf; sPdEnvio[(pg)].pos = gs.trxpos; sPdEnvio[(pg)].reg = gs.trxreg; } sPdEnvio[(pg)].ultimo = sFrame; } while (0)
+
+/* (BT3_BRILHO_GPU=1, padrão 0) A regra do caso 6 com volta. A de sempre manda à memória de textura (o rasterizador de
+   software, sprite_memoria) todo sprite de FBW 1 numa página com gGsPageGen diferente de 0, e a geração só sobe: um único
+   envio que toque a página a manda ao software para sempre, e o próprio desenho em software sobe a geração de novo. É o
+   que acontece ao brilho (GfxPost_DrawGlow, src/sys/gfxm_a.c: dois sprites da 0x170 para a 0x1F6 e dez passadas entre a
+   0x1F6 e a 0x1F8, todo quadro) depois do especial do Hit no BT4: uns 90 ms por quadro e o software lendo a 0x170 da VRAM,
+   onde ela não está (é alvo da GPU: o que a VRAM tem ali são as texturas dos efeitos, que começam na 0x2A00).
+   A regra nova olha quem escreveu por último o que o sprite lê (o destino, que a mistura lê, e a textura):
+     - o destino num alvo da GPU (a vaga da página com a geração dela: nada foi enviado nem desenhado em software depois do
+       último desenho da GPU ali, gs_draw.c) -> GPU: o que vale na página está na GPU, e o software misturaria com a VRAM
+       velha e ainda tiraria a validade do alvo (motivo "destino");
+     - a textura num alvo da GPU, nas condições em que o draw_state a lê como alvo (página inteira, 32 ou 24 bits, a vaga
+       limpa, não perdida, com a geração da página e não a do próprio destino) -> GPU: o software leria a VRAM velha
+       (motivo "textura");
+     - senão (o que vale na página e o que o sprite lê estão na VRAM) -> memória de textura, como antes.
+   O desenho da GPU grava a geração da página na vaga (GsGpu_Draw), então a página volta a ser da GPU no primeiro sprite
+   com textura da GPU e fica nela até o próximo envio. A passada das paletas dos lutadores (ObjDraw_AddClutPass,
+   src/sys/gfxm_d_c.c) continua na memória: cada modelo envia a faixa de CLUT dele em todo quadro logo antes da passada
+   (ObjDraw_UploadTextures), o que tira a validade de qualquer vaga da página (e o BT3_ENVIO_IGUAL não pula um envio sobre
+   vaga válida, GsDraw_AlvoNasPaginas), e os sprites dela não têm textura (PRIM 0x46: o TEX0 que sobrou de outro desenho não
+   conta). Por página, contados no diário: os sprites que a regra nova mandou à GPU e a antiga mandaria à memória (com a
+   chave em 0 e o BT3_PALETA_DIAG=1, os que ela mandaria). O teste no host: port/x360/tools/teste_brilho.sh. */
+extern int GsDraw_AlvoEstado(uint32_t fbp, uint32_t *gen, int *limpo, unsigned *desenhos, int *perdido); /* gs_draw.c */
+static uint32_t sBgDest[512], sBgTex[512], sBgDestT[512], sBgTexT[512];
+
+/* 1: o que vale na página p está num alvo da GPU (o último a escrever nela foi um desenho da GPU) */
+static int bg_destino_gpu(uint32_t p) {
+    uint32_t gen;
+    int limpo, perdido;
+    unsigned desenhos;
+    if (!GsDraw_AlvoEstado(p, &gen, &limpo, &desenhos, &perdido)) {
+        return 0;
+    }
+    return gen == gGsPageGen[p & 511] && (limpo || desenhos != 0);
+}
+
+/* 1: o sprite tem textura e ela é um alvo da GPU que o draw_state leria como alvo (fb: a página do destino) */
+static int bg_textura_gpu(int ctx, uint32_t fb) {
+    uint64_t t0 = gs.tex0[ctx];
+    uint32_t tbp = (uint32_t)(t0 & 0x3FFF), tp = (uint32_t)((t0 >> 20) & 0x3F), gen;
+    int limpo, perdido;
+    unsigned desenhos;
+    if (!((gs.prim >> 4) & 1) || (tbp & 0x1F) != 0 || tp > 1 || tbp / 32 == fb) {
+        return 0;
+    }
+    if (!GsDraw_AlvoEstado(tbp / 32, &gen, &limpo, &desenhos, &perdido)) {
+        return 0;
+    }
+    return limpo && !perdido && gen == gGsPageGen[(tbp / 32) & 511];
+}
+
+/* O caso 6 (o vertex e o gv_vertex): 1 manda o sprite de FBW 1 na página fb à memória de textura, 0 à GPU. conta: 0 na
+   gravação da conferência do decodificador (a mesma primitiva passa duas vezes). */
+static int caso6_memoria(int ctx, uint32_t fb, int conta) {
+    int motivo;
+    if (gGsPageGen[fb] == 0) {
+        return 0; /* (a página nunca recebeu envio: como sempre) */
+    }
+    if (!sPrLido) {
+        paleta_le();
+    }
+    if (!sBgLiga && !sPdLiga) {
+        return 1; /* (a regra de sempre, sem procurar vaga) */
+    }
+    motivo = bg_destino_gpu(fb) ? 1 : bg_textura_gpu(ctx, fb) ? 2 : 0;
+    if (conta) {
+        if (motivo == 1) {
+            sBgDest[fb]++;
+        } else if (motivo == 2) {
+            sBgTex[fb]++;
+        }
+    }
+    return sBgLiga ? motivo == 0 : 1;
+}
+
+/* (BT3_BRILHO_GPU, ou o BT3_PALETA_DIAG com ela em 0) o trecho no diário e, com final 1, a rodada inteira */
+void Gs_BrilhoResumo(int final) {
+    static unsigned sQuadroAntes, sQuadrosT;
+    char linha[900];
+    size_t o = 0;
+    uint32_t p, d = 0, t = 0, *pd = sBgDest, *pt = sBgTex, quadros = sFrame - sQuadroAntes, listadas = 0;
+    if (!sPrLido || (!sBgLiga && !sPdLiga)) {
+        return;
+    }
+    sQuadroAntes = sFrame;
+    sQuadrosT += quadros;
+    for (p = 0; p < 512; p++) {
+        sBgDestT[p] += sBgDest[p];
+        sBgTexT[p] += sBgTex[p];
+    }
+    if (final) {
+        pd = sBgDestT;
+        pt = sBgTexT;
+        quadros = sQuadrosT;
+    }
+    for (p = 0; p < 512; p++) {
+        d += pd[p];
+        t += pt[p];
+    }
+    o += (size_t)snprintf(linha + o, sizeof(linha) - o, "gs: brilho na GPU (BT3_BRILHO_GPU=%d)%s: %u quadros; %u sprites de FBW 1 "
+                          "que a regra antiga manda \303\240 mem\303\263ria de textura %s \303\240 GPU (%u pelo destino na GPU, %u pela "
+                          "textura na GPU)", sBgLiga, final ? ", a rodada inteira" : "", quadros, d + t, sBgLiga ? "foram" :
+                          "iriam (s\303\263 contados)", d, t);
+    for (p = 0; p < 512 && o < sizeof(linha) - 40; p++) {
+        if (pd[p] + pt[p] != 0) {
+            o += (size_t)snprintf(linha + o, sizeof(linha) - o, "%s%03X %u+%u", listadas++ ? ", " : "; por p\303\241gina (destino+textura): ",
+                                  p, pd[p], pt[p]);
+        }
+    }
+    PR_ESCREVE("%s", linha);
+    memset(sBgDest, 0, sizeof(sBgDest));
+    memset(sBgTex, 0, sizeof(sBgTex));
+}
+
+/* (BT3_PALETA_DIAG) 1: a página pg está entre os blocos do retângulo do envio (as contas do vram_rw); 0: o laço das
+   páginas do transfer_data a marcou sem que o envio a tocasse (ele vai até a página seguinte à última) */
+static int pd_dentro(uint32_t pg, uint64_t bb, uint64_t ps, uint64_t rg) {
+    uint32_t dbp = (uint32_t)((bb >> 32) & 0x3FFF), bw = (uint32_t)((bb >> 48) & 0x3F), psm = (uint32_t)((bb >> 56) & 0x3F);
+    uint32_t tx = (uint32_t)((ps >> 32) & 0x7FF), ty = (uint32_t)((ps >> 48) & 0x7FF), tw = (uint32_t)(rg & 0xFFF), th = (uint32_t)((rg >> 32) & 0xFFF);
+    uint32_t zx = 0, pw, ph, x, y, b;
+    if (bw == 0) {
+        bw = 1;
+    }
+    if ((psm & 0x30) == 0x30) {
+        zx = 0x18;
+        psm &= 0x0F;
+    }
+    switch (psm) { /* o tamanho do bloco em pixels */
+    case 0x02: case 0x0A: pw = 16; ph = 8; break;
+    case 0x13: pw = 16; ph = 16; break;
+    case 0x14: pw = 32; ph = 16; break;
+    default: pw = 8; ph = 8; break;
+    }
+    for (y = ty & ~(ph - 1); y < ty + th; y += ph) {
+        for (x = tx & ~(pw - 1); x < tx + tw; x += pw) {
+            switch (psm) { /* as contas do vram_rw, sem a coluna */
+            case 0x02: case 0x0A:
+                b = ((y >> 1) & ~0x1Fu) * bw + ((x >> 1) & ~0x1Fu) + ((psm == 0x0A ? kBlock16S : kBlock16)[(y >> 3) & 7][(x >> 4) & 3] ^ zx);
+                break;
+            case 0x13: b = ((y >> 1) & ~0x1Fu) * (bw >> 1) + ((x >> 2) & ~0x1Fu) + kBlock32[(y >> 4) & 3][(x >> 4) & 7]; break;
+            case 0x14: b = ((y >> 2) & ~0x1Fu) * (bw >> 1) + ((x >> 2) & ~0x1Fu) + kBlock16[(y >> 4) & 7][(x >> 5) & 3]; break;
+            default: b = (y & ~0x1Fu) * bw + ((x >> 1) & ~0x1Fu) + (kBlock32[(y >> 3) & 3][(x >> 3) & 7] ^ zx); break;
+            }
+            if ((((dbp + b) >> 5) & 511) == pg) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* o retângulo na memória de textura: pelo draw_sprite, ou pelo caminho novo (BT3_PALETA_RAPIDA), com a conferência */
+static void sprite_memoria(Target *sf, int ctx, const Vertex *a, const Vertex *b) {
+    if (!sPrLido) {
+        paleta_le();
+    }
+    if (sPdLiga) {
+        pd_conta(ctx, a, b, 0);
+    }
+    if (!sPrLiga || !sprite_rapido_cabe(ctx, a, b)) {
+        if (sPrLiga) {
+            sPr.recusados++;
+        }
+        draw_sprite(sf, ctx, a, b);
+        return;
+    }
+    sPr.rapidos++;
+    {
+        float dx = a->x - b->x, dy = a->y - b->y;
+        sPr.pixels += (uint64_t)((dx < 0 ? -dx : dx) * (dy < 0 ? -dy : dy));
+    }
+    if (sPrConfere) {
+        uint32_t k, dif = 0;
+        AD_TUDO(AD_ESTADO); /* (a cópia com o que estava adiado já escrito) */
+        memcpy(sPrCopia, sVram, sizeof(sVram));
+        sprite_rapido(sPrCopia, sf, ctx, a, b, 0);
+        draw_sprite(sf, ctx, a, b);
+        sPr.conferidos++;
+        if (memcmp(sPrCopia, sVram, sizeof(sVram)) != 0) {
+            for (k = 0; k < (uint32_t)(sizeof(sVram) / 4); k++) {
+                dif += sPrCopia[k] != sVram[k];
+            }
+            sPr.divergentes++;
+            sPr.palavras += dif;
+        }
+        return;
+    }
+    sprite_rapido(sVram, sf, ctx, a, b, 1);
+}
+
+/* (BT3_PALETA_RAPIDA) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair) */
+void Gs_PaletaResumo(int final) {
+    static unsigned sQuadroAntes;
+    PaletaRapida *e = &sPr;
+    double q;
+    if (!sPrLiga) {
+        return;
+    }
+    sPr.quadros = sFrame - sQuadroAntes;
+    sQuadroAntes = sFrame;
+    sPrTotal.rapidos += sPr.rapidos;
+    sPrTotal.recusados += sPr.recusados;
+    sPrTotal.pixels += sPr.pixels;
+    sPrTotal.conferidos += sPr.conferidos;
+    sPrTotal.divergentes += sPr.divergentes;
+    sPrTotal.palavras += sPr.palavras;
+    sPrTotal.quadros += sPr.quadros;
+    if (final) {
+        e = &sPrTotal;
+    }
+    q = e->quadros ? (double)e->quadros : 1.0;
+    PR_ESCREVE("gs: paleta r\303\241pida (BT3_PALETA_RAPIDA)%s: %u quadros; por quadro %.2f ret\303\242ngulos na mem\303\263ria de "
+               "textura pelo caminho novo (%.0f pixels), %.2f pelo draw_sprite (n\303\243o cabiam)", final ? ", a rodada inteira" : "",
+               e->quadros, e->rapidos / q, (double)e->pixels / q, e->recusados / q);
+    if (sPrConfere) {
+        PR_ESCREVE("gs: paleta r\303\241pida: confer\303\252ncia total (BT3_PALETA_RAPIDA_CONFERE)%s: %u ret\303\242ngulos pelos dois "
+                   "caminhos, %u com a VRAM diferente (%u palavras)", final ? ", a rodada inteira" : "", e->conferidos,
+                   e->divergentes, e->palavras);
+    }
+    memset(&sPr, 0, sizeof(sPr));
+}
+#else
+#define sprite_memoria draw_sprite
+#define PD_ENVIO(pg) ((void)0)
+#define caso6_memoria(ctx, fb, conta) (gGsPageGen[(fb)] != 0)
+#endif
+
 static float edge(const Vertex *a, const Vertex *b, float x, float y) {
     return (b->x - a->x) * (y - a->y) - (b->y - a->y) * (x - a->x);
 }
@@ -1024,14 +1659,22 @@ static void vertex(uint32_t x, uint32_t y, uint32_t z, int kick) {
                buffer): the game paints over its fighters' palettes this way, to give them all one alpha before the
                see-through pass. That has to happen in GS memory, where the GPU back end reads palettes from. */
             uint32_t fb = (uint32_t)(gs.frame[ctx] & 0x1FF);
-            if (kick && sGpu && ((gs.frame[ctx] >> 16) & 0x3F) == 1 && gGsPageGen[fb] != 0) {
-                draw_sprite(sf, ctx, &gs.vtx[0], &gs.vtx[1]);
+            if (kick && sGpu && ((gs.frame[ctx] >> 16) & 0x3F) == 1 && caso6_memoria(ctx, fb, 1)) {
+                sprite_memoria(sf, ctx, &gs.vtx[0], &gs.vtx[1]);
                 gGsPageGen[fb]++;
                 gGsPageGen[(fb + 1) & 511]++;
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
                 gGsPageEpoch++;
 #endif
             } else if (kick) {
+#ifdef GS_PALETA
+                if (!sPrLido) {
+                    paleta_le();
+                }
+                if (sPdLiga && sGpu && ((gs.frame[ctx] >> 16) & 0x3F) == 1) {
+                    pd_conta(ctx, &gs.vtx[0], &gs.vtx[1], 1); /* (BT3_PALETA_DIAG: o de FBW 1 que vai à GPU) */
+                }
+#endif
                 if (sGpu) { GsGpu_Draw(6, ctx, gs.vtx); } else { draw_sprite(sf, ctx, &gs.vtx[0], &gs.vtx[1]); }
             }
             gs.vcount = 0;
@@ -2051,6 +2694,7 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         uint32_t rowbytes = (dbw ? dbw : 1) * 64 * bits / 8, first = dbp / 32 + (gs.ty * rowbytes) / 8192;
         uint32_t last = dbp / 32 + ((gs.ty + gs.th) * rowbytes + 8191) / 8192;
         for (i = first; i <= last; i++) {
+            PD_ENVIO(i & 511); /* (BT3_PALETA_DIAG) o primeiro e o último envio da página */
             gGsPageGen[i & 511]++;
         }
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
@@ -2304,16 +2948,24 @@ static void gv_vertex(uint32_t x, uint32_t y, uint32_t z, int kick) {
     case 6:
         if (gs.vcount == 2) {
             /* (o retângulo na memória de TEXTURA: o mesmo do vertex) */
-            if (kick && ((gs.frame[ctx] >> 16) & 0x3F) == 1 && gGsPageGen[fbp] != 0) {
+            if (kick && ((gs.frame[ctx] >> 16) & 0x3F) == 1 && caso6_memoria(ctx, fbp, !sGvGravando)) {
                 if (sGvGravando) {
                     sGvAborta = 1; /* (mexe na VRAM: só o caminho de sempre o faz, e esta passada não se compara) */
                 } else {
-                    draw_sprite(sGvAlvo, ctx, &gs.vtx[0], &gs.vtx[1]);
+                    sprite_memoria(sGvAlvo, ctx, &gs.vtx[0], &gs.vtx[1]);
                     gGsPageGen[fbp]++;
                     gGsPageGen[(fbp + 1) & 511]++;
                     gGsPageEpoch++;
                 }
             } else if (kick) {
+#ifdef GS_PALETA
+                if (!sPrLido) {
+                    paleta_le();
+                }
+                if (sPdLiga && !sGvGravando && ((gs.frame[ctx] >> 16) & 0x3F) == 1) {
+                    pd_conta(ctx, &gs.vtx[0], &gs.vtx[1], 1); /* (BT3_PALETA_DIAG: o de FBW 1 que vai à GPU) */
+                }
+#endif
                 gv_desenha(6, ctx, gs.vtx);
             }
             gs.vcount = 0;
@@ -3764,6 +4416,9 @@ static void run_chain(uint32_t tadr, int tte) {
     }
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
     Gs_CortesFim();
+#endif
+#ifdef GS_PALETA
+    pd_fim(); /* (BT3_PALETA_DIAG) a linha do quadro */
 #endif
     screenshot();
     gs_trabalho_fim(); /* (BT3_TEX_ADIADA) o fim da lista */

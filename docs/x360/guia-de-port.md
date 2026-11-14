@@ -5755,3 +5755,52 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - **Antes de subir a taxa de uma memória, contar por que ela falha.** O desenho seguido armou só 37 vezes por quadro de luta
   contra uns 1.400 desenhos completos: o motivo não é a testemunha, é o que nem chega a armar (sprites, FST, HUD). O
   `BT3_GIF_VERTICES_DIAG` conta o primeiro motivo de cada caso; o teste confere que os motivos somam o total.
+
+### O retângulo na memória de textura depois do especial do Hit (BT3_PALETA_RAPIDA, BT3_PALETA_DIAG, 14/11/2026)
+
+- **Um custo constante que não acompanha a cena é um trabalho fixo que mudou de caminho.** Depois do especial do Hit no
+  BT4 a etapa gif da gravação passou de 1,6 para 92,5 a 93 ms num quadro só (o 9086, 65 quadros depois do especial) e ficou
+  ali até o fim, com o número de chamadas variando de 1.900 a 2.560: o custo não segue os efeitos. No perfil, tudo é o
+  draw_sprite do caso 6 (o sprite de FBW 1 numa página que já recebeu envio vai ao rasterizador de software, porque quem
+  lê o resultado lê a VRAM).
+- **A regra do caso 6 não esquece.** A página é "memória de textura" quando `gGsPageGen` dela não é 0, e a geração só
+  sobe. Quem desenha sprites de FBW 1 no jogo: a passada das paletas dos lutadores (`ObjDraw_AddClutPass`, até quatro
+  sprites de 64x64 sem textura por modelo, só com escurecimento, fade, tinta ou flash) e o brilho (`GfxPost_DrawGlow`,
+  todo quadro pelo `ObjGlow_Draw`: dois sprites de 64x64 para a página 0x1F6 e dez passadas entre 0x1F6 e 0x1F8, com
+  textura e mistura). As páginas do brilho nunca recebem envio no jogo normal e vão à GPU; um único envio que toque uma
+  delas (o alocador de VRAM dos efeitos cresce de 0x2A00 para cima, sem teto, e as tabelas do jogo e as páginas do brilho
+  estão em 0x3E64 a 0x3F1F; o laço das páginas do transfer_data também marca uma página a mais quando o envio acaba no
+  fim de uma) manda o brilho ao software para sempre. Hipótese do código, a provar pelo `BT3_PALETA_DIAG=1` (por quadro,
+  os sprites de FBW 1 por página, à memória ou à GPU, e o primeiro e o último envio de cada página).
+- **O draw_sprite tem uma assimetria a copiar**: com x fora de ordem ele troca os vértices, mas o y0 e o y1 da
+  interpolação de t e v ficam os dos vértices de antes da troca. Um caminho rápido que interpola pelos vértices trocados
+  difere em sprites com x invertido (o mutante `troca_y` do teste).
+- **No host o caminho novo rende só 2,7x** (196 contra 73 us num sprite do brilho, x86): lá as chamadas e as conversões de
+  float são baratas. No Xenon o draw_sprite paga em cada pixel umas seis chamadas com o salvamento de 18 registradores e as
+  conversões entre int e float pela memória; o ganho no console tem de ser medido, não tirado do host.
+
+### A regra do caso 6 com volta (BT3_BRILHO_GPU, 14/11/2026)
+
+- **Quem decide entre a GPU e o software é quem escreveu por último o que o desenho lê, não se a página já recebeu
+  envio.** O registro já existia: a vaga da GPU guarda a geração da página no último desenho dela (`gsTargets[].gen`,
+  gravada pelo `GsGpu_Draw`), e envio e desenho em software sobem a geração. A regra nova (`caso6_memoria`, gs_core.c)
+  manda o sprite de FBW 1 à GPU quando o destino está numa vaga com a geração da página (motivo "destino") ou quando a
+  textura é uma vaga que o `draw_state` leria como alvo (página inteira, 32 ou 24 bits, cleared, não stale, com a geração da
+  página; motivo "textura"); senão à memória, como antes. Olhar só o destino não basta: o próprio desenho em software sobe a
+  geração e a página nunca mais vira da GPU (o mutante `so_destino`). O brilho volta no primeiro sprite que lê a 0x170.
+- **A passada das paletas fica no software por dois fatos do código, cada um com mutante:** a faixa de CLUT do modelo é
+  enviada em todo quadro logo antes da passada (`ObjDraw_UploadTextures`), o que tira a validade de qualquer vaga velha da
+  página (`destino_sem_geracao` a manda à GPU), e os sprites dela são PRIM 0x46, sem textura: o TEX0 que sobrou de outro
+  desenho no registrador não pode contar (`tme_ignorado` a manda à GPU, porque o TEX0 que sobra costuma ser um alvo).
+- **A causa medida (hp_diag, 14/11) é um envio de verdade, não a página a mais:** no quadro 9085 do roteiro do Hit uma
+  textura PSMCT32 de 256x128 em 0x3D40 com DBW 4 cobre as páginas 0x1EA a 0x1F9 (quatro faixas de quatro páginas), as do
+  brilho entre elas, e do 9086 em diante os 24 sprites do brilho por quadro vão à memória. O teste no host tem esse envio
+  (com a passada das paletas no mesmo quadro).
+- **O laço das páginas do transfer_data não é exato:** a conta linear vai até a página seguinte à última (o `+ 8191` com o
+  `<=`), então todo envio marca uma página a mais; e com DBW maior que 1 e menos de 32 linhas ele marca menos páginas do
+  que o retângulo toca (uma faixa de 32 linhas tem DBW páginas lado a lado). Mexer nele muda a validade das texturas no jogo
+  inteiro e fica para uma chave própria; o `BT3_PALETA_DIAG` diz agora, na linha da página, se o primeiro envio dela estava
+  "dentro do retângulo" ou "FORA" (a página a mais).
+- **No teste que inclui o gs_core.c com `--unresolved-symbols=ignore-all`, definir `gsSkipFrame` e `gPortResim`.** Sem
+  eles o `GS_NO_PICTURE` lê lixo e o vertex descarta todo desenho que não é sprite de FBW 1: a 0x170 nunca era desenhada e
+  os contadores saíam errados sem erro de compilação nenhum.

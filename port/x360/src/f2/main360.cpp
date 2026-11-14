@@ -53,6 +53,8 @@ void Estado_Resumo(void);                  /* estado360.c */
 void GsD3d_EntregaResumo(int final);      /* gs_d3d.cpp: o BT3_ENTREGA_UNICA da rodada inteira */
 void GsDraw_GifEstadoResumo(int final);    /* gs_draw.c: o BT3_GIF_ESTADO da rodada inteira */
 void Gs_EnvioPixelResumo(int final);       /* gs_core.c: o BT3_ENVIO_PIXEL da rodada inteira */
+void Gs_PaletaResumo(int final);           /* gs_core.c: o BT3_PALETA_RAPIDA da rodada inteira */
+void Gs_BrilhoResumo(int final);           /* gs_core.c: o BT3_BRILHO_GPU (ou o BT3_PALETA_DIAG) da rodada inteira */
 void Gs_TexAdiadaResumo(int final);        /* gs_core.c: o BT3_TEX_ADIADA da rodada inteira */
 void Gs_SomaMemoResumo(int final);         /* gs_core.c: o BT3_SOMA_MEMO da rodada inteira */
 void Gs_GifVertResumo(int final);          /* gs_core.c: o decodificador do BT3_GIF_VERTICES da rodada inteira */
@@ -180,6 +182,8 @@ extern "C" void Port_Sair(int codigo) {
     GsD3d_EntregaResumo(1); /* (a janela do roteiro emudece os trechos) */
     GsDraw_GifEstadoResumo(1); /* (a janela do roteiro emudece os trechos: a luta só aparece aqui) */
     Gs_EnvioPixelResumo(1);
+    Gs_PaletaResumo(1);
+    Gs_BrilhoResumo(1);
     Gs_TexAdiadaResumo(1);
     Gs_SomaMemoResumo(1);
     Gs_GifVertResumo(1);

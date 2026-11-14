@@ -1553,6 +1553,22 @@ int GsDraw_AlvoNasPaginas(uint32_t first, uint32_t last) {
     }
     return 0;
 }
+
+/* (BT3_BRILHO_GPU, gs_core.c: a regra do caso 6) O estado da vaga do quadro fbp, sem criar nem tocar no last (a busca do
+   GsDraw_TargetGet mexe na ordem de despejo): 0 se não há vaga. */
+int GsDraw_AlvoEstado(uint32_t fbp, uint32_t *gen, int *limpo, unsigned *desenhos, int *perdido) {
+    int i;
+    for (i = 0; i < gsTargetCount; i++) {
+        if (gsTargets[i].fbp == fbp) {
+            *gen = gsTargets[i].gen;
+            *limpo = gsTargets[i].cleared;
+            *desenhos = gsTargets[i].draws;
+            *perdido = gsTargets[i].stale;
+            return 1;
+        }
+    }
+    return 0;
+}
 #endif
 
 int GsDraw_TargetGet(uint32_t fbp, int create) {
@@ -7485,6 +7501,14 @@ void GsDraw_DesenhoResumo(void) {
             Gs_EnvioIgualResumo();
             Gs_EnvioOrigemResumo();
             Gs_EnvioPixelResumo(0);
+            {
+                extern void Gs_PaletaResumo(int final); /* gs_core.c: o do BT3_PALETA_RAPIDA, se ligado */
+                Gs_PaletaResumo(0);
+            }
+            {
+                extern void Gs_BrilhoResumo(int final); /* gs_core.c: o do BT3_BRILHO_GPU (ou do BT3_PALETA_DIAG), se ligado */
+                Gs_BrilhoResumo(0);
+            }
             {
                 extern void Gs_TexAdiadaResumo(int final); /* gs_core.c: o do BT3_TEX_ADIADA, se ligado */
                 Gs_TexAdiadaResumo(0);
