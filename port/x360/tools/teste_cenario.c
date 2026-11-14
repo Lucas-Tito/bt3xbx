@@ -14,7 +14,8 @@
      - (BT3_CENARIO_ENXUTO) o pacote do A+D de cada corrida tirado da compilação igual ao +0 e +1 do lote na referência, e a
        verificação uma vez por quadro (cc_vale_no_quadro): a primeira vez no quadro verifica, as seguintes poupam, o quadro
        seguinte verifica de novo e recusa a cadeia mudada, o quadro 0 (sem a chave) verifica sempre, e a conferência verifica
-       sempre e conta a poupança que teria deixado passar a mudança.
+       sempre e conta a poupança que teria deixado passar a mudança; o A+D estragado (BT3_CENARIO_ENXUTO_ESTRAGA=1) lido como
+       o Gs_Gif lê: o mesmo GIFtag, o mesmo registrador (o TEX0 do cenário) e o valor escrito diferente do da referência.
    Com -DTESTE_BE, o CC_PKT64 troca as metades (a ordem do 360). */
 #include <stdint.h>
 #include <stdio.h>
@@ -240,6 +241,19 @@ static void areas(uint32_t ent, uint32_t mascara) {
     cc_zera(&sA);
 }
 
+/* o que o Gs_Gif faz com um pacote de dois quadwords só de A+D (gs_core.c): 1 e o registrador e o valor escritos; 0 se o
+   GIFtag não é um laço de um registrador A+D em PACKED */
+static int gif_ad(const unsigned char *p, uint32_t *reg, uint64_t *val) {
+    const uint64_t tag = CC_PKT64(cc_u64(p)), regs = CC_PKT64(cc_u64(p + 8));
+    if ((tag & 0x7FFF) != 1 || ((tag >> 58) & 3) != 0 || ((tag >> 60) & 15) != 1 || (regs & 15) != 0xE) {
+        return 0;
+    }
+    *val = CC_PKT64(cc_u64(p + 16));
+    *reg = (uint32_t)(CC_PKT64(cc_u64(p + 24)) & 0xFF);
+    return 1;
+}
+static uint32_t sEstragados;
+
 /* a repetição de uma entrada aceita, contra a referência */
 static void confere_repeticao(const CcEntrada *e, const unsigned char *mem0, const Ref *r, const char *onde) {
     static unsigned char mem[CC_QW * 16];
@@ -267,6 +281,15 @@ static void confere_repeticao(const CcEntrada *e, const unsigned char *mem0, con
             if (memcmp(b + l->voff, r->lote[n].vbytes, r->lote[n].count * 48) != 0) FALHA("%s: os vértices do lote %u diferem", onde, n);
             if (j == 0 && memcmp(cc_pacote_ad(c), r->lote[n].cab, 32) != 0)
                 FALHA("%s: o pacote do A+D da corrida %u difere do +0 e +1 do lote na referência", onde, k);
+            if (j == 0) { /* (BT3_CENARIO_ENXUTO_ESTRAGA=1) o estrago sempre muda o valor escrito, no mesmo registrador */
+                uint64_t copia[4], vr, ve;
+                uint32_t rr, re;
+                const unsigned char *pe = (const unsigned char *)cc_pacote_estragado(c, copia);
+                if (!gif_ad(r->lote[n].cab, &rr, &vr) || rr != 0x06) FALHA("%s: o lote %u da referência não é o A+D do TEX0", onde, n);
+                else if (!gif_ad(pe, &re, &ve) || re != rr || ve == vr || memcmp(pe, r->lote[n].cab, 16) != 0)
+                    FALHA("%s: o A+D estragado da corrida %u não escreve outro valor no mesmo registrador", onde, k);
+                else sEstragados++;
+            }
             if (memcmp(b + l->off, c->cab, 32) != 0 || cc_u64(b + l->off + 40) != c->cab[5] ||
                 cc_sem_contagem(cc_u64(b + l->off + 32)) != c->cab[4]) FALHA("%s: o lote %u não tem o cabeçalho da corrida", onde, n);
             memcpy(&t2, r->lote[n].cab + 32, 8);
@@ -402,7 +425,9 @@ int main(void) {
     printf("cadeias: %u aceitas (repetição igual à referência), %u verificações com mudanças; recusas por estrago:", aceitas, verif);
     for (e = 0; e < E_N; e++) printf(" %u", recusas[e]);
     printf("; %u recusas conservadoras (só os vértices de um lote em dois UNPACKs); enxuto: %u verificações poupadas, %u "
-           "mudanças pegas pela conferência\n", conservadoras, sPoupadas, sPegas);
+           "mudanças pegas pela conferência, %u A+D estragados com outro valor no TEX0\n", conservadoras, sPoupadas, sPegas,
+           sEstragados);
+    if (sEstragados == 0) FALHA("nenhum A+D estragado conferido");
     if (sFalhas) {
         printf("FALHA: %u\n", sFalhas);
         return 1;

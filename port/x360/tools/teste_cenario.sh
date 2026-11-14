@@ -19,7 +19,8 @@ printf '#include <stdint.h>\n#include <string.h>\n#include "cenario_cadeia.h"\n'
 gcc -std=gnu89 -Wdeclaration-after-statement -Wall -Wextra -Werror -Wno-unused-function -I"$P/port/x360/include" -c "$P/c89.c" -o "$P/c89.o"
 for mutante in toggle flg cabecalho_obj contagem corrida_junta ultima_escrita constantes verifica_codigos verifica_cab \
                verifica_contagem truncada ignorado origem_vertices voff_cabecalho top_final acha nao_ret imagem_trecho \
-               enx_entre_quadros enx_quadro_zero enx_nao_marca enx_marca_falha enx_conferencia pacote_ad; do
+               enx_entre_quadros enx_quadro_zero enx_nao_marca enx_marca_falha enx_conferencia pacote_ad \
+               estraga_nada estraga_tag estraga_registrador; do
     cp "$R/port/x360/include/cenario_cadeia.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include/cenario_cadeia.h" "$mutante" <<'PYM'
 from pathlib import Path
@@ -50,6 +51,9 @@ pares = {
     'enx_marca_falha': ('e->verificada = ok ? quadro : 0;', 'e->verificada = quadro;'),
     'enx_conferencia': ('if (poupa && !sempre) {', 'if (poupa && (!sempre || 1)) {'),
     'pacote_ad': ('    return c->cab;\n}', '    return &c->cab[2];\n}'),
+    'estraga_nada': ('copia[2] = CC_PKT64(CC_PKT64(copia[2]) ^ 1u);', 'copia[2] = CC_PKT64(CC_PKT64(copia[2]) ^ 0u);'),
+    'estraga_tag': ('copia[2] = CC_PKT64(CC_PKT64(copia[2]) ^ 1u);', 'copia[0] = CC_PKT64(CC_PKT64(copia[0]) ^ 1u);'),
+    'estraga_registrador': ('copia[2] = CC_PKT64(CC_PKT64(copia[2]) ^ 1u);', 'copia[3] = CC_PKT64(CC_PKT64(copia[3]) ^ 1u);'),
 }
 a, b = pares[sys.argv[2]]
 s = p.read_text()

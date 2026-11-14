@@ -5703,6 +5703,11 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   cada material a trocava; a memória com vagas pela chave dos lutadores serve igual (o teste do host reaproveita o
   `teste_gif_estado.c` com `-DTESTE_CENARIO_ESTADO`, o draw_state e o est_acerta reais). As vistas diferem na tesoura,
   que está na chave: uma vista não acerta o estado de outra.
+- **Um estrago condicionado à forma dos dados pode nunca agir.** O primeiro `BT3_CENARIO_ENXUTO_ESTRAGA` mandava o A+D da
+  corrida anterior a partir da segunda corrida da cadeia; no console o diário dizia que ele estava ligado e a conferência
+  contou 0 divergências em 830.825 repetições, porque cada CALL do cenário é uma corrida só. O estrago tem de agir em
+  qualquer dado (um bit do valor escrito, uma vez em cada N, contada fora da forma da cadeia), e o teste do host tem de
+  provar que ele muda o que a conferência compara, com um mutante do estrago que não muda nada.
 
 ### A soma lembrada no trabalho (BT3_SOMA_MEMO, 14/11/2026)
 

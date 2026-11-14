@@ -409,4 +409,13 @@ static const void *cc_pacote_ad(const CcCorrida *c) {
     return c->cab;
 }
 
+/* (BT3_CENARIO_ENXUTO_ESTRAGA, o erro de propósito para ver a conferência acusar) o pacote do A+D da corrida numa cópia, com
+   o bit 0 do dado trocado (o +1, que o Gs_Gif escreve no registrador do endereço: no cenário o TEX0, então o TBP). O
+   registrador é o mesmo; o valor escrito sempre difere do da cadeia. */
+static const void *cc_pacote_estragado(const CcCorrida *c, uint64_t *copia) {
+    memcpy(copia, c->cab, 32);
+    copia[2] = CC_PKT64(CC_PKT64(copia[2]) ^ 1u);
+    return copia;
+}
+
 #endif

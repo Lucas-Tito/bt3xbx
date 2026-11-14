@@ -8109,8 +8109,8 @@ static int sCcReusa;
    e conta os desenhos diferentes. */
 #define CC_EST_VAGAS 128u
 static EstMem sEstCc[CC_EST_VAGAS][2];
-static int sCcEnx, sCcEnxConf;
-static uint32_t sCcEst[6]; /* pedidos, pela memória, completos, recusados, acertos refeitos, diferentes */
+static int sCcEnx, sCcEnxConf, sCcEnxEstraga; /* (sCcEnxEstraga: o BT3_CENARIO_ENXUTO_ESTRAGA, o bit 2 é o do estado) */
+static uint32_t sCcEst[6], sCcEstragos; /* pedidos, pela memória, completos, recusados, acertos refeitos, diferentes */
 static int cc_estado(int ctx, GsDraw *d) {
     const uint64_t h = gGs.tex0[ctx] ^ (gGs.prim << 23) ^ (gGs.scissor[ctx] * 0x9E3779B97F4A7C15ull) ^ (gGs.frame[ctx] << 7);
     EstMem *const par = sEstCc[(uint32_t)(h ^ (h >> 29) ^ (h >> 47)) % CC_EST_VAGAS], *const antes = sEstBase;
@@ -8121,6 +8121,9 @@ static int cc_estado(int ctx, GsDraw *d) {
     if (est_acerta(ctx, 2, d)) {
         r = 1;
         sCcEst[1]++;
+        if ((sCcEnxEstraga & 2) && ++sCcEstragos % 7 == 0) {
+            d->blendc += 1.0f; /* (BT3_CENARIO_ENXUTO_ESTRAGA: o acerto errado de propósito, na cópia; a vaga fica certa) */
+        }
         if (sCcEnxConf) {
             GsDraw c;
             sCcEst[4]++;
@@ -8294,8 +8297,9 @@ static void cenario_liga(void) {
     sCcReusa = r == NULL || atoi(r) != 0;
     { /* (BT3_CENARIO_ENXUTO, padrão 0) */
         extern void GsVu1_CenarioEnxuto(int liga, int confere, int estraga); /* gs_vu1.c */
-        const int estraga = enx && exe != NULL && atoi(exe) != 0;
+        const int estraga = enx && exe != NULL ? atoi(exe) & 3 : 0;
         sCcEnx = enx;
+        sCcEnxEstraga = estraga;
         sCcEnxConf = enxConf;
         GsVu1_CenarioEnxuto(enx, enxConf, estraga);
         if (enx) {
@@ -8306,8 +8310,13 @@ static void cenario_liga(void) {
                                   "compila\303\247\303\243o, o estado pela mem\303\263ria das vagas e o DATE s\303\263 quando faz "
                                   "algo");
             if (estraga) {
-                divisao_log("BT3_CENARIO_ENXUTO_ESTRAGA=1: uma corrida em cada sete manda o A+D da anterior (a confer\303\252ncia "
-                            "tem de acusar; a imagem fica errada)");
+                divisao_log(estraga == 1 ? "BT3_CENARIO_ENXUTO_ESTRAGA=1: uma corrida em cada sete com o A+D com o bit 0 do dado "
+                                           "trocado (a confer\303\252ncia tem de acusar; a imagem fica errada)"
+                            : estraga == 2 ? "BT3_CENARIO_ENXUTO_ESTRAGA=2: um acerto em cada sete da mem\303\263ria do estado "
+                                             "com o blendc mudado (a confer\303\252ncia tem de acusar; a imagem fica errada)"
+                                           : "BT3_CENARIO_ENXUTO_ESTRAGA=3: o A+D com o bit 0 do dado trocado e o acerto do "
+                                             "estado com o blendc mudado, cada um uma vez em cada sete (a confer\303\252ncia tem "
+                                             "de acusar; a imagem fica errada)");
             }
         }
     }

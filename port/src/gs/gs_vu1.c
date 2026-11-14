@@ -1235,7 +1235,10 @@ void GsGpu_CcEstConta(uint32_t *c);
    BT3_CENARIO_ENXUTO_CONFERE=1: a conferência total do BT3_CENARIO_CADEIA_CONFERE (a repetição contra o caminho normal na
    sombra das listas) e mais: a verificação feita toda vez (contando a poupança que teria deixado passar uma cadeia mudada),
    o A+D da compilação contra a cadeia, e cada acerto da memória do estado refeito pelo draw_state completo.
-   BT3_CENARIO_ENXUTO_ESTRAGA=1 (para ver a conferência acusar): uma corrida em cada sete manda o A+D da corrida anterior. */
+   BT3_CENARIO_ENXUTO_ESTRAGA (para ver a conferência acusar), bits: 1, uma corrida em cada sete manda o A+D com o bit 0 do
+   dado trocado (cc_pacote_estragado); 2, um acerto em cada sete da memória do estado sai com o blendc mudado (gs_draw.c).
+   (A primeira versão mandava o A+D da corrida anterior, só a partir da segunda corrida da cadeia: cada CALL do cenário é
+   uma corrida só, e o estrago nunca agiu.) */
 static int sCcEnx, sCcEnxConf, sCcEnxEstraga;
 typedef struct CcEnxConta {
     uint32_t quadros, repetidas, corridas, verif[3], ad, divAd, estragadas, conferidas, divergencias;
@@ -1424,10 +1427,11 @@ int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
     l = &sCc.lote[e->lotes];
     for (k = 0; k < e->ncorridas; k++) {
         const void *ad = b + l[c[k].lote].off;
+        uint64_t estragado[4];
         if (sCcEnx) { /* (BT3_CENARIO_ENXUTO) o A+D da compilação, sem ler a cadeia */
             ad = cc_pacote_ad(&c[k]);
-            if (sCcEnxEstraga && k > 0 && ++sCcE.estragadas % 7 == 0) {
-                ad = cc_pacote_ad(&c[k - 1]); /* (BT3_CENARIO_ENXUTO_ESTRAGA: o erro de propósito) */
+            if ((sCcEnxEstraga & 1) && ++sCcE.estragadas % 7 == 0) {
+                ad = cc_pacote_estragado(&c[k], estragado); /* (BT3_CENARIO_ENXUTO_ESTRAGA: o erro de propósito) */
             }
             if (sCcEnxConf && memcmp(ad, b + l[c[k].lote].off, 32) != 0) {
                 sCcE.divAd++;
@@ -1585,7 +1589,7 @@ void GsVu1_CenarioEnxutoResumo(int final) {
                         "poupan\303\247a teria pulado com a cadeia mudada; %u A+D da compila\303\247\303\243o diferentes da "
                         "cadeia%s; %u acertos da mem\303\263ria do estado refeitos pelo draw_state completo, %u diferentes",
                         final ? ", a rodada inteira" : "", t->conferidas, t->divergencias, t->verif[2], t->divAd,
-                        sCcEnxEstraga ? " (BT3_CENARIO_ENXUTO_ESTRAGA: uma corrida em cada sete com o A+D da anterior)" : "",
+                        sCcEnxEstraga ? " (BT3_CENARIO_ENXUTO_ESTRAGA: o erro de prop\303\263sito)" : "",
                         t->est[4], t->est[5]);
     }
     {

@@ -26,8 +26,9 @@
  * mas cada passo é o estado de uma corrida do cenário (o lote da VU1 do programa 4, vu 2) pelo cc_estado real (extraído para
  * o cc_extraido.h: a memória com vagas escolhidas pela chave), contra a referência que chama o draw_state a cada corrida:
  *   A. a referência; B. pelas vagas: em cada passo o retorno, o desenho, o sLast, os alvos, o cache e os contadores iguais aos
- *   da A, e o sEstBase de volta à memória da VU1; C. com a conferência: igual e 0 divergências; D. com a conferência e as
- *   vagas envenenadas (um bit do pipeline guardado trocado): as divergências contadas.
+ *   da A, e o sEstBase de volta à memória da VU1; C. com a conferência: igual e 0 divergências; D. com a conferência e o
+ *   estrago do BT3_CENARIO_ENXUTO_ESTRAGA=2 (o código real: um acerto em cada sete com o blendc mudado): as divergências
+ *   contadas e o desenho diferente do da A nesses passos.
  */
 #define BT3_GS_ESPERAS 1
 #define BT3_TESTE_GIF_ESTADO 1
@@ -288,6 +289,7 @@ static int primitiva(int ctx, GsDraw *d, float *us, float *vs) {
 }
 
 static uint64_t sDigA[PASSOS];
+static uint32_t sDifEstrago;
 static uint32_t sPrimsA;
 
 static uint64_t digere(int r, const GsDraw *d, float us, float vs) {
@@ -319,6 +321,8 @@ static void comeca(int chave, int confere) {
     memset(sEstCc, 0, sizeof(sEstCc));
     memset(sCcEst, 0, sizeof(sCcEst));
     sCcEnxConf = confere;
+    sCcEnxEstraga = 0;
+    sCcEstragos = 0;
 #endif
     memset(&gGs, 0, sizeof(gGs));
     memset(gGsPageGen, 0, sizeof(gGsPageGen));
@@ -373,12 +377,8 @@ static void rodada(int chave, int confere, int veneno, const char *nome) {
             uint64_t h;
             memset(&d, 0xA5, sizeof(d));
 #ifdef TESTE_CENARIO_ESTADO
-            if (veneno && ++venenos % 4 == 0) { /* (sem o sorteio: a sequência fica a da A) */
-                uint32_t v;
-                for (v = 0; v < CC_EST_VAGAS; v++) {
-                    sEstCc[v][ctx].d.pipeline ^= 1;
-                }
-            }
+            sCcEnxEstraga = veneno ? 2 : 0; /* (o estrago do próprio cc_estado) */
+            (void)venenos;
             if (!chave) {
                 r = draw_state(ctx, 0, 0, 2, &d, &us, &vs);
             } else {
@@ -403,7 +403,9 @@ static void rodada(int chave, int confere, int veneno, const char *nome) {
             if (!chave) {
                 sDigA[k] = h;
 #ifdef TESTE_CENARIO_ESTADO
-            } else if (sDigA[k] != h && !veneno) { /* (o cc_estado fica com a memória envenenada: a D só conta) */
+            } else if (veneno && sDigA[k] != h) {
+                sDifEstrago++; /* (a D: o estrago chegou ao desenho) */
+            } else if (sDigA[k] != h && !veneno) {
 #else
             } else if (sDigA[k] != h) {
 #endif
@@ -435,10 +437,11 @@ int main(void) {
     if (sCcEst[4] == 0 || sCcEst[5] != 0) {
         falha("a conferência não conferiu ou contou divergência nas vagas certas", PASSOS);
     }
-    rodada(1, 1, 1, "D, com a conferência e as vagas envenenadas");
-    printf("   cc_estado: %u acertos refeitos pelo draw_state completo, %u diferentes\n", sCcEst[4], sCcEst[5]);
-    if (sCcEst[5] == 0) {
-        falha("a conferência não viu as vagas envenenadas", PASSOS);
+    rodada(1, 1, 1, "D, com a conferência e o estrago do estado (BT3_CENARIO_ENXUTO_ESTRAGA=2)");
+    printf("   cc_estado: %u acertos refeitos pelo draw_state completo, %u diferentes; %u passos com o desenho diferente do da A\n",
+           sCcEst[4], sCcEst[5], sDifEstrago);
+    if (sCcEst[5] == 0 || sDifEstrago == 0 || sCcEst[5] != sCcEst[1] / 7) {
+        falha("a conferência não viu o estrago do estado, ou ele não chegou ao desenho, ou não foi um acerto em cada sete", PASSOS);
     }
     if (sFalhas) {
         printf("%d falhas\n", sFalhas);

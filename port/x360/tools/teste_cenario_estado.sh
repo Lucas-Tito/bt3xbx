@@ -7,7 +7,8 @@
 # 1. o teste na x86 (gcc): a referência (o draw_state a cada corrida), pelas vagas, com a conferência e com as vagas
 #    envenenadas; tem de sair com 0 e dizer "tudo certo";
 # 2. os mutantes, em cópias do gs_draw.c, cada um tem de ser acusado (saída 1): o sEstBase que não volta, o acerto lido de
-#    outro vu, o draw_state completo com outro vu, a guarda com outro vu (nenhum acerto) e a conferência que nunca conta.
+#    outro vu, o draw_state completo com outro vu, a guarda com outro vu (nenhum acerto), a conferência que nunca conta e o
+#    estrago (BT3_CENARIO_ENXUTO_ESTRAGA=2) que não muda nada.
 # Compila um de cada vez (a máquina tem pouca memória). Sai com 0 só se o teste passou e todos os mutantes foram acusados.
 set -uo pipefail
 RAIZ=${RAIZ:-$(cd "$(dirname "$0")/../../.." && pwd)}
@@ -16,7 +17,7 @@ trap 'rm -rf "$T"' EXIT
 falhas=0
 falha() { echo ">> FALHA: $*"; falhas=$((falhas + 1)); }
 
-MUTANTES="restaura vu_acerto vu_completo vu_guarda confere"
+MUTANTES="restaura vu_acerto vu_completo vu_guarda confere estraga"
 for m in ok $MUTANTES; do
     mkdir -p "$T/$m"
     cp "$RAIZ/port/src/gs/gs_draw.c" "$T/$m/gs_draw.c"
@@ -33,6 +34,7 @@ mut = {
                   "            est_guarda(ctx, 3, d, us, vs);\n        } else {\n            par[ctx & 1].valido = 0;"),
     "confere": ("            if (draw_state(ctx, 0, 0, 2, &c, &us, &vs) != 1 || memcmp(&c, d, sizeof(c)) != 0) {\n                sCcEst[5]++;",
                 "            if (draw_state(ctx, 0, 0, 2, &c, &us, &vs) != 1 && memcmp(&c, d, sizeof(c)) != 0) {\n                sCcEst[5]++;"),
+    "estraga": ("            d->blendc += 1.0f;", "            d->blendc += 0.0f;"),
 }
 for nome, (a, b) in mut.items():
     p = f"{t}/{nome}/gs_draw.c"
