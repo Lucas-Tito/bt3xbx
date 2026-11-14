@@ -38,7 +38,7 @@ static uint32_t aleat(void) {
 /* ---- a referência ---- */
 typedef struct RefLote {
     unsigned char cab[80];
-    uint32_t count;
+    uint32_t count, top;
     unsigned char vbytes[100 * 48];
 } RefLote;
 typedef struct Ref {
@@ -121,6 +121,7 @@ static int ref_executa(const uint32_t *w, int tte, uint32_t base, uint32_t ofst,
                 }
             }
             memcpy(r->lote[r->nlotes].cab, h, 80);
+            r->lote[r->nlotes].top = t;
             r->lote[r->nlotes].count = n;
             memcpy(r->lote[r->nlotes].vbytes, &r->mem[(t + 5) * 16], n * 48);
             r->nlotes++;
@@ -319,6 +320,26 @@ static void confere_repeticao(const LcEntrada *e, uint32_t vi, const unsigned ch
             cab[6] = pkt(LC_PKT64(cab[6]) & ~0x7FFFull);
             cab[8] = pkt(LC_PKT64(cab[8]) & ~0x7FFFull);
             if (memcmp(cab, c->cab, 80) != 0) FALHA("%s: o lote %u não tem o cabeçalho da corrida", onde, n);
+            /* (BT3_LUTADOR_ENXUTO) o que se manda ao GS e o TOP do lote, tirados da compilação, contra o que o hle leria */
+            {
+                uint64_t pkt[8], t3, t4;
+                const unsigned char *rc = r->lote[n].cab;
+                memset(pkt, 0xA5, sizeof(pkt));
+                lc_pacote_ad(c, pkt, 1);
+                if (memcmp(pkt, rc, 32) != 0 || pkt[4] != 0xA5A5A5A5A5A5A5A5ull)
+                    FALHA("%s: o pacote A+D do programa 2 do lote %u difere do +0 e do +1", onde, n);
+                lc_pacote_ad(c, pkt, 2);
+                if (memcmp(pkt, rc, 32) != 0 || memcmp(pkt + 4, rc, 16) != 0 || memcmp(pkt + 6, rc + 32, 16) != 0)
+                    FALHA("%s: o pacote A+D das duas camadas do lote %u difere do +0, +1, +0, +2", onde, n);
+                t3 = le64(rc + 48);
+                t4 = le64(rc + 64);
+                if (lc_prim(c, 0) != (uint32_t)((t3 >> 47) & 0x7FF) || lc_prim(c, 1) != (uint32_t)((t4 >> 47) & 0x7FF) ||
+                    lc_ctx(c, 0) != (int)((t3 >> 56) & 1) || lc_ctx(c, 1) != (int)((t4 >> 56) & 1))
+                    FALHA("%s: o PRIM ou o contexto das camadas do lote %u", onde, n);
+                if (lc_topo(v->base, v->ofst, c->lote + j) != r->lote[n].top)
+                    FALHA("%s (variante %u): o TOP do lote %u é %u, a referência %u", onde, vi, n,
+                          lc_topo(v->base, v->ofst, c->lote + j), r->lote[n].top);
+            }
             nv += l->count;
         }
         if (k > 0 && memcmp(sA.corr[e->corridas + k - 1].cab, c->cab, sizeof(c->cab)) == 0)

@@ -436,6 +436,37 @@ static int lc_variante(const LcEntrada *e, uint32_t base, uint32_t ofst, int *no
     return e->var[0].usada ? 1 : 0;
 }
 
+/* (BT3_LUTADOR_ENXUTO) O que o hle manda ao GS no lote, tirado da corrida compilada (o cabeçalho conferido pelo lc_verifica)
+   em vez da cadeia. lc_pacote_ad: o pacote do Gs_Gif, as camadas seguidas (programa 0: a etiqueta A+D e o TEX0 da camada 0,
+   depois a etiqueta e o TEX0 da camada 1, quatro quadwords; programa 2: só a primeira metade, dois); o caminho normal manda
+   as duas metades em dois Gs_Gif com o PRIM e o desenho da camada 0 no meio, e o desenho da camada 0 não lê o TEX0 da 1 (o
+   contexto dela é o outro: lc_cabecalho_ok). lc_prim e lc_ctx: o PRIM e o contexto da etiqueta da tira da camada (0 o +3,
+   1 o +4). lc_topo: o TOP do lote i da cadeia no double buffer (base, ofst): BASE nos pares, BASE + OFFSET nos ímpares. */
+static void lc_pacote_ad(const LcCorrida *c, uint64_t *pkt, int camadas) {
+    pkt[0] = c->cab[0];
+    pkt[1] = c->cab[1];
+    pkt[2] = c->cab[2];
+    pkt[3] = c->cab[3];
+    if (camadas == 2) {
+        pkt[4] = c->cab[0];
+        pkt[5] = c->cab[1];
+        pkt[6] = c->cab[4];
+        pkt[7] = c->cab[5];
+    }
+}
+
+static uint32_t lc_prim(const LcCorrida *c, int camada) {
+    return (uint32_t)((LC_PKT64(c->cab[camada ? 8 : 6]) >> 47) & 0x7FF);
+}
+
+static int lc_ctx(const LcCorrida *c, int camada) {
+    return (int)((LC_PKT64(c->cab[camada ? 8 : 6]) >> 56) & 1);
+}
+
+static uint32_t lc_topo(uint32_t base, uint32_t ofst, uint32_t i) {
+    return (base + ((i & 1) ? ofst : 0)) & 0x3FF;
+}
+
 /* (BT3_LUTADOR_RAPIDO) 1 se a cadeia tem de ser verificada antes de repetir no quadro (quadro: o número do quadro em
    gravação, 0 sem número): uma vez por quadro. Dentro do quadro a mesma cadeia volta nas outras vistas e no programa 2, e
    os dados dela são do arquivo do modelo, que o jogo não muda com a lista do quadro na gravação: a mesma suposição do
