@@ -46,7 +46,7 @@ static int sLigado[2];
 static int sQuadrante[2] = {-1, -1}; /* o controle de cada jogador (índice do XInput), -1 antes do primeiro */
 
 /* zerado antes: com a Guide aberta, o hiddriver devolve sucesso sem preencher o estado dos controles que ele emula
-   (~/Documentos/hiddriver/hiddriver/main.cpp, "HUD is open"); zerado, o controle fica parado */
+   (hiddriver, main.cpp, "HUD is open"); zerado, o controle fica parado */
 static int ler(int quadrante, XINPUT_STATE *e) {
     ZeroMemory(e, sizeof(*e));
     return XInputGetState((DWORD)quadrante, e) == ERROR_SUCCESS;
