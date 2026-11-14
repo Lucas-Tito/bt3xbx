@@ -5053,6 +5053,19 @@ gcc do sistema não traz o `32/libstdc++.a`; aponte `BT3_LIBSTDCXX32` para um (n
 para na primeira falta, e só a x86 normal sai refeita (os carimbos dos outros alvos ficam do commit antigo): conferir os
 cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
 
+### Seção vazia no B14 que o código do BT3 ainda lê (pendência 40, 13/11/2026)
+
+O Dragon History do BT4 caía no console ao abrir a seleção de saga: C0000005 em `Res_RelocateOffsets`, chamado por
+`HistSel_Init`, lendo `39AB9868`. O conversor estava certo: na tela (pzs4us1/00460, seção 1) as seções 34..40 vêm
+vazias, e o `hist_sagas` B14 exige isso porque o executável do BT4 lê a 33 para as oito sagas (DBZP 0x33D9E4,
+`addu $3, $zero, $6`). O `HistSel_Init` do BT3 seguia lendo `33 + i`; a 34 aponta para o fim do conteúdo
+descomprimido, e o que vem depois na memória era `0E0E0E0E`: `hdr + 0x0E0E0E0E * 4` dá o endereço do crash, e a x86
+(PC) cai igual. Duas lições: a conta `endereço - base` do registro que faltou costuma mostrar o valor lido (aqui
+`0x38383838 = 0x0E0E0E0E * 4`, um preenchimento, não um campo com a ordem de bytes trocada); e toda diferença do
+executável B14 que o conversor aceita (seção vazia, índice fixo) precisa do mesmo ramo no código do jogo, senão o
+conversor prova o formato e o jogo lê o que não existe. A correção vai sob `PORT_BIG_ENDIAN` (a x86 de referência não
+muda), com o teste no host `teste_histsel_bt4.py`.
+
 ### Diagnóstico do desfoque (F8, 14)
 
 - O texto inicial das etapas de escala e MSAA registra padrões históricos. Na 1.0.2, `area_init`, `msaa_init`,

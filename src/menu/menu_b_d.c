@@ -206,7 +206,13 @@ void HistSel_Init(s32 section) {
     SEL_TEX(38, 6);
     SEL_TEX(77, 8);
     for (i = 0; i < 8; i++) {
+#ifdef PORT_BIG_ENDIAN /* BT4 (B14, DBZP 0x33D9E4: addu $3, $zero, $6 no lugar de addu $3, $16, $6): as oito sagas
+                          leem a seção 33; as 34..40 vêm vazias e apontariam para o fim do conteúdo descomprimido
+                          (pendência 40; port/x360/conv/menus.c, hist_sagas) */
+        SEL_RES(PortGame_IsBT4() ? 33 : 33 + i);
+#else
         SEL_RES(33 + i);
+#endif
         switch (i) {
         case 0:
             SEL_ICONS(46, 47, 48);
