@@ -6,6 +6,7 @@ Subcomandos:
   abre [--xex CAMINHO] [--forca]        abre o .xex do jogo (magicboot); recusa se o console não estiver na dashboard
                                         (alguém jogando ou uma abertura em curso), a menos que --forca
   espera [--limite MIN] [--intervalo S] espera o console voltar à dashboard; sai com 0 quando volta e com 2 no limite
+  rodada AMBIENTE --pasta RODADA        a fila de um ambiente só
   fila AMBIENTE... --pasta RODADA [--limite MIN]
                                         para cada environment_NOME.txt (da pasta RODADA): põe como environment.txt,
                                         abre, espera a volta à dashboard e coleta NOME (com as capturas do
@@ -18,11 +19,16 @@ port/x360/maquinas.env.example), e a variável de ambiente de mesmo nome vence o
   BT3_CONSOLE_XEX    o caminho de dispositivo do .xex do jogo no console (o que o FTP chama de pasta do jogo)
   BT3_CONSOLE_DASH   um trecho do caminho do .xex da dashboard, para saber que o console está parado nela
 
+A trava do console: todo subcomando pega, antes de falar com o console, a trava de uso em
+~/.config/console360/uso.lock (fora de qualquer repositório; BT3_CONSOLE_TRAVA muda o caminho) e a segura até o fim.
+Outro projeto que use o mesmo console tem de pegar a mesma trava. Ocupada, o subcomando recusa (até o `estado`) e diz
+quem a tem. Por isso a abertura e a espera vão juntas no mesmo processo (`rodada` ou `fila`), sem intervalo sem trava.
+
 Regras (guia de port, "O xbdm no console"): só abrir com o console na dashboard; toda abertura lançada daqui sai com
 um vigia (o `espera` ou a `fila`) que termina sozinho; nada de captura de tela nem leitura de arquivo pelo xbdm
 durante uma abertura que mede tempo; uma conexão curta por comando (abre, manda, `bye`, fecha).
 """
-import argparse, os, re, socket, subprocess, sys, time
+import argparse, fcntl, os, re, socket, subprocess, sys, time
 
 PORTA = 730
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -78,6 +84,22 @@ def comando(ip, texto, porta=PORTA, tempo=10.0):
         return codigo, linhas
     finally:
         s.close()
+
+
+def pega_trava(descricao):
+    """Trava de uso do console, comum a todos os projetos que falam com ele. Fica presa até o processo terminar."""
+    caminho = os.environ.get("BT3_CONSOLE_TRAVA") or os.path.expanduser("~/.config/console360/uso.lock")
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    f = open(caminho, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        dono = f.read().strip() or "sem descrição"
+        raise SystemExit("RECUSADO: o console está em uso por outro processo (%s); trava em %s" % (dono, caminho))
+    f.seek(0); f.truncate()
+    f.write("bt3xbx pid %d: %s\n" % (os.getpid(), descricao)); f.flush()
+    return f  # quem chama guarda a referência: fechar solta a trava
 
 
 def rodando(ip, porta=PORTA):
@@ -183,10 +205,13 @@ def main(argv=None):
     q = sub.add_parser("abre"); q.add_argument("--xex"); q.add_argument("--forca", action="store_true")
     q = sub.add_parser("espera"); q.add_argument("--limite", type=float, default=60.0)
     q.add_argument("--intervalo", type=float, default=30.0)
+    q = sub.add_parser("rodada"); q.add_argument("ambiente"); q.add_argument("--pasta", required=True)
+    q.add_argument("--limite", type=float, default=60.0); q.add_argument("--intervalo", type=float, default=30.0)
     q = sub.add_parser("fila"); q.add_argument("ambientes", nargs="+"); q.add_argument("--pasta", required=True)
     q.add_argument("--limite", type=float, default=60.0); q.add_argument("--intervalo", type=float, default=30.0)
     a = p.parse_args(argv)
     ip = config("BT3_CONSOLE_IP", a.ip)
+    trava = pega_trava(" ".join(sys.argv[1:] if argv is None else argv))  # noqa: F841 (segura até sair)
     if a.cmd == "estado":
         x = rodando(ip, a.porta)
         print("rodando: %s (%s)" % (x, "dashboard" if na_dash(x) else "outro título"))
@@ -198,6 +223,8 @@ def main(argv=None):
         return espera(ip, a.limite, a.intervalo, a.porta)
     if a.cmd == "fila":
         return fila(ip, a.ambientes, a.pasta, a.limite, a.intervalo, a.porta)
+    if a.cmd == "rodada":
+        return fila(ip, [a.ambiente], a.pasta, a.limite, a.intervalo, a.porta)
     return 1
 
 

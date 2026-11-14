@@ -203,6 +203,11 @@ Regras (a parte de segurança do que o xbdm passou a permitir):
   de colher o que der.
 - **Nada de captura de tela nem leitura de arquivo pelo xbdm durante uma abertura que mede tempo**: as duas param o
   título ou disputam o disco. O `xbeinfo` a cada 30 s é leve e pode.
+- **Uma trava de uso, comum a todos os projetos que falam com o mesmo console** (`~/.config/console360/uso.lock`,
+  `flock`): a ferramenta a pega antes de qualquer comando e a segura até o fim da fila; ocupada, recusa até a consulta
+  e diz quem a tem. Sem ela, outro projeto mexeu no console pelo xbdm no meio de uma conferência nossa, a thread do
+  jogo parou e o console caiu com erro fatal (a causa exata não foi provada; a repetição sozinha decide). Por isso
+  abertura e espera vão no mesmo processo (`rodada` ou `fila`).
 - **Uma conexão curta por comando** (abre, manda, `bye`, fecha), como no FTP. O FTP continua só com o console na
   FreeStyle.
 - O IP continua fora do repositório (`BT3_CONSOLE_IP` em `~/.config/bt3xbx/maquinas.env`).

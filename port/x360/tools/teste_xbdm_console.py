@@ -102,5 +102,29 @@ except SystemExit:
 xc.rodando = original
 caso("mutante (sempre dashboard) faz a recusa falhar", estragado_pego)
 
+# a trava: um segundo processo com a trava presa é recusado, e quem a solta libera
+import subprocess, tempfile
+os.environ["BT3_CONSOLE_TRAVA"] = os.path.join(tempfile.mkdtemp(), "uso.lock")
+segura = xc.pega_trava("teste")
+r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "xbdm_console.py"),
+                    "--ip", ip, "--porta", str(p), "estado"], capture_output=True, text=True)
+caso("trava ocupada recusa outro processo, até o estado", r.returncode != 0 and "RECUSADO" in (r.stderr + r.stdout)
+     and "teste" in (r.stderr + r.stdout))
+segura.close()
+r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "xbdm_console.py"),
+                    "--ip", ip, "--porta", str(p), "estado"], capture_output=True, text=True)
+caso("trava solta deixa passar", r.returncode == 0)
+# o verificador visto falhando: sem o flock (trava de mentira que sempre deixa), o caso da trava ocupada acusaria
+original_flock = xc.fcntl.flock
+xc.fcntl.flock = lambda f, op: None
+segura = xc.pega_trava("teste")
+try:
+    xc.pega_trava("outro"); sem_trava_pego = True
+except SystemExit:
+    sem_trava_pego = False
+xc.fcntl.flock = original_flock
+segura.close()
+caso("mutante (sem flock) deixaria dois processos juntos", sem_trava_pego)
+
 print("falhas: %d" % len(falhas))
 sys.exit(1 if falhas else 0)
