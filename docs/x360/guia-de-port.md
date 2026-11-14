@@ -5222,6 +5222,11 @@ muda), com o teste no host `teste_histsel_bt4.py`.
 - **O amostrador não dá a pilha inteira:** `pilha` no despejo é o inclusivo por função e `par` só o chamador imediato.
   Para atribuir o Vn_Op4 às rotinas usar o inclusivo de cada rotina (Mtx_Mul, Mtx_RotateZ, Vu0Cur_MulMtx), não a
   soma dos pares.
+- **Juntar contas de funções da VU0 sem estado (BT3_VU0_DIRETO) pede a guarda do expoente 255, e o host não a vê.**
+  Com infinito ou NaN na entrada, o NaN que sai depende da ordem dos operandos, que o cl escolhe em cada função; sem
+  eles, as contas do IEEE em truncamento têm um resultado só. No x86 o mutante sem a guarda passa: ela é dita no teste
+  (`teste_vu0_direto.py`) e quem a cobra é a conferência no console. O GetNodeFade do teste sai do próprio `eft_n.c`
+  (os dois ramos do `#ifdef PORT_X360`), para o laço reescrito ser o mesmo que vai para a build.
 - **`teste_vu0_nativo.py` em x86 no modelo 360 já falha na base b66791e2** (Vu0_SinCos, caso 258, sinal de um NaN:
   `ffc00001` contra `7fc00001`, comparando com 9c69c4ba). Não é desta frente; o teste dos blocos compara com b66791e2.
 
