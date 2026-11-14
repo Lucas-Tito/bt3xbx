@@ -45,6 +45,7 @@ int MpegMede_Rodar(void);                   /* mpeg_mede.c (F6, etapa 6): 0 sem 
 void Port_Abortar(void);
 void Ambiente_Carregar(const char *caminho); /* posix360.c */
 void Estado_Resumo(void);                  /* estado360.c */
+void GsD3d_EntregaResumo(int final);      /* gs_d3d.cpp: o BT3_ENTREGA_UNICA da rodada inteira */
 void GsDraw_GifEstadoResumo(int final);    /* gs_draw.c: o BT3_GIF_ESTADO da rodada inteira */
 void Gs_EnvioPixelResumo(int final);       /* gs_core.c: o BT3_ENVIO_PIXEL da rodada inteira */
 void Gs_TexAdiadaResumo(int final);        /* gs_core.c: o BT3_TEX_ADIADA da rodada inteira */
@@ -169,6 +170,7 @@ extern "C" void Port_Sair(int codigo) {
     if (codigo != 0) Falha_Registrar(codigo, gPortStage);
     Amostra_Parar();
     Estado_Resumo();
+    GsD3d_EntregaResumo(1); /* (a janela do roteiro emudece os trechos) */
     GsDraw_GifEstadoResumo(1); /* (a janela do roteiro emudece os trechos: a luta só aparece aqui) */
     Gs_EnvioPixelResumo(1);
     Gs_TexAdiadaResumo(1);

@@ -8665,7 +8665,7 @@ static void lutador_liga(void) {
 /* A entrega, na thread de gravação, no lugar do frameEnd. */
 static void desenho_entrega(void) {
     unsigned char limpa[MAX_TARGETS];
-    uint32_t i, c[5];
+    uint32_t i, c[5], nLimpa;
     int k;
     uint64_t t0, dt, f0, f1;
 #ifdef PORT_X360
@@ -8764,7 +8764,20 @@ static void desenho_entrega(void) {
     /* o cleared da gravação (o risco 1): ligado aqui para todo alvo com desenho não nativo, mais o que a regra do backend
        pedir; o do desenho fica na cópia da tabela que vai no retrato */
     memset(limpa, 0, sizeof(limpa));
-    for (i = 0; i < c[0]; i++) {
+    nLimpa = c[0];
+#ifdef PORT_X360
+    {   /* (BT3_ENTREGA_UNICA) com a chave e a entrega do backend, a passada fica para ela: a entrega do gs_d3d.cpp apaga o
+           limpa[] e o refaz do zero (na passada única com as outras), e esta passada pela lista inteira ia fora */
+        static int eu = -1;
+        if (eu < 0) {
+            eu = getenv("BT3_ENTREGA_UNICA") != NULL && atoi(getenv("BT3_ENTREGA_UNICA")) != 0;
+        }
+        if (eu && sBackend->entrega != NULL) {
+            nLimpa = 0;
+        }
+    }
+#endif
+    for (i = 0; i < nLimpa; i++) {
         if (gsDraws[i].native == 0 && gsDraws[i].target >= 0 && gsDraws[i].target < MAX_TARGETS) {
             limpa[gsDraws[i].target] = 1;
         }

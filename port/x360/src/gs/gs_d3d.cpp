@@ -3231,15 +3231,15 @@ static void prof_solta(int i) {
 /* Antes de refazer a lista (nada dela está na GPU ainda e as texturas do quadro estão protegidas do descarte): a textura
    de profundidade de cada alvo em que algum desenho escreve z. Na gravação: na entrega com a divisão, no começo do
    frame_end sem ela. */
+static unsigned char sProfQuer[MAX_TARGETS]; /* (prof_garante; a conferência do BT3_ENTREGA_UNICA o lê) */
+static void prof_cria_quer(const GsQuadro *q, const unsigned char *quer);
 static void prof_garante(const GsQuadro *q) {
-    static unsigned char quer[MAX_TARGETS];
-    static unsigned falas;
+    unsigned char *quer = sProfQuer;
     uint32_t n;
-    int i;
     if (sModoZ == 0) {
         return;
     }
-    memset(quer, 0, sizeof(quer));
+    memset(quer, 0, MAX_TARGETS);
     for (n = 0; n < q->drawCount; n++) {
         const GsDraw *d = &q->draws[n];
         if (d->native == 0 && d->count != 0 && d->target >= 0 && d->target < q->targetCount &&
@@ -3247,6 +3247,13 @@ static void prof_garante(const GsQuadro *q) {
             quer[d->target] = 1;
         }
     }
+    prof_cria_quer(q, quer);
+}
+
+/* (prof_garante e o BT3_ENTREGA_UNICA) a textura de profundidade de cada alvo em quer[] que ainda não tem */
+static void prof_cria_quer(const GsQuadro *q, const unsigned char *quer) {
+    static unsigned falas;
+    int i;
     for (i = 0; i < q->targetCount; i++) {
         if (!quer[i] || sProf[i].tex != NULL || (sProf[i].falhou != 0 && gGsFrame < sProf[i].falhou + 60)) {
             continue;
@@ -6089,6 +6096,7 @@ static void desenha_vu_toon(const GsDraw *a, const GsDraw *b, uint32_t ini) {
    cujos desenhos são todos da VU1 que não couberam não é desenhado); sem ela, no frame_end. A cópia (vu_copia) é do
    desenho. */
 static uint32_t sVuCabem; /* (vu_plano) desenhos da VU1 que couberam */
+static void vu_plano_pedido(const uint32_t *pedV, const uint32_t *pedI);
 static void vu_plano(const GsQuadro *q) {
     uint32_t n, f, lo, hi, nv = 0, ni = 0, pedV[3] = {0, 0, 0}, pedI[3] = {0, 0, 0};
 
@@ -6128,7 +6136,16 @@ static void vu_plano(const GsQuadro *q) {
         ni += d->count;
         sVuCabem++;
     }
-    for (f = 0; f < 3; f++) { /* o pedido, mesmo o que não coube */
+    vu_plano_pedido(pedV, pedI);
+}
+
+/* (vu_plano e o BT3_ENTREGA_UNICA) o pedido, mesmo o que não coube; guardado para a conferência */
+static uint32_t sVuPedV[3], sVuPedI[3];
+static void vu_plano_pedido(const uint32_t *pedV, const uint32_t *pedI) {
+    uint32_t f;
+    for (f = 0; f < 3; f++) {
+        sVuPedV[f] = pedV[f];
+        sVuPedI[f] = pedI[f];
         if (pedV[f] > sConta.vuMaxV[f]) sConta.vuMaxV[f] = pedV[f];
         if (pedI[f] > sConta.vuMaxI[f]) sConta.vuMaxI[f] = pedI[f];
     }
@@ -6439,6 +6456,7 @@ static void log_tempos(double msQuadro) {
 }
 
 static void turno_log(unsigned t); /* (BT3_VISTAS_TURNO, com as nativas 6 e 7) */
+static void eu_log(int final);     /* (BT3_ENTREGA_UNICA) */
 static void log_quadros(void) {
     if (!gX360Log) return;
     /* os tempos sem os quadros que tiveram captura (cada uma pesa centenas de ms e encobria o resto) */
@@ -6499,6 +6517,7 @@ static void log_quadros(void) {
     ed_log(t);   /* (720p, BT3_EDRAM_RESIDENTE) */
     ms_log();    /* (F8, BT3_MSAA) */
     turno_log(t); /* (BT3_VISTAS_TURNO) */
+    eu_log(0);    /* (BT3_ENTREGA_UNICA) */
     log_tempos(sConta.msQuadro / q);
     log_memoria();
     if (sDiv) {
@@ -7051,10 +7070,12 @@ static struct {
 } sTurnoC;
 
 /* (na gravação, com a profundidade: prof_garante) a textura da imagem guardada, no primeiro quadro que tem as nativas */
-static void turno_garante(const GsQuadro *q) {
-    uint32_t n;
+static int sTurnoAchou = -1; /* (a conferência do BT3_ENTREGA_UNICA) a procura do último turno_garante: -1 não procurou */
+static void turno_cria(void);
+/* 1: a lista tem de ser procurada (a chave ligada e a textura ainda não criada); com a textura, confere o tamanho dela */
+static int turno_procura(void) {
     if (!gVistasTurnoLigado || gVistasTurnoSem) {
-        return;
+        return 0;
     }
     if (sTurnoTex != NULL) {
         if (sTurnoW != sAlvoW || sTurnoH != sAlvoH) {
@@ -7062,13 +7083,26 @@ static void turno_garante(const GsQuadro *q) {
             Diario_Escrever("gs_d3d: ERRO: vistas por turno: os alvos mudaram de tamanho (%dx%d para %dx%d) no quadro %u; o jogo "
                             "volta a desenhar todas as vistas", sTurnoW, sTurnoH, sAlvoW, sAlvoH, gGsFrame);
         }
+        return 0;
+    }
+    return 1;
+}
+static void turno_garante(const GsQuadro *q) {
+    uint32_t n;
+    sTurnoAchou = -1;
+    if (!turno_procura()) {
         return;
     }
     for (n = 0; n < q->drawCount && q->draws[n].native != 6 && q->draws[n].native != 7; n++) {
     }
+    sTurnoAchou = n != q->drawCount;
     if (n == q->drawCount) {
         return;
     }
+    turno_cria();
+}
+/* (turno_garante e o BT3_ENTREGA_UNICA) a textura da imagem guardada, no primeiro quadro com as nativas */
+static void turno_cria(void) {
     {
         const char *antes = (const char *)gGsD3dEtapaGrav;
         gGsD3dEtapaGrav = "criando a textura das vistas por turno";
@@ -8484,6 +8518,151 @@ extern "C" void GsD3d_Soltar(void) {
     }
 }
 
+/* (BT3_ENTREGA_UNICA=1, padrão 0) as quatro passadas da entrega pelos desenhos numa só, com a linha seguinte pedida antes
+   (port/x360/include/entrega_unica.h). BT3_ENTREGA_UNICA_CONFERE=1 (com a chave): a passada única roda à parte, as quatro
+   de antes rodam e valem, e o que a única deu (o plano da VU1, o pedido, o cleared, as profundidades, a procura do turno)
+   é comparado com elas; as diferenças contam divergências no diário. */
+#define EU_PIPE_Z(p) (sPipes[(p)].zwrite && sPipes[(p)].ztst != 0)
+#include "../../include/entrega_unica.h"
+static struct {
+    int lido, modo; /* modo: 0 desligada, 1 a passada única, 2 a conferência */
+    uint32_t *ini, *lo, *nv; /* (a conferência) a saída da única à parte */
+    EuSaida s;
+    int semBuffers, procuraTurno;
+    unsigned quadros, conferidos, divergentes, divIni, divCabem, divPedido, divLimpa, divQuer, divTurno;
+    unsigned tQuadros, tConferidos, tDivergentes, tDivIni, tDivCabem, tDivPedido, tDivLimpa, tDivQuer, tDivTurno;
+} sEu;
+
+static int eu_liga(void) {
+    if (!sEu.lido) {
+        const char *e = getenv("BT3_ENTREGA_UNICA"), *c = getenv("BT3_ENTREGA_UNICA_CONFERE");
+        sEu.lido = 1;
+        sEu.modo = e != NULL && atoi(e) != 0 ? 1 : 0;
+        if (sEu.modo && c != NULL && atoi(c) != 0) {
+            sEu.ini = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.lo = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.nv = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.modo = sEu.ini != NULL && sEu.lo != NULL && sEu.nv != NULL ? 2 : 1;
+        }
+        if (sEu.modo) {
+            Diario_Escrever("gs_d3d: BT3_ENTREGA_UNICA=1: a entrega numa passada s\303\263 pelos desenhos (o plano da VU1, o "
+                            "cleared, as profundidades e a procura das vistas por turno)%s", sEu.modo == 2 ?
+                            "; confer\303\252ncia total (BT3_ENTREGA_UNICA_CONFERE=1): a passada \303\272nica roda \303\240 parte "
+                            "e as quatro de antes valem e s\303\243o comparadas" : "");
+        }
+    }
+    return sEu.modo;
+}
+
+static void eu_entrada(const GsQuadro *q, EuEntrada *e) {
+    e->draws = q->draws;
+    e->drawCount = q->drawCount;
+    e->vuFaixa = q->vuFaixa;
+    e->vuJogo = q->vuJogo;
+    e->vuVertCount = q->vuVertCount;
+    e->capV = sVuCapV;
+    e->capI = sVuCapI;
+    e->semBuffers = sVuCapV == 0 || (q->vuJogo < 0 && sVuVb[0] == NULL); /* (o começo do vu_plano) */
+    e->targetCount = q->targetCount;
+    e->modoZ = sModoZ;
+    e->procuraTurno = turno_procura();
+}
+
+/* a passada única no lugar do vu_plano, do cleared, do prof_garante e do turno_garante */
+static void entrega_unica(const GsQuadro *q, unsigned char *limpa) {
+    EuEntrada e;
+    eu_entrada(q, &e);
+    sEu.s.vuIni = sVuIni;
+    sEu.s.vuLo = sVuLo;
+    sEu.s.vuNv = sVuNv;
+    eu_passada(&e, &sEu.s);
+    sVuCabem = sEu.s.cabem;
+    if (!e.semBuffers) {
+        vu_plano_pedido(sEu.s.pedV, sEu.s.pedI);
+    }
+    memcpy(limpa, sEu.s.limpa, MAX_TARGETS);
+    if (sModoZ != 0) {
+        prof_cria_quer(q, sEu.s.quer);
+    }
+    sTurnoAchou = -1;
+    if (sEu.s.achouTurno) {
+        turno_cria();
+    }
+    sEu.quadros++;
+}
+
+/* (a conferência) a passada única à parte, antes das quatro de antes */
+static void eu_confere_antes(const GsQuadro *q) {
+    EuEntrada e;
+    eu_entrada(q, &e);
+    sEu.semBuffers = e.semBuffers;
+    sEu.procuraTurno = e.procuraTurno;
+    sEu.s.vuIni = sEu.ini;
+    sEu.s.vuLo = sEu.lo;
+    sEu.s.vuNv = sEu.nv;
+    eu_passada(&e, &sEu.s);
+}
+
+/* (a conferência) depois das quatro: o que a única deu tem de ser o que elas deram */
+static void eu_confere_depois(const GsQuadro *q, const unsigned char *limpa) {
+    uint32_t n, f;
+    int d = 0, di = 0, dp = 0;
+    for (n = 0; n < q->drawCount; n++) {
+        if (sEu.ini[n] != sVuIni[n] || (sVuIni[n] != ~0u && q->vuJogo < 0 && (sEu.lo[n] != sVuLo[n] || sEu.nv[n] != sVuNv[n]))) {
+            di = 1;
+        }
+    }
+    if (!sEu.semBuffers) {
+        for (f = 0; f < 3; f++) {
+            dp |= sEu.s.pedV[f] != sVuPedV[f] || sEu.s.pedI[f] != sVuPedI[f];
+        }
+    }
+    sEu.divIni += di;
+    sEu.divPedido += dp;
+    sEu.divCabem += sEu.s.cabem != sVuCabem;
+    sEu.divLimpa += memcmp(sEu.s.limpa, limpa, MAX_TARGETS) != 0;
+    sEu.divQuer += sModoZ != 0 && memcmp(sEu.s.quer, sProfQuer, MAX_TARGETS) != 0;
+    sEu.divTurno += sTurnoAchou != -1 && sTurnoAchou != sEu.s.achouTurno;
+    d = di || dp || sEu.s.cabem != sVuCabem || memcmp(sEu.s.limpa, limpa, MAX_TARGETS) != 0 ||
+        (sModoZ != 0 && memcmp(sEu.s.quer, sProfQuer, MAX_TARGETS) != 0) ||
+        (sTurnoAchou != -1 && sTurnoAchou != sEu.s.achouTurno) || (sTurnoAchou == -1 && sEu.procuraTurno);
+    sEu.conferidos++;
+    sEu.divergentes += d;
+    sEu.quadros++;
+}
+
+/* o trecho (com os logs do gs_d3d) e, com final 1, a rodada inteira (o Port_Sair: a janela do roteiro emudece os trechos) */
+static void eu_log(int final) {
+    unsigned q, c, dv, di, dc, dp, dl, dq, dt;
+    if (sEu.modo == 0) {
+        return;
+    }
+    sEu.tQuadros += sEu.quadros; sEu.tConferidos += sEu.conferidos; sEu.tDivergentes += sEu.divergentes;
+    sEu.tDivIni += sEu.divIni; sEu.tDivCabem += sEu.divCabem; sEu.tDivPedido += sEu.divPedido;
+    sEu.tDivLimpa += sEu.divLimpa; sEu.tDivQuer += sEu.divQuer; sEu.tDivTurno += sEu.divTurno;
+    if (final) {
+        q = sEu.tQuadros; c = sEu.tConferidos; dv = sEu.tDivergentes; di = sEu.tDivIni; dc = sEu.tDivCabem;
+        dp = sEu.tDivPedido; dl = sEu.tDivLimpa; dq = sEu.tDivQuer; dt = sEu.tDivTurno;
+    } else {
+        q = sEu.quadros; c = sEu.conferidos; dv = sEu.divergentes; di = sEu.divIni; dc = sEu.divCabem;
+        dp = sEu.divPedido; dl = sEu.divLimpa; dq = sEu.divQuer; dt = sEu.divTurno;
+    }
+    if (sEu.modo == 1) {
+        Diario_Escrever("gs_d3d: entrega numa passada (BT3_ENTREGA_UNICA)%s: %u entregas pela passada \303\272nica",
+                        final ? ", a rodada inteira" : "", q);
+    } else {
+        Diario_Escrever("gs_d3d: entrega numa passada: confer\303\252ncia total (BT3_ENTREGA_UNICA_CONFERE)%s: %u entregas "
+                        "conferidas, %u com diverg\303\252ncia (plano da VU1 %u, cabem %u, pedido %u, cleared %u, "
+                        "profundidades %u, turno %u)", final ? ", a rodada inteira" : "", c, dv, di, dc, dp, dl, dq, dt);
+    }
+    sEu.quadros = sEu.conferidos = sEu.divergentes = sEu.divIni = sEu.divCabem = sEu.divPedido = 0;
+    sEu.divLimpa = sEu.divQuer = sEu.divTurno = 0;
+}
+
+extern "C" void GsD3d_EntregaResumo(int final) {
+    eu_log(final);
+}
+
 /* (degrau 2, etapa 4) A entrega, na gravação, com o retrato pronto e o desenho parado (gs_draw.c, desenho_entrega): o que o
    frame_end fazia do lado da gravação e o que passa de um lado ao outro.
      - o last do alvo mostrado (o GsDraw_TargetGet que o frame_end chamava);
@@ -8514,19 +8693,33 @@ static void entrega(const GsQuadro *q, unsigned char *limpa) {
 #ifdef BT3_GS_ESPERAS
     GS_FAM_INI(ft);
 #endif
-    vu_plano(q);
-    memset(limpa, 0, MAX_TARGETS);
-    for (n = 0; n < q->drawCount; n++) {
-        const GsDraw *d = &q->draws[n];
-        if (d->native == 0 && d->target >= 0 && d->target < MAX_TARGETS && !(d->vu && sVuIni[n] == ~0u)) {
-            limpa[d->target] = 1;
+    if (eu_liga() == 1) { /* (BT3_ENTREGA_UNICA) as quatro passadas numa só */
+        entrega_unica(q, limpa);
+#ifdef BT3_GS_ESPERAS
+        GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
+#endif
+    } else {
+        int confere = eu_liga() == 2;
+        if (confere) {
+            eu_confere_antes(q);
+        }
+        vu_plano(q);
+        memset(limpa, 0, MAX_TARGETS);
+        for (n = 0; n < q->drawCount; n++) {
+            const GsDraw *d = &q->draws[n];
+            if (d->native == 0 && d->target >= 0 && d->target < MAX_TARGETS && !(d->vu && sVuIni[n] == ~0u)) {
+                limpa[d->target] = 1;
+            }
+        }
+#ifdef BT3_GS_ESPERAS
+        GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
+#endif
+        prof_garante(q);
+        turno_garante(q); /* (BT3_VISTAS_TURNO) */
+        if (confere) {
+            eu_confere_depois(q, limpa);
         }
     }
-#ifdef BT3_GS_ESPERAS
-    GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
-#endif
-    prof_garante(q);
-    turno_garante(q); /* (BT3_VISTAS_TURNO) */
     alvos_sem_textura(limpa);
 #ifdef BT3_GS_ESPERAS
     GS_FAM_PASSO(GS_FAM_E_ALVOS, ft);
