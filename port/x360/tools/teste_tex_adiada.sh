@@ -44,7 +44,7 @@ t = sys.argv[1]
 C = "port/src/gs/gs_core.c"
 H = "port/x360/include/tex_adiada.h"
 mut = {
-    "fim": (C, "static void gs_trabalho_fim(void) {\n    AD_TUDO(AD_FIM);\n}", "static void gs_trabalho_fim(void) {\n    (void)0;\n}"),
+    "fim": (C, "static void gs_trabalho_fim(void) {\n    AD_TUDO(AD_FIM);\n", "static void gs_trabalho_fim(void) {\n    (void)0;\n"),
     "vramrw": (C, "        w = &sVram[a & 0xFFFFF];\n        AD_LINHA((uint32_t)(w - sVram) >> 5, AD_VRAMRW);\n",
                "        w = &sVram[a & 0xFFFFF];\n"),
     "hash": (C, "    AD_PAGINA(page, AD_HASH); /* (BT3_TEX_ADIADA) a página é lida */\n", ""),
