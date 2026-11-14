@@ -29,7 +29,7 @@ Três máquinas, cada uma com um papel. Ninguém edita código fora da máquina 
 | --- | --- | --- |
 | Linux de trabalho | edita, compila o `.xex`, sobe no console, analisa texto | repositório, Docker com o XDK, `gh`, Python |
 | PC Windows com o WSL (`<IP do PC>`) | roda os testes com os dados do jogo | OpenSSH Server, WSL Ubuntu 24.04, o ISO, os builds de teste |
-| Xbox 360 E RGH | o alvo | kernel 2.0.17150, FreeStyle 3.0.780, DashLaunch (hiddriver, usbsecpatch), **sem xbdm**, rede por cabo |
+| Xbox 360 E RGH | o alvo | kernel 2.0.17150, FreeStyle 3.0.780, DashLaunch (hiddriver, usbsecpatch, xbdm), rede por cabo |
 
 ### 1.1 Linux de trabalho
 
@@ -151,7 +151,7 @@ Um Steam Deck (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/con
 - FTP da FreeStyle (`xbox`/`xbox`), só com o console parado na FreeStyle, uma conexão por vez,
   sem `QUIT` e sem `REST`. `port/x360/tools/subir.py` acha o console pelo MAC (`ip neigh`, prefixo
   4c:0b:be), envia com nome temporário, renomeia e confere o md5 baixando de volta.
-- Pasta: `/Hdd1/HOMEBREW/bt3xbx`. O `.xex` se abre à mão (sem xbdm não há como lançar remoto).
+- Pasta: `/Hdd1/HOMEBREW/bt3xbx`. O `.xex` se abre pelo xbdm (seção "O xbdm no console", logo abaixo); sem ele, à mão.
 - O relógio do console é zerado: não use datas de arquivo para nada.
 - **O `.xex` nunca sobe sozinho:** o `default.dat` e o `default.swap` saem do `.map` da mesma build e dizem onde ficam
   as tabelas do disco. Na sessão da F4 subi só o `.xex` pelo `subir.py`, os dois do console eram de outra build, e o
@@ -176,6 +176,54 @@ Um Steam Deck (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/con
   subir o ambiente e, no diário, a linha `ambiente: CHAVE=valor` que o título grava ao carregar.
 
 ---
+
+### 1.3b O xbdm no console
+
+O xbdm do XDK roda no RGH como plugin do DashLaunch, igual ao do JTAG: o que conta é o kernel aceitar
+código sem assinatura. Do nosso lado não se instala nada: é um protocolo de texto na porta TCP 730 (saudação
+`201- connected`, uma linha por comando, `202-` abre resposta de várias linhas até um `.`, `bye` fecha). A ferramenta
+é `port/x360/tools/xbdm_console.py` (teste: `teste_xbdm_console.py`, um xbdm de mentira com um mutante que tem de
+falhar).
+
+- **Abrir o jogo:** `magicboot title="CAMINHO\default.xex" directory="CAMINHO"`, com o caminho de dispositivo (o `/Hdd1`
+  do FTP é a `\Device\Harddisk0\Partition1`). Responde `200- OK` e o título troca em segundos.
+- **Saber o que está rodando:** `xbeinfo running` (o `name=` traz o `.xex`). É assim que o vigia sabe que a abertura
+  acabou: o nosso título sai para a dashboard no fim e o `name=` volta a ser o dela.
+- **O que é da instalação de cada um fica no `maquinas.env`, não no repositório:** o IP, o caminho do `.xex` do jogo
+  (`BT3_CONSOLE_XEX`) e um trecho do caminho da dashboard (`BT3_CONSOLE_DASH`).
+- **Uma sessão inteira sem o mantenedor:** `xbdm_console.py fila AMB1 AMB2 ... --pasta local/console/RODADA` põe cada
+  ambiente, abre, espera a volta e coleta (com as capturas do `BT3_SHOT_PASTA`), e para na primeira falha.
+
+Regras (a parte de segurança do que o xbdm passou a permitir):
+
+- **Só se abre com o console na dashboard** (o `abre` recusa sem `--forca`): fora dela, alguém está jogando ou uma
+  abertura está em curso. Sessão livre ou de mão do mantenedor não se toca, nem para colher.
+- **Toda abertura lançada daqui sai com um vigia que termina sozinho** (o `espera` ou a `fila`, com limite em minutos),
+  rodando em segundo plano. No limite, o vigia avisa e não mata nada: quem decide reiniciar é quem orquestra, depois
+  de colher o que der.
+- **Nada de captura de tela nem leitura de arquivo pelo xbdm durante uma abertura que mede tempo**: as duas param o
+  título ou disputam o disco. O `xbeinfo` a cada 30 s é leve e pode.
+- **Uma conexão curta por comando** (abre, manda, `bye`, fecha), como no FTP. O FTP continua só com o console na
+  FreeStyle.
+- O IP continua fora do repositório (`BT3_CONSOLE_IP` em `~/.config/bt3xbx/maquinas.env`).
+
+O que o xbdm abre e ainda não foi testado aqui (cada item pede a sua prova antes de virar ferramenta):
+
+- **Ler o contexto de outra thread** (`threads`, `getcontext thread=N`, `stop`/`go`): a trava sem crash (o agarrão do
+  BT4, o preto) passaria a mostrar o `Iar` e o `Lr` de cada thread parada, sem depender das marcas do vigia da
+  `main360.cpp`.
+- **Avisos do título ao vivo** (o canal `notify`, com o `OutputDebugString` e as exceções): saber na hora que a
+  abertura caiu. A conferir: se o filtro de exceção do título (`SetUnhandledExceptionFilter`) ainda roda com o xbdm
+  presente ou se a exceção vai para o depurador e o título fica parado.
+- **Captura de tela** (`screenshot`): ver um artefato sem depender da descrição de quem joga. A imagem vem no formato
+  da superfície (provavelmente em blocos), e tem de ser destilada como a do `BT3_SHOT`.
+- **Arquivos com o título rodando** (`getfile`, `sendfile`, `dirlist`): colher o diário de uma abertura travada.
+- **O tempo de GPU por passada** (`d3d9i.lib`, que importa funções do xbdm; seção 6, "Tempo de GPU por passada") e uma
+  build de depuração (`d3d9d.lib`) passam a ser possíveis no console.
+- **Reiniciar ou voltar à dashboard daqui** (`reboot`, `magicboot` sem título): tirar o console de uma abertura
+  travada sem ir até ele.
+- **Custo do xbdm em memória e em tempo:** ele roda junto com tudo. Uma abertura de referência com e sem ele
+  (comparando com uma de antes do xbdm) diz se as medidas antigas continuam comparáveis.
 
 ## 2. As ferramentas (todas em `port/x360/tools/`)
 
@@ -839,7 +887,7 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
   - **Uma captura de tela pixel a pixel custa caro no console:** `XGAddress2DTiledOffset` por pixel e um `WriteFile`
     por linha levavam cerca de 260 ms por imagem, e três capturas a cada 60 quadros pareciam o jogo a 1,8 vez o tempo
     real. Destile de uma vez (`XGUntileSurface`), grave num `WriteFile` só, e meça os quadros com captura à parte.
-  - **Sem xbdm não há como ler o contexto de outra thread** (`DmGetThreadContext` é do xbdm, `XcrashGetThreadContext`
+  - **Sem xbdm não há como ler o contexto de outra thread** (com o xbdm há: ver "O xbdm no console") (`DmGetThreadContext` é do xbdm, `XcrashGetThreadContext`
     lê arquivo de queda): para achar onde uma thread parou, ela grava marcas e contadores, e outra thread os registra
     quando ela para de andar (o vigia da `main360.cpp`).
   - **Tempo de GPU por passada sem xbdm** (F5, etapa 8, `plano/F5/08.md`; ainda não medido no console): o

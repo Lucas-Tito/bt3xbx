@@ -50,8 +50,7 @@ e rodar o `status_wsl.sh` antes de agir.
 
 ## Console
 
-Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddriver e usbsecpatch,
-**sem xbdm**). Rede por **cabo** (IP por DHCP, achar pela porta 21). Relógio zerado: não usar datas.
+Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddriver, usbsecpatch e **xbdm** do XDK). Rede por **cabo** (IP por DHCP, achar pela porta 21). Relógio zerado: não usar datas.
 
 ## Toolchain (Linux, sem Windows)
 
@@ -70,7 +69,10 @@ Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddr
 
 `xbox`/`xbox`, só com o console parado na FreeStyle, uma conexão por vez, sem `QUIT` (usar
 `close()`), sem `REST`, `RETR` só depois de `CWD`. Envio: nome temporário → `DELE` → `RNFR`/`RNTO`
-→ conferir md5. Abrir o `.xex` é manual (sem xbdm).
+→ conferir md5. Abrir o `.xex` pelo xbdm: `port/x360/tools/xbdm_console.py` (`estado`, `abre`, `espera`, `fila`; regras no
+guia, "O xbdm no console"): só abre com o console na dashboard, toda abertura sai com vigia que termina sozinho, nada
+de captura de tela nem leitura pelo xbdm durante abertura que mede tempo, e sessão livre ou de mão do mantenedor não se
+toca.
 
 ## Lições do 360 que custaram rodadas
 
