@@ -2076,17 +2076,28 @@ int GsGpu_Enabled(void) {
    BT3_GIF_VERTICES_CONFERE=1 (com a chave): cada GIFtag vai primeiro pelo decodificador sem desenhar (as chamadas ao
    GsGpu_Draw gravadas, com o gs de cada uma), o gs e os contadores voltam, e o GIFtag vai pelo caminho de sempre, com as
    chamadas gravadas pelo próprio GsGpu_Draw (gGsGifVertGrava) e desenhadas: a imagem fica a de sem a chave, e as chamadas,
-   os vértices e o gs diferentes contam divergências no diário. O teste no host: port/x360/tools/teste_gif_vertices.sh. */
+   os vértices e o gs diferentes contam divergências no diário. O teste no host: port/x360/tools/teste_gif_vertices.sh.
+
+   (Segunda rodada, 14/11) O decodificador é perguntado só no começo de cada GIFtag: antes, pelo reg == 0, um GIFtag
+   recusado era perguntado de novo a cada volta, e os uns 15.000 A+D por quadro de luta (o TEX0 de cada lote da VU1, o
+   CLAMP antes de cada partícula) custavam o gv_entra inteiro cada um (0,85 ms próprios no perfil do console). O GIFtag
+   só de A+D (NREG 1, A+D) vai por um laço próprio com as mesmas chamadas ao reg_write, na mesma ordem.
+   BT3_GIF_VERTICES_DIAG=1 (com a chave): as escritas por A+D por endereço (e quantas regravam o valor que já estava) e,
+   no gs_draw.c, por que um desenho completo não armou e por que um triângulo armado não seguiu, na saída do jogo. */
 typedef struct GifVert {
     uint32_t tags[2], regs, vertices; /* GIFtags pelo decodificador (PACKED, REGLIST), registradores e vértices deles */
     uint32_t foraAd, foraPedaco, foraConfig, foraImagem; /* GIFtags pelo caminho de sempre: A+D, além do pedaço, chaves, IMAGE */
+    uint32_t ad, adRegs; /* GIFtags só de A+D pelo laço do A+D, e as escritas deles */
     uint32_t conferidas, naoConferidas, divergencias, divDesenhos, divVertices, divEstado;
     uint32_t quadros;
 } GifVert;
 static GifVert sGv, sGvTotal;
 int gGsGifVert = -1, gGsGifVertConf;
 void (*gGsGifVertGrava)(int type, int ctx, const GsVertex *v);
-static int sGvStop, sGvZdump, sGvGenerico;
+static int sGvStop, sGvZdump, sGvGenerico, sGvTagNovo;
+int gGsGifVertDiag; /* BT3_GIF_VERTICES_DIAG=1: as contagens do diagnóstico (A+D por registrador, por que não segue) */
+/* (o diagnóstico) as escritas por A+D por endereço, as que regravam o valor que já estava, e os GIFtags A+D por voltas */
+static uint32_t sGvAdN[128], sGvAdIgual[128], sGvAdVoltas[4];
 static uint32_t sGvAlvoFbp = 0xFFFFFFFFu;
 static Target *sGvAlvo;
 #ifdef BT3_TESTE_GIF_VERT
@@ -2110,6 +2121,7 @@ void Gs_GifVertLe(void) {
     gGsGifVert = e != NULL && atoi(e) != 0;
     sGvStop = getenv("BT3_GS_STOP") != NULL ? atoi(getenv("BT3_GS_STOP")) : 0;
     sGvZdump = getenv("BT3_GS_ZDUMP") != NULL;
+    gGsGifVertDiag = gGsGifVert && getenv("BT3_GIF_VERTICES_DIAG") != NULL && atoi(getenv("BT3_GIF_VERTICES_DIAG")) != 0;
     if (gGsGifVert && c != NULL && atoi(c) != 0) {
         sGvA = (GvChamada *)malloc(GV_GRAVA_MAX * sizeof(GvChamada));
         sGvB = (GvChamada *)malloc(GV_GRAVA_MAX * sizeof(GvChamada));
@@ -2304,6 +2316,31 @@ static void gv_corre(const uint64_t *q, uint64_t tag_lo, uint64_t tag_hi, uint32
     sGv.regs += regs;
 }
 
+/* (o diagnóstico) uma escrita por A+D: o endereço e se regrava o valor que já estava (nos registradores que só guardam) */
+static void gv_diag_ad(uint32_t a, uint64_t d) {
+    int igual;
+    switch (a) {
+    case 0x00: igual = gs.primRaw == d; break;
+    case 0x01: igual = gs.rgbaq == d; break;
+    case 0x06: case 0x07: igual = gs.tex0[a - 6] == d; break;
+    case 0x08: case 0x09: igual = gs.clamp[a - 8] == d; break;
+    case 0x14: case 0x15: igual = gs.tex1[a - 0x14] == d; break;
+    case 0x18: case 0x19: igual = gs.xyoffset[a - 0x18] == d; break;
+    case 0x1A: igual = gs.prmodecont == d; break;
+    case 0x1B: igual = gs.prmode == d; break;
+    case 0x3B: igual = gs.texa == d; break;
+    case 0x40: case 0x41: igual = gs.scissor[a - 0x40] == d; break;
+    case 0x42: case 0x43: igual = gs.alpha[a - 0x42] == d; break;
+    case 0x47: case 0x48: igual = gs.test[a - 0x47] == d; break;
+    case 0x4A: case 0x4B: igual = gs.fba[a - 0x4A] == (d & 1); break;
+    case 0x4C: case 0x4D: igual = gs.frame[a - 0x4C] == d; break;
+    case 0x4E: case 0x4F: igual = gs.zbuf[a - 0x4E] == d; break;
+    default: igual = 0; break;
+    }
+    sGvAdN[a & 127]++;
+    sGvAdIgual[a & 127] += igual;
+}
+
 /* O GIFtag corrente (loops voltas a partir do registrador 0) pelo decodificador: os quadwords consumidos (o resto do GIFtag),
    ou 0 para o caminho de sempre. Na conferência, também pelo caminho de sempre, que fica valendo. */
 static uint32_t gv_entra(const uint64_t *q, uint32_t qwc, uint64_t tag_lo, uint64_t tag_hi, uint32_t loops) {
@@ -2315,6 +2352,23 @@ static uint32_t gv_entra(const uint64_t *q, uint32_t qwc, uint64_t tag_lo, uint6
     if (flg > 1) {
         sGv.foraImagem++;
         return 0;
+    }
+    if (flg == 0 && nreg == 1 && (tag_hi & 15) == 0xE && loops <= qwc && !gGsGifVertConf) {
+        /* Só A+D (o estado entre as primitivas, o TEX0 de cada lote da VU1): as mesmas chamadas ao reg_write, na mesma ordem,
+           sem o laço do Gs_Gif por quadword. (Na conferência vai pelo caminho de sempre: o A+D tem efeitos fora do gs.) */
+        for (k = 0; k < loops; k++) {
+            uint64_t lo = PS2_PKT64(q[2 * k]), hi = PS2_PKT64(q[2 * k + 1]);
+            if (gGsGifVertDiag) {
+                gv_diag_ad((uint32_t)(hi & 0xFF), lo);
+            }
+            reg_write((uint32_t)(hi & 0xFF), lo);
+        }
+        if (gGsGifVertDiag) {
+            sGvAdVoltas[loops < 3 ? loops : 3]++;
+        }
+        sGv.ad++;
+        sGv.adRegs += loops;
+        return loops;
     }
     if (!gv_config()) {
         sGv.foraConfig++;
@@ -2404,6 +2458,8 @@ void Gs_GifVertResumo(int final) {
     sGvTotal.foraPedaco += sGv.foraPedaco;
     sGvTotal.foraConfig += sGv.foraConfig;
     sGvTotal.foraImagem += sGv.foraImagem;
+    sGvTotal.ad += sGv.ad;
+    sGvTotal.adRegs += sGv.adRegs;
     sGvTotal.conferidas += sGv.conferidas;
     sGvTotal.naoConferidas += sGv.naoConferidas;
     sGvTotal.divergencias += sGv.divergencias;
@@ -2420,6 +2476,25 @@ void Gs_GifVertResumo(int final) {
                     "al\303\251m do peda\303\247o, %.1f pelas chaves de diagn\303\263stico, %.1f IMAGE",
                     final ? ", a rodada inteira" : "", g->quadros, g->tags[0] / q, g->tags[1] / q, g->regs / q,
                     g->vertices / q, g->foraAd / q, g->foraPedaco / q, g->foraConfig / q, g->foraImagem / q);
+    Diario_Escrever("gs: v\303\251rtices da GIF: por quadro %.1f GIFtags s\303\263 de A+D pelo la\303\247o do A+D (%.1f escritas)",
+                    g->ad / q, g->adRegs / q);
+    if (gGsGifVertDiag && final) { /* (BT3_GIF_VERTICES_DIAG) as escritas por A+D da rodada inteira, por endereço */
+        char linha[1024];
+        int k, n = 0;
+        uint32_t tot = 0;
+        for (k = 0; k < 128; k++) {
+            tot += sGvAdN[k];
+        }
+        for (k = 0; k < 128 && n < 900; k++) {
+            if (sGvAdN[k] * 200u >= tot && sGvAdN[k] != 0) { /* (os que passam de 0,5%) */
+                n += sprintf(linha + n, " %02x:%.1f(%.0f%% iguais)", k, sGvAdN[k] / q, 100.0 * sGvAdIgual[k] / sGvAdN[k]);
+            }
+        }
+        linha[n] = 0;
+        Diario_Escrever("gs: v\303\251rtices da GIF: diagn\303\263stico do A+D, a rodada inteira: GIFtags com 1 volta %.1f, 2 voltas %.1f, "
+                        "3 ou mais %.1f por quadro; escritas por endere\303\247o (por quadro e quantas regravam o valor):%s",
+                        sGvAdVoltas[1] / q, sGvAdVoltas[2] / q, sGvAdVoltas[3] / q, linha);
+    }
     if (gGsGifVertConf) {
         Diario_Escrever("gs: v\303\251rtices da GIF: confer\303\252ncia do decodificador (BT3_GIF_VERTICES_CONFERE)%s: %u GIFtags "
                         "pelos dois caminhos, %u diverg\303\252ncias (chamadas ao GsGpu_Draw %u, v\303\251rtices %u, gs %u), %u "
@@ -2464,11 +2539,17 @@ void Gs_Gif(const uint8_t *p, uint32_t qwc) {
             if (loops != 0 && ((tag_lo >> 46) & 1) && ((tag_lo >> 58) & 3) == 0) {
                 reg_write(0, (tag_lo >> 47) & 0x7FF);
             }
+#ifdef GS_GIF_VERT
+            sGvTagNovo = loops != 0;
+#endif
             continue;
         }
 #ifdef GS_GIF_VERT
-        if (gGsGifVert != 0 && reg == 0 && !sGvGenerico) { /* (BT3_GIF_VERTICES) o resto do GIFtag de uma vez */
+        /* (BT3_GIF_VERTICES) o GIFtag inteiro de uma vez, só no começo dele: um GIFtag recusado (A+D, IMAGE, além do
+           pedaço) não é perguntado de novo a cada volta, como era pelo reg == 0 */
+        if (sGvTagNovo && gGsGifVert != 0 && !sGvGenerico) {
             uint32_t n;
+            sGvTagNovo = 0;
             if (gGsGifVert < 0) {
                 Gs_GifVertLe();
             }

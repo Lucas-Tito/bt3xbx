@@ -214,7 +214,7 @@ extern int gsSkipFrame;
    chamada a ele antes de desenhar (a gravação do caminho de sempre). */
 #if defined(BT3_GS_ESPERAS) && (defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_VERT))
 #define GS_GIF_VERT 1
-extern int gGsGifVert, gGsGifVertConf;
+extern int gGsGifVert, gGsGifVertConf, gGsGifVertDiag; /* (gGsGifVertDiag: BT3_GIF_VERTICES_DIAG=1, as contagens do diagnóstico) */
 void Gs_GifVertLe(void);
 extern void (*gGsGifVertGrava)(int type, int ctx, const GsVertex *v);
 #endif
