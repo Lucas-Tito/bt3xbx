@@ -5241,6 +5241,31 @@ muda), com o teste no host `teste_histsel_bt4.py`.
 - **`teste_vu0_nativo.py` em x86 no modelo 360 já falha na base b66791e2** (Vu0_SinCos, caso 258, sinal de um NaN:
   `ffc00001` contra `7fc00001`, comparando com 9c69c4ba). Não é desta frente; o teste dos blocos compara com b66791e2.
 
+### As chamas da aura sem a VU0 emulada (BT3_VU0_DIRETO2, 14/11/2026)
+
+- **No 360 cada conta de vu0_b.c passa pela memória.** O `f_add`/`f_mul` de lá é a mesma `fadds`/`fmuls` da FPU, mas o
+  resultado vai para os bits e volta (`f_bits`/`f_from`, `Sf_AddBits`): no `dot3` do `pc_vu0_b.obj` são uns dez pares
+  `stfs`/`lwz` e `stw`/`lfs`, cada um um load-hit-store (uns 40 ns, decisão 5). O núcleo direto (`vu0_nativo.c`) faz as
+  mesmas contas, na mesma ordem, nos registradores; onde vu0_b.c olha os bits de um resultado (on_screen, o zero da
+  divisão, o expoente da raiz) a comparação de float diz o mesmo para todo número finito.
+- **O sqrtf do jogo no 360 arredonda ao mais próximo, não trunca.** O `ef_sqrt.c` da newlib decide o arredondamento
+  por `z = one - tiny` em tempo de execução, mas o cl calcula a conta na compilação (ao mais próximo): o
+  `nl_ef_sqrt.obj` não tem a subtração e faz `q += q & 1`. Um teste que compila a referência com `-frounding-math`
+  daria truncamento e aprovaria a raiz errada; o `teste_vu0_direto2.py` compila sem e confere que ela arredonda ao mais
+  próximo. A raiz da VU0 (`RefVu0_SqrtBits`) é outra, truncada. Desmontar o `.obj` do cl não precisa do wine: o COFF
+  tem as seções e os símbolos, e as instruções de float se decodificam pelo opcode 59/63.
+- **Raiz ao mais próximo com a FPU em truncamento, sem trocar o modo** (2,4 us por troca): a raiz em double, truncada
+  para float (`r`), o float seguinte (`r + r 2^-23` em double, truncado), e a escolha pelo meio `m`: `x > m m`, com `m`
+  e `m m` exatos em double e a raiz nunca caindo no meio. Conferido em todas as mantissas de 14 expoentes.
+- **A guarda do expoente 255 também aparece no host** em parte das contas: a raiz inteira trata infinito como número
+  (o Normalize com a guarda tirada sai NaN onde o de antes dá infinito), o f_toi e o on_screen leem o sinal do NaN, e
+  numa subtração com NaN nos dois lados o x86 escolhe pela ordem dos operandos (`ffc00002` contra `7fc00002`).
+- **Quem chama o quê nos quadros lentos do Tag Team** (só o chamador imediato vem no despejo): o
+  `Mtx_MakeNormalLight` (2,2 ms, com o `b_Vec3_Normalize` e o `Vn_Bc4` emulados dentro) vem do desenho dos modelos
+  (`gfxm_d_c.c`, `ObjDraw_DrawParts`), não das chamas; o `ClipPlane_DistArray` vem do `EftMesh_DrawNowTriClip` e do
+  `EftGfx_DrawPolyScaledZ`. Das chamas são o `Vu0Cur_ProjectPoint` (com o `f_toi`), as raízes do `GetNodeFade`, o
+  `Vec3_Normalize` do `EftAura_BuildFlameMtx` e parte do `Mtx_MulVec4`, do `Vec4_Scale` e do `RefVu0_SqrtBits`/`DivBits`.
+
 ### Relendo a coleta da VU0 (05/11/2026)
 
 - Um mapa preservado ao lado de duas coletas pode corresponder só a uma delas.

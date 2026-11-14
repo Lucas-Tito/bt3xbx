@@ -3,6 +3,15 @@
  * arredondamento do restante da build PPC, que usa float por software.
  */
 #include "../../include/vu0_nativo.h"
+/* (BT3_VU0_DIRETO2) a raiz da FPU em double: o fsqrt do 360 pelo intrínseco (sem a VMX), o sqrt do host no teste */
+#ifdef _MSC_VER
+#define NOVMX
+#include <ppcintrinsics.h>
+#define VN_RAIZ_DUPLA(x) __fsqrt(x)
+#else
+#include <math.h>
+#define VN_RAIZ_DUPLA(x) sqrt(x)
+#endif
 /* Configuração antes de iniciar a thread do jogo, sem getenv nas contas. */
 int gVnAtivo = 1;
 void Vn_Configurar(const char *valor) {
@@ -164,6 +173,193 @@ int Vn_Dist2(const VnBits *p, const VnBits *nos, int n, const VnBits *um, VnBits
         ((float *)out)[i] = a + tz;
     }
     VN_RESTAURA;
+    return 1;
+}
+/* (BT3_VU0_DIRETO2) Por que dá os mesmos bits que vu0_b.c no 360: lá cada conta é a mesma fadds/fmuls/fdivs da FPU em
+ * truncamento (softfloat_ps2_inl.h do 360, float360.c), só que com o resultado indo para os bits e voltando pela
+ * memória entre uma e outra. Aqui as mesmas contas, na mesma ordem, ficam nos registradores (um float de precisão
+ * simples guardado e relido é o mesmo). As entradas com expoente 255 recusam; daí para a frente nada vira infinito nem
+ * NaN (em truncamento o estouro dá o maior número), e a ordem dos operandos que o cl escolher não muda nada. Onde
+ * vu0_b.c olha os bits de um resultado (o on_screen, o zero da divisão, o expoente da raiz) a comparação de float diz o
+ * mesmo para todo número finito, denormais incluídos (o 360 calcula denormais: decisão 5). */
+int gVnDireto2 = 0;
+int gVnDireto2Estraga = 0;
+void Vn_ConfigurarDireto2(const char *liga, const char *confere) {
+    gVnDireto2 = vn_um(confere) ? 2 : vn_um(liga) ? 1 : 0;
+}
+/* 2^-126 (o menor normal) e o maior float: lidos da memória, sem conversão de bits na conta */
+static const VnBits vnMenorNormal = 0x00800000u, vnMaior = 0x7f7fffffu;
+#define VN_F(b) (*(const float *)&(b))
+
+/* RefVu0_SqrtBits (vu0_a.c): a raiz de |d| truncada; expoente 0 (zero e denormal) dá +0. A raiz em double truncada e
+ * depois truncada para float é a raiz truncada direto (truncar duas vezes é truncar uma), e a raiz de um normal é
+ * normal. d com expoente < 255. */
+static VN_INLINE float vn_raiz_trunca(float d) {
+    float a = d < 0.0f ? -d : d;
+    return a >= VN_F(vnMenorNormal) ? (float)VN_RAIZ_DUPLA((double)a) : 0.0f;
+}
+void Vn_RaizTruncaBits(const VnBits *x, VnBits *out) {
+    float r;
+    VN_DECLARA_MODO;
+    VN_TRUNCA;
+    r = vn_raiz_trunca(*(const float *)x);
+    VN_RESTAURA;
+    *(float *)out = r;
+}
+
+/* Ref_Vec3_Normalize: d = (x x + y y) + vf3.x (z z); len = vf0.x + raiz(d); q = vf0.w / len (len = 0: o maior número,
+ * com o sinal de vf0.w ^ len, que aqui é +); out = (x q, y q, z q, vf0.w - vf0.w = +0). */
+int Vn_Normaliza(const VnBits *v, const VnBits *vf, VnBits *out) {
+    const float *fv = (const float *)v, *ff = (const float *)vf;
+    float x, y, z, u, tx, ty, tz, a, d, len, q, ox, oy, oz;
+    VN_DECLARA_MODO;
+    if (vn_255(v[0]) | vn_255(v[1]) | vn_255(v[2]) | vn_255(vf[12]) | (vf[0] != 0u) | (vf[3] != 0x3f800000u)) return 0;
+    x = fv[0]; y = fv[1]; z = fv[2]; u = ff[12];
+    VN_TRUNCA;
+    tx = x * x; ty = y * y; tz = z * z;
+    a = tx + ty;
+    tz = u * tz;
+    d = a + tz;
+    len = ff[0] + vn_raiz_trunca(d);
+    q = len == 0.0f ? VN_F(vnMaior) : ff[3] / len;
+    ox = x * q; oy = y * q; oz = z * q;
+    VN_RESTAURA;
+    ((float *)out)[0] = ox; ((float *)out)[1] = oy; ((float *)out)[2] = oz; out[3] = 0u;
+    return 1;
+}
+
+/* f_toi (vu0_b.c): vezes 2^shift, truncado para zero, saturado. Sem NaN aqui. */
+static VN_INLINE int vn_toi(float f, double escala) {
+    double d = (double)f * escala;
+    if (d >= 2147483648.0) return 0x7FFFFFFF;
+    if (d <= -2147483648.0) return -2147483647 - 1;
+    return (int)d;
+}
+
+/* Ref_Vu0Cur_ProjectPoint: p = mtx_apply(vf16..19, v) (((r0 v.x + r1 v.y) + r2 v.z) + r3 v.w, como o Vn_MtxApply);
+ * q = vf0.w / p.w; p.xyz *= q; out = to_gs(p) (x e y em 12.4, z e w inteiros, w sem dividir); *tela = on_screen(p):
+ * p.x - 0, p.y - 0, p.w - 0, 4096 - p.x e 4096 - p.y sem zero nem sinal, isto é, maiores que zero. */
+int Vn_Projeta(const VnBits *cur, const VnBits *v, const VnBits *um, int *out, int *tela) {
+    const float *fr = (const float *)cur, *fv = (const float *)v;
+    float v0, v1, v2, v3, x, y, z, w, q;
+    VnBits ruim = vn_255(*um);
+    int i, ix, iy, iz, iw, ok;
+    VN_DECLARA_MODO;
+    for (i = 0; i < 16; i++) ruim |= vn_255(cur[i]);
+    ruim |= vn_255(v[0]) | vn_255(v[1]) | vn_255(v[2]) | vn_255(v[3]);
+    if (ruim) return 0;
+    v0 = fv[0]; v1 = fv[1]; v2 = fv[2]; v3 = fv[3];
+    VN_TRUNCA;
+#define VN_PROJ_COLUNA(c, d) do { \
+    float s = fr[c] * v0 + fr[4 + c] * v1; \
+    s = s + fr[8 + c] * v2; \
+    d = s + fr[12 + c] * v3; \
+} while (0)
+    VN_PROJ_COLUNA(0, x);
+    VN_PROJ_COLUNA(1, y);
+    VN_PROJ_COLUNA(2, z);
+    VN_PROJ_COLUNA(3, w);
+#undef VN_PROJ_COLUNA
+    if (w == 0.0f) {
+        VN_RESTAURA;
+        return 0;
+    }
+    q = *(const float *)um / w;
+    x = x * q; y = y * q; z = z * q;
+    ok = (x > 0.0f) & (y > 0.0f) & (w > 0.0f) & (4096.0f + -x > 0.0f) & (4096.0f + -y > 0.0f);
+    ix = vn_toi(x, 16.0); iy = vn_toi(y, 16.0); iz = vn_toi(z, 1.0); iw = vn_toi(w, 1.0);
+    VN_RESTAURA;
+    out[0] = ix; out[1] = iy; out[2] = iz; out[3] = iw;
+    *tela = ok;
+    return 1;
+}
+
+/* Ref_Vec3_Dot (dot3): (a.x b.x + a.y b.y) + vf3.x (a.z b.z) */
+int Vn_Dot3(const VnBits *a, const VnBits *b, const VnBits *um, VnBits *out) {
+    const float *fa = (const float *)a, *fb = (const float *)b;
+    float tx, ty, tz, s;
+    VN_DECLARA_MODO;
+    if (vn_255(a[0]) | vn_255(a[1]) | vn_255(a[2]) | vn_255(b[0]) | vn_255(b[1]) | vn_255(b[2]) | vn_255(*um)) return 0;
+    VN_TRUNCA;
+    tx = fa[0] * fb[0]; ty = fa[1] * fb[1]; tz = fa[2] * fb[2];
+    s = tx + ty;
+    tz = *(const float *)um * tz;
+    s = s + tz;
+    VN_RESTAURA;
+    *(float *)out = s;
+    return 1;
+}
+
+/* Ref_Vec3_Cross: (a.y b.z - b.y a.z, a.z b.x - b.z a.x, a.x b.y - b.x a.y, b.w - b.w), cada "-" como a + (-b) */
+int Vn_Cruz(const VnBits *a, const VnBits *b, VnBits *out) {
+    const float *fa = (const float *)a, *fb = (const float *)b;
+    float ax, ay, az, bx, by, bz, bw, x, y, z, w;
+    VN_DECLARA_MODO;
+    if (vn_255(a[0]) | vn_255(a[1]) | vn_255(a[2]) | vn_255(b[0]) | vn_255(b[1]) | vn_255(b[2]) | vn_255(b[3])) return 0;
+    ax = fa[0]; ay = fa[1]; az = fa[2]; bx = fb[0]; by = fb[1]; bz = fb[2]; bw = fb[3];
+    VN_TRUNCA;
+    x = ay * bz; y = by * az; x = x + -y;
+    y = az * bx; z = bz * ax; y = y + -z;
+    z = ax * by; w = bx * ay; z = z + -w;
+    w = bw + -bw;
+    VN_RESTAURA;
+    ((float *)out)[0] = x; ((float *)out)[1] = y; ((float *)out)[2] = z; ((float *)out)[3] = w;
+    return 1;
+}
+
+/* Ref_Vec4_Scale (n = 4) e Ref_Vec3_Scale (n = 3, w copiado de v) */
+int Vn_Escala(const VnBits *v, const VnBits *s, int n, VnBits *out) {
+    const float *fv = (const float *)v;
+    float f, x, y, z, w = 0.0f;
+    VnBits bw = v[3];
+    VN_DECLARA_MODO;
+    if (vn_255(v[0]) | vn_255(v[1]) | vn_255(v[2]) | vn_255(*s) | (n == 4 && vn_255(bw))) return 0;
+    f = *(const float *)s;
+    VN_TRUNCA;
+    x = fv[0] * f; y = fv[1] * f; z = fv[2] * f;
+    if (n == 4) w = fv[3] * f;
+    VN_RESTAURA;
+    ((float *)out)[0] = x; ((float *)out)[1] = y; ((float *)out)[2] = z;
+    if (n == 4) ((float *)out)[3] = w;
+    else out[3] = bw;
+    return 1;
+}
+
+/* Ref_Vec4_Sub: a + (-b), quatro componentes */
+int Vn_Sub4(const VnBits *a, const VnBits *b, VnBits *out) {
+    const float *fa = (const float *)a, *fb = (const float *)b;
+    float x, y, z, w;
+    VN_DECLARA_MODO;
+    if (vn_255(a[0]) | vn_255(a[1]) | vn_255(a[2]) | vn_255(a[3]) | vn_255(b[0]) | vn_255(b[1]) | vn_255(b[2]) |
+        vn_255(b[3])) return 0;
+    VN_TRUNCA;
+    x = fa[0] + -fb[0]; y = fa[1] + -fb[1]; z = fa[2] + -fb[2]; w = fa[3] + -fb[3];
+    VN_RESTAURA;
+    ((float *)out)[0] = x; ((float *)out)[1] = y; ((float *)out)[2] = z; ((float *)out)[3] = w;
+    return 1;
+}
+
+/* A raiz ao mais próximo de um normal positivo com a FPU em truncamento, sem trocar o modo (2,4 us no 360, decisão 5):
+ * r = raiz truncada (como acima); ru = o float seguinte (r + r 2^-23 é exato em double e fica entre r + 1 ulp e
+ * r + 2 ulp, e o truncamento para float dá r + 1 ulp); o meio m = (r + ru) / 2 e m m são exatos em double (25 e 50 bits).
+ * A raiz de x nunca cai no meio (o quadrado de um número de 25 bits terminado em 1 não cabe em 24 bits), então ela
+ * passa do meio se e só se x > m m. Em arredondamento ao mais próximo o r já sai certo e a escolha também. */
+int Vn_RaizPerto(const VnBits *x, VnBits *out) {
+    float f, r, ru;
+    double rd, m;
+    if (*x < 0x00800000u || *x > 0x7f7fffffu) return 0;
+    f = *(const float *)x;
+    {
+        VN_DECLARA_MODO;
+        VN_TRUNCA;
+        r = (float)VN_RAIZ_DUPLA((double)f);
+        rd = (double)r;
+        ru = (float)(rd + rd * (1.0 / 8388608.0));
+        m = (rd + (double)ru) * 0.5;
+        if ((double)f > m * m) r = ru;
+        VN_RESTAURA;
+    }
+    *(float *)out = r;
     return 1;
 }
 #ifdef _MSC_VER
