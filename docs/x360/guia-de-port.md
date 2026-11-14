@@ -5704,3 +5704,26 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - **Antes de subir a taxa de uma memória, contar por que ela falha.** O desenho seguido armou só 37 vezes por quadro de luta
   contra uns 1.400 desenhos completos: o motivo não é a testemunha, é o que nem chega a armar (sprites, FST, HUD). O
   `BT3_GIF_VERTICES_DIAG` conta o primeiro motivo de cada caso; o teste confere que os motivos somam o total.
+
+### O retângulo na memória de textura depois do especial do Hit (BT3_PALETA_RAPIDA, BT3_PALETA_DIAG, 14/11/2026)
+
+- **Um custo constante que não acompanha a cena é um trabalho fixo que mudou de caminho.** Depois do especial do Hit no
+  BT4 a etapa gif da gravação passou de 1,6 para 92,5 a 93 ms num quadro só (o 9086, 65 quadros depois do especial) e ficou
+  ali até o fim, com o número de chamadas variando de 1.900 a 2.560: o custo não segue os efeitos. No perfil, tudo é o
+  draw_sprite do caso 6 (o sprite de FBW 1 numa página que já recebeu envio vai ao rasterizador de software, porque quem
+  lê o resultado lê a VRAM).
+- **A regra do caso 6 não esquece.** A página é "memória de textura" quando `gGsPageGen` dela não é 0, e a geração só
+  sobe. Quem desenha sprites de FBW 1 no jogo: a passada das paletas dos lutadores (`ObjDraw_AddClutPass`, até quatro
+  sprites de 64x64 sem textura por modelo, só com escurecimento, fade, tinta ou flash) e o brilho (`GfxPost_DrawGlow`,
+  todo quadro pelo `ObjGlow_Draw`: dois sprites de 64x64 para a página 0x1F6 e dez passadas entre 0x1F6 e 0x1F8, com
+  textura e mistura). As páginas do brilho nunca recebem envio no jogo normal e vão à GPU; um único envio que toque uma
+  delas (o alocador de VRAM dos efeitos cresce de 0x2A00 para cima, sem teto, e as tabelas do jogo e as páginas do brilho
+  estão em 0x3E64 a 0x3F1F; o laço das páginas do transfer_data também marca uma página a mais quando o envio acaba no
+  fim de uma) manda o brilho ao software para sempre. Hipótese do código, a provar pelo `BT3_PALETA_DIAG=1` (por quadro,
+  os sprites de FBW 1 por página, à memória ou à GPU, e o primeiro e o último envio de cada página).
+- **O draw_sprite tem uma assimetria a copiar**: com x fora de ordem ele troca os vértices, mas o y0 e o y1 da
+  interpolação de t e v ficam os dos vértices de antes da troca. Um caminho rápido que interpola pelos vértices trocados
+  difere em sprites com x invertido (o mutante `troca_y` do teste).
+- **No host o caminho novo rende só 2,7x** (196 contra 73 us num sprite do brilho, x86): lá as chamadas e as conversões de
+  float são baratas. No Xenon o draw_sprite paga em cada pixel umas seis chamadas com o salvamento de 18 registradores e as
+  conversões entre int e float pela memória; o ganho no console tem de ser medido, não tirado do host.

@@ -7484,6 +7484,10 @@ void GsDraw_DesenhoResumo(void) {
             Gs_EnvioOrigemResumo();
             Gs_EnvioPixelResumo(0);
             {
+                extern void Gs_PaletaResumo(int final); /* gs_core.c: o do BT3_PALETA_RAPIDA, se ligado */
+                Gs_PaletaResumo(0);
+            }
+            {
                 extern void Gs_TexAdiadaResumo(int final); /* gs_core.c: o do BT3_TEX_ADIADA, se ligado */
                 Gs_TexAdiadaResumo(0);
             }
