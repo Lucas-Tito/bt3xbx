@@ -807,6 +807,9 @@ static int hle_program1(void) {
    +2 the primitive tag (NLOOP = vertices, PRIM in the tag, registers ST, RGBAQ, XYZ2), +3 the vertices, three
    quadwords each (position, colour as floats, texture coordinates). One batch is one strip. */
 static int sP4Batches; /* MSCNTs since the last MSCALF */
+#ifdef PORT_X360
+static int sCcVu1On; /* (BT3_CENARIO_CADEIA) o BT3_VU1 que o vu1_call leu */
+#endif
 
 static int hle_program4(void) {
     uint64_t tag[2];
@@ -1058,6 +1061,7 @@ void GsVu1_Call(int addr) {
             sEnvDump = getenv("BT3_VU_DUMP");
             sEnvCalls = getenv("BT3_VU_CALLS");
             sEnvInterp = getenv("BT3_VU_INTERP");
+            sCcVu1On = on; /* (BT3_CENARIO_CADEIA: a repetição só com a VU1 ligada) */
         }
         if (!on) {
             return;
@@ -1164,6 +1168,301 @@ void GsVu1_Call(int addr) {
     }
     run(addr < 0 ? vu.pc : (uint32_t)addr);
 }
+
+#ifdef PORT_X360
+/* ---------------------------------------------------------------------------------------------- (BT3_CENARIO_CADEIA)
+
+   A cadeia de uma malha do cenário compilada uma vez e repetida (port/x360/include/cenario_cadeia.h). O run_chain do
+   gs_core.c pergunta aqui, depois de passar os dados de um CALL (o FLUSHE, o MSCALF 0, o BASE e o OFFSET do
+   Vu1Pkt_CallProg4), se a cadeia chamada pode ser repetida: 1 é sim, e ele volta do CALL sem passar por ela; 0 é o
+   caminho normal; 2 (só com a conferência) é o caminho normal numa sombra das listas, e o GsVu1_CenarioCadeiaFim depois
+   do RET dela compara.
+
+   A repetição faz, sem o VIF, o Unpack e o vu1_call de cada lote: por corrida (lotes seguidos com o mesmo cabeçalho), o
+   A+D e o PRIM do lote (o que o hle_program4 manda ao GS) e o GsGpu_DrawVu4Corrida (o estado, o uniforme, os índices e a
+   cópia dos vértices de todos os lotes dela, um fecho só); no fim, o estado que a cadeia deixaria: o TOP, o TOPS, o DBF e o
+   ITOP do double buffer, o sP4Batches e a imagem final da vu.mem (as quadwords que a cadeia toca, copiadas da cadeia). A
+   origem dos dados da vu.mem (BT3_VISTAS_UNICO) é invalidada: a vu.mem foi escrita por fora dos Unpack.
+
+   Condições, todas do caminho normal que a compilação supôs: o programa 4 carregado e servido pelo shader (o BT3_VU1, a
+   GPU, sem o BT3_VU_INTERP), um quadro com imagem, o VIF sem comando pela metade, o sP4Batches zerado pelo MSCALF, o double
+   buffer do OFFSET (TOPS = BASE, DBF 0) com o BASE e o OFFSET da compilação, CL = WL e o modo 0 (a cópia direta do
+   Unpack), e tudo o que a cadeia desenha cabendo no quadro (senão o caminho normal decide lote a lote o que cabe). */
+#define CC_PKT64(x) PS2_PKT64(x)
+#include "../../x360/include/cenario_cadeia.h"
+int gGsCenarioCadeia; /* (gs_core.c, run_chain) a chave ligada */
+static CcAreas sCc;
+static int sCcConfere;
+/* os contadores do trecho (GsVu1_CenarioResumo, no diário; quem lê zera) */
+static struct {
+    uint32_t chamadas, repetidas, compiladas, mudaram, recusadas, condicao, semEspaco, zeradas, semEntrada;
+    uint32_t lotes, corridas, conferidas, naoConferidas, divergencias, div[8];
+    uint32_t motivo[CC_RECUSAS], cond[12];
+} sCcN;
+int GsGpu_Vu4CadeiaCabe(uint32_t nv, uint32_t ni, uint32_t ncorr);                       /* gs_draw.c */
+void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lotes, CcCorrida *c); /* gs_draw.c */
+int GsGpu_CcColeta(int liga);                                                            /* gs_draw.c (a conferência) */
+int GsGpu_CcSombra(int liga, uint32_t nv, uint32_t ni, uint32_t ncorr);
+extern int gGsVifLimpo;                                                                  /* gs_core.c */
+
+/* a vu.mem, de onde o GsGpu_DrawVu4Corrida tira a matriz da tela (as constantes 0..3, como o hle_program4) */
+const void *GsVu1_Constantes(void) {
+    return vu.mem;
+}
+
+/* liga a chave (gs_draw.c, no fim do GsGpu_Init, só com o BT3_VU1_DIRETO); 0 sem memória */
+int GsVu1_CenarioLiga(int confere) {
+    memset(&sCc, 0, sizeof(sCc));
+    sCc.maxEnt = 16384;
+    sCc.mascara = 32767;
+    sCc.maxLote = 262144;
+    sCc.maxCorr = 65536;
+    sCc.maxCod = 524288;
+    sCc.maxImg = 65536;
+    sCc.ent = (CcEntrada *)malloc(sCc.maxEnt * sizeof(CcEntrada));
+    sCc.tab = (uint32_t *)malloc((sCc.mascara + 1) * sizeof(uint32_t));
+    sCc.lote = (CcLote *)malloc(sCc.maxLote * sizeof(CcLote));
+    sCc.corr = (CcCorrida *)malloc(sCc.maxCorr * sizeof(CcCorrida));
+    sCc.cod = (CcCodigo *)malloc(sCc.maxCod * sizeof(CcCodigo));
+    sCc.img = (CcImagem *)malloc(sCc.maxImg * sizeof(CcImagem));
+    if (sCc.ent == NULL || sCc.tab == NULL || sCc.lote == NULL || sCc.corr == NULL || sCc.cod == NULL || sCc.img == NULL) {
+        free(sCc.ent);
+        free(sCc.tab);
+        free(sCc.lote);
+        free(sCc.corr);
+        free(sCc.cod);
+        free(sCc.img);
+        memset(&sCc, 0, sizeof(sCc));
+        return 0;
+    }
+    cc_zera(&sCc);
+    sCcConfere = confere;
+    gGsCenarioCadeia = 1;
+    return 1;
+}
+
+/* os bytes das áreas (o diário do init) */
+unsigned GsVu1_CenarioBytes(void) {
+    return (unsigned)(sCc.maxEnt * sizeof(CcEntrada) + (sCc.mascara + 1) * sizeof(uint32_t) + sCc.maxLote * sizeof(CcLote) +
+                      sCc.maxCorr * sizeof(CcCorrida) + sCc.maxCod * sizeof(CcCodigo) + sCc.maxImg * sizeof(CcImagem));
+}
+
+/* (a conferência) o estado de antes da repetição e o que ela deixou */
+static struct {
+    CcEntrada *e;
+    GsState gs0, gsR;
+    uint32_t top, tops, dbf, itop, p4, hle, kicks;
+    uint32_t topR, topsR, dbfR, itopR, p4R;
+    uint64_t memR;
+    unsigned char img[CC_QW * 16]; /* (o conteúdo de antes das quadwords que a repetição reescreveu) */
+} sCcC;
+
+static uint64_t cc_mem_soma(void) {
+    const uint32_t *w = (const uint32_t *)vu.mem;
+    uint64_t h = 1469598103934665603ull;
+    uint32_t k;
+    for (k = 0; k < sizeof(vu.mem) / 4; k++) {
+        h = (h ^ w[k]) * 1099511628211ull;
+    }
+    return h;
+}
+
+/* o motivo de não repetir agora (sCcN.cond), ou -1 */
+static int cc_condicao(int limpo) {
+    if (!limpo) return 0;
+    if (sProgSize != 399) return 1;
+    if (!sCcVu1On || !GsGpu_Enabled() || VU_ENV_INTERP != NULL) return 2;
+    if (GS_NO_PICTURE) return 3;
+    if (sP4Batches != 0) return 4;
+    if (vu.dbf != 0 || vu.tops != vu.base) return 5;
+    if (vu.cl != vu.wl || vu.mode != 0) return 6;
+    return -1;
+}
+
+int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte) {
+    CcEntrada *e;
+    CcCorrida *c;
+    const CcLote *l;
+    const CcImagem *im;
+    const unsigned char *b = (const unsigned char *)cadeia;
+    uint32_t k;
+    int m;
+
+    sCcN.chamadas++;
+    m = cc_condicao(gGsVifLimpo);
+    if (m >= 0) {
+        sCcN.condicao++;
+        sCcN.cond[m]++;
+        return 0;
+    }
+    e = cc_acha(&sCc, cadeia);
+    if (e != NULL && e->recusa != CC_OK) {
+        if (memcmp(cadeia, e->tag, 16) == 0 && e->base == vu.base && e->ofst == vu.ofst && e->tte == (uint32_t)(tte != 0)) {
+            sCcN.recusadas++;
+            return 0;
+        }
+        e->recusa = CC_OK; /* (a etiqueta mudou: compila de novo, abaixo) */
+        e->ncodigos = 0;
+    }
+    if (e != NULL && (e->base != vu.base || e->ofst != vu.ofst || e->tte != (uint32_t)(tte != 0) || e->ncodigos == 0 ||
+                      !cc_verifica(&sCc, e))) {
+        sCcN.mudaram++;
+        if (cc_compila(&sCc, e, vu.base, vu.ofst, tte) == CC_GRANDE) {
+            sCcN.zeradas++;
+            cc_zera(&sCc);
+            e = NULL; /* (de novo, nas áreas vazias) */
+        } else {
+            sCcN.compiladas++;
+        }
+    }
+    if (e == NULL) {
+        e = cc_nova(&sCc, cadeia);
+        if (e == NULL) {
+            sCcN.zeradas++;
+            cc_zera(&sCc);
+            e = cc_nova(&sCc, cadeia);
+        }
+        if (e == NULL || cc_compila(&sCc, e, vu.base, vu.ofst, tte) == CC_GRANDE) {
+            sCcN.semEntrada++;
+            if (e != NULL) {
+                e->recusa = CC_GRANDE;
+                memcpy(e->tag, cadeia, 16);
+            }
+            return 0;
+        }
+        sCcN.compiladas++;
+    }
+    if (e->recusa != CC_OK) {
+        sCcN.motivo[e->recusa]++;
+        e->quadroRecusa = gGsFrame;
+        return 0;
+    }
+    if (!GsGpu_Vu4CadeiaCabe(e->nv, e->ni, e->ncorridas)) {
+        sCcN.semEspaco++;
+        return 0;
+    }
+    if (sCcConfere) {
+        if (!GsGpu_CcSombra(-1, e->nv, e->ni, e->ncorridas)) { /* (a sombra não comporta esta cadeia: só repete) */
+            sCcN.naoConferidas++;
+        } else {
+            sCcC.e = e;
+            sCcC.gs0 = gGs;
+            sCcC.top = vu.top;
+            sCcC.tops = vu.tops;
+            sCcC.dbf = vu.dbf;
+            sCcC.itop = vu.itop;
+            sCcC.p4 = (uint32_t)sP4Batches;
+            sCcC.hle = sHle;
+            sCcC.kicks = sStatKicks;
+            im = &sCc.img[e->imagem];
+            for (k = 0; k < e->nimagem; k++) {
+                memcpy(&sCcC.img[im[k].vu * 16], &vu.mem[im[k].vu * 16], im[k].nq * 16);
+            }
+            GsGpu_CcColeta(1);
+        }
+    }
+    /* os lotes, por corrida: o que o hle_program4 manda ao GS e o desenho */
+    c = &sCc.corr[e->corridas];
+    l = &sCc.lote[e->lotes];
+    for (k = 0; k < e->ncorridas; k++) {
+        Gs_Gif(b + l[c[k].lote].off, 2);
+        Gs_RegWrite(0, c[k].prim);
+        GsGpu_DrawVu4Corrida((int)c[k].ctx, b, &l[c[k].lote], &c[k]);
+    }
+    /* o estado que a cadeia deixa */
+    if (e->mscnt != 0) {
+        vu.top = e->top;
+        vu.tops = e->tops;
+        vu.dbf = e->dbf;
+        vu.itop = vu.itops;
+    }
+    im = &sCc.img[e->imagem];
+    for (k = 0; k < e->nimagem; k++) {
+        memcpy(&vu.mem[im[k].vu * 16], b + im[k].off, im[k].nq * 16);
+    }
+    GsVu1_OrigemInvalida(); /* (BT3_VISTAS_UNICO: a vu.mem escrita fora dos Unpack) */
+    sP4Batches = (int)e->mscnt;
+    sHle += e->mscnt;
+    sStatKicks += e->nlotes;
+    gGsVu1Lotes[1][0] += e->mscnt;
+    sCcN.repetidas++;
+    sCcN.lotes += e->nlotes;
+    sCcN.corridas += e->ncorridas;
+    if (sCcConfere && sCcC.e == e) {
+        GsGpu_CcColeta(0);
+        sCcC.gsR = gGs;
+        sCcC.topR = vu.top;
+        sCcC.topsR = vu.tops;
+        sCcC.dbfR = vu.dbf;
+        sCcC.itopR = vu.itop;
+        sCcC.p4R = (uint32_t)sP4Batches;
+        sCcC.memR = cc_mem_soma();
+        /* de volta ao estado de antes, e o caminho normal na sombra das listas */
+        gGs = sCcC.gs0;
+        vu.top = sCcC.top;
+        vu.tops = sCcC.tops;
+        vu.dbf = sCcC.dbf;
+        vu.itop = sCcC.itop;
+        sP4Batches = (int)sCcC.p4;
+        sHle = sCcC.hle;
+        sStatKicks = sCcC.kicks;
+        gGsVu1Lotes[1][0] -= e->mscnt;
+        for (k = 0; k < e->nimagem; k++) {
+            memcpy(&vu.mem[im[k].vu * 16], &sCcC.img[im[k].vu * 16], im[k].nq * 16);
+        }
+        GsVu1_OrigemInvalida();
+        GsGpu_CcSombra(1, e->nv, e->ni, e->ncorridas);
+        return 2;
+    }
+    return 1;
+}
+
+/* (a conferência) depois do RET da cadeia que foi pelo caminho normal na sombra: as listas da sombra contra a coleta da
+   repetição (gs_draw.c) e o estado final contra o da repetição; as divergências contadas por tipo */
+void GsVu1_CenarioCadeiaFim(void) {
+    int d = GsGpu_CcSombra(0, 0, 0, 0); /* bits: 0 os desenhos, 1 os vértices, 2 os índices da repetição */
+    if (memcmp(&gGs, &sCcC.gsR, sizeof(gGs)) != 0) d |= 8;
+    if (vu.top != sCcC.topR || vu.tops != sCcC.topsR || vu.dbf != sCcC.dbfR || vu.itop != sCcC.itopR) d |= 16;
+    if ((uint32_t)sP4Batches != sCcC.p4R) d |= 32;
+    if (cc_mem_soma() != sCcC.memR) d |= 64;
+    sCcN.conferidas++;
+    if (d != 0) {
+        int k;
+        sCcN.divergencias++;
+        for (k = 0; k < 7; k++) {
+            if (d & (1 << k)) sCcN.div[k]++;
+        }
+    }
+    sCcC.e = NULL;
+}
+
+/* o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo), por quadro */
+void GsVu1_CenarioResumo(unsigned quadros) {
+    extern void Diario_Escrever(const char *formato, ...);
+    double q = quadros ? (double)quadros : 1.0;
+    if (!gGsCenarioCadeia) {
+        return;
+    }
+    Diario_Escrever("gs: cen\303\241rio (BT3_CENARIO_CADEIA): %u quadros; por quadro %.1f CALLs, %.1f repetidos (%.1f lotes em %.1f "
+                    "corridas), %.2f compilados, %.2f que mudaram, %.2f recusados, %.2f fora das condi\303\247\303\265es "
+                    "(VIF %u, programa %u, VU1/GPU %u, sem imagem %u, lote %u, double buffer %u, Unpack %u), %.2f sem espa\303\247o "
+                    "no quadro; recusas na compila\303\247\303\243o: RET %u, c\303\263digo %u, truncada %u, lote %u, origem %u, "
+                    "constantes %u, grande %u; %u entradas, %u vezes zeradas, %u sem entrada",
+                    quadros, sCcN.chamadas / q, sCcN.repetidas / q, sCcN.lotes / q, sCcN.corridas / q, sCcN.compiladas / q,
+                    sCcN.mudaram / q, sCcN.recusadas / q, sCcN.condicao / q, sCcN.cond[0], sCcN.cond[1], sCcN.cond[2],
+                    sCcN.cond[3], sCcN.cond[4], sCcN.cond[5], sCcN.cond[6], sCcN.semEspaco / q, sCcN.motivo[CC_NAO_RET],
+                    sCcN.motivo[CC_CODIGO], sCcN.motivo[CC_TRUNCADA], sCcN.motivo[CC_LOTE], sCcN.motivo[CC_ORIGEM],
+                    sCcN.motivo[CC_CONSTANTES], sCcN.motivo[CC_GRANDE], sCc.nEnt, sCcN.zeradas, sCcN.semEntrada);
+    if (sCcConfere) {
+        Diario_Escrever("gs: cen\303\241rio: confer\303\252ncia total (BT3_CENARIO_CADEIA_CONFERE): %u repeti\303\247\303\265es "
+                        "conferidas contra o caminho normal, %u diverg\303\252ncias (desenhos %u, v\303\251rtices %u, \303\255ndices "
+                        "%u, GS %u, double buffer %u, lotes %u, mem\303\263ria da VU1 %u), %u n\303\243o conferidas (a sombra "
+                        "pequena)", sCcN.conferidas, sCcN.divergencias, sCcN.div[0], sCcN.div[1], sCcN.div[2], sCcN.div[3],
+                        sCcN.div[4], sCcN.div[5], sCcN.div[6], sCcN.naoConferidas);
+    }
+    memset(&sCcN, 0, sizeof(sCcN));
+}
+#endif
 
 void GsVu1_FrameEnd(void) {
     int k, i;
