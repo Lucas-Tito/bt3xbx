@@ -43,6 +43,7 @@ int MpegMede_Rodar(void);                   /* mpeg_mede.c (F6, etapa 6): 0 sem 
 void Port_Abortar(void);
 void Ambiente_Carregar(const char *caminho); /* posix360.c */
 void Estado_Resumo(void);                  /* estado360.c */
+void GsDraw_GifEstadoResumo(int final);    /* gs_draw.c: o BT3_GIF_ESTADO da rodada inteira */
 void Gs_EnvioPixelResumo(int final);       /* gs_core.c: o BT3_ENVIO_PIXEL da rodada inteira */
 void Port_X360FecharSaida(void);           /* posix360.c */
 extern const char *volatile gPortStage;    /* plat_mem.c: até onde o arranque chegou */
@@ -163,7 +164,8 @@ extern "C" void Port_Sair(int codigo) {
     if (codigo != 0) Falha_Registrar(codigo, gPortStage);
     Amostra_Parar();
     Estado_Resumo();
-    Gs_EnvioPixelResumo(1); /* (a janela do roteiro emudece os trechos: a luta só aparece aqui) */
+    GsDraw_GifEstadoResumo(1); /* (a janela do roteiro emudece os trechos: a luta só aparece aqui) */
+    Gs_EnvioPixelResumo(1);
     gPortStage = "game shutdown";
     /* A main usa a mesma desmontagem com teto para a saída normal e para a queda. */
     GsD3d_Soltar();
