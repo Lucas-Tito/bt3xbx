@@ -5637,3 +5637,14 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
 - `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
 - Ambiente de referência de uma rodada: as oito `=0` explícitas (`environment_*off.txt`).
+
+### A soma lembrada no trabalho (BT3_SOMA_MEMO, 14/11/2026)
+
+- **Adiar a soma junto da cópia não rende.** As linhas trocadas antes de escritas na VRAM ainda são usadas: cada vista
+  pede o hash das páginas da textura dela (pela assinatura, sem ler a VRAM) antes de a vista seguinte reescrever o mesmo
+  endereço, e a assinatura precisa da soma. O que se repete é o conteúdo: as quatro vistas enviam as mesmas texturas do
+  mesmo lugar da memória do jogo. A soma lembrada por ponteiro e tamanho vale dentro do trabalho, pela mesma regra da
+  cópia adiada (a memória citada pela lista não muda até o jogo ser solto), e nunca para o buffer de um XGKICK.
+- **Um mutante que troca a chave de uma memória por hash só é visto se duas entradas caem na mesma vaga.** A vaga pelo
+  ponteiro e o tamanho deixava passar o mutante que não compara o tamanho; a vaga só pelo ponteiro e um caso direto com
+  dois ponteiros da mesma vaga (procurados em 4 MB) pegam os dois.
