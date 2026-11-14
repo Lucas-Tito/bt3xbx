@@ -216,6 +216,11 @@ Regras (a parte de segurança do que o xbdm passou a permitir):
   espera a volta à dashboard até o limite (o `f5_duelo.txt` do BT3 gastou 50 minutos assim). Saída no fim: `magicboot`
   sem título leva o console à dashboard em segundos; o diário já está gravado (o lote vai a cada 250 ms), só faltam os
   resumos da saída.
+- **Cada sessão sobe a build de que precisa, sempre:** uma sessão que subiu só o roteiro novo rodou na build da
+  sessão anterior, que não conhecia o passo novo; o roteiro falhou na leitura, o jogo ficou parado no começo e a fila
+  esperou o limite inteiro. E uma espera em cadeia ("roda quando a outra terminar") disparou as sessões seguintes com o
+  console fora da dashboard, com o FTP caindo em tempo esgotado. As sessões em série passam por um executor que confere
+  a dashboard antes de cada uma e para tudo na primeira falha.
 - **O `getfile` não lê o diário com o título rodando** (`414- access denied`: o arquivo está aberto e exclusivo); um
   arquivo fechado da mesma pasta vem (`203`), pelo caminho de dispositivo ou por `Hdd:`.
 
