@@ -5673,3 +5673,14 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - **Um mutante que troca a chave de uma memória por hash só é visto se duas entradas caem na mesma vaga.** A vaga pelo
   ponteiro e o tamanho deixava passar o mutante que não compara o tamanho; a vaga só pelo ponteiro e um caso direto com
   dois ponteiros da mesma vaga (procurados em 4 MB) pegam os dois.
+
+### Os vértices diretos da GIF na segunda rodada (BT3_GIF_VERTICES, 14/11/2026)
+
+- **Um ponto de entrada ligado ao `reg == 0` dispara a cada volta, não a cada GIFtag** (segunda rodada, 14/11). Um GIFtag
+  de NREG 1 volta ao registrador 0 a cada quadword: o decodificador recusava o mesmo A+D milhares de vezes por quadro
+  (gv_entra com 0,85 ms próprios), comendo quase todo o ganho da primeira rodada (0,4 ms no console), e o contador "GIFtags
+  com A+D" do diário contava escritas. Pôr a tentativa no começo do GIFtag (uma marca na leitura da tag) e conferir no
+  host que o contador de recusas por tipo bate com o número de GIFtags gerados.
+- **Antes de subir a taxa de uma memória, contar por que ela falha.** O desenho seguido armou só 37 vezes por quadro de luta
+  contra uns 1.400 desenhos completos: o motivo não é a testemunha, é o que nem chega a armar (sprites, FST, HUD). O
+  `BT3_GIF_VERTICES_DIAG` conta o primeiro motivo de cada caso; o teste confere que os motivos somam o total.

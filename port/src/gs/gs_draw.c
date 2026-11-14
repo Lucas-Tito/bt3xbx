@@ -2600,6 +2600,21 @@ static SegueN sSegN, sSegTotal;
 static int sSegEstraga; /* (o teste no host) 1: a continuação erra a cor do segundo vértice */
 #endif
 
+/* (BT3_GIF_VERTICES_DIAG) por que um GsGpu_Draw completo que chegou ao fim não armou (o índice do primeiro motivo), e por
+   que um triângulo armado não seguiu (o primeiro campo da testemunha diferente) */
+enum { SA_TIPO6, SA_TIPO1, SA_TIPO0, SA_FST, SA_TBO, SA_TEXTO, SA_ALVO_TEX, SA_PAREDE, SA_NATIVO, SA_ANCORA8, SA_HUD_TAG,
+       SA_SEM_ENTRADA, SA_N };
+static const char *const kSaNome[SA_N] = {"sprite", "linha", "ponto", "FST", "TBO", "texto da luta", "alvo como textura",
+                                          "parede", "nativo", "\303\242ncora 8", "HUD do Tag Team", "textura fora da mem\303\263ria"};
+enum { SV_CTX, SV_ESPACO, SV_LISTA, SV_DESENHOS, SV_VERTICES, SV_QUADRO, SV_ALVOS, SV_EPOCA, SV_BRANCA, SV_MARCADOR, SV_FX,
+       SV_HUD, SV_ANCORA, SV_PRINCIPAL, SV_PAREDE, SV_PRIM, SV_TEX0, SV_TEST, SV_ALPHA, SV_OUTROS, SV_TEXTURA, SV_SRC, SV_N };
+static const char *const kSvNome[SV_N] = {"contexto", "sem imagem ou sem espa\303\247o", "lista trocada", "desenho no meio",
+                                          "v\303\251rtices no meio", "quadro", "alvos", "\303\251poca", "branca ou pacote",
+                                          "marcador", "FX_OFF", "vista do Tag Team", "\303\242ncora", "alvo principal", "parede",
+                                          "PRIM", "TEX0", "TEST", "ALPHA", "CLAMP, SCISSOR, FRAME, ZBUF, FBA, TEX1 ou TEXA",
+                                          "entrada da textura", "alvo em tbp"};
+static uint32_t sSaN[SA_N], sSvN[SV_N], sSegDesarmado, sSegTipo[8], sSegCompletos, sSegFim;
+
 /* o fim do GsGpu_Draw completo: arma se a próxima primitiva igual pode seguir sem ele */
 static void segue_arma(int type, int ctx, int fst, int tbo, int battleText, const GsDraw *d, float us, float vs, float zmax,
                        int gouraud) {
@@ -2607,6 +2622,16 @@ static void segue_arma(int type, int ctx, int fst, int tbo, int battleText, cons
     int tme = (int)((gGs.prim >> 4) & 1);
     Segue *a = &sSeg;
 
+    if (gGsGifVertDiag) {
+        int m = type == 6 ? SA_TIPO6 : type == 1 ? SA_TIPO1 : type == 0 ? SA_TIPO0 : fst ? SA_FST : tbo ? SA_TBO :
+                battleText ? SA_TEXTO : d->tex_is_target ? SA_ALVO_TEX : d->wall ? SA_PAREDE : d->native ? SA_NATIVO :
+                gsAnchor == 8 ? SA_ANCORA8 : (tagHudViewport && gsTargets[d->target].fbp == (uint32_t)gGsMainFbp) ? SA_HUD_TAG :
+                (tme && (sLast == NULL || sLast->tex != d->tex || sLast->replaced || d->tex == gsWhite)) ? SA_SEM_ENTRADA : -1;
+        sSegFim++;
+        if (m >= 0) {
+            sSaN[m]++;
+        }
+    }
     if (type != 3 || fst || tbo || battleText || d->tex_is_target || d->wall || d->native || gsAnchor == 8 ||
         (tagHudViewport && gsTargets[d->target].fbp == (uint32_t)gGsMainFbp) ||
         (tme && (sLast == NULL || sLast->tex != d->tex || sLast->replaced || d->tex == gsWhite))) {
@@ -2682,6 +2707,36 @@ static int segue_valida(int ctx) {
     return 1;
 }
 
+/* (BT3_GIF_VERTICES_DIAG) o primeiro campo da testemunha que difere, na ordem do segue_valida */
+static int segue_motivo(int ctx) {
+    const Segue *a = &sSeg;
+    const Tex *t = a->tex;
+    if (a->ctx != ctx) return SV_CTX;
+    if (GS_NO_PICTURE || gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS) return SV_ESPACO;
+    if (a->draws != gsDraws) return SV_LISTA;
+    if (a->nDraws != gsDrawCount) return SV_DESENHOS;
+    if (a->nVerts != gsVertCount) return SV_VERTICES;
+    if (a->quadro != gGsFrame) return SV_QUADRO;
+    if (a->alvos != sAlvosMuda) return SV_ALVOS;
+    if (a->epoch != gGsPageEpoch) return SV_EPOCA;
+    if (a->white != gsWhite || a->pack != sTexPackOn) return SV_BRANCA;
+    if (a->nativos != sSegNativos) return SV_MARCADOR;
+    if (a->fx != gsFxOff) return SV_FX;
+    if (a->hud != (uint32_t)tagHudViewport) return SV_HUD;
+    if (a->anchor != gsAnchor) return SV_ANCORA;
+    if (a->mainFbp != gGsMainFbp) return SV_PRINCIPAL;
+    if (a->wall != sWallTex0) return SV_PAREDE;
+    if (a->prim != gGs.prim) return SV_PRIM;
+    if (a->t0 != gGs.tex0[ctx]) return SV_TEX0;
+    if (a->test != gGs.test[ctx]) return SV_TEST;
+    if (a->alpha != gGs.alpha[ctx]) return SV_ALPHA;
+    if (a->cl != gGs.clamp[ctx] || a->sc != gGs.scissor[ctx] || a->frame != gGs.frame[ctx] || a->zbuf != gGs.zbuf[ctx] ||
+        a->fba != gGs.fba[ctx] || a->tex1 != gGs.tex1[ctx] || a->texa != gGs.texa) return SV_OUTROS;
+    if (t != NULL && !(t < &sTex[gsTexCount] && t->tex == a->dtex && t->tex0 == (a->t0 & 0x1FFFFFFFFFFFFFFFull) &&
+                       t->texa == a->texa && t->gen == a->gen)) return SV_TEXTURA;
+    return SV_SRC;
+}
+
 /* o que o GsGpu_Draw completo faz com um triângulo armado: os três vértices, o alvo e a junção ao último desenho */
 static void segue_emite(const GsVertex *v, int junta_alfa) {
     const Segue *a = &sSeg;
@@ -2725,6 +2780,14 @@ static void segue_desenha(int type, int ctx, const GsVertex *v) {
         gGsGifVertGrava(type, ctx, v);
     }
     sSegN.chamadas++;
+    if (gGsGifVertDiag) {
+        sSegTipo[type & 7]++;
+        if (type == 3 && !sSeg.armado) {
+            sSegDesarmado++;
+        } else if (type == 3 && !segue_valida(ctx)) {
+            sSvN[segue_motivo(ctx)]++;
+        }
+    }
     if (type == 3 && segue_valida(ctx)) {
         if (!gGsGifVertConf) {
             segue_emite(v, 1);
@@ -2769,6 +2832,7 @@ static void segue_desenha(int type, int ctx, const GsVertex *v) {
         }
     }
     sSeg.armado = 0;
+    sSegCompletos++;
     GsGpu_Draw_cortes_corpo(type, ctx, v);
 }
 
@@ -2785,6 +2849,24 @@ void GsDraw_SegueTeste(int estraga, uint32_t *n) {
     n[5] = sSegN.divDesenhos;
     n[6] = sSegN.divVertices;
     n[7] = sSegN.divEstado;
+}
+/* (o teste no host) as contagens do diagnóstico: n[0] completos, n[1] chegaram ao fim, n[2] armaram, n[3] soma dos motivos
+   de não armar, n[4] triângulos desarmados, n[5] soma dos motivos de não seguir, n[6] triângulos */
+void GsDraw_SegueDiagTeste(uint32_t *n) {
+    int k;
+    n[0] = sSegCompletos;
+    n[1] = sSegFim;
+    n[2] = sSegN.armados;
+    n[3] = 0;
+    for (k = 0; k < SA_N; k++) {
+        n[3] += sSaN[k];
+    }
+    n[4] = sSegDesarmado;
+    n[5] = 0;
+    for (k = 0; k < SV_N; k++) {
+        n[5] += sSvN[k];
+    }
+    n[6] = sSegTipo[3];
 }
 #ifdef GS_ALFA
 /* (o teste no host, com o BT3_ALFA_ORIGEM) o alfa exato de cada desenho da lista da gravação */
@@ -2827,6 +2909,26 @@ void GsDraw_GifSegueResumo(int final) {
                         "continua\303\247\303\265es refeitas pelo GsGpu_Draw completo, %u diverg\303\252ncias (desenhos %u, "
                         "v\303\251rtices %u, estado %u)", final ? ", a rodada inteira" : "", g->conferidas, g->divergencias,
                         g->divDesenhos, g->divVertices, g->divEstado);
+    }
+    if (gGsGifVertDiag && final) { /* (BT3_GIF_VERTICES_DIAG) a rodada inteira */
+        char l1[1024], l2[1024];
+        int k, n1 = 0, n2 = 0;
+        for (k = 0; k < SA_N && n1 < 900; k++) {
+            n1 += sprintf(l1 + n1, "%s %.1f; ", kSaNome[k], sSaN[k] / q);
+        }
+        for (k = 0; k < SV_N && n2 < 900; k++) {
+            if (sSvN[k] != 0) {
+                n2 += sprintf(l2 + n2, "%s %.1f; ", kSvNome[k], sSvN[k] / q);
+            }
+        }
+        l1[n1] = 0;
+        l2[n2] = 0;
+        Diario_Escrever("gs: v\303\251rtices da GIF: diagn\303\263stico do desenho seguido, a rodada inteira, por quadro: primitivas "
+                        "por tipo ponto %.1f, linha %.1f, tri\303\242ngulo %.1f, sprite %.1f; %.1f pelo GsGpu_Draw completo, %.1f "
+                        "chegaram ao fim; os que chegaram ao fim e n\303\243o armaram: %s",
+                        sSegTipo[0] / q, sSegTipo[1] / q, sSegTipo[3] / q, sSegTipo[6] / q, sSegCompletos / q, sSegFim / q, l1);
+        Diario_Escrever("gs: v\303\251rtices da GIF: diagn\303\263stico do desenho seguido: tri\303\242ngulos sem nada armado %.1f "
+                        "por quadro; armados que n\303\243o seguiram, pelo primeiro campo diferente: %s", sSegDesarmado / q, l2);
     }
     memset(&sSegN, 0, sizeof(sSegN));
 }
