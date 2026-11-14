@@ -1802,6 +1802,9 @@ void Gs_Gif(const uint8_t *p, uint32_t qwc) {
 
 /* ------------------------------------------------------------------------------------------------ VIF1 */
 
+#ifdef PORT_X360
+int gGsVifLimpo; /* (BT3_CENARIO_CADEIA, run_chain) o VIF sem comando pela metade no fim da última passada */
+#endif
 /* One run of VIF data (32-bit words): GIF data (DIRECT) goes to the GS, everything else to VU1 (gs_vu1.c).
    A command's data may continue in the next run (the command word often sits in the DMA tag, its data behind):
    DIRECT data is passed on as it comes, the data of the other commands is collected first. */
@@ -1905,6 +1908,9 @@ static void vif(const uint32_t *w, uint32_t count) {
             break;
         }
     }
+#ifdef PORT_X360
+    gGsVifLimpo = direct == 0 && need == 0; /* (BT3_CENARIO_CADEIA: nenhum comando pela metade no fim desta passada) */
+#endif
 }
 
 /* ------------------------------------------------------------------------------------------------ DMA and frames */
@@ -2746,11 +2752,20 @@ int GsVu1_Pre(void);                       /* gs_vu1.c: BT3_UNPACK_PRE, a pré-c
 void __dcbt(int offset, const void *base); /* o intrínseco do cl (o mesmo do ppcintrinsics.h), em linha */
 #endif
 
+#ifdef PORT_X360
+/* (BT3_CENARIO_CADEIA, gs_vu1.c) a cadeia do cenário chamada por um CALL: 1 repetida (volta do CALL sem passar por ela), 0
+   o caminho normal, 2 o caminho normal com a conferência (GsVu1_CenarioCadeiaFim depois do RET dela) */
+extern int gGsCenarioCadeia;
+int GsVu1_CenarioCadeia(const uint32_t *cadeia, int tte);
+void GsVu1_CenarioCadeiaFim(void);
+#endif
+
 static void run_chain(uint32_t tadr, int tte) {
     uint32_t stack[2], sp = 0;
     int guard;
 #ifdef PORT_X360
     int pre = GsVu1_Pre();
+    uint32_t ccFim = 0, ccAqui, ccSp; /* (BT3_CENARIO_CADEIA) a etiqueta da cadeia em conferência; a de agora; o sp antes */
 #endif
 
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
@@ -2767,6 +2782,10 @@ static void run_chain(uint32_t tadr, int tte) {
         const uint32_t *data;
         int end = 0;
 
+#ifdef PORT_X360
+        ccAqui = tadr;
+        ccSp = sp;
+#endif
         switch (id) {
         case 0: data = (const uint32_t *)Port_Ptr(addr); end = 1; break;                 /* REFE */
         case 1: data = tag + 4; tadr += 16 + qwc * 16; break;                             /* CNT */
@@ -2790,6 +2809,22 @@ static void run_chain(uint32_t tadr, int tte) {
             vif(tag + 2, 2);
         }
         vif(data, qwc * 4);
+#ifdef PORT_X360
+        if (gGsCenarioCadeia) {
+            if (ccFim != 0 && ccAqui == ccFim) { /* (a cadeia conferida acabou de passar pelo caminho normal) */
+                ccFim = 0;
+                GsVu1_CenarioCadeiaFim();
+            }
+            if (id == 5 && sp > ccSp && !end) { /* um CALL: a cadeia chamada pode ser repetida? */
+                int r = GsVu1_CenarioCadeia((const uint32_t *)Port_Ptr(addr), tte);
+                if (r == 1) {
+                    tadr = stack[--sp]; /* (o RET dela) */
+                } else if (r == 2) {
+                    ccFim = addr;
+                }
+            }
+        }
+#endif
         if (end) {
             break;
         }
