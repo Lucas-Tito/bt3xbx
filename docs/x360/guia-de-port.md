@@ -5522,3 +5522,24 @@ Aprendizados que custaram rodada:
 - Profundidade: com A em GEQUAL e escrita e B em GEQUAL, B só passa no último triângulo de A que passou no pixel, e a
   junção dá o mesmo, a não ser num empate exato de z entre dois triângulos da mesma parte (B subtrairia duas vezes). Nenhum
   estado exclui isso; só a comparação das capturas no console.
+
+### A cadeia dos lutadores compilada (BT3_LUTADOR_CADEIA, 14/11/2026)
+
+- Os programas 0 e 2 chamam a MESMA cadeia da parte (`part->chain` é `part + 0x60`), com double buffers diferentes
+  (0x22/0x1EF e 0x13/0x1F6). Compilar por cadeia e guardar o estado final da VU1 por double buffer (a variante); os lotes
+  só saem iguais nas duas porque todo UNPACK dos modelos é relativo ao TOPS. Assim a primeira emissão de um lote no quadro
+  serve à camada 1, às outras vistas e ao programa 2.
+- Censo fora do jogo, lendo a ISO pelo `imagem_bt4.py` sem gravar nada em disco (o conteúdo vai por um pipe para um
+  varredor em C): 79.791 cadeias em 1.594 modelos, 12 lotes de 12,6 vértices, 3,5 lotes por corrida, cabeçalho e
+  vértices em UNPACKs separados, o TEX0 da camada 0 no contexto 0 e o da camada 1 no 1. O primeiro varredor recusou
+  tudo por ler o cabeçalho com o deslocamento relativo à etiqueta somado ao começo do ARQUIVO: conferir o varredor com
+  o dump de uma cadeia antes de tirar conclusão de uma recusa em massa.
+- O custo dos lutadores é quase todo por lote (12,6 vértices), e cada lote do programa 0 vira dois desenhos que não se
+  juntam (as camadas alternam e o uniforme difere no `misc.w`). A repetição mantém os desenhos e a ordem; poupa o VIF, o
+  Unpack, a chamada da VU1, a busca das vistas, o uniforme (uma vaga por CALL e camada) e, nos lotes seguintes da
+  corrida, o estado, quando a memória do estado acertaria sem `texture_get` (a mesma condição do `est_acerta`, conferida
+  no fim do primeiro lote).
+- Mutantes que sobrevivem mostram verificação redundante no domínio gerado: a recusa das constantes só morreu com um
+  UNPACK a mais que dá a volta às constantes sem estragar o lote; a contiguidade do cabeçalho, com o +4 reescrito por outro
+  UNPACK; a comparação das variantes, estragando a compilação gravada (com UNPACKs relativos as duas variantes nunca
+  diferem). Gerar o caso em que só aquela verificação segura, em vez de tirar o mutante.
