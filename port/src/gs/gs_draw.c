@@ -7092,6 +7092,10 @@ void GsDraw_DesenhoResumo(void) {
             Gs_EnvioIgualResumo();
             Gs_EnvioOrigemResumo();
             Gs_EnvioPixelResumo(0);
+            {
+                extern void Gs_TexAdiadaResumo(int final); /* gs_core.c: o do BT3_TEX_ADIADA, se ligado */
+                Gs_TexAdiadaResumo(0);
+            }
             GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
         }
         return;
