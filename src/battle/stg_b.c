@@ -508,6 +508,24 @@ s32 BtlStage_GetChangeTarget(void) {
     return -1;
 }
 
+#ifdef PORT
+/* B14 only (SLUS_219.78 0x240940, called by BtlLoad_StepStageChange at 0x127498 where BT3 picks 0x1BF for the
+   destination 3 and 0x1C0 for the others): the stage-change transition file is 0x1BB plus the signed byte at +0xC of
+   the stage's info record (the one whose +0xD is the destination, above), read from the stage being left; 0x1BB with
+   no stage or no stage data, as there. The six B14 files differ: 0x1C0 (pzs4us1/00447), the one BT3's choice gives
+   for every destination but 3, has no light on the planet (no group flag 0x800) and particle textures whose CLUTs
+   are all zero, which is the planet alone without the explosion (pendência 41); the disc's stages ask for it only on
+   four stages, the Earth stages ask for 0x1BF. */
+s32 BtlStage_GetTransitionFile(void) {
+    s32 id = 0x1BB;
+
+    if (gBtlStage != NULL && gBtlStage->data != NULL) {
+        id += ((s8 *)gBtlStage->data->info)[0xC];
+    }
+    return id;
+}
+#endif
+
 /* Advances the stage timers; raises bit 2 for the frame a timer wraps. */
 void BtlStage_UpdateTimers(void) {
     u32 i;

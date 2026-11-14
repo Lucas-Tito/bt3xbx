@@ -248,6 +248,46 @@ s32 BtlLoad_StepStageReload(BtlJob *job) {
     return 0;
 }
 
+#ifdef PORT
+/* (pendência 41) The transition file of a stage change. BT3: 0x1BF for the destination 3, 0x1C0 for the others.
+   B14 asks the stage being left instead (BtlStage_GetTransitionFile, stg_b.c); with BT3's choice the B14 disc
+   showed the planet without the explosion. BT3_TRANSICAO_B14=0 keeps BT3's choice on the B14 disc too (the
+   comparison on the console); BT3_TRANSICAO_DIARIO=1 writes the choice to the console's log. */
+extern s32 BtlStage_GetTransitionFile(void);
+extern char *getenv(const char *name);
+extern int atoi(const char *s);
+static s32 BtlLoad_TransitionFile(s32 kind) {
+    static s32 b14 = -1;
+    s32 bt3 = kind == 3 ? BTL_FILE_TRANSITION_3 : BTL_FILE_TRANSITION;
+    s32 id = bt3;
+
+    if (b14 < 0) {
+        const char *e = getenv("BT3_TRANSICAO_B14");
+        b14 = e == NULL || atoi(e) != 0;
+    }
+    if (PortGame_IsBT4() && b14) {
+        id = BtlStage_GetTransitionFile();
+    }
+#ifdef PORT_X360
+    {
+        static s32 diario = -1;
+        extern void Diario_Escrever(const char *formato, ...);
+
+        if (diario < 0) {
+            const char *e = getenv("BT3_TRANSICAO_DIARIO");
+            diario = e != NULL && atoi(e) != 0;
+        }
+        if (diario) {
+            Diario_Escrever("transição de cenário: destino %d, arquivo 0x%X (B14 0x%X, BT3 0x%X; BT3_TRANSICAO_B14=%d)",
+                            (int)kind, (unsigned)id, PortGame_IsBT4() ? (unsigned)BtlStage_GetTransitionFile() : 0u,
+                            (unsigned)bt3, (int)b14);
+        }
+    }
+#endif
+    return id;
+}
+#endif
+
 /* Job: in-battle stage change, with the transition scene and a fade out / in. */
 s32 BtlLoad_StepStageChange(BtlJob *job) {
     BattleRes *res = BATTLE_RES;
@@ -258,11 +298,15 @@ s32 BtlLoad_StepStageChange(BtlJob *job) {
         job->state++;
         break;
     case 1:
+#ifdef PORT
+        res->transition = File_Request3(BtlLoad_TransitionFile(job->kind), NULL, 0);
+#else
         if (job->kind == 3) {
             res->transition = File_Request3(BTL_FILE_TRANSITION_3, NULL, 0);
         } else {
             res->transition = File_Request3(BTL_FILE_TRANSITION, NULL, 0);
         }
+#endif
         BtlLoad_BeginStageSwap();
         job->state++;
         break;
