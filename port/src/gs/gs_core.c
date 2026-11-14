@@ -144,6 +144,11 @@ static EnvioOrigem sEo;
 static int sEoLido;
 static void envio_origem_le(void);
 #endif
+#ifdef GS_ENVIO_ORIGEM
+#define EO_SM_VALE(v) (sEoSm.vale = (v)) /* (BT3_SOMA_MEMO: só a memória do jogo citada pelo DMA, a regra da cópia adiada) */
+#else
+#define EO_SM_VALE(v) ((void)0)
+#endif
 #if (defined(PORT_X360) || defined(BT3_TESTE_TEX_ADIADA)) && defined(BT3_GS_ESPERAS)
 /* (BT3_TEX_ADIADA=1, padrão 0) a cópia adiada dos envios de textura: port/x360/include/tex_adiada.h. sAd.src NULL:
    desligada. */
@@ -152,20 +157,24 @@ static void envio_origem_le(void);
 static int sAdLido;
 static void tex_adiada_le(void);
 /* o Gs_Gif de memória do jogo citada pelo DMA (o DIRECT do vif, o canal da GIF): só o que ele envia pode ser adiado */
-#define AD_ORIGEM_JOGO() do { if (!sAdLido) tex_adiada_le(); sAd.origem = sAd.src != NULL; } while (0)
-#define AD_ORIGEM_FIM() (sAd.origem = 0)
+#define AD_ORIGEM_JOGO() do { if (!sAdLido) tex_adiada_le(); sAd.origem = sAd.src != NULL; EO_SM_VALE(1); } while (0)
+#define AD_ORIGEM_FIM() (sAd.origem = 0, EO_SM_VALE(0))
 #else
 #define AD_TUDO(m) ((void)0)
 #define AD_LINHA(l, m) ((void)0)
 #define AD_PAGINA(p, m) ((void)0)
 #define AD_RET(bp, bw, psm, x, y, w, h, m) ((void)0)
-#define AD_ORIGEM_JOGO() ((void)0)
-#define AD_ORIGEM_FIM() ((void)0)
+#define AD_ORIGEM_JOGO() EO_SM_VALE(1)
+#define AD_ORIGEM_FIM() EO_SM_VALE(0)
 #endif
 /* (BT3_TEX_ADIADA) o fim de um trabalho da gravação (uma lista, uma transferência pelo canal da GIF), antes de o jogo ser
-   solto: o que ficou pendente vai à VRAM enquanto a origem ainda é a que a lista citou */
+   solto: o que ficou pendente vai à VRAM enquanto a origem ainda é a que a lista citou; e (BT3_SOMA_MEMO) as somas
+   lembradas no trabalho deixam de valer */
 static void gs_trabalho_fim(void) {
     AD_TUDO(AD_FIM);
+#ifdef GS_ENVIO_ORIGEM
+    eo_soma_trabalho_fim();
+#endif
 }
 
 static void tables_init(void) {
@@ -1297,6 +1306,27 @@ static void envio_origem_le(void) {
     if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
     }
+    if (sEo.sig != NULL) { /* (BT3_SOMA_MEMO, envio_origem.h) a soma lembrada dentro do trabalho */
+        const char *m = getenv("BT3_SOMA_MEMO"), *mc = getenv("BT3_SOMA_MEMO_CONFERE");
+        if (m != NULL && atoi(m) != 0) {
+            EoSomaMemo *v = (EoSomaMemo *)calloc(EO_SOMA_MEMO, sizeof(EoSomaMemo));
+            if (v != NULL) {
+                sEoSm.trabalho = 1;
+                sEoSm.confere = mc != NULL && atoi(mc) != 0;
+                sEoSm.vagas = v;
+            }
+#ifdef PORT_X360
+            {
+                extern void Diario_Escrever(const char *formato, ...);
+                Diario_Escrever(v == NULL ? "gs: BT3_SOMA_MEMO=1: ERRO: sem mem\303\263ria para as vagas; a soma segue como antes" :
+                                "gs: BT3_SOMA_MEMO=1: a soma de cada peda\303\247o da mem\303\263ria do jogo lembrada dentro do "
+                                "trabalho da grava\303\247\303\243o (%u vagas)%s", EO_SOMA_MEMO, sEoSm.confere ?
+                                "; confer\303\252ncia total (BT3_SOMA_MEMO_CONFERE=1): todo acerto somado tamb\303\251m e "
+                                "comparado" : "");
+            }
+#endif
+        }
+    }
 }
 
 /* (gs_draw.c, clut_hash) 1: h tem o hash da paleta, da memória (contado como evitado); 0: quem chama calcula e, com *sig
@@ -1343,6 +1373,7 @@ void Gs_EoClutFim(uint64_t sig, uint32_t h) {
 
 #ifdef PORT_X360
 /* (BT3_ENVIO_ORIGEM) o trecho no diário, junto da divisão (gs_draw.c, GsDraw_DesenhoResumo) */
+void Gs_SomaMemoResumo(int final);
 void Gs_EnvioOrigemResumo(void) {
     extern void Diario_Escrever(const char *formato, ...);
     static unsigned sQuadroAntes;
@@ -1373,6 +1404,53 @@ void Gs_EnvioOrigemResumo(void) {
                         e->pgConferidos, e->clConferidos, e->pgDivergencias, e->clDivergencias);
     }
     eo_zera(e);
+    Gs_SomaMemoResumo(0); /* (BT3_SOMA_MEMO) */
+}
+
+/* (BT3_SOMA_MEMO) o trecho no diário (com o do BT3_ENVIO_ORIGEM) e, com final 1, a rodada inteira (o Port_Sair: a janela do
+   roteiro emudece os trechos) */
+void Gs_SomaMemoResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes, tQuadros;
+    static uint32_t tPedidas, tAcertos, tConferidas, tDiverg, tSobrescritas, tTrabalhos;
+    static uint64_t tBytesPedidos, tBytesEvitados;
+    EoSomaLembra *m = &sEoSm;
+    unsigned quadros;
+    double q;
+    if (m->vagas == NULL) {
+        return;
+    }
+    quadros = sFrame - sQuadroAntes;
+    sQuadroAntes = sFrame;
+    tQuadros += quadros;
+    tPedidas += m->pedidas;
+    tAcertos += m->acertos;
+    tConferidas += m->conferidas;
+    tDiverg += m->divergencias;
+    tSobrescritas += m->sobrescritas;
+    tTrabalhos += m->trabalhos;
+    tBytesPedidos += m->bytesPedidos;
+    tBytesEvitados += m->bytesEvitados;
+    if (final) {
+        quadros = tQuadros;
+    }
+    q = quadros ? (double)quadros : 1.0;
+    Diario_Escrever("gs: soma lembrada (BT3_SOMA_MEMO)%s: %u quadros; por quadro %.1f somas pedidas (%.0f KB), %.1f da mem\303\263ria "
+                    "do trabalho (%.0f KB n\303\243o somados, %.1f%%), %.2f vagas sobrescritas, %.2f trabalhos",
+                    final ? ", a rodada inteira" : "", quadros, (final ? tPedidas : m->pedidas) / q,
+                    (double)(final ? tBytesPedidos : m->bytesPedidos) / 1024.0 / q, (final ? tAcertos : m->acertos) / q,
+                    (double)(final ? tBytesEvitados : m->bytesEvitados) / 1024.0 / q,
+                    (final ? tBytesPedidos : m->bytesPedidos) ? 100.0 * (double)(final ? tBytesEvitados : m->bytesEvitados) /
+                    (double)(final ? tBytesPedidos : m->bytesPedidos) : 0.0, (final ? tSobrescritas : m->sobrescritas) / q,
+                    (final ? tTrabalhos : m->trabalhos) / q);
+    if (m->confere) {
+        Diario_Escrever("gs: soma lembrada: confer\303\252ncia total (BT3_SOMA_MEMO_CONFERE)%s: %u acertos somados tamb\303\251m "
+                        "e iguais, %u diverg\303\252ncias (a mem\303\263ria do jogo mudou dentro do trabalho)",
+                        final ? ", a rodada inteira" : "", (final ? tConferidas : m->conferidas) - (final ? tDiverg : m->divergencias),
+                        final ? tDiverg : m->divergencias);
+    }
+    m->pedidas = m->acertos = m->conferidas = m->divergencias = m->sobrescritas = m->trabalhos = 0;
+    m->bytesPedidos = m->bytesEvitados = 0;
 }
 #endif
 #endif

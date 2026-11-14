@@ -165,6 +165,99 @@ static uint64_t eo_soma(const uint8_t *p, uint32_t bytes) {
     return eo_mistura(eo_mistura(eo_mistura(eo_mistura(bytes, a0), a1), b0), b1);
 }
 
+/* (BT3_SOMA_MEMO=1, padrão 0; só com o BT3_ENVIO_ORIGEM) A soma de cada pedaço lembrada dentro do trabalho da gravação.
+   No Tag Team em quatro vistas o jogo reenvia a cada vista as mesmas texturas, do mesmo lugar da memória dele, para os
+   mesmos endereços da VRAM (que as outras vistas reusam no meio): a soma de cada pedaço (uns 3,2 ms da gravação por quadro
+   de luta, perfil do console de 14/11, com a cópia adiada) é refeita quatro vezes sobre os mesmos bytes. Dentro de um
+   trabalho (uma lista, uma transferência pelo canal da GIF) a memória que a lista cita não muda: o jogo só a reescreve
+   depois de esperar a gravação, e a cópia adiada (BT3_TEX_ADIADA) já conta com isso (a conferência dela no console: 25,3
+   milhões de linhas lidas no fim do trabalho iguais às do envio). A soma depende só dos bytes; o mesmo ponteiro com o
+   mesmo tamanho no mesmo trabalho tem os mesmos bytes, e a soma lembrada é a que o eo_soma daria.
+   Só para a memória do jogo citada pelo DMA (o DIRECT do vif e o canal da GIF, a mesma regra da cópia adiada): o XGKICK
+   da VU1 reusa o mesmo buffer da pilha com outros bytes, e esse sempre soma. A memória vale até o fim do trabalho
+   (eo_soma_trabalho_fim, no gs_trabalho_fim do gs_core.c): um ponteiro do trabalho seguinte nunca acha a soma deste.
+   BT3_SOMA_MEMO_CONFERE=1: todo acerto é somado também e comparado; vale a soma feita, e a diferença conta divergência. */
+#define EO_SOMA_MEMO 4096u /* vagas (uns 500 pedaços por quadro de luta) */
+
+typedef struct EoSomaMemo {
+    const uint8_t *p;
+    uint32_t bytes, trabalho; /* trabalho 0: vaga livre */
+    uint64_t soma;
+} EoSomaMemo;
+
+typedef struct EoSomaLembra {
+    EoSomaMemo *vagas; /* NULL: desligada */
+    uint32_t trabalho; /* o trabalho corrente (1 em diante) */
+    int vale;          /* 1 enquanto o Gs_Gif lê memória do jogo citada pelo DMA */
+    int confere;
+    /* contadores (quem lê zera) */
+    uint32_t pedidas, acertos, conferidas, divergencias, sobrescritas, trabalhos;
+    uint64_t bytesPedidos, bytesEvitados;
+} EoSomaLembra;
+static EoSomaLembra sEoSm;
+
+/* a vaga pelo ponteiro só: o mesmo ponteiro em pedaços de outro tamanho cai na mesma sonda, e o tamanho decide */
+static uint32_t eo_sm_vaga(const uint8_t *p) {
+    uint64_t k = (uint64_t)(uintptr_t)p * 0x9E3779B97F4A7C15ull;
+    return (uint32_t)(k >> 40) & (EO_SOMA_MEMO - 1);
+}
+
+/* a soma do pedaço, da memória do trabalho quando der */
+static uint64_t eo_soma_pedaco(const uint8_t *p, uint32_t bytes) {
+    EoSomaLembra *m = &sEoSm;
+    uint32_t h, k, livre = EO_SOMA_MEMO;
+    uint64_t s;
+    if (m->vagas == NULL || !m->vale) {
+        return eo_soma(p, bytes);
+    }
+    m->pedidas++;
+    m->bytesPedidos += bytes;
+    h = eo_sm_vaga(p);
+    for (k = 0; k < EO_SONDA; k++) {
+        EoSomaMemo *v = &m->vagas[(h + k) & (EO_SOMA_MEMO - 1)];
+        if (v->trabalho == m->trabalho && v->p == p && v->bytes == bytes) {
+            m->acertos++;
+            m->bytesEvitados += bytes;
+            if (m->confere) {
+                s = eo_soma(p, bytes);
+                m->conferidas++;
+                if (s != v->soma) {
+                    m->divergencias++;
+                    v->soma = s;
+                }
+                return s;
+            }
+            return v->soma;
+        }
+        if (v->trabalho != m->trabalho && livre == EO_SOMA_MEMO) {
+            livre = (h + k) & (EO_SOMA_MEMO - 1);
+        }
+    }
+    s = eo_soma(p, bytes);
+    if (livre == EO_SOMA_MEMO) {
+        livre = h; /* (as vagas da sonda todas deste trabalho: a primeira sai) */
+        m->sobrescritas++;
+    }
+    m->vagas[livre].p = p;
+    m->vagas[livre].bytes = bytes;
+    m->vagas[livre].trabalho = m->trabalho;
+    m->vagas[livre].soma = s;
+    return s;
+}
+
+/* o fim de um trabalho da gravação: nada do que foi lembrado vale para o seguinte */
+static void eo_soma_trabalho_fim(void) {
+    EoSomaLembra *m = &sEoSm;
+    if (m->vagas == NULL) {
+        return;
+    }
+    m->trabalhos++;
+    if (++m->trabalho == 0) { /* (a volta do contador: tudo livre de novo) */
+        memset(m->vagas, 0, EO_SOMA_MEMO * sizeof(EoSomaMemo));
+        m->trabalho = 1;
+    }
+}
+
 /* sig, quadroBl, lido, memo, clut: de quem chama (EO_BLOCOS, EO_BLOCOS, EO_BLOCOS, EO_MEMO e EO_CLUT posições) */
 static void eo_inicia(EnvioOrigem *e, uint64_t *sig, uint32_t *quadroBl, uint8_t *lido, EoMemo *memo, EoMemo *clut, int confere) {
     memset(e, 0, sizeof(*e));
@@ -246,7 +339,7 @@ static uint64_t eo_pedaco(EnvioOrigem *e, const uint8_t *p, uint32_t bytes, uint
         }
         return 0;
     }
-    id = eo_mistura(eo_mistura(eo_mistura(e->envio, (uint64_t)(uintptr_t)p), (uint64_t)bytes << 32 | tpos), eo_soma(p, bytes));
+    id = eo_mistura(eo_mistura(eo_mistura(e->envio, (uint64_t)(uintptr_t)p), (uint64_t)bytes << 32 | tpos), eo_soma_pedaco(p, bytes));
     e->envio = eo_nz(id);
     e->rastreados++;
     e->bytesRastreados += bytes;
