@@ -5637,3 +5637,13 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
 - `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
 - Ambiente de referência de uma rodada: as oito `=0` explícitas (`environment_*off.txt`).
+
+### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)
+
+- **Andar a lista de desenhos depois de gravá-la custa uma falta de cache por desenho.** No Tag Team são uns 5.000
+  desenhos de uns 130 bytes por quadro, e quando a entrega começa eles já saíram do cache (os envios de textura e a VU1
+  passaram por cima): uma passada simples custava de 0,2 a 1,2 ms, uns 200 ns por desenho. A entrega fazia cinco, e a do
+  desenho_entrega ia fora (a entrega do backend apagava o limpa[] e refazia). Antes de somar mais uma passada pela lista,
+  ver se ela cabe numa que já existe, e pedir a linha do desenho seguinte (dcbt) na que fica.
+- Um teste que extrai o laço de dentro de uma função pelo texto precisa achar o fim dele pela coluna: o primeiro "}"
+  depois do corpo era o do if de dentro, e o laço extraído não fechava.
