@@ -8,7 +8,8 @@
 # 2. os mutantes, em cópias dos fontes, cada um tem de ser acusado (saída 1): a soma que não lê o pedaço, sem o vram_rw
 #    apagar o bloco, sem o StateBack apagar, sem a recusa da escrita externa no envio, a borda que guarda a assinatura antiga,
 #    o bloco parcial que guarda a antiga, o bloco dado como completo uma linha antes, o R sem a cadeia dos pedaços, a página
-#    com bloco desconhecido, a memória que não compara a assinatura, a conferência sempre igual, a paleta sem os blocos e o
+#    com bloco desconhecido, a memória que não compara a assinatura (pega sempre pelo caso
+#    "vizinha na memória" e pelo teste direto da memória, sem depender do sorteio), a conferência sempre igual, a paleta sem os blocos e o
 #    formato de 24 bits tratado como os das tabelas.
 # Sai com 0 só se o teste passou e todos os mutantes foram acusados.
 set -uo pipefail

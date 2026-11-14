@@ -16,7 +16,8 @@
  * Os casos: repetido, alternância (A, B, A, B no mesmo destino), origem reescrita no meio com o mesmo ponteiro, vram_rw no
  * meio, vram_rw entre pedaços, pedaços de tamanhos quebrados, o pedaço que para antes da última linha dos blocos, retângulo fora dos blocos (bordas), envio abandonado no meio,
  * StateBack, formato fora das tabelas (24 bits), retângulo mais largo que o buffer, os formatos de 8, 4 e 16 bits, paletas
- * de 256 e de 16 cores, a conferência com a memória envenenada.
+ * de 256 e de 16 cores, outra assinatura na vaga da memória (o mutante memo sem depender do sorteio), a conferência com a
+ * memória envenenada.
  * Depois o sorteio: cenas de envios repetidas em vistas, com origens reescritas entre os quadros, escritas pelo vram_rw,
  * pedidos de hash de página e de paleta, envios abandonados, StateKeep e StateBack; sem a chave, com ela e com a conferência.
  * Montado incluindo o gs_core.c, pelo port/x360/tools/teste_envio_origem.sh (com os mutantes que têm de falhar).
@@ -371,6 +372,22 @@ static void c_envenenada(void) { /* a memória com um hash errado para o conteú
     pede4();
 }
 
+static void c_vizinha(void) { /* outra assinatura na vaga da de agora (a mesma vaga, um bit diferente), com outro hash: a
+                                memória não pode devolvê-lo (o caso feito à mão do mutante memo: o sorteio só cai nele quando
+                                duas assinaturas dividem a vaga, o que depende dos ponteiros da origem) */
+    uint32_t i;
+    envia(0x00, D1, 2, 0, 0, 128, 64, O(2), 0);
+    for (i = 0; i < 4 && sEo.sig != NULL; i++) {
+        uint64_t sig = eo_pagina(&sEo, D1 / 32 + i);
+        eo_poe(&sEo, sEo.memo, EO_MEMO, sig ^ 1, 0xBAD1BAD1u + i);
+        eo_poe(&sEo, sEo.clut, EO_CLUT, eo_paleta(&sEo, D1 + 32 * i, 0x00, 256) ^ 1, 0xBAD2BAD2u + i);
+    }
+    pede4();
+    for (i = 0; i < 4; i++) {
+        (void)pede_clut(D1 + 32 * i, 0x00, 256);
+    }
+}
+
 #define CONTA_MAIS_DE_0 0xFFFFFFFFu
 /* roda o caso sem a chave e com ela; evitados: os hashes de página e de paleta que a memória tem de evitar (com a
    conferência: conferidos); diverg: as divergências esperadas; certo: 1 se os hashes têm de sair os do conteúdo */
@@ -584,6 +601,19 @@ int main(void) {
         printf("a soma: 4000 mudanças e trocas sorteadas e a troca só no bit de cima, %u não vistas\n", (unsigned)erros);
         if (erros) falha("a soma", "uma mudança passou sem mudar a soma");
     }
+    { /* a memória: uma assinatura ausente não acha o hash de outra na mesma vaga, e a presente acha o dela */
+        uint32_t h = 0, ruins = 0;
+        static EoMemo m[EO_MEMO];
+        EnvioOrigem e;
+        memset(&e, 0, sizeof(e));
+        eo_poe(&e, m, EO_MEMO, 0x1234567800000010ull, 111u);
+        eo_poe(&e, m, EO_MEMO, 0x1234567800000020ull, 222u);
+        ruins += eo_acha(m, EO_MEMO, 0x1234567800000011ull, &h) != 0; /* a mesma vaga, ausente */
+        ruins += !eo_acha(m, EO_MEMO, 0x1234567800000020ull, &h) || h != 222u;
+        ruins += !eo_acha(m, EO_MEMO, 0x1234567800000010ull, &h) || h != 111u;
+        printf("a memória: a vizinha ausente e as duas presentes, %u erradas\n", (unsigned)ruins);
+        if (ruins) falha("a memória", "achou o hash de outra assinatura, ou não achou o da própria");
+    }
     caso("repetido", c_repetido, 1, 4, 0, 1);
     caso("alternância", c_alternancia, 1, 8, 0, 1);
     caso("origem reescrita", c_reescrita, 1, 0, 0, 1); /* (um pedaço só: todas as páginas mudam de assinatura) */
@@ -598,6 +628,7 @@ int main(void) {
     caso("mais largo", c_largo, 1, 2, 0, 1);
     caso("formatos", c_formatos, 1, CONTA_MAIS_DE_0, 0, 1);
     caso("paletas", c_paletas, 1, 4, 0, 1);
+    caso("vizinha na memória", c_vizinha, 1, 0, 0, 1);
     caso("envenenada sem", c_envenenada, 1, 4, 0, 0);
     caso("envenenada", c_envenenada, 2, 0, 4, 1);
     caso("repetido conferido", c_repetido, 2, 4, 0, 1);
