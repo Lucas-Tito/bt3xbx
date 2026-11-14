@@ -5562,3 +5562,16 @@ Aprendizados que custaram rodada:
 - Uma memória de estado testada por um modelo do que a função chama só vale se a rodada de referência chamar a função
   como o código antigo chamava, e não pelo invólucro novo com a chave em 0: o mutante que errava o topo no invólucro
   passava porque a referência passava pelo mesmo erro.
+
+### O que sobrava dos lutadores (BT3_LUTADOR_RAPIDO, 14/11/2026)
+
+- Com a cadeia repetida, o resto ficou por corrida e por desenho: no Tag Team uns 1.140 estados pedidos por quadro (o
+  primeiro lote de cada corrida e camada), a maior parte falhas da memória do estado, que guarda um por contexto e é
+  trocada a cada corrida de outro material; uns 3.500 desenhos pelo GsGpu_LcDesenha completo; e a verificação da cadeia
+  em cada CALL. A memória do estado dos lutadores com vagas escolhidas pela chave (pelo `sEstBase`, como o
+  BT3_GIF_ESTADO), os lotes rápidos escritos direto na lista e a verificação uma vez por quadro atacam os três.
+- Juntar as duas camadas de lotes seguidos (levar o `misc.w` para os vértices) muda a ordem dos desenhos (A1 B1 A2 B2 para
+  A1 A2 B1 B2): a camada B subtrai sobre a A com GEQUAL, e a igualdade só vale sem empate de profundidade entre lotes.
+  Não há conferência de listas que prove isso; ficou de fora.
+- Um verificador novo da gravação só vale visto falhando: `BT3_LUTADOR_RAPIDO_ESTRAGA=1` tira de propósito a marca do toon
+  dos lotes rápidos, na lista e na coleta, e a conferência tem de contar divergências de desenhos.

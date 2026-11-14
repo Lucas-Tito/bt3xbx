@@ -1513,9 +1513,11 @@ void GsVu1_CenarioResumo(unsigned quadros) {
    mesmo pelo caminho normal (GsGpu_LcCabe). */
 static LcAreas sLc;
 static int sLcConfere;
+static int sLcRapidoV; /* (BT3_LUTADOR_RAPIDO, gs_draw.c) */
 static struct {
     uint32_t chamadas[2], repetidas[2], lotes[2], corridas[2], rapidas, compiladas, variantes, mudaram, recusadas;
     uint32_t semEspaco, zeradas, semEntrada, conferidas, naoConferidas, divergencias, div[8];
+    uint32_t verificadas, verifPoupadas;
     uint32_t motivo[LC_RECUSAS], cond[5];
 } sLcN;
 int GsGpu_LcCabe(uint32_t nv, uint32_t ni, uint32_t nlotes);                                       /* gs_draw.c */
@@ -1525,6 +1527,14 @@ int GsGpu_LcReusa(int layer);
 void GsGpu_LcDesenha(int layer, int rapido, const unsigned char *vdados, const void *vident, uint32_t count, LcLote *m);
 int GsGpu_LcGuarda(int modo);
 void GsGpu_LcConta(uint32_t *c);
+void GsGpu_LcRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst);
+uint32_t GsGpu_LcQuadro(void);
+
+/* (BT3_LUTADOR_RAPIDO, gs_draw.c lutador_liga) */
+void GsVu1_LutadorRapido(int liga) {
+    sLcRapidoV = liga;
+}
 
 /* liga a chave (gs_draw.c, no fim do GsGpu_Init, só com o BT3_VU1_DIRETO); 0 sem memória */
 int GsVu1_LutadorLiga(int confere) {
@@ -1649,6 +1659,10 @@ static void lc_emite(const LcEntrada *e, const LcVariante *v, int prog2, const u
             if (j == 0 && c[k].nlotes > 1) {
                 rapido = prog2 ? GsGpu_LcReusa(2) : GsGpu_LcReusa(0) && GsGpu_LcReusa(1);
                 sLcN.rapidas += (uint32_t)rapido;
+                if (rapido && sLcRapidoV) { /* (BT3_LUTADOR_RAPIDO) o resto da corrida de uma vez */
+                    GsGpu_LcRapidos(prog2, b, l, c[k].lote + 1, c[k].nlotes - 1, (const unsigned char *)vu.mem, v->base, v->ofst);
+                    break;
+                }
             }
         }
     }
@@ -1661,7 +1675,7 @@ int GsVu1_LutadorCadeia(const uint32_t *cadeia, int tte) {
     const LcImagem *im;
     const unsigned char *b = (const unsigned char *)cadeia;
     float c2[96];
-    uint32_t k, r;
+    uint32_t k, r, quadro;
     int m, vi, nova;
 
     sLcN.chamadas[prog2]++;
@@ -1679,9 +1693,17 @@ int GsVu1_LutadorCadeia(const uint32_t *cadeia, int tte) {
         }
         lc_limpa(e); /* (a etiqueta mudou: compila de novo, abaixo) */
     }
-    if (e != NULL && e->nlotes != 0 && (e->tte != (uint32_t)(tte != 0) || !lc_verifica(&sLc, e))) {
-        sLcN.mudaram++;
-        lc_limpa(e);
+    quadro = sLcRapidoV ? GsGpu_LcQuadro() : 0;
+    if (e != NULL && e->nlotes != 0) {
+        const int verifica = lc_precisa_verificar(e, quadro); /* (BT3_LUTADOR_RAPIDO: uma vez por quadro; sem a chave, sempre) */
+        sLcN.verificadas += (uint32_t)verifica;
+        sLcN.verifPoupadas += (uint32_t)!verifica;
+        if (e->tte != (uint32_t)(tte != 0) || (verifica && !lc_verifica(&sLc, e))) {
+            sLcN.mudaram++;
+            lc_limpa(e);
+        } else {
+            e->verificada = quadro;
+        }
     }
     if (e == NULL) {
         e = lc_nova(&sLc, cadeia);
@@ -1718,6 +1740,7 @@ int GsVu1_LutadorCadeia(const uint32_t *cadeia, int tte) {
             return 0;
         }
         sLcN.compiladas++;
+        e->verificada = quadro;
     }
     vi = lc_variante(e, vu.base, vu.ofst, &nova);
     if (nova) {
@@ -1831,7 +1854,7 @@ static void lc_fim(void) {
 void GsVu1_LutadorResumo(unsigned quadros) {
     extern void Diario_Escrever(const char *formato, ...);
     double q = quadros ? (double)quadros : 1.0;
-    uint32_t c[6];
+    uint32_t c[8];
     if (!(gGsCenarioCadeia & 2)) {
         return;
     }
@@ -1852,6 +1875,11 @@ void GsVu1_LutadorResumo(unsigned quadros) {
                     sLcN.motivo[LC_LOTE], sLcN.motivo[LC_ORIGEM], sLcN.motivo[LC_CONSTANTES], sLcN.motivo[LC_GRANDE],
                     sLcN.motivo[LC_CABECALHO], sLcN.motivo[LC_VAZIA], sLcN.motivo[LC_RELATIVO], sLcN.motivo[LC_VARIANTE],
                     sLc.nEnt, sLcN.zeradas, sLcN.semEntrada);
+    if (sLcRapidoV) {
+        Diario_Escrever("gs: lutadores, BT3_LUTADOR_RAPIDO: por quadro %.1f estados pela mem\303\263ria por chave e %.1f pelo "
+                        "draw_state completo; %.1f verifica\303\247\303\265es da cadeia e %.1f poupadas (j\303\241 "
+                        "verificada no quadro)", c[6] / q, c[7] / q, sLcN.verificadas / q, sLcN.verifPoupadas / q);
+    }
     if (sLcConfere) {
         Diario_Escrever("gs: lutadores: confer\303\252ncia total (BT3_LUTADOR_CADEIA_CONFERE): %u repeti\303\247\303\265es "
                         "conferidas contra o caminho normal, %u diverg\303\252ncias (desenhos %u, v\303\251rtices %u, \303\255ndices "

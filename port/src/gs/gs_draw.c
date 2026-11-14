@@ -7852,6 +7852,7 @@ static void cenario_liga(void) {
 #define LC_PKT64(x) PS2_PKT64(x)
 #include "../../x360/include/lutador_cadeia.h"
 int GsVu1_LutadorLiga(int confere); /* gs_vu1.c */
+void GsVu1_LutadorRapido(int liga);
 unsigned GsVu1_LutadorBytes(void);
 void GsVu1_LutadorResumo(unsigned quadros);
 static int sLcReusa;
@@ -7864,8 +7865,26 @@ static struct {
     Vu0Uniform u;
 } sLcCam[3];
 static struct {
-    uint32_t desenhos, rapidos, estados, gravados, reaproveitados, juntados;
+    uint32_t desenhos, rapidos, estados, gravados, reaproveitados, juntados, estAcertos, estCompletos;
 } sLcD;
+/* (BT3_LUTADOR_RAPIDO=1, padrão 0; só com o BT3_LUTADOR_CADEIA) O que ainda sobrava da repetição, no Tag Team de quatro
+   vistas (perfil do console, bt4-consolidado3): o estado pedido no primeiro lote de cada corrida (uns 1.140 por quadro, a
+   maior parte falhas da memória do estado, que guarda um só por contexto e é trocada a cada corrida de outro material) e
+   o desenho de cada lote (o GsGpu_LcDesenha com o fecho completo, uns 3.500 por quadro). Com a chave:
+     - o estado das camadas dos lutadores vem de uma memória do estado com LC_EST_VAGAS pares de vagas (a mesma EstMem, o
+       mesmo est_acerta e o mesmo est_guarda, pelo sEstBase como o BT3_GIF_ESTADO), escolhidos pelo TEX0, o PRIM, a tesoura
+       e o FRAME do contexto: as corridas de cada material, de cada lutador e de cada vista, acertam a sua. A chave da vaga é a
+       inteira do est_acerta (o quadro, os registradores do contexto, o PRIM, o TEXA, a tabela de alvos, a textura viva), então
+       o acerto dá o que o draw_state daria; as vagas sEst da VU1 ficam para os outros programas;
+     - os lotes seguintes da corrida que não refazem o estado (GsGpu_LcReusa) vão de uma vez (GsGpu_LcRapidos): o desenho
+       escrito direto na lista a partir do da corrida, sem a cópia intermediária, e o fecho decidido pelo que se sabe (o
+       anterior com o uniforme da outra camada não junta: os dois diferem no misc.w; com o mesmo uniforme e o mesmo estado,
+       junta só com os índices contíguos), o resto (a marca do toon, o DATE, o alfa, a faixa, a coleta da conferência) como no
+       GsGpu_LcDesenha. */
+#define LC_EST_VAGAS 64u
+static int sLcRapido, sLcEstraga;
+static EstMem sEstLc[LC_EST_VAGAS][2];
+static EstMem *sLcEst[3]; /* a vaga do estado de cada camada na corrida */
 
 /* tudo o que a cadeia desenha cabe no quadro, mesmo pelo caminho normal sem as vistas (os vértices e os índices duas vezes,
    por lote dois desenhos e dois do DATE, dois uniformes): o caminho normal aceitaria todos os lotes */
@@ -7908,7 +7927,28 @@ void GsGpu_LcEstado(int layer, int ctx, const float *consts) {
     sLcCam[layer].prim = gGs.prim;
     sLcCam[layer].reusa = 0;
     sLcD.estados++;
-    sLcCam[layer].ok = DRAW_STATE_VU(ctx, 1, &sLcCam[layer].d, &us, &vs);
+    if (sLcRapido) { /* (BT3_LUTADOR_RAPIDO) o draw_state_vu numa vaga da memória escolhida pela chave */
+        uint64_t h = gGs.tex0[ctx] ^ (gGs.prim << 23) ^ (gGs.scissor[ctx] * 0x9E3779B97F4A7C15ull) ^ (gGs.frame[ctx] << 7);
+        EstMem *par = sEstLc[(uint32_t)(h ^ (h >> 29) ^ (h >> 47)) % LC_EST_VAGAS];
+        sEstBase = par;
+        if (est_acerta(ctx, 1, &sLcCam[layer].d)) {
+            sLcCam[layer].ok = 1;
+            sLcD.estAcertos++;
+        } else {
+            sLcCam[layer].ok = draw_state(ctx, 0, 0, 1, &sLcCam[layer].d, &us, &vs);
+            if (sLcCam[layer].ok) {
+                est_guarda(ctx, 1, &sLcCam[layer].d, us, vs);
+            } else {
+                par[ctx & 1].valido = 0;
+            }
+            sLcD.estCompletos++;
+        }
+        sEstBase = sEst;
+        sLcEst[layer] = &par[ctx & 1];
+    } else {
+        sLcCam[layer].ok = DRAW_STATE_VU(ctx, 1, &sLcCam[layer].d, &us, &vs);
+        sLcEst[layer] = &sEst[ctx & 1];
+    }
     if (sLcCam[layer].ok) {
         sLcCam[layer].d0 = sLcCam[layer].d;
         if (layer == 2 && sLcCam[layer].d.misc[1] == 1.0f && sLcCam[layer].d.misc[2] != 0.0f) {
@@ -7922,7 +7962,7 @@ void GsGpu_LcEstado(int layer, int ctx, const float *consts) {
    do acerto (o sLast) é posto por desenho */
 int GsGpu_LcReusa(int layer) {
     const int ctx = sLcCam[layer].ctx;
-    EstMem *e = &sEst[ctx & 1];
+    EstMem *e = sLcEst[layer]; /* (a vaga que o GsGpu_LcEstado usou: a sEst da VU1, ou a do BT3_LUTADOR_RAPIDO) */
     Tex *t;
     sLcCam[layer].reusa = 0;
     if (!sLcCam[layer].ok || !e->valido || e->vu != 1 || e->quadro != gGsFrame || e->alvos != sAlvosMuda ||
@@ -8066,6 +8106,160 @@ void GsGpu_LcDesenha(int layer, int rapido, const unsigned char *vdados, const v
     }
 }
 
+/* (BT3_LUTADOR_RAPIDO) Os lotes i0 .. i0 + n - 1 de uma corrida cujo estado vale (GsGpu_LcReusa deu 1 nas camadas), cada um
+   com o que o GsGpu_LcDesenha rápido faria, na mesma ordem: prog2 0, as camadas 0 e 1 por lote; 1, a camada 2. b é a
+   cadeia; vmem, a vu.mem (o lugar dos vértices do lote no caminho normal é a identidade da marca do toon: o TOP do lote,
+   BASE nos pares e BASE + OFFSET nos ímpares, mais 5). */
+void GsGpu_LcRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst) {
+    const int c0 = prog2 ? 2 : 0, c1 = prog2 ? 2 : 1;
+    GsDraw *t;
+    uint32_t j, toonA, toonAntes, lo, hi, first, icount, dc;
+    int layer, junta, alto[3];
+
+    for (layer = c0; layer <= c1; layer++) {
+        sLcCam[layer].d.vu = 1;
+#ifdef GS_ALFA
+        alto[layer] = gs_alfa_vu(&sLcCam[layer].u, 0, 1); /* (o count só pesa quando é 0, e todo lote tem índices) */
+#else
+        alto[layer] = 0;
+#endif
+    }
+#ifdef GS_ALFA
+    sAlfaVu = 0;
+#endif
+    for (j = 0; j < n; j++) {
+        LcLote *m = &l[i0 + j];
+        const uint32_t count = m->count;
+        const unsigned char *vd = b + m->voff;
+        const void *vid = vmem + ((((base + (((i0 + j) & 1) ? ofst : 0)) & 0x3FF) + LC_CAB) * 16);
+        for (layer = c0; layer <= c1; layer++) {
+            t = &sLcCam[layer].d;
+            toonA = toon_entrada(layer, (const float *)vid, count);
+            if (sLcCam[layer].etex != NULL) {
+                sLast = sLcCam[layer].etex; /* (o efeito do acerto do est_acerta) */
+            }
+            sLcD.rapidos++;
+            sLcD.desenhos++;
+            dc = gsDrawCount;
+            date_snapshot(t);
+            if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+                cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+            }
+            if (sLcReusa && !sCcS.sombra && m->quadro == sVdSeq && m->quadro != 0 && m->hi < gsVuVertCount &&
+                m->first + m->icount <= gsVuIdxCount) {
+                first = m->first;
+                icount = m->icount;
+                lo = m->lo;
+                hi = m->hi;
+                sLcD.reaproveitados++;
+            } else {
+                uint32_t *const idx = gsVuIdx;
+                const uint32_t vb = gsVuVertCount;
+                uint32_t q = gsVuIdxCount, i;
+                first = q;
+                for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como no GsGpu_DrawVu0 */
+                    idx[q] = vb + i;
+                    idx[q + 1] = vb + i + 1;
+                    idx[q + 2] = vb + i + 2;
+                    q += 3;
+                }
+                gsVuIdxCount = q;
+                icount = q - first;
+                memcpy(&gsVuVerts[vb * 12], vd, count * 48);
+                gsVuVertCount = vb + count;
+                lo = vb;
+                hi = vb + count - 1;
+                if (!sCcS.sombra) {
+                    m->quadro = sVdSeq;
+                    m->first = first;
+                    m->icount = icount;
+                    m->lo = lo;
+                    m->hi = hi;
+                }
+                sLcD.gravados++;
+            }
+            toonAntes = gsDrawCount;
+            if (sCcS.coletando) {
+                GsDraw d = *t;
+                d.first = first;
+                d.count = icount;
+                if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+                    d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
+                }
+                if (sCcS.nR < CC_SOMBRA_D) {
+                    cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
+                }
+                sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
+                sCcS.vertR += count;
+                if (sCcS.nFaixa < CC_SOMBRA_D) {
+                    sCcS.faixaR[sCcS.nFaixa][0] = first;
+                    sCcS.faixaR[sCcS.nFaixa][1] = icount;
+                    sCcS.faixaR[sCcS.nFaixa][2] = lo;
+                    sCcS.faixaR[sCcS.nFaixa][3] = hi;
+                    sCcS.nFaixa++;
+                }
+            }
+            /* o fecho (lc_fecho), decidido pelo que se sabe do anterior */
+            gsTargets[t->target].draws++;
+            gsTargets[t->target].gen = gGsPageGen[gsTargets[t->target].fbp & 511];
+            junta = 0;
+            if (gsDrawCount != 0) {
+                const GsDraw *last = &gsDraws[gsDrawCount - 1];
+                const int outra = layer == 0 ? sLcCam[1].uni : layer == 1 ? sLcCam[0].uni : -1;
+                if (last->native || (!prog2 && outra >= 0 && last->uniform == outra)) {
+                    junta = 0; /* (um nativo não junta; o da outra camada tem outro misc.w no uniforme) */
+                } else {
+                    GsDraw d = *t;
+                    d.first = first;
+                    d.count = icount;
+                    junta = same_state_vu(last, &d) && VISTAS_JUNTA(last, &d) &&
+                            (last->uniform == sLcCam[layer].uni || vu_uniforme_igual(&gsVuUni[last->uniform], &sLcCam[layer].u));
+                }
+            }
+            if (junta) {
+#ifdef GS_ALFA
+                gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, alto[layer], 1);
+#endif
+                vu_faixa(gsDrawCount - 1, lo, hi, 1);
+                gsDraws[gsDrawCount - 1].count += icount;
+                sLcD.juntados++;
+            } else {
+                GsDraw *nd = &gsDraws[gsDrawCount];
+                if (sLcCam[layer].uni < 0) {
+                    gsVuUni[gsVuUniCount] = sLcCam[layer].u;
+                    sLcCam[layer].uni = (int)gsVuUniCount++;
+                }
+                *nd = *t;
+                nd->first = first;
+                nd->count = icount;
+                nd->uniform = sLcCam[layer].uni;
+                if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+                    nd->src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+                }
+#ifdef GS_ALFA
+                gs_alfa_junta(sAlfa[sJogo], gsDrawCount, alto[layer], 0);
+#endif
+                vu_faixa(gsDrawCount, lo, hi, 0);
+                gsDrawCount++;
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_GPU_FALSO)
+#ifdef GS_LOTES
+                GS_RELOGIO();
+                gs_lotes_passo();
+#else
+                GS_RELOGIO();
+#endif
+#else
+                GS_RELOGIO();
+#endif
+            }
+            if (gsDrawCount == toonAntes + 1) {
+                sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+            }
+        }
+    }
+}
+
 /* (a conferência) 0: guarda a memória do estado, o sLast e a marca do toon de antes da repetição; 1: guarda os da
    repetição e põe de volta os de antes (a sombra começa de onde o caminho normal começaria); 2: 1 se os do caminho normal
    (a sombra) diferem dos da repetição (a marca do toon sem o número do desenho, que na sombra é outro) */
@@ -8095,7 +8289,9 @@ int GsGpu_LcGuarda(int modo) {
         }
         return 0;
     }
-    return memcmp(sEst, sLcG[1].est, sizeof(sEst)) != 0 || sLast != sLcG[1].last || sToonAnt.v != sLcG[1].tv ||
+    /* (com o BT3_LUTADOR_RAPIDO a repetição usa as próprias vagas da memória do estado e não toca a sEst, que a sombra muda: o
+       resultado de cada estado é conferido nos desenhos) */
+    return (!sLcRapido && memcmp(sEst, sLcG[1].est, sizeof(sEst)) != 0) || sLast != sLcG[1].last || sToonAnt.v != sLcG[1].tv ||
            sToonAnt.n != sLcG[1].tn || sToonAnt.layer != sLcG[1].tlayer ||
            (sToonAnt.desenho == 0xFFFFFFFFu) != (sLcG[1].tdes == 0xFFFFFFFFu);
 }
@@ -8108,7 +8304,14 @@ void GsGpu_LcConta(uint32_t *c) {
     c[3] = sLcD.gravados;
     c[4] = sLcD.reaproveitados;
     c[5] = sLcD.juntados;
+    c[6] = sLcD.estAcertos;
+    c[7] = sLcD.estCompletos;
     memset(&sLcD, 0, sizeof(sLcD));
+}
+
+/* (BT3_LUTADOR_RAPIDO) o número do quadro em gravação (o mesmo do reaproveitamento dos lotes; 0 antes do primeiro) */
+uint32_t GsGpu_LcQuadro(void) {
+    return sVdSeq;
 }
 
 static void lutador_liga(void) {
@@ -8132,6 +8335,21 @@ static void lutador_liga(void) {
     }
     sLcLiga = 1;
     sLcReusa = r == NULL || atoi(r) != 0;
+    {
+        const char *rp = getenv("BT3_LUTADOR_RAPIDO"), *es = getenv("BT3_LUTADOR_RAPIDO_ESTRAGA");
+        sLcRapido = rp != NULL && atoi(rp) != 0;
+        sLcEstraga = sLcRapido && es != NULL && atoi(es) != 0;
+        GsVu1_LutadorRapido(sLcRapido);
+        if (sLcRapido) {
+            divisao_log(sLcEstraga ? "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
+                                     "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro; "
+                                     "BT3_LUTADOR_RAPIDO_ESTRAGA=1: a marca do toon tirada de prop\303\263sito nos lotes "
+                                     "r\303\241pidos (a confer\303\252ncia TEM de contar diverg\303\252ncias; s\303\263 para "
+                                     "ver o verificador falhar)"
+                                   : "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
+                                     "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro");
+        }
+    }
     sprintf(m, "BT3_LUTADOR_CADEIA=1: as cadeias dos lutadores (programas 0 e 2) compiladas uma vez e repetidas sem o VIF, o "
                "Unpack, a VU1, a busca das vistas e o uniforme de cada lote (%u KB); reaproveitamento dentro do quadro %s "
                "(BT3_LUTADOR_CADEIA_REUSA)%s",
