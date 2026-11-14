@@ -82,7 +82,7 @@ teste do modo nunca passaria pela FPU. Corrigido antes de rodar no console.
 
 ## 5. Resultados da sonda da F0 no console (09/10/2026)
 
-Log completo em `medicoes/f0-sonda-1.log` (Xbox 360 E, kernel 17150, FreeStyle 3.0.780).
+Log completo em `medicoes/f0-sonda-1.log` (console RGH com dashboard FreeStyle e DashLaunch).
 
 **Memória em endereço fixo: funciona.** As regiões do PS2 abaixo de `0x40000000` reservam e
 confirmam no endereço exato, antes do D3D: `0x00100000..0x02000000` (dados + heap), a pilha em

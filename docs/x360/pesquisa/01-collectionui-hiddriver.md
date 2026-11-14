@@ -27,14 +27,14 @@ Juntando `hiddriver/docs/*.md`, `port/17150/info.txt` e as memórias das sessõe
 
 | | |
 |---|---|
-| Modelo | **Xbox 360 E** |
+| Modelo | Xbox 360 com RGH (modelo exato no `maquinas.env` de quem desenvolve) |
 | Exploit | RGH (não se sabe se é RGH 1.2 ou RGH3) |
-| Kernel | **2.0.17150.0** retail (lido de `XboxKrnlVersion` pelo `tools/testeplugin`). A atualização do kernel foi **recusada** (26/09/2026) |
-| Dashboard | **FreeStyle 3.0.780** (pasta `Freestyle.780`), com **DashLaunch** |
-| Plugins no `launch.ini` | `hiddriver` v0.6-17150 em `Hdd:\plugins\hiddriver.xex`, `usbsecpatch` (UsbdSecPatch, para controles XInput não licenciados). Sem `xbdm.xex` instalado, até onde os registros mostram |
-| Rede | **Wi-Fi interno**, IP por DHCP numa faixa privada da rede local |
+| Kernel | retail, lido de `XboxKrnlVersion` (pelo `tools/testeplugin` do hiddriver); o kernel não foi atualizado |
+| Dashboard | **FreeStyle**, com **DashLaunch** |
+| Plugins no `launch.ini` | o do hiddriver (`Hdd:\plugins\hiddriver.xex`) e um de patch de USB para controles XInput não licenciados; sem `xbdm.xex` na época deste estudo |
+| Rede | IP por DHCP numa faixa privada da rede local |
 | Relógio | **Zerado**: arquivos e logs saem datados de `2005-11-22` |
-| HD | Interno, com 416 a 418 itens na biblioteca da FreeStyle no HD novo |
+| HD | Interno |
 | Memória livre medida | `GlobalMemoryStatus().dwAvailPhys` entre **~400 e ~480 MB** com o CollectionUI rodando (D3D 720p + 120 a 160 texturas DXT5 + XAudio2) |
 
 ### 1.2 O XDK
@@ -193,7 +193,7 @@ Disciplina de upload usada em todas as rodadas do CollectionUI (reconstituída d
 **o script nunca foi versionado**, vivia no scratchpad):
 
 ```python
-f.cwd(DEST)                                  # ex.: /Hdd1/HOMEBREW/CollectionUI
+f.cwd(DEST)                                  # ex.: /Hdd1/PASTA_DO_APP
 f.storbinary("STOR novo.tmp", io.BytesIO(dados))
 try: f.sendcmd("DELE collectionui.xex")
 except Exception as e: print("DELE:", e)
@@ -204,7 +204,7 @@ assert hashlib.md5(buf.getvalue()).hexdigest() == md5_local
 
 Onde as coisas moram no console:
 
-- App: `/Hdd1/HOMEBREW/CollectionUI/collectionui.xex` (+ `media/` ao lado; o `game:\` do título é
+- App: `/Hdd1/PASTA_DO_APP/collectionui.xex` (+ `media/` ao lado; o `game:\` do título é
   essa pasta). Os homebrews ficam em `HOMEBREW\` na raiz do HD; a FreeStyle tem `HOMEBREW` entre
   as raízes de varredura (`xbox-rgh-pipeline/instrucoes_mover_hd.md`).
 - Plugin: `Hdd:\plugins\hiddriver.xex`, referenciado em `launch.ini` (`[Plugins] pluginN = ...`).

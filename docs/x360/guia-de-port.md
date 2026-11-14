@@ -29,7 +29,7 @@ Três máquinas, cada uma com um papel. Ninguém edita código fora da máquina 
 | --- | --- | --- |
 | Linux de trabalho | edita, compila o `.xex`, sobe no console, analisa texto | repositório, Docker com o XDK, `gh`, Python |
 | PC Windows com o WSL (`<IP do PC>`) | roda os testes com os dados do jogo | OpenSSH Server, WSL Ubuntu 24.04, o ISO, os builds de teste |
-| Xbox 360 E RGH | o alvo | kernel 2.0.17150, FreeStyle 3.0.780, DashLaunch (hiddriver, usbsecpatch, xbdm), rede por cabo |
+| Xbox 360 RGH | o alvo | dashboard (FreeStyle ou Aurora) e DashLaunch, com o plugin xbdm para abrir o jogo daqui; rede por cabo |
 
 ### 1.1 Linux de trabalho
 
@@ -151,7 +151,7 @@ Um Steam Deck (SteamOS, 8 threads, 16 GB) serve, como `Host deck` no `~/.ssh/con
 - FTP da FreeStyle (`xbox`/`xbox`), só com o console parado na FreeStyle, uma conexão por vez,
   sem `QUIT` e sem `REST`. `port/x360/tools/subir.py` acha o console pelo MAC (`ip neigh`, prefixo
   4c:0b:be), envia com nome temporário, renomeia e confere o md5 baixando de volta.
-- Pasta: `/Hdd1/HOMEBREW/bt3xbx`. O `.xex` se abre pelo xbdm (seção "O xbdm no console", logo abaixo); sem ele, à mão.
+- Pasta: a do jogo no console (`BT3_CONSOLE_PASTA` no `maquinas.env`). O `.xex` se abre pelo xbdm (seção "O xbdm no console", logo abaixo); sem ele, à mão.
 - O relógio do console é zerado: não use datas de arquivo para nada.
 - **O `.xex` nunca sobe sozinho:** o `default.dat` e o `default.swap` saem do `.map` da mesma build e dizem onde ficam
   as tabelas do disco. Na sessão da F4 subi só o `.xex` pelo `subir.py`, os dois do console eram de outra build, e o

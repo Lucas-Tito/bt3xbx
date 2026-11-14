@@ -50,7 +50,7 @@ e rodar o `status_wsl.sh` antes de agir.
 
 ## Console
 
-Xbox 360 E, RGH, kernel 2.0.17150, FreeStyle 3.0.780 + DashLaunch (plugins hiddriver, usbsecpatch e **xbdm** do XDK). Rede por **cabo** (IP por DHCP, achar pela porta 21). Relógio zerado: não usar datas.
+Xbox 360 RGH com dashboard (FreeStyle/Aurora) e DashLaunch (o plugin **xbdm** do XDK abre o jogo daqui; modelo, kernel, versões e pasta do jogo ficam no `maquinas.env`, não aqui). Rede por **cabo** (IP por DHCP, achar pela porta 21). Relógio zerado: não usar datas.
 
 ## Toolchain (Linux, sem Windows)
 
