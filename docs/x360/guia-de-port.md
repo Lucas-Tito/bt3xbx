@@ -5501,3 +5501,22 @@ Aprendizados que custaram rodada:
 - Profundidade: com A em GEQUAL e escrita e B em GEQUAL, B só passa no último triângulo de A que passou no pixel, e a
   junção dá o mesmo, a não ser num empate exato de z entre dois triângulos da mesma parte (B subtrairia duas vezes). Nenhum
   estado exclui isso; só a comparação das capturas no console.
+
+### O caminho direto da GIF no Tag Team (14/11/2026)
+
+- **Somar a origem de um envio dentro da cópia, em lotes, saiu mais caro que a passada à parte.** No console, Tag Team em
+  quatro vistas, mesma build e imagens idênticas: a soma do `BT3_ENVIO_ORIGEM` em lotes de 4096 bytes entre as faixas da
+  cópia deu gravação mediana 46,9 ms (p90 68,5) e a passada à parte logo antes da cópia 45,6 ms (p90 65,8). A hipótese é
+  que o lote atrapalha a pré-busca e a cópia por linhas de cache, e a passada à parte já deixa a origem quente para a
+  cópia. Não juntar duas passadas sobre a mesma memória no Xenon sem medir as duas na mesma build.
+- **O `Gs_Gif` inclusivo mistura o caminho direto com o que a VU1 chama.** O `hle_program0` chama o `Gs_Gif` (o TEX0 de
+  cada camada) e o `Gs_RegWrite` (o PRIM); a tabela da pilha do amostrador conta a função uma vez por amostra em qualquer
+  ponto da pilha, e a de pares só tem folha e chamador. Para ratear, somar os pares folha/chamador de cada filho e dividir
+  os filhos compartilhados (o `draw_state` vem do `GsGpu_Draw` e do `draw_state_vu`) pela proporção do tempo próprio de
+  cada chamador.
+- **A janela do roteiro emudece os trechos do diário**: o resumo de 60 quadros de uma chave nova não sai durante a luta do
+  `tag_q4`. Uma chave que precisa provar algo na luta escreve também o acumulado da rodada inteira na saída do jogo
+  (`Port_Sair`).
+- Uma memória de estado testada por um modelo do que a função chama só vale se a rodada de referência chamar a função
+  como o código antigo chamava, e não pelo invólucro novo com a chave em 0: o mutante que errava o topo no invólucro
+  passava porque a referência passava pelo mesmo erro.
