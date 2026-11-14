@@ -5741,6 +5741,10 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   enviada em todo quadro logo antes da passada (`ObjDraw_UploadTextures`), o que tira a validade de qualquer vaga velha da
   página (`destino_sem_geracao` a manda à GPU), e os sprites dela são PRIM 0x46, sem textura: o TEX0 que sobrou de outro
   desenho no registrador não pode contar (`tme_ignorado` a manda à GPU, porque o TEX0 que sobra costuma ser um alvo).
+- **A causa medida (hp_diag, 14/11) é um envio de verdade, não a página a mais:** no quadro 9085 do roteiro do Hit uma
+  textura PSMCT32 de 256x128 em 0x3D40 com DBW 4 cobre as páginas 0x1EA a 0x1F9 (quatro faixas de quatro páginas), as do
+  brilho entre elas, e do 9086 em diante os 24 sprites do brilho por quadro vão à memória. O teste no host tem esse envio
+  (com a passada das paletas no mesmo quadro).
 - **O laço das páginas do transfer_data não é exato:** a conta linear vai até a página seguinte à última (o `+ 8191` com o
   `<=`), então todo envio marca uma página a mais; e com DBW maior que 1 e menos de 32 linhas ele marca menos páginas do
   que o retângulo toca (uma faixa de 32 linhas tem DBW páginas lado a lado). Mexer nele muda a validade das texturas no jogo

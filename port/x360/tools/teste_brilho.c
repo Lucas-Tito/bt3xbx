@@ -9,8 +9,10 @@
  * cenário roda pelo vertex (os registradores, o reg_write) e pelo gv_vertex (o decodificador do BT3_GIF_VERTICES), com a
  * chave em 0, em 0 com o BT3_PALETA_DIAG=1 (só conta) e em 1:
  *   1. o brilho sem envio nas páginas dele (o jogo normal, o BT3): tudo à GPU nas três, nada contado;
- *   2. o brilho com um envio que toca a 0x1F6 no quadro 3 (dentro do retângulo) e, noutra rodada, com um envio que acaba
- *      no fim da 0x1F5 (o laço do transfer_data marca a 0x1F6 a mais): com a chave em 0 a 0x1F6 vai à memória do envio em
+ *   2. o brilho com um envio que toca a 0x1F6 no quadro 3 (dentro do retângulo), noutra rodada com um envio que acaba
+ *      no fim da 0x1F5 (o laço do transfer_data marca a 0x1F6 a mais) e noutra com o envio medido no console (o hp_diag
+ *      do roteiro do Hit, quadro 9085: PSMCT32 de 256x128 em 0x3D40, DBW 4, as páginas 0x1EA a 0x1F9), este com a
+ *      passada das paletas de um lutador em todo quadro (tem de seguir no software): com a chave em 0 a 0x1F6 vai à memória do envio em
  *      diante, para sempre, e o software lê a 0x170, que só está na GPU (contado: tem de acontecer, é o defeito); com 1,
  *      o primeiro sprite com textura da 0x170 volta à GPU (motivo textura), os seguintes da 0x1F6 vão pelo destino na GPU, e
  *      o software nunca lê o que só está na GPU;
@@ -102,7 +104,7 @@ static void fim_quadro(void) {
 }
 
 static void envia(uint32_t dbp, uint32_t dbw, uint32_t tx, uint32_t ty, uint32_t tw, uint32_t th) {
-    static uint8_t dados[64 * 64 * 4];
+    static uint8_t dados[256 * 128 * 4];
     uint32_t bytes = tw * th * 4, k;
     for (k = 0; k < bytes; k++) {
         dados[k] = (uint8_t)(k * 7 + dbp);
@@ -198,7 +200,8 @@ static uint32_t soma(const uint32_t *v) {
     return s;
 }
 
-/* 1. e 2.: o brilho em 8 quadros, com o envio no quadro 3 (envio 0: nenhum; 1: dentro da 0x1F6; 2: o que acaba na 0x1F5) */
+/* 1. e 2.: o brilho em 8 quadros, com o envio no quadro 3 (envio 0: nenhum; 1: dentro da 0x1F6; 2: o que acaba na 0x1F5;
+   3: o medido no console, 256x128 em 0x3D40, com a passada das paletas em todo quadro) */
 static void cena_brilho(int chave, int diag, int envio) {
     uint32_t q, mem[2];
     char nome[96];
@@ -210,18 +213,35 @@ static void cena_brilho(int chave, int diag, int envio) {
             envia(0x1F6 * 32 + 8, 1, 0, 0, 16, 16); /* (16x16 de 32 bits no meio da página 0x1F6) */
         } else if (q == 3 && envio == 2) {
             envia(0x1F5 * 32, 1, 0, 0, 64, 32); /* (a página 0x1F5 inteira: o laço marca também a 0x1F6) */
+        } else if (q == 3 && envio == 3) {
+            /* o caso medido no console (hp_diag, quadro 9085 do roteiro do Hit): uma textura PSMCT32 de 256x128 em 0x3D40
+               com DBW 4, que cobre as páginas 0x1EA a 0x1F9, as do brilho entre elas */
+            envia(0x3D40, 4, 0, 0, 256, 128);
+            if (gGsPageGen[0x1F8] == 0 || !pd_dentro(0x1EA, gs.bitbltbuf, gs.trxpos, gs.trxreg) ||
+                !pd_dentro(0x1F6, gs.bitbltbuf, gs.trxpos, gs.trxreg) || !pd_dentro(0x1F9, gs.bitbltbuf, gs.trxpos, gs.trxreg) ||
+                pd_dentro(0x1FA, gs.bitbltbuf, gs.trxpos, gs.trxreg) || pd_dentro(0x1E9, gs.bitbltbuf, gs.trxpos, gs.trxreg)) {
+                falha("o envio de 0x3D40 n\303\243o cobre exatamente a 0x1EA a 0x1F9 (as do brilho dentro do ret\303\242ngulo)", (int)q);
+            }
+        }
+        if (envio == 3) {
+            /* e a passada das paletas de um lutador no mesmo quadro, antes do brilho: tem de seguir no software */
+            uint32_t k;
+            envia(0x100 * 32, 1, 0, 0, 16, 16);
+            for (k = 0; k < 4; k++) {
+                if (sprite(0, 0x100, 1, 0x046, TEX(0x170, 2, 7, 7), 64, 64)) {
+                    falha("um sprite da passada das paletas foi \303\240 GPU", (int)q);
+                }
+            }
         }
         mem[0] = mem[1] = 0;
         brilho(mem);
-        if (mem[1] != 0) {
-            falha("a 0x1F8 (sem envio) foi \303\240 mem\303\263ria", (int)q);
-        }
         if (envio == 0 || q < 3 || chave) {
-            if (mem[0] != 0) {
-                falha("a 0x1F6 foi \303\240 mem\303\263ria (tinha de ir \303\240 GPU)", (int)q);
+            if (mem[0] != 0 || mem[1] != 0) {
+                falha("a 0x1F6 ou a 0x1F8 foi \303\240 mem\303\263ria (tinha de ir \303\240 GPU)", (int)q);
             }
-        } else if (mem[0] != 7) {
-            falha("com a chave em 0 a 0x1F6 tinha de ir \303\240 mem\303\263ria em todo sprite do envio em diante", (int)q);
+        } else if (mem[0] != 7 || mem[1] != (envio == 3 ? 5u : 0u)) {
+            falha("com a chave em 0 as p\303\241ginas com envio tinham de ir \303\240 mem\303\263ria em todo sprite do envio em diante "
+                  "(e a 0x1F8 sem envio \303\240 GPU)", (int)q);
         }
         if (gGsPageGen[0x1F6] == 0 && envio != 0 && q >= 3) {
             falha("o envio n\303\243o marcou a 0x1F6 (o cen\303\241rio n\303\243o exercita a regra)", (int)q);
@@ -234,18 +254,26 @@ static void cena_brilho(int chave, int diag, int envio) {
     if (!chave && envio != 0 && sLeuGpu == 0) {
         falha("sem a chave o software devia ler a 0x170 da VRAM (o defeito que a chave corrige)", 8);
     }
-    /* 5. os contadores: com envio, 7 sprites por quadro na 0x1F6 do quadro 3 ao 7; o primeiro pela textura */
+    /* 5. os contadores, do quadro 3 ao 7 (5 quadros): 7 sprites por quadro na 0x1F6 e 5 na 0x1F8 */
     if (chave || diag) {
-        uint32_t d = soma(sBgDest), t = soma(sBgTex), espD = 0, espT = 0;
+        uint32_t d = soma(sBgDest), t = soma(sBgTex), espD6 = 0, espT6 = 0, espD8 = 0, espT8 = 0;
         if (envio != 0 && chave) {
-            espT = 1;         /* (o primeiro sprite da 0x170 depois do envio; daí em diante a vaga da 0x1F6 vale) */
-            espD = 5 * 7 - 1;
+            espT6 = 1;         /* (o primeiro sprite da 0x170 depois do envio; daí em diante a vaga da 0x1F6 vale) */
+            espD6 = 5 * 7 - 1;
+            if (envio == 3) {  /* (a 0x1F8 também: a primeira passada lê a 0x1F6 já da GPU, as seguintes pelo destino) */
+                espT8 = 1;
+                espD8 = 5 * 5 - 1;
+            }
+        } else if (envio == 3) {
+            espT6 = 5 * 2;     /* (sem a chave nada vira da GPU: só os dois sprites que leem a 0x170 contam, pela textura) */
         } else if (envio != 0) {
-            espT = 5 * 7;     /* (sem a chave a 0x1F6 nunca vira da GPU; a 0x170 e a 0x1F8 são da GPU: todos pela textura) */
+            espT6 = 5 * 7;     /* (sem a chave a 0x1F6 nunca vira da GPU; a 0x170 e a 0x1F8 são da GPU: todos pela textura) */
         }
-        if (d != espD || t != espT || sBgDest[0x1F6] != espD || sBgTex[0x1F6] != espT) {
-            char m[160];
-            snprintf(m, sizeof(m), "contadores %u+%u (0x1F6 %u+%u), esperados %u+%u", d, t, sBgDest[0x1F6], sBgTex[0x1F6], espD, espT);
+        if (d != espD6 + espD8 || t != espT6 + espT8 || sBgDest[0x1F6] != espD6 || sBgTex[0x1F6] != espT6 ||
+            sBgDest[0x1F8] != espD8 || sBgTex[0x1F8] != espT8) {
+            char m[200];
+            snprintf(m, sizeof(m), "contadores %u+%u (0x1F6 %u+%u, 0x1F8 %u+%u), esperados 0x1F6 %u+%u, 0x1F8 %u+%u", d, t,
+                     sBgDest[0x1F6], sBgTex[0x1F6], sBgDest[0x1F8], sBgTex[0x1F8], espD6, espT6, espD8, espT8);
             falha(m, 8);
         }
         {
@@ -320,7 +348,7 @@ int main(void) {
                 if (chave && diag) {
                     continue;
                 }
-                for (envio = 0; envio < 3; envio++) {
+                for (envio = 0; envio < 4; envio++) {
                     cena_brilho(chave, diag, envio);
                 }
                 cena_paletas(chave, diag);
