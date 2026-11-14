@@ -1989,6 +1989,9 @@ typedef struct EstMem {
     GsDraw d;
 } EstMem;
 static EstMem sEst[2]; /* uma por contexto: as duas camadas dos programas 0 e 1 se alternam entre os dois */
+/* (BT3_GIF_ESTADO, gif_estado abaixo) as vagas que o est_acerta e o est_guarda usam: as da VU1 (sEst) ou, durante o
+   draw_state de uma primitiva direta da GIF, as dela (sEstGif) */
+static EstMem *sEstBase = sEst;
 #if defined(BT3_GPU_FALSO)
 /* (F8, 16:9, etapa 1; só nas builds --gpu) os desenhos 2D do buffer da imagem que o bloco do 16:9 do GsGpu_Draw viu no
    quadro, por pivô: 0 tela inteira e 1 largura da tela (deixados), 2 a 5 pelas marcas do HUD (esquerda, direita, meio, pela
@@ -2028,7 +2031,7 @@ static int alvo_acha(uint32_t fbp) {
 
 /* 1: o resultado da memória vale para este lote (o d já preenchido); 0: o draw_state completo tem de rodar */
 static int est_acerta(int ctx, int vu, GsDraw *d) {
-    EstMem *e = &sEst[ctx & 1];
+    EstMem *e = &sEstBase[ctx & 1];
     Tex *t;
     GsTex x;
 
@@ -2099,7 +2102,7 @@ static int est_acerta(int ctx, int vu, GsDraw *d) {
 
 /* guarda o resultado de um draw_state que deu certo, se ele pode ser lembrado */
 static void est_guarda(int ctx, int vu, const GsDraw *d, float us, float vs) {
-    EstMem *e = &sEst[ctx & 1];
+    EstMem *e = &sEstBase[ctx & 1];
     uint64_t t0 = gGs.tex0[ctx];
     int tme = (int)((gGs.prim >> 4) & 1);
 
@@ -2404,6 +2407,161 @@ void GsGpu_PagesMoved(uint32_t delta) {
     }
 }
 
+#if defined(BT3_GS_ESPERAS) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_ESTADO))
+/* (BT3_GIF_ESTADO=1, padrão 0) A memória do estado das primitivas diretas da GIF (o GsGpu_Draw: os efeitos que o jogo manda
+   vértice a vértice, como as chamas da aura e as partículas). No Tag Team em quatro vistas são uns 6.000 vértices por
+   quadro por esse caminho, cada primitiva com o draw_state completo (a tabela de alvos andada duas vezes, o pipeline, o
+   texture_get, o memset e as conversões): uns 2 a 3 ms da gravação por quadro (perfil do console, 13/11). Primitivas
+   seguidas de um mesmo efeito têm a mesma entrada, e é a mesma memória dos lotes da VU1 (EstMem, est_acerta, est_guarda),
+   em vagas próprias (sEstGif: a alternância com os lotes da VU1 não apaga uma a outra), com o vu 0.
+   A chave é a mesma do est_acerta. O topo e o sprite que o GsGpu_Draw passa ao draw_state vêm do tipo da primitiva, que
+   vem do PRIM (o vertex do gs_core.c: o tipo é gs.prim & 7), e o PRIM está na chave. O que o draw_state faz fora do d
+   num desenho que deu certo, e que um acerto tem de refazer:
+     - o sWholeFrame (a imagem da transição, lida pelo bloco do 16:9 do GsGpu_Draw): só se guarda com ele 0, e com a mesma
+       chave o draw_state o calcularia 0 de novo; o acerto o põe em 0 (outro desenho no meio pode ter deixado outro valor);
+     - o sprite sem textura limpa o stale do alvo (o jogo limpou o alvo): o acerto limpa também.
+   Os outros efeitos (o last dos alvos e da textura, o sLast) são os do est_acerta. Um draw_state que recusou a primitiva
+   (os passes só do PS2: gsSkipped, as vagas marcadas, o depth_clut) nunca entra na memória e roda a cada primitiva.
+   BT3_GIF_ESTADO_CONFERE=1 (com a chave): em todo acerto o draw_state completo roda também e é o resultado dele que vale; o
+   desenho, a escala da textura, o sLast e o sWholeFrame diferentes contam divergências no diário (a imagem fica a de sem a
+   chave, e a contagem tem de dar 0). O teste no host: port/x360/tools/teste_gif_estado.sh. */
+#define GS_GIF_ESTADO 1
+typedef struct GifEstado {
+    int lido, liga, confere;
+    uint32_t prims, acertos, recusas, naoGuarda, conferidos, divergencias, divDesenho, divEscala, divLast, divInteira;
+    uint32_t quadros; /* os quadros do trecho */
+} GifEstado;
+static GifEstado sGif, sGifTotal;
+static EstMem sEstGif[2];
+
+static void gif_estado_le(void) {
+    const char *e = getenv("BT3_GIF_ESTADO"), *c = getenv("BT3_GIF_ESTADO_CONFERE");
+    sGif.lido = 1;
+    sGif.liga = e != NULL && atoi(e) != 0;
+    sGif.confere = sGif.liga && c != NULL && atoi(c) != 0;
+#ifdef PORT_X360
+    if (sGif.liga) {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_GIF_ESTADO=1: o estado das primitivas diretas da GIF pela mem\303\263ria do draw_state (a mesma dos "
+                        "lotes da VU1, em vagas pr\303\263prias)%s", sGif.confere ? "; confer\303\252ncia total "
+                        "(BT3_GIF_ESTADO_CONFERE=1): todo acerto refeito pelo draw_state completo e comparado" : "");
+    }
+#endif
+}
+
+/* o draw_state do GsGpu_Draw: pela memória com a chave, o completo sem ela */
+static int draw_state_gif(int ctx, int type, GsDraw *d, float *us, float *vs) {
+    int topo = type == 1 ? 1 : type == 0 ? 2 : 0, sprite = type == 6, r;
+    EstMem *e = &sEstGif[ctx & 1];
+
+    if (!sGif.lido) {
+        gif_estado_le();
+    }
+    if (!sGif.liga) {
+        return draw_state(ctx, topo, sprite, 0, d, us, vs);
+    }
+    sGif.prims++;
+    sEstBase = sEstGif;
+    if (est_acerta(ctx, 0, d)) {
+        sGif.acertos++;
+        *us = e->us;
+        *vs = e->vs;
+        sWholeFrame = 0;
+        if (!((gGs.prim >> 4) & 1) && sprite) {
+            gsTargets[d->target].stale = 0;
+        }
+        if (!sGif.confere) {
+            sEstBase = sEst;
+            return 1;
+        }
+        {
+            GsDraw c;
+            float cu, cv;
+            Tex *lembrado = sLast;
+            r = draw_state(ctx, topo, sprite, 0, &c, &cu, &cv);
+            sGif.conferidos++;
+            if (r != 1 || memcmp(&c, d, sizeof(c)) != 0 || cu != *us || cv != *vs || sLast != lembrado || sWholeFrame != 0) {
+                sGif.divergencias++;
+                sGif.divDesenho += r != 1 || memcmp(&c, d, sizeof(c)) != 0;
+                sGif.divEscala += cu != *us || cv != *vs;
+                sGif.divLast += sLast != lembrado;
+                sGif.divInteira += sWholeFrame != 0;
+            }
+            if (r) {
+                memcpy(d, &c, sizeof(c));
+                *us = cu;
+                *vs = cv;
+            }
+        }
+    } else {
+        r = draw_state(ctx, topo, sprite, 0, d, us, vs);
+    }
+    if (r && !sWholeFrame) {
+        est_guarda(ctx, 0, d, *us, *vs);
+        sGif.naoGuarda += !e->valido;
+    } else {
+        e->valido = 0;
+        sGif.recusas += !r;
+    }
+    sEstBase = sEst;
+    return r;
+}
+#define DRAW_STATE_GIF(ctx, type, d, us, vs) draw_state_gif(ctx, type, d, us, vs)
+
+#ifdef PORT_X360
+/* (BT3_GIF_ESTADO) o trecho no diário (GsDraw_DesenhoResumo) e, com final 1, o acumulado da rodada inteira (o Port_Sair: a
+   janela do roteiro emudece os trechos, e é nela que fica a luta) */
+void GsDraw_GifEstadoResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    GifEstado *g = &sGif;
+    unsigned nq;
+    double q;
+    if (!sGif.liga) {
+        return;
+    }
+    sGif.quadros = gGsFrame - sQuadroAntes; /* o trecho (no final, o que ainda não entrou num trecho) entra no acumulado */
+    if (final) {
+        g = &sGifTotal;
+    }
+    sQuadroAntes = gGsFrame;
+    sGifTotal.quadros += sGif.quadros;
+    sGifTotal.prims += sGif.prims;
+    sGifTotal.acertos += sGif.acertos;
+    sGifTotal.recusas += sGif.recusas;
+    sGifTotal.naoGuarda += sGif.naoGuarda;
+    sGifTotal.conferidos += sGif.conferidos;
+    sGifTotal.divergencias += sGif.divergencias;
+    sGifTotal.divDesenho += sGif.divDesenho;
+    sGifTotal.divEscala += sGif.divEscala;
+    sGifTotal.divLast += sGif.divLast;
+    sGifTotal.divInteira += sGif.divInteira;
+    nq = g->quadros;
+    q = nq ? (double)nq : 1.0;
+    Diario_Escrever("gs: estado da GIF (BT3_GIF_ESTADO)%s: %u quadros; por quadro %.1f primitivas diretas, %.1f pela mem\303\263ria "
+                    "(%.1f%%), %.1f recusadas pelo draw_state (passes s\303\263 do PS2), %.1f que deram certo e n\303\243o "
+                    "entraram na mem\303\263ria (alvo como textura, substitui\303\247\303\243o, branca)",
+                    final ? ", a rodada inteira" : "", nq, g->prims / q, g->acertos / q,
+                    g->prims ? 100.0 * g->acertos / g->prims : 0.0, g->recusas / q, g->naoGuarda / q);
+    if (sGif.confere) {
+        Diario_Escrever("gs: estado da GIF: confer\303\252ncia total (BT3_GIF_ESTADO_CONFERE)%s: %u acertos refeitos pelo "
+                        "draw_state completo, %u diverg\303\252ncias (desenho %u, escala da textura %u, sLast %u, sWholeFrame %u)",
+                        final ? ", a rodada inteira" : "", g->conferidos, g->divergencias, g->divDesenho, g->divEscala,
+                        g->divLast, g->divInteira);
+    }
+    {
+        int liga = sGif.liga, confere = sGif.confere, lido = sGif.lido;
+        memset(&sGif, 0, sizeof(sGif));
+        sGif.liga = liga;
+        sGif.confere = confere;
+        sGif.lido = lido;
+    }
+}
+#endif
+#else
+#define DRAW_STATE_GIF(ctx, type, d, us, vs) draw_state(ctx, (type) == 1 ? 1 : (type) == 0 ? 2 : 0, (type) == 6, 0, d, us, vs)
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v);
 void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
@@ -2430,7 +2588,7 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     if (gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS) {
         return;
     }
-    if (!draw_state(ctx, type == 1 ? 1 : type == 0 ? 2 : 0, type == 6, 0, &d, &us, &vs)) {
+    if (!DRAW_STATE_GIF(ctx, type, &d, &us, &vs)) { /* (BT3_GIF_ESTADO: pela memória) */
         return;
     }
     int battleText = !d.tex_is_target && sLast != NULL && sLast->tex == d.tex && sLast->battleText;
@@ -6930,8 +7088,11 @@ void GsDraw_DesenhoResumo(void) {
         {
             extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
             extern void Gs_EnvioOrigemResumo(void); /* gs_core.c: o do BT3_ENVIO_ORIGEM, se ligado */
+            extern void Gs_EnvioPixelResumo(int final); /* gs_core.c: o do BT3_ENVIO_PIXEL, se ligado */
             Gs_EnvioIgualResumo();
             Gs_EnvioOrigemResumo();
+            Gs_EnvioPixelResumo(0);
+            GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
         }
         return;
     }

@@ -136,8 +136,8 @@ static uint16_t sIn32[32][64], sIn16[2][64][64], sIn8[64][128], sIn4[128][128];
 static EnvioIgual sEi;
 #endif
 #if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_ORIGEM)) && defined(BT3_GS_ESPERAS)
-/* (BT3_ENVIO_ORIGEM=1, padrão 0) o hash de página e o da paleta pela origem dos envios que escreveram cada bloco
-   (port/x360/include/envio_origem.h). sEo.sig NULL: desligado. */
+/* (BT3_ENVIO_ORIGEM, padrão 1 desde 13/11/2026; =0 desliga) o hash de página e o da paleta pela origem dos envios que
+   escreveram cada bloco (port/x360/include/envio_origem.h). sEo.sig NULL: desligado. */
 #define GS_ENVIO_ORIGEM 1
 #include "../../x360/include/envio_origem.h"
 static EnvioOrigem sEo;
@@ -1242,7 +1242,7 @@ static void envio_origem_liga(int confere) {
 static void envio_origem_le(void) {
     const char *e = getenv("BT3_ENVIO_ORIGEM"), *c = getenv("BT3_ENVIO_ORIGEM_CONFERE");
     sEoLido = 1;
-    if (e != NULL && atoi(e) != 0) {
+    if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
     }
 }
@@ -1325,6 +1325,148 @@ void Gs_EnvioOrigemResumo(void) {
 #endif
 #endif
 
+#if (defined(PORT_X360) || defined(BT3_TESTE_ENVIO_PIXEL)) && defined(BT3_GS_ESPERAS)
+/* (BT3_ENVIO_PIXEL=1, padrão 0) O envio nos formatos que moram dentro de um pixel de 32 bits e ficavam fora das tabelas: o
+   PSMCT24 (0x01, os 24 bits de baixo), o PSMT8H (0x1B, o byte de cima), o PSMT4HL (0x24, os bits 24 a 27) e o PSMT4HH (0x2C,
+   os bits 28 a 31). Eles iam pixel a pixel pelo vram_rw (uma chamada, o ei_bloco e os ganchos do BT3_ENVIO_ORIGEM em cada
+   pixel): no Tag Team em quatro vistas uns 1,2 ms da gravação por quadro de luta (perfil do console, 13/11: o vram_rw
+   chamado pelo transfer_data, o ei_bloco dele e o salvamento dos registradores). Aqui pela tabela do PSMCT32 (sIn32: o
+   endereço desses formatos é o do pixel de 32 bits), linha a linha como os formatos das tabelas, com a mesma leitura e
+   escrita da palavra que o vram_rw faz (só os bits do formato mudam) e os ganchos do vram_rw (o bloco escrito por outro
+   caminho do BT3_ENVIO_IGUAL e do BT3_ENVIO_ORIGEM) uma vez por bloco tocado em cada linha, não por pixel: os ganchos
+   só zeram a assinatura do bloco, marcam o bloco lido e sobem um contador que só se compara por igualdade, então o estado
+   que eles deixam é o mesmo. Os mesmos pixels que o laço do vram_rw escreve: (bytes * 8 + bits - 1) / bits a partir de
+   gs.tpos, até o fim do retângulo, com os mesmos bytes da origem (o de 24 bits lê de 3 em 3, como ele). Os formatos de
+   profundidade (0x30 em diante) seguem pelo vram_rw e são contados à parte.
+   BT3_ENVIO_PIXEL_CONFERE=1 (com a chave): o pedaço vai pelos dois caminhos, o novo numa cópia dos 4 MB da VRAM e o do
+   vram_rw na VRAM (a imagem fica a de sem a chave), e as palavras diferentes nos 4 MB contam divergências no diário. O teste
+   no host: port/x360/tools/teste_envio_pixel.sh. */
+#define GS_ENVIO_PIXEL 1
+typedef struct EnvioPixel {
+    uint32_t pedacos[5]; /* 0x01, 0x1B, 0x24, 0x2C pelo caminho novo; 4: outros formatos pelo vram_rw */
+    uint64_t pixels[5];
+    uint32_t conferidos, divergentes, palavras; /* pedaços conferidos, com diferença, palavras diferentes */
+    uint32_t quadros;
+} EnvioPixel;
+static int sEpLido, sEpLiga, sEpConfere;
+static EnvioPixel sEp, sEpTotal;
+static uint32_t *sEpCopia; /* (a conferência) a cópia da VRAM */
+#ifdef BT3_TESTE_ENVIO_PIXEL
+static int sEpEstraga; /* (o teste no host) 1: o caminho novo erra um bit na cópia da conferência */
+#endif
+
+static int ep_formato(uint32_t psm) {
+    return psm == 0x01 ? 0 : psm == 0x1B ? 1 : psm == 0x24 ? 2 : psm == 0x2C ? 3 : -1;
+}
+
+static void envio_pixel_le(void) {
+    const char *e = getenv("BT3_ENVIO_PIXEL"), *c = getenv("BT3_ENVIO_PIXEL_CONFERE");
+    sEpLido = 1;
+    sEpLiga = e != NULL && atoi(e) != 0;
+    if (sEpLiga && c != NULL && atoi(c) != 0) {
+        sEpCopia = (uint32_t *)malloc(sizeof(sVram));
+        sEpConfere = sEpCopia != NULL;
+    }
+#ifdef PORT_X360
+    if (sEpLiga) {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_ENVIO_PIXEL=1: o envio em 24 bits, 8H, 4HL e 4HH pela tabela do PSMCT32, linha a linha, no "
+                        "lugar do vram_rw pixel a pixel%s", sEpConfere ? "; confer\303\252ncia total (BT3_ENVIO_PIXEL_CONFERE=1): "
+                        "cada peda\303\247o tamb\303\251m pelo vram_rw, numa c\303\263pia da VRAM, e os 4 MB comparados" :
+                        c != NULL && atoi(c) != 0 ? "; ERRO: sem mem\303\263ria para a c\303\263pia da confer\303\252ncia" : "");
+    }
+#endif
+}
+
+/* os ganchos que o vram_rw de escrita chama, para o bloco do pixel (x, y) */
+static void envio_pixel_ganchos(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y) {
+#ifdef GS_ENVIO_IGUAL
+    if (sEi.tab != NULL) {
+        ei_externa(&sEi, ei_bloco(bp, bw, psm, x, y));
+    }
+#endif
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) {
+        eo_externa(&sEo, ei_bloco(bp, bw, psm, x, y));
+    }
+#endif
+    (void)bp, (void)bw, (void)psm, (void)x, (void)y;
+}
+
+/* n pixels do pedaço p, a partir da posição tpos do retângulo do envio corrente, na VRAM vram (a sVram, ou a cópia da
+   conferência, sem os ganchos) */
+static void envio_pixel(uint32_t *vram, const uint8_t *p, uint32_t n, uint32_t tpos, uint32_t dbp, uint32_t dbw, uint32_t dpsm,
+                        int ganchos) {
+    uint32_t bw = dbw ? dbw : 1, k = 0;
+    while (k < n) {
+        uint32_t col = tpos % gs.tw, y = gs.ty + tpos / gs.tw, x = gs.tx + col, run = gs.tw - col, j;
+        const uint16_t *in = sIn32[y & 31];
+        uint32_t base = (dbp + (y >> 5) * 32 * bw) << 6;
+        if (run > n - k) {
+            run = n - k;
+        }
+        for (j = 0; j < run; j++, x++, k++) {
+            uint32_t *w = &vram[(base + ((x >> 6) << 11) + in[x & 63]) & 0xFFFFF], v = GS_LE32(*w);
+            if (ganchos && (j == 0 || (x & 7) == 0)) { /* (um bloco tem 8 pixels de largura, alinhados a 8) */
+                envio_pixel_ganchos(dbp, dbw, dpsm, x, y);
+            }
+            switch (dpsm) {
+            case 0x01: v = (v & 0xFF000000u) | (p[k * 3] | p[k * 3 + 1] << 8 | (uint32_t)p[k * 3 + 2] << 16); break;
+            case 0x1B: v = (v & 0x00FFFFFFu) | (uint32_t)p[k] << 24; break;
+            case 0x24: v = (v & 0xF0FFFFFFu) | ((uint32_t)(p[k >> 1] >> ((k & 1) * 4)) & 15) << 24; break;
+            default: v = (v & 0x0FFFFFFFu) | ((uint32_t)(p[k >> 1] >> ((k & 1) * 4)) & 15) << 28; break;
+            }
+#ifdef BT3_TESTE_ENVIO_PIXEL
+            if (sEpEstraga && !ganchos) {
+                v ^= 1u;
+            }
+#endif
+            *w = GS_LE32(v);
+        }
+        tpos += run;
+    }
+}
+
+#ifdef PORT_X360
+/* (BT3_ENVIO_PIXEL) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair) */
+void Gs_EnvioPixelResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    EnvioPixel *e = &sEp;
+    double q;
+    int k;
+    if (!sEpLiga) {
+        return;
+    }
+    sEp.quadros = sFrame - sQuadroAntes; /* o trecho (no final, o que ainda não entrou num trecho) entra no acumulado */
+    sQuadroAntes = sFrame;
+    for (k = 0; k < 5; k++) {
+        sEpTotal.pedacos[k] += sEp.pedacos[k];
+        sEpTotal.pixels[k] += sEp.pixels[k];
+    }
+    sEpTotal.conferidos += sEp.conferidos;
+    sEpTotal.divergentes += sEp.divergentes;
+    sEpTotal.palavras += sEp.palavras;
+    sEpTotal.quadros += sEp.quadros;
+    if (final) {
+        e = &sEpTotal;
+    }
+    q = e->quadros ? (double)e->quadros : 1.0;
+    Diario_Escrever("gs: envio por pixel (BT3_ENVIO_PIXEL)%s: %u quadros; por quadro, pela tabela do PSMCT32: 24 bits %.2f "
+                    "peda\303\247os (%.0f pixels), 8H %.2f (%.0f), 4HL %.2f (%.0f), 4HH %.2f (%.0f); outros formatos ainda pelo "
+                    "vram_rw %.2f (%.0f)", final ? ", a rodada inteira" : "", e->quadros, e->pedacos[0] / q, e->pixels[0] / q,
+                    e->pedacos[1] / q, e->pixels[1] / q, e->pedacos[2] / q, e->pixels[2] / q, e->pedacos[3] / q, e->pixels[3] / q,
+                    e->pedacos[4] / q, e->pixels[4] / q);
+    if (sEpConfere) {
+        Diario_Escrever("gs: envio por pixel: confer\303\252ncia total (BT3_ENVIO_PIXEL_CONFERE)%s: %u peda\303\247os pelos dois "
+                        "caminhos, %u com a VRAM diferente (%u palavras)", final ? ", a rodada inteira" : "", e->conferidos,
+                        e->divergentes, e->palavras);
+    }
+    memset(&sEp, 0, sizeof(sEp));
+}
+#endif
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 static void transfer_data_cortes_corpo(const uint8_t *p, uint32_t bytes);
 static void transfer_data(const uint8_t *p, uint32_t bytes) {
@@ -1353,6 +1495,9 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     int eoTem = 0;                /* (BT3_ENVIO_ORIGEM) os blocos do pedaço são atualizados depois da cópia */
     uint32_t eoT0 = 0, eoT1 = 0;  /* os pixels do retângulo que este pedaço escreve */
     uint64_t eoR = 0, eoTq = 0;
+#endif
+#ifdef GS_ENVIO_PIXEL
+    int epConf = 0; /* (BT3_ENVIO_PIXEL_CONFERE) o pedaço foi pelo caminho novo na cópia; o laço do vram_rw escreve a VRAM */
 #endif
 #ifdef GS_ENVIO_IGUAL
     int eiTem = 0, eiConf = 0; /* (BT3_ENVIO_IGUAL) o pedaço entra na tabela depois de escrito; o pulo vai ser conferido */
@@ -1598,6 +1743,34 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
             gs.tpos += run;
         }
     }
+#ifdef GS_ENVIO_PIXEL
+    /* (BT3_ENVIO_PIXEL) os formatos de dentro de um pixel de 32 bits pela tabela; os outros contados (ficam no laço abaixo) */
+    if (i * bits < bytes * 8 && gs.tpos < total) {
+        int f = ep_formato(dpsm);
+        uint32_t n = (bytes * 8 + bits - 1) / bits - i;
+        if (!sEpLido) {
+            envio_pixel_le();
+        }
+        if (n > total - gs.tpos) {
+            n = total - gs.tpos;
+        }
+        if (sEpLiga) {
+            sEp.pedacos[f < 0 ? 4 : f]++;
+            sEp.pixels[f < 0 ? 4 : f] += n;
+        }
+        if (sEpLiga && f >= 0 && i == 0) {
+            if (sEpConfere) {
+                memcpy(sEpCopia, sVram, sizeof(sVram));
+                envio_pixel(sEpCopia, p, n, gs.tpos, dbp, dbw, dpsm, 0);
+                epConf = 1;
+            } else {
+                envio_pixel(sVram, p, n, gs.tpos, dbp, dbw, dpsm, 1);
+                gs.tpos += n;
+                i = n;
+            }
+        }
+    }
+#endif
     for (; i * bits < bytes * 8 && gs.tpos < total; gs.tpos++, i++) {
         uint32_t x = gs.tx + gs.tpos % gs.tw, y = gs.ty + gs.tpos / gs.tw, c;
 
@@ -1610,6 +1783,19 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         }
         vram_rw(dbp, dbw, dpsm, x, y, 1, c);
     }
+#ifdef GS_ENVIO_PIXEL
+    if (epConf) { /* (BT3_ENVIO_PIXEL_CONFERE) a VRAM do vram_rw contra a cópia do caminho novo */
+        uint32_t k, dif = 0;
+        sEp.conferidos++;
+        if (memcmp(sEpCopia, sVram, sizeof(sVram)) != 0) {
+            for (k = 0; k < (uint32_t)(sizeof(sVram) / 4); k++) {
+                dif += sEpCopia[k] != sVram[k];
+            }
+            sEp.divergentes++;
+            sEp.palavras += dif;
+        }
+    }
+#endif
 #ifdef GS_ENVIO_IGUAL
     if (eiConf) { /* (BT3_ENVIO_CONFERE) o pulo escrito: sem mudança, a geração fica como no pulo; com, é uma divergência */
         if (envio_igual_soma(eiFirst, eiLast) == eiAntes) {
