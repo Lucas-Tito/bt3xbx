@@ -142,6 +142,11 @@ static EnvioIgual sEi;
 #include "../../x360/include/envio_origem.h"
 static EnvioOrigem sEo;
 static int sEoLido;
+#ifdef BT3_TESTE_ENVIO_ORIGEM
+#define EO_CONFERE_SOMA 1 /* (o teste no host confere a soma junto da cópia em todo pedaço) */
+#else
+#define EO_CONFERE_SOMA sEo.confere
+#endif
 static void envio_origem_le(void);
 #endif
 
@@ -1231,9 +1236,9 @@ static void envio_origem_liga(int confere) {
 #ifdef PORT_X360
     Diario_Escrever("gs: BT3_ENVIO_ORIGEM=1: o hash de p\303\241gina e o da paleta pela origem dos envios (a soma de cada peda\303\247o, "
                     "o destino e a posi\303\247\303\243o), sem reler a VRAM quando o conte\303\272do volta (%u blocos, mem\303\263ria de "
-                    "%u p\303\241ginas e %u paletas, %u KB)%s", EO_BLOCOS, EO_MEMO, EO_CLUT, kb,
+                    "%u p\303\241ginas e %u paletas, %u KB; a soma junto da c\303\263pia)%s", EO_BLOCOS, EO_MEMO, EO_CLUT, kb,
                     confere ? "; confer\303\252ncia total (BT3_ENVIO_ORIGEM_CONFERE=1): cada hash da mem\303\263ria \303\251 "
-                              "calculado tamb\303\251m e comparado" : "");
+                              "calculado tamb\303\251m e comparado, e cada soma junto da c\303\263pia refeita \303\240 parte" : "");
 #else
     (void)kb;
 #endif
@@ -1241,9 +1246,20 @@ static void envio_origem_liga(int confere) {
 
 static void envio_origem_le(void) {
     const char *e = getenv("BT3_ENVIO_ORIGEM"), *c = getenv("BT3_ENVIO_ORIGEM_CONFERE");
+    const char *sp = getenv("BT3_ENVIO_ORIGEM_SEPARADA");
     sEoLido = 1;
     if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
+        if (sEo.sig != NULL && sp != NULL && atoi(sp) != 0) { /* a soma numa passada à parte, como antes (para medir) */
+            sEo.separada = 1;
+#ifdef PORT_X360
+            {
+                extern void Diario_Escrever(const char *formato, ...);
+                Diario_Escrever("gs: BT3_ENVIO_ORIGEM_SEPARADA=1: a soma de cada peda\303\247o numa passada \303\240 parte, "
+                                "antes da c\303\263pia (como antes de 13/11)");
+            }
+#endif
+        }
     }
 }
 
@@ -1311,14 +1327,25 @@ void Gs_EnvioOrigemResumo(void) {
                     "evitados pela mem\303\263ria (%.0f KB n\303\243o relidos), %.1f sem assinatura, %.1f novos na mem\303\263ria; "
                     "paleta %.1f pedidas, %.1f evitadas, %.1f sem assinatura; bytes n\303\243o copiados 0 (a c\303\263pia segue); a "
                     "c\303\263pia adiada pularia %.0f KB (blocos completos de novo no quadro sem leitura no meio); custo por quadro: "
-                    "a soma %.3f ms, os blocos %.3f ms, as mem\303\263rias %.3f ms",
+                    "a soma %.3f ms (%s), os blocos %.3f ms, as mem\303\263rias %.3f ms; a c\303\263pia %.3f ms (%s)",
                     e->pgPedidos / q, e->pgEvitados / q, e->pgEvitados * 8.0 / q, e->pgSemSig / q, e->pgNovos / q, e->clPedidos / q,
                     e->clEvitados / q, e->clSemSig / q, (double)e->bytesSuperados / 1024.0 / q, Gs_FamMs(e->tSoma) / q,
-                    Gs_FamMs(e->tBlocos) / q, Gs_FamMs(e->tMemo) / q);
+                    e->separada ? "numa passada \303\240 parte, antes da c\303\263pia: BT3_ENVIO_ORIGEM_SEPARADA" : "junto da "
+                    "c\303\263pia, dentro do tempo dela", Gs_FamMs(e->tBlocos) / q, Gs_FamMs(e->tMemo) / q, Gs_FamMs(e->tCopia) / q,
+                    e->separada ? "sem a soma" : "com a soma dentro");
+    if (!e->separada) {
+        Diario_Escrever("gs: envio pela origem: a soma junto da c\303\263pia, por quadro %.0f KB somados em lotes de %u bytes "
+                        "dentro da c\303\263pia, %.0f KB no fim do peda\303\247o (j\303\241 lidos pela c\303\263pia) e %.0f KB que "
+                        "a c\303\263pia n\303\243o leu; a passada \303\240 parte de antes para comparar: BT3_ENVIO_ORIGEM_SEPARADA=1",
+                        (double)e->bytesNaCopia / 1024.0 / q, EO_SOMA_LOTE, (double)e->bytesDepois / 1024.0 / q,
+                        (double)e->bytesNaoLidos / 1024.0 / q);
+    }
     if (e->confere) {
         Diario_Escrever("gs: envio pela origem: confer\303\252ncia total (BT3_ENVIO_ORIGEM_CONFERE): %u hashes de p\303\241gina e %u "
-                        "de paleta da mem\303\263ria calculados e iguais, %u e %u diverg\303\252ncias (a assinatura diria igual)",
-                        e->pgConferidos, e->clConferidos, e->pgDivergencias, e->clDivergencias);
+                        "de paleta da mem\303\263ria calculados e iguais, %u e %u diverg\303\252ncias (a assinatura diria igual); "
+                        "%u somas junto da c\303\263pia refeitas \303\240 parte e iguais, %u diferentes",
+                        e->pgConferidos, e->clConferidos, e->pgDivergencias, e->clDivergencias, e->somaConferidas,
+                        e->somaDivergentes);
     }
     eo_zera(e);
 }
@@ -1351,8 +1378,10 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
 #endif
 #ifdef GS_ENVIO_ORIGEM
     int eoTem = 0;                /* (BT3_ENVIO_ORIGEM) os blocos do pedaço são atualizados depois da cópia */
+    int eoJunto = 0;              /* a soma do pedaço vai junto da cópia (eoS), e a identidade sai depois dela */
     uint32_t eoT0 = 0, eoT1 = 0;  /* os pixels do retângulo que este pedaço escreve */
-    uint64_t eoR = 0, eoTq = 0;
+    uint64_t eoR = 0, eoTq = 0, eoTc = 0;
+    EoSoma eoS;
 #endif
 #ifdef GS_ENVIO_IGUAL
     int eiTem = 0, eiConf = 0; /* (BT3_ENVIO_IGUAL) o pedaço entra na tabela depois de escrito; o pulo vai ser conferido */
@@ -1415,7 +1444,8 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     bits = (uint32_t)Gs_PsmBits(dpsm);
     total = gs.tw * gs.th;
 #ifdef GS_ENVIO_ORIGEM
-    /* (BT3_ENVIO_ORIGEM, envio_origem.h) a identidade do pedaço, antes da cópia (a soma deixa a origem no cache dela) */
+    /* (BT3_ENVIO_ORIGEM, envio_origem.h) a recusa decidida antes da cópia; a soma junto da cópia e a identidade depois dela
+       (BT3_ENVIO_ORIGEM_SEPARADA: a soma e a identidade aqui, numa passada à parte, como antes) */
     if (!sEoLido) {
         envio_origem_le();
     }
@@ -1424,12 +1454,17 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         sEo.bytes += bytes;
         if (gs.tpos < total && eo_formato_tabela(dpsm)) {
             uint32_t n = bytes * 8 / bits;
-            eoTq = GS_FAM_TIQUE();
             eoTem = 1;
             eoT0 = gs.tpos;
             eoT1 = gs.tpos + n > total ? total : gs.tpos + n;
-            eoR = eo_pedaco(&sEo, p, bytes, gs.tpos);
-            sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+            if (sEo.separada) {
+                eoTq = GS_FAM_TIQUE();
+                eoR = eo_pedaco(&sEo, p, bytes, gs.tpos);
+                sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+            } else if (eo_pedaco_vale(&sEo)) {
+                eoJunto = 1;
+                eo_soma_comeca(&eoS, p, bytes);
+            }
         } else if (gs.tpos >= total) {
             sEo.fora++; /* (nada escrito) */
         } else {
@@ -1491,6 +1526,11 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     /* The formats textures and palettes come in, a row at a time with the tables (the game uploads the stage's
        textures again and again in every frame: this loop was a quarter of the renderer's time). The same writes
        as vram_rw makes. */
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) {
+        eoTc = GS_FAM_TIQUE(); /* (BT3_ENVIO_ORIGEM) a cópia, com a soma dentro */
+    }
+#endif
     i = 0;
 #ifdef BT3_GS_ESPERAS
     if (sEnvioRapido < 0) {
@@ -1530,6 +1570,13 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
                 gs.tpos += 4 * gs.tw;
 #ifdef BT3_GPU_FALSO
                 cfaixas += 4 * gs.tw;
+#endif
+#ifdef GS_ENVIO_ORIGEM
+                if (eoJunto && i * 4 >= eoS.feitos + EO_SOMA_LOTE) { /* (BT3_ENVIO_ORIGEM) a soma das faixas que a cópia leu */
+                    eoTq = GS_FAM_TIQUE();
+                    eo_soma_ate(&eoS, i * 4);
+                    sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+                }
 #endif
                 continue;
             }
@@ -1596,6 +1643,13 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
             }
             i += run;
             gs.tpos += run;
+#ifdef GS_ENVIO_ORIGEM
+            if (eoJunto && i * bits / 8 >= eoS.feitos + EO_SOMA_LOTE) { /* (BT3_ENVIO_ORIGEM) a soma das linhas que a cópia leu */
+                eoTq = GS_FAM_TIQUE();
+                eo_soma_ate(&eoS, i * bits / 8);
+                sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+            }
+#endif
         }
     }
     for (; i * bits < bytes * 8 && gs.tpos < total; gs.tpos++, i++) {
@@ -1610,6 +1664,29 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         }
         vram_rw(dbp, dbw, dpsm, x, y, 1, c);
     }
+#ifdef GS_ENVIO_ORIGEM
+    if (eoJunto) { /* (BT3_ENVIO_ORIGEM) o que a cópia não leu, a mistura e a identidade do pedaço */
+        uint64_t soma;
+        uint32_t lidos = i * bits / 8 < bytes ? i * bits / 8 : bytes; /* os bytes que a cópia leu */
+        eoTq = GS_FAM_TIQUE();
+        sEo.bytesNaCopia += eoS.feitos;
+        sEo.bytesDepois += lidos > eoS.feitos ? lidos - eoS.feitos : 0;
+        sEo.bytesNaoLidos += bytes - lidos;
+        soma = eo_soma_fim(&eoS);
+        eoR = eo_pedaco_soma(&sEo, p, bytes, eoT0, soma);
+        sEo.tSoma += GS_FAM_TIQUE() - eoTq;
+        if (EO_CONFERE_SOMA) { /* (a conferência: a passada à parte de antes dá o mesmo número) */
+            if (soma == eo_soma(p, bytes)) {
+                sEo.somaConferidas++;
+            } else {
+                sEo.somaDivergentes++;
+            }
+        }
+    }
+    if (sEo.sig != NULL) {
+        sEo.tCopia += GS_FAM_TIQUE() - eoTc;
+    }
+#endif
 #ifdef GS_ENVIO_IGUAL
     if (eiConf) { /* (BT3_ENVIO_CONFERE) o pulo escrito: sem mudança, a geração fica como no pulo; com, é uma divergência */
         if (envio_igual_soma(eiFirst, eiLast) == eiAntes) {
