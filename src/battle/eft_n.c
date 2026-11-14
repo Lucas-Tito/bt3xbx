@@ -165,6 +165,14 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
     extern void Port_Vu0DirectCheck(const void *fast, const void *ref, s32 bytes, const char *name);
     f32 nearDist[7];
     s32 fast = gVnDireto && Port_Vu0Dist2(pos, nodes, 7, nearDist) ? gVnDireto : 0;
+    /* (BT3_VU0_DIRETO2) the two square roots without the library's bit-by-bit loop (Vn_RaizPerto, vu0_nativo.c: the
+       same round-to-nearest result for a positive normal number; anything else goes to sqrtf). 1: used; 2: both, the
+       library's kept. */
+    extern int gVnDireto2;
+    extern int Vn_RaizPerto(const unsigned int *x, unsigned int *out);
+    extern void Port_Vu0Direct2Check(const void *fast, const void *ref, s32 bytes, const char *name);
+    f32 root[2];
+    s32 k;
 #endif
 
     dist = 0.0f;
@@ -214,8 +222,30 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
             best[1] = dist;
         }
     }
+#ifdef PORT_X360
+    if (gVnDireto2) {
+        for (k = 0; k < 2; k++) {
+            s32 ok = Vn_RaizPerto((unsigned int *)&best[k], (unsigned int *)&root[k]);
+
+            if (!ok || gVnDireto2 == 2) {
+                f32 ref = sqrtf(best[k]);
+
+                if (gVnDireto2 == 2) {
+                    Port_Vu0Direct2Check(ok ? (void *)&root[k] : (void *)0, &ref, 4, "sqrtf (EftAura_GetNodeFade)");
+                }
+                root[k] = ref;
+            }
+        }
+        best[0] = root[0];
+        best[1] = root[1];
+    } else {
+        best[0] = sqrtf(best[0]);
+        best[1] = sqrtf(best[1]);
+    }
+#else
     best[0] = sqrtf(best[0]);
     best[1] = sqrtf(best[1]);
+#endif
     dist = best[0] * gEftAuraPrm->unk18 + best[1] * (1.0f - gEftAuraPrm->unk18);
     limit = scale * 4.5f;
     if (dist < limit) {
