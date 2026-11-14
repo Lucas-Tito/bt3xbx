@@ -212,6 +212,13 @@ Regras (a parte de segurança do que o xbdm passou a permitir):
   FreeStyle.
 - O IP continua fora do repositório (`BT3_CONSOLE_IP` em `~/.config/bt3xbx/maquinas.env`).
 
+- **Roteiro de fila termina com `sai`, não com `fim`:** o `fim` encerra o roteiro e deixa o jogo no menu, e o vigia
+  espera a volta à dashboard até o limite (o `f5_duelo.txt` do BT3 gastou 50 minutos assim). Saída no fim: `magicboot`
+  sem título leva o console à dashboard em segundos; o diário já está gravado (o lote vai a cada 250 ms), só faltam os
+  resumos da saída.
+- **O `getfile` não lê o diário com o título rodando** (`414- access denied`: o arquivo está aberto e exclusivo); um
+  arquivo fechado da mesma pasta vem (`203`), pelo caminho de dispositivo ou por `Hdd:`.
+
 O que o xbdm abre e ainda não foi testado aqui (cada item pede a sua prova antes de virar ferramenta):
 
 - **Ler o contexto de outra thread** (`threads`, `getcontext thread=N`, `stop`/`go`): a trava sem crash (o agarrão do
