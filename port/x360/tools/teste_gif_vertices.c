@@ -110,6 +110,7 @@ GsBackend sGlBackend = {"teste", b_init, b_nada, b_nada, b_white, b_tex_create, 
                         b_alvo, b_alvo, b_cor, b_aux, b_prof, b_pipe};
 
 void GsDraw_SegueTeste(int estraga, uint32_t *n); /* gs_draw.c */
+void GsDraw_SegueDiagTeste(uint32_t *n);         /* gs_draw.c */
 const unsigned char *GsDraw_AlfaTeste(void) __attribute__((weak)); /* gs_draw.c, só com o BT3_ALFA_ORIGEM */
 extern int gsSkipFrame;
 
@@ -231,6 +232,11 @@ static void particula(int repete) {
                     (uint64_t)(S(2)) << 6 /* ABE */ | (uint64_t)(S(6) == 0) << 8 /* FST */ | (uint64_t)sPartCtx << 9;
     }
     ctx = sPartCtx;
+    if (S(2)) { /* (o pacote dos efeitos antes da partícula: CLAMP_1 e CLAMP_2 por A+D, um GIFtag de duas voltas) */
+        qw(tag(2, 1, 0, 0, 0, 1), 0xE);
+        qw(0, 0x08);
+        qw(0, 0x09);
+    }
     switch (sPartTipo) {
     case 0: case 1: /* 0xF42142142160: PRIM, TEX0, 3 x (RGBAQ, ST, XYZ2), NOP */
         v[0] = sPartPrim;
@@ -410,16 +416,19 @@ static void manda(void) {
 typedef struct Resultado {
     uint64_t dig[PASSOS], vram[QUADROS];
     uint32_t passos;
-    uint32_t gv[16], seg[8];
+    uint32_t gv[16], seg[8], diag[8];
 } Resultado;
 
-static void roda(Resultado *r, int liga, int confere, int estragaGv, int estragaSeg) {
+static void roda(Resultado *r, int liga, int confere, int estragaGv, int estragaSeg, int diag) {
     uint32_t quadro, p, passo = 0, i;
     if (liga) {
         setenv("BT3_GIF_VERTICES", "1", 1);
     }
     if (confere) {
         setenv("BT3_GIF_VERTICES_CONFERE", "1", 1);
+    }
+    if (diag) {
+        setenv("BT3_GIF_VERTICES_DIAG", "1", 1);
     }
     sSemente = 12345;
     tables_init();
@@ -519,6 +528,9 @@ static void roda(Resultado *r, int liga, int confere, int estragaGv, int estraga
     r->gv[9] = sGv.foraAd;
     r->gv[10] = sGv.foraPedaco;
     r->gv[11] = sGv.foraConfig;
+    r->gv[12] = sGv.ad;
+    r->gv[13] = sGv.adRegs;
+    GsDraw_SegueDiagTeste(r->diag);
     GsDraw_SegueTeste(estragaSeg, r->seg);
 }
 
@@ -526,15 +538,15 @@ static void roda(Resultado *r, int liga, int confere, int estragaGv, int estraga
 typedef struct Modo {
     Resultado *r;
     pid_t f;
-    int liga, confere, estragaGv, estragaSeg;
+    int liga, confere, estragaGv, estragaSeg, diag;
 } Modo;
-static Modo modo(int liga, int confere, int estragaGv, int estragaSeg) {
+static Modo modo(int liga, int confere, int estragaGv, int estragaSeg, int diag) {
     Modo m;
     m.r = mmap(NULL, sizeof(Resultado), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    m.liga = liga, m.confere = confere, m.estragaGv = estragaGv, m.estragaSeg = estragaSeg;
+    m.liga = liga, m.confere = confere, m.estragaGv = estragaGv, m.estragaSeg = estragaSeg, m.diag = diag;
     m.f = fork();
     if (m.f == 0) {
-        roda(m.r, liga, confere, estragaGv, estragaSeg);
+        roda(m.r, liga, confere, estragaGv, estragaSeg, diag);
         _exit(0);
     }
     return m;
@@ -583,9 +595,10 @@ static void mostra(const char *nome, const Resultado *r) {
 
 int main(void) {
     printf("%s\n", GsDraw_AlfaTeste ? "com o BT3_ALFA_ORIGEM (o alfa de cada desenho na digestão)" : "sem o BT3_ALFA_ORIGEM");
-    Modo ma = modo(0, 0, 0, 0), mb = modo(1, 0, 0, 0), mc = modo(1, 1, 0, 0), md = modo(1, 1, 1, 0), me = modo(1, 1, 0, 1);
-    Modo mf = modo(1, 0, 1, 0), mg = modo(1, 0, 0, 1);
+    Modo ma = modo(0, 0, 0, 0, 0), mb = modo(1, 0, 0, 0, 0), mc = modo(1, 1, 0, 0, 0), md = modo(1, 1, 1, 0, 0);
+    Modo me = modo(1, 1, 0, 1, 0), mf = modo(1, 0, 1, 0, 0), mg = modo(1, 0, 0, 1, 0), mh = modo(1, 0, 0, 0, 1);
     Resultado *a = espera(ma), *b = espera(mb), *c = espera(mc), *d = espera(md), *e = espera(me), *f = espera(mf), *g = espera(mg);
+    Resultado *h = espera(mh);
     uint32_t x;
     mostra("A", a);
     mostra("B", b);
@@ -594,6 +607,10 @@ int main(void) {
     mostra("E", e);
     mostra("F", f);
     mostra("G", g);
+    mostra("H", h);
+    printf("H: diagnóstico: %u completos, %u chegaram ao fim, %u armaram, %u motivos de não armar; %u triângulos, %u desarmados, "
+           "%u motivos de não seguir, %u seguidos; A+D pelo laço: %u GIFtags (%u escritas)\n", h->diag[0], h->diag[1], h->diag[2],
+           h->diag[3], h->diag[6], h->diag[4], h->diag[5], h->seg[1], h->gv[12], h->gv[13]);
     if (a->passos < PASSOS / 4) {
         falha("a referência andou pouco");
     }
@@ -628,6 +645,21 @@ int main(void) {
     }
     if (difere(a, g) == 0) {
         falha("G: o desenho seguido estragado e as digestões iguais (a comparação não vê)");
+    }
+    if (difere(a, h) != 0) {
+        falha("H: o diagnóstico mudou a lista, o gs ou os alvos");
+    }
+    if (h->diag[3] != h->diag[1] - h->diag[2] || h->diag[3] == 0) {
+        falha("H: os motivos de não armar não somam os que chegaram ao fim e não armaram");
+    }
+    if (h->diag[6] != h->diag[4] + h->diag[5] + h->seg[1] || h->diag[5] == 0) {
+        falha("H: os triângulos não somam desarmados, motivos de não seguir e seguidos");
+    }
+    if (b->gv[12] < 1000) {
+        falha("B: o laço do A+D pouco usado");
+    }
+    if (c->gv[12] != 0) {
+        falha("C: o laço do A+D usado na conferência (lá o A+D vai pelo caminho de sempre)");
     }
     if (sFalhas == 0) {
         printf("tudo certo\n");
