@@ -66,6 +66,12 @@ void GsVu1_OrigemInvalida(void) {
         vo_invalida(&sOrig);
     }
 }
+/* (14/11/2026) parada (0) no quadro de uma vista só, em que a gravação não a consulta; de volta (1) no quadro dividido */
+void GsVu1_OrigemAtiva(int ativa) {
+    if (sOrigLiga) {
+        vo_ativa(&sOrig, ativa);
+    }
+}
 /* a origem na memória do jogo das nq quadwords de entrada que começam em p (dentro da vu.mem), ou NULL */
 const void *GsVu1_Origem(const void *p, uint32_t nq) {
     uintptr_t d = (uintptr_t)p - (uintptr_t)vu.mem;
@@ -74,8 +80,8 @@ const void *GsVu1_Origem(const void *p, uint32_t nq) {
     }
     return vo_consulta_lembra(&sOrig, (uint32_t)(d >> 4), nq);
 }
-#define ORIG_UNPACK(addr, n, src, direta) do { if (sOrigLiga) { vo_unpack(&sOrig, (addr), (n), (src), (direta) && !gGsVu1Passagem); } } while (0)
-#define ORIG_APAGA(q) do { if (sOrigLiga) { vo_apaga(&sOrig, (q)); } } while (0)
+#define ORIG_UNPACK(addr, n, src, direta) do { if (sOrigLiga && sOrig.ativa) { vo_unpack(&sOrig, (addr), (n), (src), (direta) && !gGsVu1Passagem); } } while (0)
+#define ORIG_APAGA(q) do { if (sOrigLiga && sOrig.ativa) { vo_apaga(&sOrig, (q)); } } while (0)
 #endif
 
 /* See Gs_StateKeep (gs_core.c): the vertex unit's memory and loaded programs, kept (0) or brought back (1). */

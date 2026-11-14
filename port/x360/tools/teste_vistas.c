@@ -18,6 +18,12 @@
    2. Quadros aleatórios: quatro vistas de uma cena (objetos com origem fixa, uma ou duas camadas, vu6, destroços), os
       Unpack por todos os caminhos, a memória do jogo mudando entre os quadros, com e sem a conferência total, e com uma
       tabela pequena (cheia).
+   3. (14/11/2026) Só nos quadros divididos: o quadro de uma vista começa parado (vv_quadro, vo_ativa(0): o gs_vu1.c não anota
+      o Unpack) e o marcador do quadro dividido o liga (vv_dividido, vo_ativa(1)). Casos à mão (a segunda camada do toon não
+      reaproveita no quadro de uma vista; reaproveita depois do marcador; a consulta parada, também a lembrada, dá NULL; o
+      Unpack do trecho parado não deixa a origem antiga valer depois do marcador) e quadros aleatórios com quadros de uma
+      vista e de quatro misturados. O VT_DIVIDIDO do vistas_turno.h é o mesmo VV_MARCA_DIVIDIDO e fica fora dos marcadores
+      do turno.
    Saída 0: tudo certo. */
 #include <stdint.h>
 #include <stdio.h>
@@ -25,6 +31,10 @@
 #include <string.h>
 #include "../include/vu_origem.h"
 #include "../include/vistas_unico.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "../include/vistas_turno.h" /* (só as constantes dos marcadores) */
+#pragma GCC diagnostic pop
 
 static uint32_t sSem = 20261113u;
 static uint32_t al(void) {
@@ -65,7 +75,9 @@ static void up_direta(uint32_t addr, uint32_t n, uint32_t off) {
     for (k = 0; k < n; k++) {
         memcpy(&mem[((addr + k) & 0x3FF) * 16], &ram[off + k * 16], 16);
     }
-    vo_unpack(&sOrig, addr, n, &ram[off], 1);
+    if (sOrig.ativa) {
+        vo_unpack(&sOrig, addr, n, &ram[off], 1);
+    }
 }
 static void up_passagem(uint32_t addr, uint32_t n, uint32_t off) {
     uint32_t k;
@@ -73,7 +85,9 @@ static void up_passagem(uint32_t addr, uint32_t n, uint32_t off) {
     for (k = 0; k < n; k++) {
         memcpy(&mem[((addr + k) & 0x3FF) * 16], &passagem[k * 16], 16);
     }
-    vo_unpack(&sOrig, addr, n, passagem, 0);
+    if (sOrig.ativa) {
+        vo_unpack(&sOrig, addr, n, passagem, 0);
+    }
 }
 /* o caminho geral: CL quadwords escritas, WL - CL puladas (com CL < WL aqui), os bytes mudados (a máscara, a linha) */
 static void up_geral(uint32_t addr, uint32_t n, uint32_t off, uint32_t cl, uint32_t wl) {
@@ -82,7 +96,9 @@ static void up_geral(uint32_t addr, uint32_t n, uint32_t off, uint32_t cl, uint3
         for (j = 0; j < 16; j++) {
             mem[(a & 0x3FF) * 16 + j] = (unsigned char)(ram[off + k * 16 + j] ^ 0x5A);
         }
-        vo_apaga(&sOrig, a);
+        if (sOrig.ativa) {
+            vo_apaga(&sOrig, a);
+        }
         a++;
         if (++cyc == cl) {
             a += wl - cl;
@@ -232,6 +248,20 @@ static void quadro_novo(void) {
     ne = 0;
     if (ligado) {
         vv_novo_quadro(&vv);
+    }
+}
+/* (14/11/2026) o começo de um quadro na gravação (vu_direto_proximo): parado, ou ligado com o sempre */
+static void quadro_vistas(int sempre) {
+    jogo = (jogo + 1) % 3;
+    nv = ni = 0;
+    nd = 0;
+    ne = 0;
+    vo_ativa(&sOrig, vv_quadro(&vv, sempre));
+}
+/* o marcador do quadro dividido (GsGpu_Native) */
+static void marcador_dividido(void) {
+    if (vv_dividido(&vv)) {
+        vo_ativa(&sOrig, 1);
     }
 }
 static void descarte(void) { /* (desenho_descarta: as contagens voltam no mesmo jogo, sem quadro novo) */
@@ -400,6 +430,44 @@ static void casos(void) {
     up_direta(q0, nq, A);
     espera(lote(VV_TIPO_48, 0, q0, n, 8), 1, "junção com um lote reaproveitado");
     verifica("casos, junção");
+
+    /* (14/11/2026) só nos quadros divididos */
+    if (VT_DIVIDIDO != VV_MARCA_DIVIDIDO || (VT_DIVIDIDO >= VT_MARCA && VT_DIVIDIDO < VT_MARCA_FIM)) {
+        FALHA("o marcador do quadro dividido (0x%x) não é o do vistas_unico.h ou cai nos do turno", (unsigned)VT_DIVIDIDO);
+    }
+    quadro_vistas(0);
+    div0 = vv.lotes;
+    up_direta(q0, nq, A);
+    espera(lote(VV_TIPO_48, 0, q0, n, 1), 0, "uma vista: primeira camada");
+    espera(lote(VV_TIPO_48, 0, q0, n, 2), 0, "uma vista: a segunda camada do toon não reaproveita");
+    if (vv.lotes != div0) FALHA("uma vista: a decisão parada contou %u lotes (o diário diria que ela rodou)", vv.lotes - div0);
+    if (vo_consulta_lembra(&sOrig, q0, nq) != NULL) FALHA("uma vista: a consulta parada achou origem");
+    verifica("casos, uma vista");
+    quadro_vistas(0);
+    marcador_dividido();
+    up_direta(q0, nq, A);
+    espera(lote(VV_TIPO_48, 0, q0, n, 1), 0, "dividido: primeira camada");
+    espera(lote(VV_TIPO_48, 0, q0, n, 2), 1, "dividido: a segunda camada do toon reaproveita");
+    if (vo_consulta_lembra(&sOrig, q0, nq) == NULL) FALHA("dividido: a consulta não achou a origem");
+    vo_ativa(&sOrig, 0); /* (a lembrança da consulta não vale parada) */
+    if (vo_consulta_lembra(&sOrig, q0, nq) != NULL) FALHA("parada: a consulta lembrada achou origem");
+    verifica("casos, dividido");
+    /* o Unpack do trecho parado: a quadword fica com o número antigo, que não pode valer depois do marcador */
+    memcpy(&ram[B], &ram[A], nq * 16); /* B: A com uma palavra fora da marca diferente */
+    x = 0x5EED5EEDu;
+    memcpy(&ram[B + 16 * 11 + 8], &x, 4);
+    quadro_vistas(1);
+    up_direta(q0, nq, A);
+    espera(lote(VV_TIPO_48, 0, q0, n, 1), 0, "volta: A num quadro com o sempre");
+    quadro_vistas(0);
+    up_direta(q0, nq, B); /* (parado: não anotado) */
+    marcador_dividido();
+    espera(lote(VV_TIPO_48, 0, q0, n, 1), 0, "volta: B do trecho parado, depois do marcador");
+    up_direta(q0, nq, A);
+    espera(lote(VV_TIPO_48, 0, q0, n, 1), 0, "volta: A depois de B (a origem de B não pode ter ficado como a de A)");
+    verifica("casos, volta");
+    vo_ativa(&sOrig, 1);
+    vv.ativo = 1;
 }
 
 /* ---- os quadros aleatórios ---- */
@@ -424,21 +492,34 @@ static void cena(void) {
     }
 }
 
-static void quadros(unsigned n, int conf, VvEntrada *tab, uint32_t tam) {
-    unsigned f, v, i;
+static void quadros(unsigned n, int conf, VvEntrada *tab, uint32_t tam, int mistura) {
+    unsigned f, v, i, nvistas;
     vo_inicia(&sOrig);
     vv_inicia(&vv, tab, conf ? somas : NULL, tam);
     vv.quadros = 7;
     vv_zera(&vv);
     if (vv.quadros != 0) FALHA("vv_zera não zerou");
     for (f = 0; f < n; f++) {
-        quadro_novo();
+        nvistas = 4;
+        if (mistura) { /* (quadros de uma vista e divididos misturados: parado, ou ligado no marcador) */
+            nvistas = al() % 3 == 0 ? 4 : 1;
+            quadro_vistas(0);
+        } else {
+            quadro_novo();
+        }
         if (f % 7 == 3) { /* (o jogo muda a origem entre os quadros) */
             Obj *o = &obj[al() % NOBJ];
             enche(o->off, o->count * 64, o->marcas || o->tipo == VV_TIPO_VU6, o->tipo == VV_TIPO_VU6 ? 16 : 12);
         }
         for (v = 0; v < 4; v++) {
             uint32_t top = (v & 1) ? 0 : 340;
+            if (mistura && v == 0 && nvistas == 4) {
+                up_direta(top, 30, obj[al() % NOBJ].off); /* (algo do quadro antes do marcador) */
+                marcador_dividido();
+            }
+            if (v >= nvistas) {
+                break;
+            }
             up_geral(0, 24, 0x100 * (v + 1), 1, 1 + al() % 2); /* (as constantes da vista) */
             for (i = 0; i < NOBJ; i++) {
                 Obj *o = &obj[i];
@@ -487,21 +568,31 @@ int main(void) {
     if (falhas == 0) {
         unsigned l0 = sLotes, r0 = sReusos;
         cena();
-        quadros(300, 0, tabGrande, 4096);
+        quadros(300, 0, tabGrande, 4096, 0);
         printf("quadros: %u lotes, %u reaproveitados (%u vértices e %u índices poupados), %u sem origem única, %u sem vaga, "
                "%u recusas pela marca\n", sLotes - l0, sReusos - r0, vv.vertsPoupados, vv.idxPoupados, vv.semOrigem,
                vv.semVaga, vv.marcaDif);
         if (sReusos - r0 < (sLotes - l0) / 3) FALHA("reaproveitou pouco: %u de %u", sReusos - r0, sLotes - l0);
         l0 = sLotes;
         r0 = sReusos;
-        quadros(200, 1, tabGrande, 4096);
+        quadros(200, 1, tabGrande, 4096, 0);
         printf("quadros com a conferência total: %u lotes, %u reaproveitados, %u conferidos, %u divergências\n",
                sLotes - l0, sReusos - r0, vv.conferidos, vv.divergencias);
         if (vv.conferidos == 0 || vv.divergencias != 0) FALHA("conferência total: %u conferidos, %u divergências",
                                                               vv.conferidos, vv.divergencias);
-        quadros(100, 0, tabPequena, 32);
+        quadros(100, 0, tabPequena, 32, 0);
         printf("quadros com a tabela de 32: %u sem vaga\n", vv.semVaga);
         if (vv.semVaga == 0) FALHA("a tabela pequena não encheu");
+        l0 = sLotes;
+        r0 = sReusos;
+        quadros(300, 1, tabGrande, 4096, 1);
+        printf("quadros de uma vista e divididos misturados (só nos divididos): %u lotes, %u reaproveitados, %u quadros com "
+               "ele ligado de 300, %u conferidos, %u divergências\n", sLotes - l0, sReusos - r0, vv.quadrosAtivos,
+               vv.conferidos, vv.divergencias);
+        if (vv.quadrosAtivos == 0 || vv.quadrosAtivos == 300 || sReusos == r0 || vv.divergencias != 0) {
+            FALHA("mistura: %u quadros ligados, %u reaproveitados, %u divergências", vv.quadrosAtivos, sReusos - r0,
+                  vv.divergencias);
+        }
     }
     printf("%u quadros conferidos, %u cortes por espaço; %s\n", quadrosVerif, cortes, falhas ? "FALHA" : "tudo certo");
     return falhas ? 1 : 0;

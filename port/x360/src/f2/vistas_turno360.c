@@ -1,7 +1,8 @@
 /*
  * (BT3_VISTAS_TURNO=1, padrão 0) As vistas por turno do lado do jogo: a decisão de cada quadro (vistas_turno.h), a máscara
  * que a TagTeam_ViewVisible honra no desenho e os marcadores do ponto P para o backend. Chamada só pela Battle_DrawSplit
- * (src/battle/battle.c, sob PORT_X360). Com a chave em 0 nada muda: nenhuma máscara, nenhum marcador. C89 (cl -TC).
+ * (src/battle/battle.c, sob PORT_X360). Com a chave em 0 nada muda: nenhuma máscara, nenhum marcador do turno (o do
+ * quadro dividido, VT_DIVIDIDO, vai sempre: é o do BT3_VISTAS_UNICO). C89 (cl -TC).
  */
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,9 @@ static void le_chave(void) {
 void Port_VistasTurnoComeca(int quadro, int estavel) {
     unsigned visiveis = 0;
     int i, n, r[4];
+    /* (BT3_VISTAS_UNICO, vistas_unico.h) o quadro dividido para a gravação, antes de qualquer lote dele e com qualquer valor
+       desta chave: o reaproveitamento dos vértices entre as vistas só liga nele */
+    Port_GsMarker(VT_DIVIDIDO);
     if (sChave < 0) {
         le_chave();
     }

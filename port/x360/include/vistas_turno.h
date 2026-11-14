@@ -33,6 +33,9 @@
 #define VT_MARCA 0x400       /* o marcador: VT_MARCA | (VT_REPOE se repõe) | o código do retângulo (5 bits) */
 #define VT_REPOE 0x20
 #define VT_MARCA_FIM 0x440   /* (os marcadores vão de VT_MARCA a VT_MARCA_FIM - 1) */
+/* (14/11/2026) o começo de um quadro dividido (a Battle_DrawSplit, pela Port_VistasTurnoComeca, com qualquer valor do
+   BT3_VISTAS_TURNO): a gravação liga o BT3_VISTAS_UNICO no resto do quadro. O mesmo VV_MARCA_DIVIDIDO do vistas_unico.h. */
+#define VT_DIVIDIDO 0x440
 #define VT_VISTAS 4
 
 /* por que o quadro foi cheio (VT_REVEZA: revezado) */

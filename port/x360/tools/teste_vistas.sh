@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # (BT3_VISTAS_UNICO) O teste da decisão de reaproveitar os vértices de um lote da VU1 (teste_vistas.c) e os mutantes: a
-# decisão estragada numa cópia do vu_origem.h ou do vistas_unico.h tem de ser recusada (saída diferente de 0). Só no host,
-# sem emulador.
+# decisão estragada numa cópia do vu_origem.h ou do vistas_unico.h tem de ser recusada (saída diferente de 0). Desde
+# 14/11/2026 também a parada no quadro de uma vista (vo_ativa, vv_quadro, vv_dividido). Só no host, sem emulador.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../../.." && pwd)
 P=$(mktemp -d "${TMPDIR:-/tmp}/teste-vistas.XXXXXX")
@@ -9,11 +9,12 @@ trap 'rm -rf "$P"' EXIT
 mkdir -p "$P/port/x360/tools" "$P/port/x360/include"
 cp "$R/port/x360/tools/teste_vistas.c" "$P/port/x360/tools/"
 cc=(gcc -std=gnu99 -O2 -Wall -Wextra -Werror)
-cp "$R/port/x360/include/vu_origem.h" "$R/port/x360/include/vistas_unico.h" "$P/port/x360/include/"
+cp "$R/port/x360/include/vu_origem.h" "$R/port/x360/include/vistas_unico.h" "$R/port/x360/include/vistas_turno.h" \
+    "$P/port/x360/include/"
 "${cc[@]}" "$P/port/x360/tools/teste_vistas.c" -o "$P/bom"
 "$P/bom" | tail -6
 for mutante in consulta_meio consulta_ultimo apaga invalida passagem anel lembra chave_nq chave_tipo quadro buffers marca \
-               conferencia contiguo; do
+               conferencia contiguo ativa_invalida ativa_consulta ativa_lembra vv_ativo vv_quadro vv_dividido; do
     cp "$R/port/x360/include/vu_origem.h" "$R/port/x360/include/vistas_unico.h" "$P/port/x360/include/"
     python3 - "$P/port/x360/include" "$mutante" <<'PYM'
 from pathlib import Path
@@ -37,6 +38,13 @@ pares = {
     'marca': ('vistas_unico.h', 'if (!marcaIgual) {', 'if (0) {'),
     'conferencia': ('vistas_unico.h', 'if (*soma != v->soma[e - v->tab]) {', 'if (0) {'),
     'contiguo': ('vistas_unico.h', 'return antFirst + antCount == first;', '(void)antFirst; (void)antCount; (void)first; return 1;'),
+    # (14/11/2026) só nos quadros divididos
+    'ativa_invalida': ('vu_origem.h', '    if (ativa && !o->ativa) {\n        vo_invalida(o);\n    } else if', '    if (0) {\n    } else if'),
+    'ativa_consulta': ('vu_origem.h', 'if (!o->ativa || nq == 0 ||', 'if (nq == 0 ||'),  # parada, a consulta acha
+    'ativa_lembra': ('vu_origem.h', 'o->mudancas++; /* (a consulta lembrada', '(void)0; /* (a consulta lembrada'),
+    'vv_ativo': ('vistas_unico.h', '    if (!v->ativo) {\n        return NULL;', '    if (0) {\n        return NULL;'),
+    'vv_quadro': ('vistas_unico.h', 'v->ativo = sempre != 0;', 'v->ativo = 1; (void)sempre;'),  # ligado em todo quadro
+    'vv_dividido': ('vistas_unico.h', '    v->ativo = 1;\n    v->quadrosAtivos++;\n    return 1;', '    v->quadrosAtivos++;\n    return 1;'),
 }
 arq, a, b = pares[sys.argv[2]]
 p = d / arq

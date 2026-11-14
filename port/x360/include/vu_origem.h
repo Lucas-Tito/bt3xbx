@@ -14,6 +14,10 @@
    gs_core.c avisa), e, sem saber onde, o interpretador e a volta do estado (GsVu1_StateKeep): esses invalidam todos os
    números já dados (vo_invalida). Um número que saiu do anel também não vale.
 
+   (Desde 14/11/2026) A origem pode ficar parada num trecho (vo_ativa(o, 0): no quadro de uma vista só a gravação não a
+   consulta, e quem chama deixa de anotar o Unpack, que é o que custa). Parada, toda consulta dá NULL; ao voltar, os números
+   já dados não valem (vo_invalida), pois as quadwords escritas no trecho parado ficaram com o número antigo.
+
    Só leitura de inteiros, sem XDK: o teste no host (port/x360/tools/teste_vistas.c) usa este arquivo como está. */
 #ifndef VU_ORIGEM_H
 #define VU_ORIGEM_H
@@ -34,18 +38,30 @@ typedef struct VuOrigem {
     uint32_t mq0, mnq, mmud;
     const void *mres;
     int mtem;
+    int ativa;                /* 0: parada (vo_ativa); quem chama não anota o Unpack e a consulta dá NULL */
 } VuOrigem;
 
 static void vo_inicia(VuOrigem *o) {
     memset(o, 0, sizeof(*o));
     o->prox = 1;
     o->min = 1;
+    o->ativa = 1;
 }
 
 /* o interpretador ou a volta do estado escreveram em lugar não sabido: nenhuma origem anterior vale */
 static void vo_invalida(VuOrigem *o) {
     o->min = o->prox;
     o->mudancas++;
+}
+
+/* para (0) ou volta (1) a anotar: ao voltar, nada do que foi anotado antes vale */
+static void vo_ativa(VuOrigem *o, int ativa) {
+    if (ativa && !o->ativa) {
+        vo_invalida(o);
+    } else if (!ativa && o->ativa) {
+        o->mudancas++; /* (a consulta lembrada também deixa de valer) */
+    }
+    o->ativa = ativa;
 }
 
 /* um Unpack que escreveu n quadwords a partir de addr (com a volta em 1024). direta: a cópia V4-32 de bytes de src, com
@@ -78,7 +94,7 @@ static void vo_apaga(VuOrigem *o, uint32_t q) {
 static const void *vo_consulta(const VuOrigem *o, uint32_t q0, uint32_t nq) {
     uint32_t id, k;
     const VoUnpack *u;
-    if (nq == 0 || q0 >= VO_QW || nq > VO_QW - q0) {
+    if (!o->ativa || nq == 0 || q0 >= VO_QW || nq > VO_QW - q0) {
         return NULL;
     }
     id = o->id[q0];

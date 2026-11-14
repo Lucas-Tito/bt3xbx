@@ -378,6 +378,8 @@ static void vu_faixa_marcas(const float *v, uint32_t passo, uint32_t count, uint
 #include "../../x360/include/vistas_unico.h"
 const void *GsVu1_Origem(const void *p, uint32_t nq); /* gs_vu1.c */
 void GsVu1_OrigemLiga(void);
+void GsVu1_OrigemAtiva(int ativa);
+static int sVistasSempre; /* (BT3_VISTAS_SEMPRE=1) ligado em todo quadro, não só nos divididos (vistas_unico.h) */
 #define VISTAS_TAM 8192u /* vagas da tabela (uns 2 mil lotes distintos por quadro no Tag Team de quatro vistas, estimado) */
 static VuVistas sVistas;
 static int sVistasLiga;
@@ -393,7 +395,7 @@ static const VvEntrada *vistas_decide(const float *vertices, uint32_t count, int
     *src = NULL;
     *vaga = NULL;
     *soma = 0;
-    if (!sVistasLiga) {
+    if (!sVistasLiga || !sVistas.ativo) { /* (parado no quadro de uma vista só) */
         return NULL;
     }
     *src = GsVu1_Origem(vertices, nq);
@@ -408,7 +410,7 @@ static const VvEntrada *vistas_decide(const float *vertices, uint32_t count, int
 static void vistas_grava(const float *vertices, uint32_t count, int tipo, const void *src, VvEntrada *vaga, uint64_t soma,
                          uint32_t base, uint32_t first, uint32_t icount, uint32_t lo, uint32_t hi) {
     uint32_t nq = count * (tipo == VV_TIPO_VU6 ? 4u : 3u);
-    if (!sVistasLiga) {
+    if (!sVistasLiga || !sVistas.ativo) {
         return;
     }
     vv_grava(&sVistas, vaga, src, vv_chave(nq, tipo), (const uint32_t *)vertices, nq * 4u, soma, base, first, icount, lo, hi,
@@ -3544,6 +3546,14 @@ void GsGpu_Native(int effect) {
 
     if(effect==0x54 || (effect>=0x80 && effect<=0xBF)) { tagHudViewport=effect; return; }
     if(effect==0x5F) { tagHudViewport=0; return; }
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (effect == VV_MARCA_DIVIDIDO) { /* (BT3_VISTAS_UNICO) o quadro dividido: o reaproveitamento no resto dele */
+        if (sVistasLiga && vv_dividido(&sVistas)) {
+            GsVu1_OrigemAtiva(1);
+        }
+        return;
+    }
+#endif
 #ifdef PORT_X360
     if (effect >= 0x400 && effect < 0x440) {
         /* (BT3_VISTAS_TURNO, port/x360/include/vistas_turno.h) the picture of one view: 0x20 put back from the kept
@@ -6726,10 +6736,10 @@ void GsDraw_DesenhoResumo(void) {
         if (sVistasLiga) { /* (BT3_VISTAS_UNICO) o reaproveitamento no trecho, por quadro */
             const VuVistas *v = &sVistas;
             double q = v->quadros ? (double)v->quadros : 1.0;
-            Diario_Escrever("gs: vistas (BT3_VISTAS_UNICO): %u quadros; por quadro %.1f lotes da VU1, %.1f reaproveitados (%.0f "
+            Diario_Escrever("gs: vistas (BT3_VISTAS_UNICO): %u quadros, %u com ele ligado (divididos ou BT3_VISTAS_SEMPRE); por quadro %.1f lotes da VU1, %.1f reaproveitados (%.0f "
                             "v\303\251rtices e %.0f \303\255ndices n\303\243o gravados), %.1f sem origem \303\272nica, %.1f "
                             "novos na tabela, %.2f sem vaga, %.2f recusados pela marca; o maior quadro gravou %u v\303\251rtices "
-                            "(sem a chave seriam %u)", v->quadros, v->lotes / q, v->reusos / q, v->vertsPoupados / q,
+                            "(sem a chave seriam %u)", v->quadros, v->quadrosAtivos, v->lotes / q, v->reusos / q, v->vertsPoupados / q,
                             v->idxPoupados / q, v->semOrigem / q, v->novos / q, v->semVaga / q, v->marcaDif / q,
                             (unsigned)sVistasMaiorV, (unsigned)sVistasMaiorSem);
             if (v->soma != NULL) {
@@ -7012,7 +7022,8 @@ static void vu_direto_proximo(void) {
     gsVuIdx = sVdI[k];
 #ifdef PORT_X360
     if (sVistasLiga) {
-        vv_novo_quadro(&sVistas); /* (BT3_VISTAS_UNICO: nada do quadro anterior vale) */
+        /* (BT3_VISTAS_UNICO: nada do quadro anterior vale; parado até o marcador do quadro dividido, a origem também) */
+        GsVu1_OrigemAtiva(vv_quadro(&sVistas, sVistasSempre));
     }
 #endif
 }
@@ -7072,13 +7083,14 @@ static void vu_direto_liga(void) {
 #ifdef PORT_X360
 /* (BT3_VISTAS_UNICO, padrão 1 desde 13/11/2026; =0 desliga) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
    com o BT3_VU1_DIRETO (os buffers do quadro inteiro na gravação; sem ele a cópia do backend pega cada desenho pela faixa
-   dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. */
+   dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. Desde 14/11/2026 só nos quadros divididos (o marcador
+   VV_MARCA_DIVIDIDO no GsGpu_Native; vistas_unico.h); BT3_VISTAS_SEMPRE=1: em todo quadro, como antes. */
 static void vistas_liga(void) {
-    const char *e = getenv("BT3_VISTAS_UNICO"), *c = getenv("BT3_VISTAS_CONFERE");
+    const char *e = getenv("BT3_VISTAS_UNICO"), *c = getenv("BT3_VISTAS_CONFERE"), *sp = getenv("BT3_VISTAS_SEMPRE");
     int conf = c != NULL && atoi(c) != 0;
     VvEntrada *tab;
     uint64_t *soma = NULL;
-    char m[300];
+    char m[400];
     if (e != NULL && atoi(e) == 0) { /* (13/11/2026) ligado por padrão; BT3_VISTAS_UNICO=0 desliga */
         return;
     }
@@ -7098,11 +7110,13 @@ static void vistas_liga(void) {
     }
     vv_inicia(&sVistas, tab, soma, VISTAS_TAM);
     GsVu1_OrigemLiga();
+    sVistasSempre = sp != NULL && atoi(sp) != 0;
     sVistasLiga = 1;
     sprintf(m, "BT3_VISTAS_UNICO=1: o lote da VU1 com a mesma origem de um lote j\303\241 gravado no quadro reaproveita os "
-               "v\303\251rtices e os \303\255ndices dele (tabela de %u vagas, %u KB)%s", VISTAS_TAM,
+               "v\303\251rtices e os \303\255ndices dele (tabela de %u vagas, %u KB)%s; %s", VISTAS_TAM,
             (unsigned)((VISTAS_TAM * (sizeof(VvEntrada) + (conf ? 8u : 0u))) >> 10),
-            conf ? "; confer\303\252ncia total (BT3_VISTAS_CONFERE=1)" : "");
+            conf ? "; confer\303\252ncia total (BT3_VISTAS_CONFERE=1)" : "",
+            sVistasSempre ? "em todo quadro (BT3_VISTAS_SEMPRE=1)" : "s\303\263 nos quadros divididos (BT3_VISTAS_SEMPRE=1: em todos)");
     divisao_log(m);
 }
 #endif
