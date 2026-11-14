@@ -216,6 +216,11 @@ Regras (a parte de segurança do que o xbdm passou a permitir):
   espera a volta à dashboard até o limite (o `f5_duelo.txt` do BT3 gastou 50 minutos assim). Saída no fim: `magicboot`
   sem título leva o console à dashboard em segundos; o diário já está gravado (o lote vai a cada 250 ms), só faltam os
   resumos da saída.
+- **O p90 dos quadros lentos engana:** uma otimização que tira muitos quadros de pouco acima do limite (40 a 45 ms)
+  deixa no grupo dos lentos só os mais pesados, e a mediana e o p90 desse grupo SOBEM sem nenhum quadro ter piorado.
+  Três chaves pareceram piorar o p90 em 2 a 7 ms assim. A cauda se mede pelo histograma da partida inteira das linhas
+  `picos: resumo` (apresentação até 36,7, 45, 58, 83 ms e acima), contando os quadros acima de 58 ms: com elas, esse
+  número ficou igual ou caiu em todos os pares.
 - **Cada sessão sobe a build de que precisa, sempre:** uma sessão que subiu só o roteiro novo rodou na build da
   sessão anterior, que não conhecia o passo novo; o roteiro falhou na leitura, o jogo ficou parado no começo e a fila
   esperou o limite inteiro. E uma espera em cadeia ("roda quando a outra terminar") disparou as sessões seguintes com o
