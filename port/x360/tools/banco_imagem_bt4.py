@@ -232,7 +232,7 @@ def confirmar_teste(dados, rels):
         fim = censo.fim_dos_modelos(censo.trajes_da_tabela(ler('pzs4us1/00003.bin')))
         for rel in rels:
             v, i = map(int, re.fullmatch(r'pzs4us(\d)/(\d+)\.bin', rel).groups())
-            normal = censo.decidir_entrada(ler, v, i, fim, cv)[1]
+            normal = censo.decidir_entrada(ler, v, i, fim, cv, liberadas=frozenset())[1]  # a base, sem a lista da 1.2.0
             teste = censo.decidir_entrada(ler, v, i, fim, cv, teste=True)[1]
             if normal != 'recusado' or teste != 'teste':
                 raise ValueError(f'entrada declarada de teste sem ser: {rel} (normal {normal}, teste {teste})')

@@ -27,15 +27,26 @@ não tem conversão), ISO truncada ou com volume menor que o das tabelas do
 DBZ4, saída (`.idx`, `.000`..`.015` ou o temporário `.imagem.tmp`) já
 existente. A ISO de origem nunca é escrita.
 
-Se alguma entrada for `recusado` ou `sem_receita`, o modo normal recusa com
+Se alguma entrada (fora as cinco liberadas, abaixo) for `recusado` ou `sem_receita`, o modo normal recusa com
 saída 1 e lista as entradas. Com `--diagnostico` essas entradas ficam cruas e
 o bit 0 (`parcial`) das flags é ligado. **Imagem parcial nunca vai para o
 console**: o leitor do 360 tem de recusar o bit 0.
 
-## Imagem de teste (bit 1)
+## As cinco entradas liberadas (1.2.0)
 
-`--teste` liga o bit 1 (valor 2, `FLAG_TESTE`) das flags e tenta, nas entradas que a receita base recusa, três
-receitas de TESTE, sem prova de equivalencia com o leitor do jogo (decisão pendente do Lucas):
+Pela decisão 40 (nota de 15/11/2026), cinco entradas que a receita base recusava passam, **também no modo normal**,
+pela receita _teste e saem com estado `convertido`: `pzs4us1/01533`, `01568`, `01632`, `01667` (arenas 11 e 46,
+normais e divididas) e `pzs4us2/02209` (a câmera da técnica 4 do Broly SSJ3). A lista é explícita pelo caminho
+(`LIBERADAS_TESTE` em `bt4_censo_formatos.py`); como a imagem só sai para a B14 Rev2 inglesa, conferida pelo SHA-256
+do SLUS e dos dois BIN, o caminho fixa o conteúdo (o código não guarda hash por entrada). Qualquer outra entrada
+recusada pela base continua recusando a imagem, e uma entrada da lista cuja receita _teste não converta também.
+A imagem normal fica sem a marca de teste (bit 1 desligado, sem `test_entries`) e o jogador não usa
+`BT3_IMAGEM_TESTE`. Prova de host, sem ISO: `teste_liberadas_bt4.py` (três mutantes acusados).
+
+## Modo de desenvolvimento `--teste` (bit 1)
+
+`--teste` continua existindo, para o desenvolvimento: liga o bit 1 (valor 2, `FLAG_TESTE`) das flags e tenta, nas entradas que a receita base recusa, três
+receitas de TESTE, sem prova de equivalencia com o leitor do jogo (as cinco liberadas acima são as que o mantenedor aceitou como normais):
 
 - `bt4_cenario_teste` e `bt4_cenario_rebase_teste` (cenário `bt4_cenario`, depois `bt4_cenario_rebase`): aceitam a
   lista de partes de uma célula que cai sobre cabeçalhos de parte já convertidos, desde que cada entrada (4 bytes)
@@ -46,7 +57,7 @@ receitas de TESTE, sem prova de equivalencia com o leitor do jogo (decisão pend
 
 As entradas convertidas só pela receita de teste entram no rodapé como convertidas, e o json da cauda ganha, dentro
 de `image`, `"test": true` e `"test_entries": [caminhos]`. As demais entradas ficam idênticas às do modo normal, e
-pendência que sobrar continua recusando sem `--diagnostico`. **Imagem de teste nunca é release.** O leitor do 360 tem
+pendência que sobrar continua recusando sem `--diagnostico`. **Imagem com a marca de teste nunca é release** (a release usa a normal, que já leva as cinco liberadas). O leitor do 360 tem
 de recusar o bit 1, salvo com a chave de ambiente `BT3_IMAGEM_TESTE=1`, e nesse caso registrar no diário que a
 imagem é de teste. O leitor implementa essa regra em `port/x360/src/iso_bt4.h`.
 

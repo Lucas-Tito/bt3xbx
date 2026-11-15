@@ -7,7 +7,7 @@ Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes
 caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
 resultado em `SAIDA_BASE.000`, `.001` e `SAIDA_BASE.idx`. Para o console, use SAIDA_BASE = <pasta>/bt4-x360 (o nome
 que o leitor procura sozinho, sem o jogador do BT4 ter arquivo com "bt3" no nome; decisão 40). Sem `--diagnostico`, qualquer
-entrada recusada ou sem receita impede a imagem. Contrato: docs/x360/formatos/imagem-bt4.md.
+entrada recusada ou sem receita impede a imagem (menos as cinco liberadas da 1.2.0, `LIBERADAS_TESTE` no censo). Contrato: docs/x360/formatos/imagem-bt4.md.
 Nenhum byte do jogo vai para o repositório: a saída fica fora do git.
 Roda no Linux e no Windows; no Windows, sem gcc, com `--conversor` apontando o conv_bt4.dll do conv_windows.sh.
 """

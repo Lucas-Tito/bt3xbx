@@ -321,17 +321,42 @@ RECEITAS_TESTE = {
 }
 
 
-def _tentar_teste(bruto, formato, rel, conversor, original):
+# As cinco entradas cujas receitas _teste viram normais na 1.2.0 (decisão 40, nota de 15/11): as arenas 11 e 46
+# (normais e divididas) e a câmera da técnica 4 do Broly SSJ3. Lista explícita pelo caminho: a imagem já é presa
+# à B14 Rev2 inglesa pela IDENTIDADE (SHA-256 do SLUS e dos dois BIN), então o caminho fixa o conteúdo.
+# Qualquer outra recusa da base continua recusando a imagem.
+LIBERADAS_TESTE = frozenset((
+    'pzs4us1/01533.bin', 'pzs4us1/01568.bin', 'pzs4us1/01632.bin', 'pzs4us1/01667.bin',
+    'pzs4us2/02209.bin',
+))
+
+
+def _tentar_teste(bruto, formato, rel, conversor, original, normal=False):
+    """Tenta as receitas _teste. Só uma que converteu vale; com normal=True (a entrada liberada, fora do modo
+    teste) o estado final é 'convertido'."""
     for nome in RECEITAS_TESTE.get(formato, ()):
         resultado = _recurso(bruto, nome, rel, conversor)
         if resultado[1] == 'convertido':
-            return resultado[0], 'teste', '', resultado[3]
+            return resultado[0], 'convertido' if normal else 'teste', '', resultado[3]
     return original
 
 
-def decidir_entrada(ler, volume, indice, fim_modelos, conversor, teste=False):
+def _recusada(bruto, formato, rel, conversor, resultado, teste, liberadas):
+    if liberadas is None:
+        liberadas = LIBERADAS_TESTE
+    if resultado[1] != 'recusado':
+        return resultado
+    if teste:
+        return _tentar_teste(bruto, formato, rel, conversor, resultado)
+    if rel in liberadas:
+        return _tentar_teste(bruto, formato, rel, conversor, resultado, normal=True)
+    return resultado
+
+
+def decidir_entrada(ler, volume, indice, fim_modelos, conversor, teste=False, liberadas=None):
     """Decide a entrada: (formato, estado, motivo, bytes convertidos ou None).
 
+    Fora do modo teste, só as entradas de LIBERADAS_TESTE passam pela receita _teste e voltam 'convertido'.
     Com teste=True, uma entrada recusada de bt4_cenario, bt4_cenario_rebase ou bt4_personagem_efeitos tenta as
     receitas _teste e, se converter, volta em estado 'teste' com os bytes. O censo nunca passa teste=True.
 
@@ -344,18 +369,14 @@ def decidir_entrada(ler, volume, indice, fim_modelos, conversor, teste=False):
     formato = receita(volume, indice, fim_modelos)
     if formato == 'bt4_personagem_efeitos':
         resultado = _efeitos_contextuais(ler, indice, bruto, rel, conversor)
-        if teste and resultado[1] == 'recusado':
-            return _tentar_teste(bruto, formato, rel, conversor, resultado)
-        return resultado
+        return _recusada(bruto, formato, rel, conversor, resultado, teste, liberadas)
     resultado = _recurso(bruto, formato, rel, conversor)
     if resultado[0] in {'bt4_cenario', 'bt4_pose'} and resultado[1] == 'recusado':
         alternativa = 'bt4_cenario_rebase' if resultado[0] == 'bt4_cenario' else 'bt4_pose_vistas'
         normal = _recurso(bruto, alternativa, rel, conversor)
         if normal[1] == 'convertido':
             return normal
-    if teste and resultado[1] == 'recusado':
-        return _tentar_teste(bruto, formato, rel, conversor, resultado)
-    return resultado
+    return _recusada(bruto, formato, rel, conversor, resultado, teste, liberadas)
 
 
 def construir(biblioteca):

@@ -150,7 +150,8 @@ def comparar_entradas(p, volumes, dados, conversor, fim_modelos, limite=None):
     for v, n in enumerate(censo.CONTAGENS):
         for i in range(n):
             rel = f'pzs4us{v}/{i:05d}.bin'
-            formato, estado, motivo, conv = censo.decidir_entrada(ler, v, i, fim_modelos, conversor)
+            formato, estado, motivo, conv = censo.decidir_entrada(ler, v, i, fim_modelos, conversor,
+                                                                       liberadas=frozenset())
             pos, tam = volumes.desloc[v][i]
             # O 00004.bin do volume 1 leva a troca dos ícones do Xbox por cima da conversão do censo.
             esperado = im.trocar_icones(conversor, rel, conv) if estado == 'convertido' else ler(rel)
@@ -195,6 +196,16 @@ def recusa(nome, origem, pasta, trecho, **kw):
     else:
         raise Falha(f'{nome}: deveria ter sido recusado')
     exigir(not (pasta/'neg').exists() or not any((pasta/'neg').iterdir()), f'{nome}: deixou arquivo')
+
+
+def cli_sem_liberadas(*args):
+    """O imagem_bt4.py pela linha de comando, com a lista das cinco liberadas da 1.2.0 vazia: o cenário das
+    cinco recusas da base, que o modo normal e o diagnóstico daqui provam. O modo normal com a lista da release
+    (imagem inteira, 0 pendências) só se prova com a ISO inteira, na rodada própria."""
+    codigo = ("import sys; sys.path.insert(0, %r); import bt4_censo_formatos as c; "
+              "c.LIBERADAS_TESTE = frozenset(); import imagem_bt4 as m; "
+              "sys.argv = ['imagem_bt4.py'] + sys.argv[1:]; raise SystemExit(m.main())" % str(AQUI))
+    return subprocess.run([sys.executable, '-c', codigo, *map(str, args)], capture_output=True, text=True)
 
 
 def main():
@@ -246,8 +257,7 @@ def main():
 
         print('== negativo: modo normal com pendências (CLI, conversão completa)', flush=True)
         ini = time.time()
-        r = subprocess.run([sys.executable, str(AQUI/'imagem_bt4.py'), str(a.iso), str(pasta/'normal'/'bt4-x360')],
-                           capture_output=True, text=True)
+        r = cli_sem_liberadas(a.iso, pasta/'normal'/'bt4-x360')
         exigir(r.returncode == 1, f'modo normal devia sair com 1, saiu com {r.returncode}')
         exigir('RECUSADO' in r.stderr and r.stderr.count('pzs4us') == 5, 'modo normal: lista de 5 pendências')
         exigir(not (pasta/'normal').exists() or not any((pasta/'normal').iterdir()), 'modo normal deixou arquivo')
@@ -258,8 +268,7 @@ def main():
         print('== positivo: --diagnostico (CLI)', flush=True)
         base = pasta/'diag'/'bt4-x360'
         ini = time.time()
-        r = subprocess.run([sys.executable, str(AQUI/'imagem_bt4.py'), str(a.iso), str(base), '--diagnostico'],
-                           capture_output=True, text=True)
+        r = cli_sem_liberadas(a.iso, base, '--diagnostico')
         resumo['construcao_segundos'] = round(time.time()-ini)
         print(r.stdout, r.stderr, sep='', end='', flush=True)
         exigir(r.returncode == 0, f'diagnóstico saiu com {r.returncode}')
