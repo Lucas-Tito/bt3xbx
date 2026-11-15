@@ -155,7 +155,9 @@ void Dma_EndDirect(u64 *end) {
 void Dma_ResetBuffers(void) {
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
     extern void Port_GsEspera(void); /* a lista do quadro anterior pode ainda estar sendo gravada: os buffers são dela */
+    extern void Port_GsCopiaDescarta(void); /* (BT3_COPIA_ANTES) a cópia antes da lista em montagem vai junto */
     Port_GsEspera();
+    Port_GsCopiaDescarta();
 #endif
     ((u32 *)gDmaBuf[0])[0] = DMA_TAG_END;
     ((u32 *)gDmaBuf[0])[1] = 0;

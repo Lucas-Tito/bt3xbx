@@ -7538,6 +7538,10 @@ void GsDraw_DesenhoResumo(void) {
                     Gs_ClutDiretoResumo(0);
                 }
             }
+            {
+                extern void Gs_CopiaAntesResumo(int final); /* gs_core.c: o do BT3_COPIA_ANTES, se ligado */
+                Gs_CopiaAntesResumo(0);
+            }
             GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
 #ifdef GS_GIF_VERT
             {

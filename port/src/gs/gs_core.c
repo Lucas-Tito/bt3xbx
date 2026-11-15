@@ -167,6 +167,14 @@ static void tex_adiada_le(void);
 #define AD_ORIGEM_JOGO() EO_SM_VALE(1)
 #define AD_ORIGEM_FIM() EO_SM_VALE(0)
 #endif
+#if (defined(PORT_X360) || defined(BT3_TESTE_COPIA_ANTES)) && defined(BT3_GS_ESPERAS)
+/* (BT3_COPIA_ANTES=1, padrão 0) a cópia dos REF pequenos da lista antes da primeira espera do Gfx_EndFrame, com duas áreas
+   e o portão na entrega: port/x360/include/copia_antes.h. sCa.liga 0: desligada (a área 0, a cópia na entrega). */
+#define GS_COPIA_ANTES 1
+#include "../../x360/include/copia_antes.h"
+static CopiaAntes sCa;
+static int sCaLido;
+#endif
 /* (BT3_TEX_ADIADA) o fim de um trabalho da gravação (uma lista, uma transferência pelo canal da GIF), antes de o jogo ser
    solto: o que ficou pendente vai à VRAM enquanto a origem ainda é a que a lista citou; e (BT3_SOMA_MEMO) as somas
    lembradas no trabalho deixam de valer */
@@ -3963,11 +3971,17 @@ static void render_wait(void) {
 #endif
 }
 
+#ifdef BT3_TESTE_COPIA_ANTES
+static void ca_teste_soltura(int job, uint32_t tadr); /* (o teste: o que a gravação leria no instante da soltura) */
+#endif
 static void render_post(int job, uint32_t tadr, int tte) {
 #ifdef PORT_X360
     Port_GsInterromperJogo360();
 #endif
     pthread_mutex_lock(&sLock);
+#ifdef BT3_TESTE_COPIA_ANTES
+    ca_teste_soltura(job, tadr);
+#endif
     sJob = job;
     sJobTadr = tadr;
     sJobTte = tte;
@@ -3981,6 +3995,9 @@ static void render_post(int job, uint32_t tadr, int tte) {
 #ifdef BT3_GS_ESPERAS
 /* O ponto de espera do jogo: a thread de gravação acabou o que tinha. Sem a thread, não faz nada. */
 void Port_GsEspera(void) {
+#ifdef GS_COPIA_ANTES
+    sCa.esperas++; /* (BT3_COPIA_ANTES: o portão conta as esperas entre a cópia antes e a entrega) */
+#endif
     if (sThreaded) {
         render_wait();
     }
@@ -4030,7 +4047,8 @@ void Port_GsPararJa(void) {
    a lógica vem antes), e a thread de gravação lê o REF no meio da lista, depois de o jogo ter mexido. Copiar na entrega dá o
    que a gravação na thread do jogo sempre deu: os bytes do instante da entrega. Os REF grandes (texturas, modelos) não se
    copiam: é o volume que a espera dos pontos do PS2 já cobre (seção 3.4 do estudo). O jogo espera a lista anterior antes de
-   copiar (render_wait na entrega), por isso uma área só basta. */
+   copiar (render_wait na entrega), por isso uma área só basta. (BT3_COPIA_ANTES, copia_antes.h: a cópia antes da espera do
+   Gfx_EndFrame acontece com a lista anterior em gravação, e alterna duas áreas.) */
 #define COPIA_QWC_MAX 128u
 #define COPIA_BYTES (1u << 20)
 static uint64_t sCopia64[COPIA_BYTES / 8]; /* os dados vêm em quadwords e o Gs_Gif lê em 8 bytes: a área alinhada como eles */
@@ -4040,6 +4058,11 @@ static void ref_copia(uint32_t tadr) {
     extern uint32_t gDmaBuf[2];
     uint32_t stack[2], sp = 0, usado = 0;
     int guard;
+#ifdef GS_COPIA_ANTES
+    uint8_t *copia = sCa.dest != NULL ? sCa.dest : sCopia; /* (BT3_COPIA_ANTES: a área da lista, ou a da conferência) */
+#else
+    uint8_t *copia = sCopia;
+#endif
 
     for (guard = 0; guard < 100000; guard++) {
         uint32_t *tag = (uint32_t *)(uintptr_t)tadr;
@@ -4051,8 +4074,8 @@ static void ref_copia(uint32_t tadr) {
         case 0: case 3: case 4:
             if (qwc != 0 && qwc <= COPIA_QWC_MAX && ((at >= gDmaBuf[0] && at < gDmaBuf[0] + 0x100000u) || (at >= gDmaBuf[1] && at < gDmaBuf[1] + 0x100000u))) {
                 if (usado + qwc * 16 <= COPIA_BYTES) {
-                    memcpy(sCopia + usado, (const void *)(uintptr_t)addr, qwc * 16);
-                    tag[1] = (uint32_t)(uintptr_t)(sCopia + usado);
+                    memcpy(copia + usado, (const void *)(uintptr_t)addr, qwc * 16);
+                    tag[1] = (uint32_t)(uintptr_t)(copia + usado);
                     usado += qwc * 16;
                 } else {
                     gGsCopiaEstouros++;
@@ -4072,6 +4095,273 @@ static void ref_copia(uint32_t tadr) {
     }
     if (usado > gGsCopiaMax) {
         gGsCopiaMax = usado;
+    }
+#ifdef GS_COPIA_ANTES
+    sCa.ultimoUsado = usado; /* (a conferência compara o total) */
+#endif
+}
+#endif
+
+#ifdef GS_COPIA_ANTES
+/* (BT3_COPIA_ANTES, copia_antes.h) a chave, as áreas e a conferência */
+#ifdef PORT_X360
+extern void Diario_Escrever(const char *formato, ...);
+#define CA_ESCREVE Diario_Escrever
+#else
+#define CA_ESCREVE(...) (printf(__VA_ARGS__), printf("\n"))
+#endif
+#ifdef BT3_TESTE_COPIA_ANTES
+static uint64_t sCaTesteArea[2][COPIA_BYTES / 8]; /* (o teste: as áreas nos 32 bits de baixo, como os endereços do 360) */
+#define CA_AREA(i) ((uint8_t *)sCaTesteArea[(i)])
+#else
+static uint8_t *ca_area_nova(void) { /* nunca devolvida: vale até a saída */
+    uint8_t *p = (uint8_t *)malloc(COPIA_BYTES + 128);
+    return p == NULL ? NULL : (uint8_t *)(((uintptr_t)p + 127) & ~(uintptr_t)127);
+}
+#define CA_AREA(i) ca_area_nova()
+#endif
+
+/* liga (ou desliga) com a área 0 de sempre na próxima lista; o teste chama direto (o getenv dele é lembrado por ponto) */
+static void copia_antes_inicia(int liga, int confere, int estraga) {
+    sCaLido = 1;
+    sCa.liga = 0;
+    sCa.tem = 0;
+    sCa.n = 0;
+    sCa.prox = 0;
+    sCa.area[0] = sCopia;
+    sCa.dest = sCopia;
+    if (!liga) {
+        return;
+    }
+    if (sCa.area[1] == NULL) {
+        sCa.area[1] = CA_AREA(1);
+    }
+    if (sCa.e == NULL) {
+        sCa.e = (CaEntrada *)malloc(CA_ENTRADAS * sizeof(CaEntrada));
+    }
+    if (confere && sCa.conf == NULL) {
+        sCa.conf = CA_AREA(0);
+    }
+    if (sCa.area[1] == NULL || sCa.e == NULL || (confere && sCa.conf == NULL)) {
+        CA_ESCREVE("gs: BT3_COPIA_ANTES=1: ERRO: sem mem\303\263ria para a segunda \303\241rea e a tabela; a c\303\263pia segue na entrega");
+        return;
+    }
+    sCa.confere = confere;
+    sCa.estraga = confere && estraga;
+    sCa.liga = 1;
+}
+
+static void copia_antes_le(void) {
+    const char *e = getenv("BT3_COPIA_ANTES"), *c = getenv("BT3_COPIA_ANTES_CONFERE"), *s = getenv("BT3_COPIA_ANTES_ESTRAGA");
+    copia_antes_inicia(e != NULL && atoi(e) != 0, c != NULL && atoi(c) != 0, s != NULL && atoi(s) != 0); /* (padrão 0: não é GS_CHAVE) */
+    if (sCa.liga) {
+        CA_ESCREVE("gs: BT3_COPIA_ANTES=1: os REF pequenos da lista copiados antes da primeira espera do Gfx_EndFrame, em duas "
+                   "\303\241reas alternadas (%u KB cada), e a lista vai com essa c\303\263pia se na entrega for a mesma, com o "
+                   "mesmo fim e s\303\263 as duas esperas e o clear do Gfx_EndFrame no meio; \303\241reas em %08x e %08x (as "
+                   "linhas 'race:' do BT3_GS_RACE com dado nelas seriam a \303\241rea reescrita em grava\303\247\303\243o)%s%s",
+                   COPIA_BYTES >> 10, (unsigned)(uintptr_t)sCa.area[0], (unsigned)(uintptr_t)sCa.area[1],
+                   sCa.confere ? "; confer\303\252ncia total (BT3_COPIA_ANTES_CONFERE=1): a c\303\263pia de hoje refeita na "
+                                 "entrega numa terceira \303\241rea e comparada byte a byte com a antecipada" : "",
+                   sCa.estraga ? "; ESTRAGADO de prop\303\263sito (BT3_COPIA_ANTES_ESTRAGA=1): uma c\303\263pia em cada sete com "
+                                 "o bit 0 trocado, a confer\303\252ncia tem de acusar" : "");
+    }
+}
+
+/* (a conferência) a cópia antes desfeita e refeita pelo ref_copia de hoje na terceira área, comparada byte a byte; com a
+   estrutura igual a área da lista recebe os bytes de hoje e as etiquetas voltam para ela */
+static void ca_confere_entrega(uint32_t tadr) {
+    uint8_t *ant = sCa.area[sCa.prox];
+    uint32_t k, usado = sCa.usado, n = sCa.n, dif = 0, restauradas = sCa.restauradas;
+    int igual;
+
+    ca_restaura(&sCa);
+    sCa.restauradas = restauradas; /* (desfazer aqui é da conferência, não do portão) */
+    sCa.dest = sCa.conf;
+    ref_copia(tadr);
+    sCa.dest = ant;
+    igual = sCa.ultimoUsado == usado;
+    for (k = 0; igual && k < n; k++) { /* (a etiqueta visitada duas vezes fica com o deslocamento da última visita) */
+        if (((uint32_t *)(uintptr_t)sCa.e[k].tag)[1] != (uint32_t)(uintptr_t)(sCa.conf + sCa.e[k].off)) {
+            uint32_t j;
+            igual = 0;
+            for (j = k + 1; j < n && !igual; j++) {
+                igual = sCa.e[j].tag == sCa.e[k].tag;
+            }
+        }
+    }
+    for (k = 0; k < usado && k < sCa.ultimoUsado; k++) {
+        dif += ant[k] != sCa.conf[k];
+    }
+    sCa.conferidas++;
+    if (dif != 0) {
+        sCa.divergentes++;
+        sCa.bytesDiferentes += dif;
+    }
+    if (!igual) {
+        sCa.estruturais++; /* (a lista fica com a terceira área: a cópia de hoje) */
+        return;
+    }
+    if (dif != 0) {
+        memcpy(ant, sCa.conf, usado);
+    }
+    for (k = 0; k < n; k++) {
+        ((uint32_t *)(uintptr_t)sCa.e[k].tag)[1] = (uint32_t)(uintptr_t)(ant + sCa.e[k].off);
+    }
+}
+
+/* O portão, na entrega da lista (Port_GsVif1Chain, antes da soltura): 1 se a lista vai com a cópia feita antes; 0 se a
+   entrega copia como hoje (sem cópia antes, ou ela desfeita) */
+static int ca_entrega(uint32_t tadr) {
+    extern uint32_t *gDmaCur;
+    uint64_t t0;
+    int motivo = -1;
+
+    if (!sCa.liga) {
+        return 0;
+    }
+    if (!sCa.tem) {
+        sCa.semAntes++;
+        return 0;
+    }
+    t0 = Gs_FamTique();
+    sCa.tem = 0;
+    if (tadr != sCa.inicio) {
+        motivo = CA_D_LISTA;
+    } else if ((uint32_t)(uintptr_t)gDmaCur != sCa.cur) {
+        motivo = CA_D_CURSOR;
+    } else if (sCa.esperas != 2) {
+        motivo = CA_D_ESPERAS;
+    } else if (sCa.gif != 1) {
+        motivo = CA_D_GIF;
+    }
+    if (motivo >= 0) {
+        sCa.desc[motivo]++;
+        ca_restaura(&sCa);
+        sCa.tEntrega += Gs_FamTique() - t0;
+        return 0;
+    }
+    sCa.usadas++;
+    if (sCa.confere) {
+        ca_confere_entrega(tadr); /* (o ref_copia dela conta os estouros e o máximo) */
+    } else {
+        gGsCopiaEstouros += sCa.estouros;
+        if (sCa.usado > gGsCopiaMax) {
+            gGsCopiaMax = sCa.usado;
+        }
+    }
+    sCa.tEntrega += Gs_FamTique() - t0;
+    return 1;
+}
+
+/* depois da soltura de uma lista: a próxima usa a outra área */
+static void ca_soltou(void) {
+    sCa.tem = 0;
+    if (sCa.liga) {
+        sCa.prox ^= 1;
+        sCa.dest = sCa.area[sCa.prox];
+    }
+}
+#endif
+
+#ifdef BT3_GS_ESPERAS
+/* (BT3_COPIA_ANTES) src/sys/gfx.c, Gfx_EndFrame, antes do primeiro sceGsSyncPath: a lista do quadro está fechada e a
+   gravação ainda lê a anterior. Sem a chave (e fora do 360) não faz nada. */
+void Port_GsCopiaAntes(void) {
+#ifdef GS_COPIA_ANTES
+    extern uint32_t gDmaBuf[2];
+    extern int32_t gDmaBufIdx;
+    extern uint32_t *gDmaCur;
+    uint64_t t0;
+
+    if (!sCaLido) {
+        copia_antes_le();
+    }
+    if (!sCa.liga) {
+        return;
+    }
+    if (sCa.tem) { /* uma cópia antes sem entrega (dois Gfx_EndFrame seguidos): a lista é a mesma, desfaz e refaz */
+        sCa.tem = 0;
+        sCa.desc[CA_D_REFEITA]++;
+        ca_restaura(&sCa);
+    }
+    if (!sThreaded || !sGpu || sParado || getenv("BT3_GS_SEM_COPIA") != NULL) {
+        return;
+    }
+    t0 = Gs_FamTique();
+    sCa.inicio = gDmaBuf[gDmaBufIdx];
+    sCa.cur = (uint32_t)(uintptr_t)gDmaCur;
+    if (ca_antecipa(&sCa, sCa.inicio, sCa.cur, gDmaBuf, 0x100000u, COPIA_QWC_MAX, COPIA_BYTES)) {
+        sCa.esperas = 0;
+        sCa.gif = 0;
+        sCa.tem = 1;
+        sCa.antecipadas++;
+    }
+    sCa.tAntes += Gs_FamTique() - t0;
+#endif
+}
+
+/* (BT3_COPIA_ANTES) src/sys/dma.c, Dma_ResetBuffers: a lista em montagem vai embora; a cópia antes dela também, sem desfazer
+   (o buffer vai ser reescrito) */
+void Port_GsCopiaDescarta(void) {
+#ifdef GS_COPIA_ANTES
+    if (sCa.tem) {
+        sCa.tem = 0;
+        sCa.n = 0;
+        sCa.desc[CA_D_ZERADA]++;
+    }
+#endif
+}
+#endif
+
+#if defined(GS_COPIA_ANTES) && defined(PORT_X360)
+/* (BT3_COPIA_ANTES) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair). Os
+   contadores só crescem (o jogo conta, a gravação lê): o trecho é a diferença. */
+void Gs_CopiaAntesResumo(int final) {
+    static unsigned sQuadroAntes, tQuadros;
+    static CopiaAntes a; /* (os contadores no fim do trecho anterior) */
+    static int temA;
+    CopiaAntes d, *b = final ? NULL : &a;
+    uint32_t quadros, k, desc = 0;
+    double q;
+    if (!sCa.liga) {
+        return;
+    }
+    quadros = sFrame - sQuadroAntes;
+    sQuadroAntes = sFrame;
+    tQuadros += quadros;
+    d = sCa;
+    if (b != NULL && temA) {
+        d.antecipadas -= a.antecipadas; d.usadas -= a.usadas; d.semAntes -= a.semAntes; d.restauradas -= a.restauradas;
+        d.naoRestauradas -= a.naoRestauradas; d.estragadas -= a.estragadas; d.conferidas -= a.conferidas;
+        d.divergentes -= a.divergentes; d.estruturais -= a.estruturais; d.bytes -= a.bytes;
+        d.bytesDiferentes -= a.bytesDiferentes; d.tAntes -= a.tAntes; d.tEntrega -= a.tEntrega;
+        for (k = 0; k < CA_D_N; k++) {
+            d.desc[k] -= a.desc[k];
+        }
+    }
+    if (!final) {
+        a = sCa;
+        temA = 1;
+    } else {
+        quadros = tQuadros;
+    }
+    for (k = 0; k < CA_D_N; k++) {
+        desc += d.desc[k];
+    }
+    q = quadros ? (double)quadros : 1.0;
+    Diario_Escrever("gs: c\303\263pia antes (BT3_COPIA_ANTES)%s: %u quadros; %u c\303\263pias antes, %u listas foram com elas, "
+                    "%u sem c\303\263pia antes; recusadas %u: outra lista %u, fim mudado %u, esperas %u, canal da GIF %u, lista "
+                    "zerada %u, refeita %u, passeio al\303\251m do fim %u; etiquetas desfeitas %u (%u n\303\243o apontavam para a "
+                    "c\303\263pia); por quadro %.0f KB copiados antes, %.3f ms na c\303\263pia antes e %.3f ms no port\303\243o",
+                    final ? ", a rodada inteira" : "", quadros, d.antecipadas, d.usadas, d.semAntes, desc, d.desc[CA_D_LISTA],
+                    d.desc[CA_D_CURSOR], d.desc[CA_D_ESPERAS], d.desc[CA_D_GIF], d.desc[CA_D_ZERADA], d.desc[CA_D_REFEITA],
+                    d.desc[CA_D_RUIM], d.restauradas, d.naoRestauradas, (double)d.bytes / 1024.0 / q, Gs_FamMs(d.tAntes) / q,
+                    Gs_FamMs(d.tEntrega) / q);
+    if (sCa.confere) {
+        Diario_Escrever("gs: c\303\263pia antes: confer\303\252ncia total (BT3_COPIA_ANTES_CONFERE)%s: %u entregas refeitas pela "
+                        "c\303\263pia de hoje e comparadas byte a byte, %u com diferen\303\247a (%llu bytes diferentes), %u com a "
+                        "estrutura diferente; %u c\303\263pias estragadas de prop\303\263sito", final ? ", a rodada inteira" : "",
+                        d.conferidas, d.divergentes, (unsigned long long)d.bytesDiferentes, d.estruturais, d.estragadas);
     }
 }
 #endif
@@ -4249,6 +4539,9 @@ static int gs_on(void) {
    `qwc` quadwords of GIF data at `addr`, or with chain = 1 a source chain of them starting at `addr`. */
 void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
 #ifdef BT3_GS_ESPERAS
+#ifdef GS_COPIA_ANTES
+    sCa.gif++; /* (BT3_COPIA_ANTES: o portão conta as transferências pelo canal da GIF) */
+#endif
     if (!gs_on()) {
         return;
     }
@@ -4413,6 +4706,9 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
     if (sThreaded) {
 #ifdef BT3_GS_ESPERAS
         if (getenv("BT3_GS_SEM_COPIA") == NULL) { /* (teste: sem a cópia, a corrida do CLUT volta) */
+#ifdef GS_COPIA_ANTES
+            if (!ca_entrega(tadr)) /* (BT3_COPIA_ANTES: a cópia feita antes da espera, se o portão deixar) */
+#endif
             ref_copia(tadr);
         }
 #endif
@@ -4426,6 +4722,9 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         sJobJogo = gGsFrameJogo; /* (lido pela gravação ao pegar a lista, sob o sLock do render_post) */
 #endif
         render_post(2, tadr, tte);
+#ifdef GS_COPIA_ANTES
+        ca_soltou(); /* (BT3_COPIA_ANTES: a próxima lista usa a outra área) */
+#endif
 #ifdef BT3_GS_ESPERAS
         if (!gPortResim) {
             gGsFrameJogo++; /* o quadro do lado do jogo avança na entrega (o gGsFrame, quando a thread acaba de gravar) */

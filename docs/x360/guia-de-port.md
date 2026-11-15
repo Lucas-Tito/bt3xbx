@@ -5874,3 +5874,27 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   que sobra o cl embute nos chamadores). `lc_enx_um` e `vif_cortes_corpo` ficaram em 18 e 17: o caminho comum delas chama
   muita coisa com muitas variáveis vivas, e tirar a coleta e o despejo não muda isso (só o quadro de pilha do `lc_enx_um`
   caiu de 400 para 272 bytes). Antes de mexer numa função, ver na listagem se o que ocupa os registradores é frio de verdade.
+
+### A cópia dos REF pequenos antes da espera (BT3_COPIA_ANTES, 14/11/2026)
+
+- **Mudar de lugar uma cópia que protege a gravação pede saber o que roda entre o lugar novo e o velho.** No Gfx_EndFrame,
+  entre o Vu0_CheckState e o Dma_Flush, o jogo só espera (sceGsSyncPath, Vsync_Wait com o vblank do port e o
+  Vsync_Handler), manda o clear pelo canal da GIF e escreve os registradores do vídeo; o Dma_Flush só fecha a lista com um
+  CNT e um END onde o gDmaCur aponta. Mas nem todo Gfx_EndFrame é seguido do Dma_Flush: o filme (movie.c) faz o Dma_Flush
+  antes, e entre o Gfx_EndFrame e o Dma_Flush seguinte espera mais duas vezes e manda a imagem pelo canal da GIF. Por isso
+  a cópia antes só vale com um portão na entrega (a mesma lista, o mesmo gDmaCur, exatamente duas esperas e uma
+  transferência pela GIF, sem Dma_ResetBuffers no meio); o que foge disso desfaz a cópia antes e copia como hoje.
+- **Copiar antes com a lista anterior em gravação pede duas áreas.** A cópia adiada dos envios de textura materializa da
+  sCopia até o fim do trabalho e o BT3_SOMA_MEMO lembra somas por ponteiro dentro dele: com uma área só a cópia antes
+  reescreveria o que a gravação ainda lê (o mutante `uma_area`). A garantia deles fica a mesma, com o instante da cópia no
+  lugar do da entrega.
+- **Desfazer uma cópia que troca ponteiros na própria lista vai de trás para a frente.** O passeio pode visitar o mesmo REF
+  duas vezes (um CALL cuja cadeia volta por NEXT deixa o endereço na pilha, e um RET depois volta por ele); a segunda
+  visita copia da própria cópia e guarda como origem o endereço da primeira. Desfeita na ordem do passeio, a etiqueta
+  ficava apontando para a cópia velha; o sorteio do teste achou pela conferência (a estrutura diferente), e o caso entrou
+  fixo (o mutante `ordem`).
+- **No teste que move a gravação à mão, o jogo do teste também obedece à regra do jogo.** As cadeias de fora (NEXT e CALL)
+  eram reescritas pela lista seguinte com a anterior em gravação, e o passeio da gravação caía: uma cadeia por buffer.
+  Um teste que inclui o gs_core.c e chama o Port_GsVif1Chain com `--unresolved-symbols=ignore-all` precisa definir o
+  `gGsMainFbp` (o render_post o lê) e compilar com `-no-pie` (os endereços da lista são de 32 bits, como no 360). Um
+  mutante que anda pelo lixo cai: o teste trata a queda (SIGSEGV) como falha acusada.

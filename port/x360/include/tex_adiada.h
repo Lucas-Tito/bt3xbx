@@ -18,7 +18,9 @@
    XGKICK do interpretador da VU1, num buffer da pilha) é copiado na hora. A memória do jogo citada pela lista é a que o
    PS2 também lê durante o DMA: o jogo só a reescreve depois de esperar a gravação (Port_GsEspera nos pontos do PS2, o
    render_wait da entrega e do canal da GIF), e os REF pequenos que ele refaz antes (o CLUT) já vão copiados na entrega
-   para a sCopia, que só muda na entrega seguinte. Por isso o fim de cada trabalho da gravação (o run_chain de uma lista,
+   para a sCopia, que só muda na entrega seguinte (com o BT3_COPIA_ANTES, copia_antes.h, a cópia vem antes da primeira
+   espera do Gfx_EndFrame, com a lista anterior ainda em gravação, e por isso em duas áreas alternadas: a de uma lista só
+   volta a ser escrita na cópia da lista seguinte à seguinte, depois do fim do trabalho desta). Por isso o fim de cada trabalho da gravação (o run_chain de uma lista,
    o gif_corpo de uma transferência pelo canal da GIF) materializa tudo antes de o jogo ser solto: a origem é lida dentro
    do mesmo trabalho que a citou, como no caminho normal. A conferência abaixo mede se a origem mudou nesse meio.
 
