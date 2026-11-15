@@ -981,6 +981,13 @@ roteiros. As cinco etapas e os limites desta integração estão em
   (`pzs4us2/02209`, depois do conserto do `Conv_Camera`, pendência 33). As receitas de teste dessas três passam a receitas
   normais. As variantes divididas (`01632`, `01667`) continuam recusadas até o teste: o jogo só as carrega com a regra da
   luta em tela dividida (`Battle_IsSplitScreen`, `screenMode == 1`, `battle_load.c:210`), que o Tag Team não usa.
+- (15/11) **As cinco receitas de teste viram normais na 1.2.0, inclusive as duas variantes divididas** (`01632`,
+  `01667`), sem teste no console: são as mesmas receitas das três aprovadas e nenhum modo visto as carrega. Sem isso a
+  imagem de release não sai (o `imagem_bt4.py` sem `--teste` recusa a imagem inteira se sobrar uma entrada sem receita
+  aprovada). A imagem do BT4 da release passa a ser normal, e o jogador não precisa mais do `BT3_IMAGEM_TESTE=1`.
+  Alternativas recusadas: manter a imagem de teste na release, ou deixar as duas fora da imagem com recusa no leitor.
+- (15/11) **A 1.2.0 é a primeira release com BT4 e Tag Team**, e leva o conversor de Windows (`converter.bat`, branch
+  `conv-windows`) no pacote. As notas são o que mudou desde a 1.1.0.
 
 ## 41. F8: modificadas pelo executável USA, partes fora dos AFS e recusa de formatos incompatíveis (4/11/2026)
 
