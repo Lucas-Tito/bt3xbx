@@ -73,12 +73,18 @@ typedef uint64_t eo_u64 __attribute__((__may_alias__));
 typedef uint64_t eo_u64;
 #endif
 
+#ifndef EO_PEDE /* (o benchmark do host define o seu) */
 #if defined(PORT_X360)
 void __dcbt(int offset, const void *base); /* (o intrínseco do cl, como no envio_faixa32) */
 #define EO_PEDE(o, b) __dcbt((int)(o), (b))
 #else
 #define EO_PEDE(o, b) ((void)(o), (void)(b))
 #endif
+#endif
+/* (BT3_SOMA_PEDE=N) a que distância, em bytes, o eo_soma pede a memória adiante (um pedido por 128 bytes somados); 0: sem pedido.
+   Não muda a soma. O padrão é o de antes da chave (512). */
+#define EO_PEDE_PADRAO 512u
+static uint32_t sEoPede = EO_PEDE_PADRAO;
 
 /* por que um pedaço não completa blocos */
 #define EO_REC_FORMATO 1 /* formato fora das tabelas do envio (24 bits, 8H, 4HL, 4HH, profundidade): vai pelo vram_rw */
@@ -134,7 +140,9 @@ static uint64_t eo_soma(const uint8_t *p, uint32_t bytes) {
         const eo_u64 *w = (const eo_u64 *)p;
         for (i = 0; i < n; i++, w += 2) {
             if ((i & 7) == 0) {
-                EO_PEDE(512, w); /* quatro linhas de cache adiante */
+                if (sEoPede != 0) {
+                    EO_PEDE(0, (const uint8_t *)w + sEoPede); /* sEoPede bytes adiante (512: quatro linhas de cache) */
+                }
             }
             a0 += w[0];
             a1 += w[1];

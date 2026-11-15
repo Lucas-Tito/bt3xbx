@@ -1949,6 +1949,20 @@ static void envio_origem_le(void) {
     if (e == NULL || atoi(e) != 0) { /* (13/11/2026) ligado por padrão; BT3_ENVIO_ORIGEM=0 desliga */
         envio_origem_liga(c != NULL && atoi(c) != 0);
     }
+    if (sEo.sig != NULL) { /* (BT3_SOMA_PEDE, envio_origem.h) a distância do pedido adiante da soma, em bytes */
+        const char *pd = getenv("BT3_SOMA_PEDE");
+        if (pd != NULL) {
+            long n = atol(pd);
+            sEoPede = n < 0 ? 0 : n > 65536 ? 65536u : (uint32_t)n;
+        }
+#ifdef PORT_X360
+        {
+            extern void Diario_Escrever(const char *formato, ...);
+            Diario_Escrever("gs: BT3_SOMA_PEDE: a soma pede a mem\303\263ria %u bytes adiante (%s)", sEoPede,
+                            pd != NULL ? "pelo environment.txt" : "por padr\303\243o");
+        }
+#endif
+    }
     if (sEo.sig != NULL) { /* (BT3_SOMA_MEMO, envio_origem.h; padrão 1 no 360 desde 14/11/2026, "0" desliga) a soma lembrada dentro do trabalho */
         const char *m = getenv("BT3_SOMA_MEMO"), *mc = getenv("BT3_SOMA_MEMO_CONFERE");
         if (GS_CHAVE(m)) {
