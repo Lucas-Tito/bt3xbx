@@ -46,7 +46,7 @@ mut = {
             "            case 0x5: gv_vertex(lo & 0xFFFF, (lo >> 32) & 0xFFFF, (uint32_t)hi, 1); break;"),
     "pedaco": (C, "    if (nq > qwc) {\n        sGv.foraPedaco++;", "    if (nq > qwc + 1) {\n        sGv.foraPedaco++;"),
     "ad": (C, "            if (((tag_hi >> (4 * k)) & 15) == 0xE) {", "            if (((tag_hi >> (4 * k)) & 15) == 0xE && 0) {"),
-    "confere_gv": (C, "        if (dd || dv || de) {\n            sGv.divergencias++;", "        if (0) {\n            sGv.divergencias++;"),
+    "confere_gv": (C, "    if (dd || dv || de) {\n        sGv.divergencias++;", "    if (0) {\n        sGv.divergencias++;"),
     "tex0": (D, "    if (a->prim != gGs.prim || a->t0 != gGs.tex0[ctx] || a->test != gGs.test[ctx] ||",
              "    if (a->prim != gGs.prim || a->test != gGs.test[ctx] ||"),
     "epoca": (D, "        a->alvos != sAlvosMuda || a->epoch != gGsPageEpoch || a->white != gsWhite ||",
