@@ -213,11 +213,11 @@ static void tables_init(void) {
 
 /* Reads (write = 0) or writes the pixel (x, y) of a buffer at bp, width bw, format psm. Value: the stored bits.
    GS memory holds the PS2's bytes (GS_LE32: a 32-bit word of it as a number). */
-static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, int write, uint32_t v) {
-    uint32_t a, *w;
-
-    uint32_t zx = 0; /* the depth formats (0x30..0x3A) are the colour formats with the blocks of a page in another order */
-
+static uint32_t vram_rw_nuc(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, int write, uint32_t v);
+#if defined(GS_ENVIO_IGUAL) || defined(GS_ENVIO_ORIGEM)
+/* (código frio, GS_FRIO em gs_internal.h) os ganchos do BT3_ENVIO_IGUAL e do BT3_ENVIO_ORIGEM, e então o pixel. Fora do
+   vram_rw para o caminho de sempre (sem ganchos, uma chamada por pixel) não pagar o prólogo que as chamadas deles pedem. */
+static GS_FRIO uint32_t vram_rw_ganchos(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, int write, uint32_t v) {
 #ifdef GS_ENVIO_IGUAL
     if (write && sEi.tab != NULL) {
         ei_externa(&sEi, ei_bloco(bp, bw, psm, x, y)); /* (BT3_ENVIO_IGUAL) o bloco foi escrito por outro caminho */
@@ -232,6 +232,29 @@ static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint
         }
     }
 #endif
+    return vram_rw_nuc(bp, bw, psm, x, y, write, v);
+}
+#endif
+
+static uint32_t vram_rw(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, int write, uint32_t v) {
+#ifdef GS_ENVIO_IGUAL
+    if (write && sEi.tab != NULL) {
+        return vram_rw_ganchos(bp, bw, psm, x, y, write, v);
+    }
+#endif
+#ifdef GS_ENVIO_ORIGEM
+    if (sEo.sig != NULL) {
+        return vram_rw_ganchos(bp, bw, psm, x, y, write, v);
+    }
+#endif
+    return vram_rw_nuc(bp, bw, psm, x, y, write, v);
+}
+
+static uint32_t vram_rw_nuc(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, int write, uint32_t v) {
+    uint32_t a, *w;
+
+    uint32_t zx = 0; /* the depth formats (0x30..0x3A) are the colour formats with the blocks of a page in another order */
+
     if (bw == 0) {
         bw = 1;
     }
@@ -1686,14 +1709,25 @@ static void vertex(uint32_t x, uint32_t y, uint32_t z, int kick) {
 
 /* ------------------------------------------------------------------------------------------------ registers */
 
+/* (código frio, fora do transfer_begin para o cl não salvar os registradores dele no prólogo do caminho de sempre: o
+   diagnóstico por quadro, GS_FRIO em gs_internal.h) */
+static GS_FRIO void transfer_dump_dir(void) {
+    fprintf(stderr, "  transfer dir %u: sbp %04x sbw %u spsm %02x -> dbp %04x dbw %u dpsm %02x, from %u,%u to %u,%u size %ux%u\n",
+            (unsigned)(gs.trxdir & 3), (unsigned)(gs.bitbltbuf & 0x3FFF), (unsigned)((gs.bitbltbuf >> 16) & 0x3F),
+            (unsigned)((gs.bitbltbuf >> 24) & 0x3F), (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF), (unsigned)((gs.bitbltbuf >> 48) & 0x3F),
+            (unsigned)((gs.bitbltbuf >> 56) & 0x3F), (unsigned)(gs.trxpos & 0x7FF), (unsigned)((gs.trxpos >> 16) & 0x7FF),
+            (unsigned)((gs.trxpos >> 32) & 0x7FF), (unsigned)((gs.trxpos >> 48) & 0x7FF), (unsigned)(gs.trxreg & 0xFFF),
+            (unsigned)((gs.trxreg >> 32) & 0xFFF));
+}
+
+static GS_FRIO void transfer_dump_envio(void) {
+    fprintf(stderr, "  upload dbp %04x dbw %u psm %02x at %u,%u size %ux%u\n", (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF),
+            (unsigned)((gs.bitbltbuf >> 48) & 0x3F), (unsigned)((gs.bitbltbuf >> 56) & 0x3F), gs.tx, gs.ty, gs.tw, gs.th);
+}
+
 static void transfer_begin(void) {
     if (sDumpFrame == (int)sFrame && (gs.trxdir & 3) != 0) {
-        fprintf(stderr, "  transfer dir %u: sbp %04x sbw %u spsm %02x -> dbp %04x dbw %u dpsm %02x, from %u,%u to %u,%u size %ux%u\n",
-                (unsigned)(gs.trxdir & 3), (unsigned)(gs.bitbltbuf & 0x3FFF), (unsigned)((gs.bitbltbuf >> 16) & 0x3F),
-                (unsigned)((gs.bitbltbuf >> 24) & 0x3F), (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF), (unsigned)((gs.bitbltbuf >> 48) & 0x3F),
-                (unsigned)((gs.bitbltbuf >> 56) & 0x3F), (unsigned)(gs.trxpos & 0x7FF), (unsigned)((gs.trxpos >> 16) & 0x7FF),
-                (unsigned)((gs.trxpos >> 32) & 0x7FF), (unsigned)((gs.trxpos >> 48) & 0x7FF), (unsigned)(gs.trxreg & 0xFFF),
-                (unsigned)((gs.trxreg >> 32) & 0xFFF));
+        transfer_dump_dir();
     }
     gs.transfer = (gs.trxdir & 3) == 0; /* only host -> GS */
     gs.tx = (gs.trxpos >> 32) & 0x7FF;
@@ -1714,8 +1748,7 @@ static void transfer_begin(void) {
     }
 #endif
     if (sDumpFrame == (int)sFrame) {
-        fprintf(stderr, "  upload dbp %04x dbw %u psm %02x at %u,%u size %ux%u\n", (unsigned)((gs.bitbltbuf >> 32) & 0x3FFF),
-                (unsigned)((gs.bitbltbuf >> 48) & 0x3F), (unsigned)((gs.bitbltbuf >> 56) & 0x3F), gs.tx, gs.ty, gs.tw, gs.th);
+        transfer_dump_envio();
     }
 }
 
@@ -3222,6 +3255,52 @@ static void gv_diag_ad(uint32_t a, uint64_t d) {
     sGvAdIgual[a & 127] += igual;
 }
 
+/* A conferência do decodificador (BT3_GIF_VERTICES_CONFERE=1): o GIFtag pelos dois caminhos, comparados. Fora do gv_entra
+   (GS_FRIO) para os dois GsState da pilha e o laço de comparação não custarem o prólogo do caminho de sempre. */
+static GS_FRIO uint32_t gv_confere(const uint64_t *q, uint64_t tag_lo, uint64_t tag_hi, uint32_t loops, uint32_t nq, uint32_t v0) {
+    GsState g0 = gs, gA;
+    unsigned st0[8], stA[8];
+    int i, dd = 0, dv = 0, de = 0;
+    memcpy(st0, sStat, sizeof(st0));
+    sGvNa = sGvNb = 0;
+    sGvAborta = 0;
+    sGvGravando = 1;
+    gv_corre(q, tag_lo, tag_hi, loops);
+    sGvGravando = 0;
+    sGv.vertices += sStat[5] - v0;
+    gA = gs;
+    memcpy(stA, sStat, sizeof(stA));
+    gs = g0;
+    memcpy(sStat, st0, sizeof(st0));
+    /* o caminho de sempre, o mesmo código: o Gs_Gif com o GIFtag ainda aberto (os loops e o reg estáticos dele), só com
+       os quadwords dele */
+    gGsGifVertGrava = gv_grava_b;
+    sGvGenerico = 1;
+    Gs_Gif_cortes_corpo((const uint8_t *)q, nq);
+    sGvGenerico = 0;
+    gGsGifVertGrava = NULL;
+    if (sGvAborta) {
+        sGv.naoConferidas++;
+        return nq;
+    }
+    sGv.conferidas++;
+    dd = sGvNa != sGvNb;
+    for (i = 0; i < sGvNa && i < sGvNb; i++) {
+        const GvChamada *a = &sGvA[i], *b = &sGvB[i];
+        dd |= a->type != b->type || a->ctx != b->ctx || a->n != b->n;
+        dv |= a->n == b->n && memcmp(a->v, b->v, a->n * sizeof(GsVertex)) != 0;
+        de |= memcmp(&a->gs, &b->gs, sizeof(GsState)) != 0;
+    }
+    de |= memcmp(&gA, &gs, sizeof(GsState)) != 0 || memcmp(stA, sStat, sizeof(stA)) != 0;
+    if (dd || dv || de) {
+        sGv.divergencias++;
+        sGv.divDesenhos += dd;
+        sGv.divVertices += dv;
+        sGv.divEstado += de;
+    }
+    return nq;
+}
+
 /* O GIFtag corrente (loops voltas a partir do registrador 0) pelo decodificador: os quadwords consumidos (o resto do GIFtag),
    ou 0 para o caminho de sempre. Na conferência, também pelo caminho de sempre, que fica valendo. */
 static uint32_t gv_entra(const uint64_t *q, uint32_t qwc, uint64_t tag_lo, uint64_t tag_hi, uint32_t loops) {
@@ -3274,49 +3353,7 @@ static uint32_t gv_entra(const uint64_t *q, uint32_t qwc, uint64_t tag_lo, uint6
         sGv.vertices += sStat[5] - v0;
         return nq;
     }
-    {
-        GsState g0 = gs, gA;
-        unsigned st0[8], stA[8];
-        int i, dd = 0, dv = 0, de = 0;
-        memcpy(st0, sStat, sizeof(st0));
-        sGvNa = sGvNb = 0;
-        sGvAborta = 0;
-        sGvGravando = 1;
-        gv_corre(q, tag_lo, tag_hi, loops);
-        sGvGravando = 0;
-        sGv.vertices += sStat[5] - v0;
-        gA = gs;
-        memcpy(stA, sStat, sizeof(stA));
-        gs = g0;
-        memcpy(sStat, st0, sizeof(st0));
-        /* o caminho de sempre, o mesmo código: o Gs_Gif com o GIFtag ainda aberto (os loops e o reg estáticos dele), só com
-           os quadwords dele */
-        gGsGifVertGrava = gv_grava_b;
-        sGvGenerico = 1;
-        Gs_Gif_cortes_corpo((const uint8_t *)q, nq);
-        sGvGenerico = 0;
-        gGsGifVertGrava = NULL;
-        if (sGvAborta) {
-            sGv.naoConferidas++;
-            return nq;
-        }
-        sGv.conferidas++;
-        dd = sGvNa != sGvNb;
-        for (i = 0; i < sGvNa && i < sGvNb; i++) {
-            const GvChamada *a = &sGvA[i], *b = &sGvB[i];
-            dd |= a->type != b->type || a->ctx != b->ctx || a->n != b->n;
-            dv |= a->n == b->n && memcmp(a->v, b->v, a->n * sizeof(GsVertex)) != 0;
-            de |= memcmp(&a->gs, &b->gs, sizeof(GsState)) != 0;
-        }
-        de |= memcmp(&gA, &gs, sizeof(GsState)) != 0 || memcmp(stA, sStat, sizeof(stA)) != 0;
-        if (dd || dv || de) {
-            sGv.divergencias++;
-            sGv.divDesenhos += dd;
-            sGv.divVertices += dv;
-            sGv.divEstado += de;
-        }
-    }
-    return nq;
+    return gv_confere(q, tag_lo, tag_hi, loops, nq, v0);
 }
 
 #ifdef PORT_X360
@@ -3505,6 +3542,9 @@ int gGsVifLimpo; /* (BT3_CENARIO_CADEIA, run_chain) o VIF sem comando pela metad
 /* One run of VIF data (32-bit words): GIF data (DIRECT) goes to the GS, everything else to VU1 (gs_vu1.c).
    A command's data may continue in the next run (the command word often sits in the DMA tag, its data behind):
    DIRECT data is passed on as it comes, the data of the other commands is collected first. */
+static GS_FRIO void vif_dump_cmd(uint32_t cmd, uint32_t num, uint32_t imm) { /* (código frio: o diagnóstico por quadro) */
+    fprintf(stderr, "  vif %02x num %3u imm %04x\n", cmd, num, imm);
+}
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 static void vif_cortes_corpo(const uint32_t *w, uint32_t count);
 static void vif(const uint32_t *w, uint32_t count) {
@@ -3586,7 +3626,7 @@ static void vif(const uint32_t *w, uint32_t count) {
         sStat[1]++;
         pend = code;
         if (sDumpFrame == (int)sFrame && cmd != 0 && cmd != 0x50) {
-            fprintf(stderr, "  vif %02x num %3u imm %04x\n", cmd, num, imm);
+            vif_dump_cmd(cmd, num, imm);
         }
         switch (cmd) {
         case 0x01: GsVu1_SetCycle(imm & 0xFF, (imm >> 8) & 0xFF); break;

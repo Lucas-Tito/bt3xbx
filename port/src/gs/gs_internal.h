@@ -4,6 +4,13 @@
 #define GS_INTERNAL_H
 #include <stdint.h>
 
+/* Código frio (diagnóstico, conferência, despejo) que mora fora da função quente que o chama: o cl embute a função
+   estática de um uso só e, se algum caminho frio da quente precisa de registradores não voláteis, ela os salva todos
+   no prólogo (__savegprlr_NN) mesmo no caminho comum. No 360 o c89.py troca o atributo por __declspec(noinline). */
+#ifndef GS_FRIO
+#define GS_FRIO __attribute__((noinline))
+#endif
+
 /* Byte order (docs/x360/formatos/gpu.md). What the game hands the GS is 32-bit words of the host's order (DMA and
    VIF codes, VU memory) with every 64-bit field as two of them, the low one first, as on the PS2: PS2_PKT64 turns
    such a field loaded as a native 64-bit number into its value (and a value into the field). GS memory (sVram) and

@@ -8820,6 +8820,37 @@ void GsGpu_LcRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, 
        contexto da corrida (lc_prim, lc_ctx);
      - o GsGpu_LcReusa sem a comparação do desenho inteiro com a memória do estado (com o BT3_LUTADOR_RAPIDO a vaga é a do
        GsGpu_LcEstado, que acabou de pôr ou de copiar o mesmo desenho), e o GsGpu_LcEstado sem guardar a cópia dele. */
+/* (código frio do lc_enx_um, fora dele para o cl não salvar no prólogo do caminho de sempre os registradores que só a coleta
+   da conferência usa; GS_FRIO em gs_internal.h) a sombra da coleta para o desenho que o date_snapshot acabou de pôr */
+static GS_FRIO void lc_enx_coleta_date(uint32_t dc) {
+    if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+    }
+}
+
+/* a coleta do lote (sCcS.coletando): o desenho copiado com a faixa dele, a soma dos vértices e a faixa */
+static GS_FRIO void lc_enx_coleta(int layer, const GsDraw *t, const unsigned char *vd, uint32_t count, uint32_t toonA, uint32_t first,
+                                  uint32_t icount, uint32_t lo, uint32_t hi) {
+    GsDraw d = *t;
+    d.first = first;
+    d.count = icount;
+    if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+        d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
+    }
+    if (sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
+    }
+    sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
+    sCcS.vertR += count;
+    if (sCcS.nFaixa < CC_SOMBRA_D) {
+        sCcS.faixaR[sCcS.nFaixa][0] = first;
+        sCcS.faixaR[sCcS.nFaixa][1] = icount;
+        sCcS.faixaR[sCcS.nFaixa][2] = lo;
+        sCcS.faixaR[sCcS.nFaixa][3] = hi;
+        sCcS.nFaixa++;
+    }
+}
+
 /* um lote numa camada: o GsGpu_LcDesenha (rapido 0: o estado acabou de ser pedido) ou o lote do GsGpu_LcRapidos (1) */
 static void lc_enx_um(int layer, int rapido, int prog2, LcLote *m, const unsigned char *vd, const void *vid) {
     GsDraw *t = &sLcCam[layer].d;
@@ -8842,8 +8873,8 @@ static void lc_enx_um(int layer, int rapido, int prog2, LcLote *m, const unsigne
         if (!(t->misc[1] == 0.0f || (prev != NULL && !prev->native && prev->misc[1] != 0.0f && prev->target == t->target))) {
             const uint32_t dc = gsDrawCount;
             date_snapshot(t);
-            if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
-                cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+            if (sCcS.coletando) {
+                lc_enx_coleta_date(dc);
             }
         }
     }
@@ -8885,24 +8916,7 @@ static void lc_enx_um(int layer, int rapido, int prog2, LcLote *m, const unsigne
     }
     toonAntes = gsDrawCount;
     if (sCcS.coletando) {
-        GsDraw d = *t;
-        d.first = first;
-        d.count = icount;
-        if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
-            d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
-        }
-        if (sCcS.nR < CC_SOMBRA_D) {
-            cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
-        }
-        sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
-        sCcS.vertR += count;
-        if (sCcS.nFaixa < CC_SOMBRA_D) {
-            sCcS.faixaR[sCcS.nFaixa][0] = first;
-            sCcS.faixaR[sCcS.nFaixa][1] = icount;
-            sCcS.faixaR[sCcS.nFaixa][2] = lo;
-            sCcS.faixaR[sCcS.nFaixa][3] = hi;
-            sCcS.nFaixa++;
-        }
+        lc_enx_coleta(layer, t, vd, count, toonA, first, icount, lo, hi);
     }
     /* o fecho (lc_fecho): o anterior nativo ou com o uniforme da outra camada não junta; senão as regras do vu_fecho, com o
        estado da corrida no lugar do desenho (o same_state_vu não lê o first, o count, o src nem o uniform) */

@@ -5857,3 +5857,20 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - **No teste que inclui o gs_core.c com `--unresolved-symbols=ignore-all`, definir `gsSkipFrame` e `gPortResim`.** Sem
   eles o `GS_NO_PICTURE` lê lixo e o vertex descarta todo desenho que não é sprite de FBW 1: a 0x170 nunca era desenhada e
   os contadores saíam errados sem erro de compilação nenhum.
+
+### Código frio fora das funções quentes (bt4-codigo-frio, 14/11/2026)
+
+- **O cl salva todos os não voláteis que algum caminho da função usa, no prólogo, mesmo que o caminho comum seja curto.** Na
+  gravação do Tag Team `__savegprlr_14`/`__restgprlr_14` somavam 2,4 a 2,9 ms nos quadros lentos. A listagem de máquina diz
+  quanto cada função paga: `cl ... -FAcs -Fa<saida>.cod` sobre o `.c` que o `c89.py` escreve (as mesmas opções do
+  `build_f2.sh`; a pasta tem de estar dentro da raiz montada no contêiner), e em cada `PROC` o `bl __savegprlr_N` salva de rN a
+  r31 (32-N registradores) e o `stwu r1,-X` é o quadro. `port/x360/tools/cl_listagem.sh` e `cl_regs.py` fazem isso.
+- **`__attribute__((noinline))` sumia na preparação.** O `c89.py` apaga todo `__attribute__`, então a função estática de um uso
+  só era embutida pelo cl e o código frio voltava para dentro da quente. Agora o `c89.py` troca o atributo que contém
+  `noinline` por `__declspec(noinline)`; no código do port se escreve `GS_FRIO` (gs_internal.h), que no gcc é o `noinline`.
+- **O que adiantou (registradores salvos, antes e depois):** `gv_entra` 11 para 5 (a conferência com dois `GsState` na pilha
+  foi para `gv_confere`), `transfer_begin` 13 para 4 (os dois `fprintf` do despejo), `vram_rw` 11 para 0 no caminho de
+  sempre e 4 no `vram_rw_nuc` (os ganchos do ENVIO_IGUAL e do ENVIO_ORIGEM foram para `vram_rw_ganchos`; o pequeno `vram_rw`
+  que sobra o cl embute nos chamadores). `lc_enx_um` e `vif_cortes_corpo` ficaram em 18 e 17: o caminho comum delas chama
+  muita coisa com muitas variáveis vivas, e tirar a coleta e o despejo não muda isso (só o quadro de pilha do `lc_enx_um`
+  caiu de 400 para 272 bytes). Antes de mexer numa função, ver na listagem se o que ocupa os registradores é frio de verdade.
