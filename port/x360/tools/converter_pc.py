@@ -5,8 +5,9 @@ Usage: converter_pc.py [ISO [OUTPUT_FOLDER]] [--conv-tool PATH] [--conversor PAT
 
 Finds out which game the ISO is, shows the free space it needs, runs convert_iso.py (BT3) or imagem_bt4.py (BT4)
 and says what to copy to the console. Without ISO it asks for the path. The output folder defaults to x360-bt3 or
-x360-bt4 next to the ISO. The pack for Windows (pacote_pc_windows.py) runs this through converter.bat, with the embedded
-Python and the converter built by conv_windows.sh; on Linux it builds nothing and uses the same defaults as the scripts.
+x360-bt4 next to the ISO. The packs (pacote_pc.py) run this through converter.bat (Windows, with the embedded Python)
+or converter.sh (Linux, with the system python3), with the converter built by conv_windows.sh or conv_linux.sh; from
+the source tree on Linux it uses port/build/conv_bt4.so when it exists and otherwise builds the library with gcc.
 """
 # (Mensagens em inglês: é o que o jogador lê. Os scripts que fazem a conversão continuam como são e são chamados como
 # programas, com a mesma linha de comando de quem os roda à mão.)
@@ -26,6 +27,7 @@ sys.path.insert(0, str(AQUI))
 import convert_iso  # noqa: E402
 
 WINDOWS = os.name == "nt"
+LANCADOR = "converter.bat" if WINDOWS else "sh converter.sh"
 GIB = 1024 ** 3
 # A cauda da imagem do BT4 (json, roster e as duas tabelas) mais o índice: bem menos que isto.
 FOLGA_BT4 = 64 * 1024 * 1024
@@ -130,7 +132,13 @@ def executar(a):
     if not iso.is_file():
         raise Recusa(f"file not found: {iso}")
     tool = a.conv_tool or RAIZ / ("port/build/conv_tool.exe" if WINDOWS else "port/build/conv_tool")
-    conversor = a.conversor or (RAIZ / "port/build/conv_bt4.dll" if WINDOWS else None)
+    if a.conversor:
+        conversor = a.conversor
+    elif WINDOWS:
+        conversor = RAIZ / "port/build/conv_bt4.dll"
+    else:
+        so = RAIZ / "port/build/conv_bt4.so"
+        conversor = so if so.is_file() else None
     if not tool.is_file():
         raise Recusa(f"the converter is missing: {tool}")
     if conversor is not None and not conversor.is_file():
@@ -150,12 +158,12 @@ def executar(a):
     print(f"free space needed during the conversion: {gb(precisa)} (free there now: {gb(tem)})", flush=True)
     if tem < precisa:
         raise Recusa("not enough free space; free some space or give another output folder: "
-                     "converter.bat ISO OUTPUT_FOLDER")
+                     f"{LANCADOR} ISO OUTPUT_FOLDER")
     criou = not saida.exists()
     try:
         saida.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        raise Recusa(f"cannot create the output folder ({e}); give another one: converter.bat ISO OUTPUT_FOLDER") \
+        raise Recusa(f"cannot create the output folder ({e}); give another one: {LANCADOR} ISO OUTPUT_FOLDER") \
             from None
     try:
         if jogo == "bt3":
@@ -194,7 +202,7 @@ def main():
     p.add_argument("saida", type=Path, nargs="?", metavar="OUTPUT_FOLDER",
                    help="where to write the files (default: x360-bt3 or x360-bt4 next to the ISO)")
     p.add_argument("--conv-tool", type=Path, help="the conv_tool program (default: next to the scripts)")
-    p.add_argument("--conversor", type=Path, help="the converter library for BT4 (default on Windows: conv_bt4.dll)")
+    p.add_argument("--conversor", type=Path, help="the converter library for BT4 (default: conv_bt4.dll on Windows, conv_bt4.so on Linux if present)")
     a = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     try:
