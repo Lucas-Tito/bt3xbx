@@ -1096,3 +1096,18 @@ junto com o log e os diagnósticos desligados na versão pública:
 3. Falha no início do renderer conserva o dispositivo da main para o aviso e sai pelo caminho comum. Sem
    dispositivo, não há Present para a caixa ou Guide: volta diretamente ao dashboard. Também sai diretamente se
    a UI recusar o aviso ou se produtores pendentes impedirem a recuperação segura do dispositivo.
+
+## 44. Cortes que mudam a imagem só no modo Tag Team (14/11/2026)
+
+O mantenedor decidiu que toda otimização que muda a imagem vale só no modo Tag Team, com qualquer número de telas, e
+nunca fora dele. As otimizações de imagem idêntica (provadas por capturas iguais e conferência) seguem valendo em todo
+o jogo.
+
+1. **Cortes de hoje:** o turno das vistas (`BT3_VISTAS_TURNO`, ligado por padrão desde 13/11, metade das vistas com o
+   quadro anterior) e a aura a cada 2 quadros (`BT3_AURA_METADE`, em desenvolvimento). O turno age hoje em qualquer
+   tela dividida, inclusive no 1x1 dividido com dois jogadores, e tem de passar a olhar o modo Tag Team.
+2. **A condição é o modo de jogo, não o número de vistas.** Um 1x1 dividido não é Tag Team.
+3. **Descartados ou fora por mudar a imagem sem ganho que pague:** o turno no Ready/Go (`BT3_VISTAS_PRONTO`): a luta
+   inteira sai visualmente diferente da referência (a lógica não diverge), mesmo com o quadro cheio de realinhamento.
+4. **Não vale agora:** o pulo de quadro (troca 2 a 3% de lentidão por 12 a 20% de imagens a menos, porque o jogo e a
+   gravação estão no limite juntos).
