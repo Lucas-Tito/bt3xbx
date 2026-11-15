@@ -494,7 +494,12 @@ def rebaixar(texto):
     if m:
         raise ValueError("%s: o 360 não roda isso sozinho; chame do main (port/x360/src)" % m.group(1))
     for m in re.finditer(r"\b__attribute__\b", texto):
-        r.apaga(m.start(), fim_atributo(texto, m.start()))
+        fim = fim_atributo(texto, m.start())
+        r.apaga(m.start(), fim)
+        # noinline sobrevive como __declspec(noinline): o cl, com -Ox, embute a função estática e o código frio dela volta
+        # a custar registradores salvos no prólogo da quente (frente bt4-codigo-frio)
+        if re.search(r"\bnoinline\b", texto[m.start():fim]):
+            r.insere(m.start(), "__declspec(noinline)")
     for m in re.finditer(r'\b__asm__\s*\(\s*"[A-Za-z_]\w*"\s*\)', texto):
         r.apaga(m.start(), m.end())
     defs = "".join("#define %s ((unsigned char *)0x%X)\n" % (n, ABSOLUTOS[n]) for n in sorted(absolutos))
