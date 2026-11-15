@@ -1127,3 +1127,8 @@ o jogo.
    a cada 2 quadros, que lá fica a 15 por segundo, ou outro que se escolher), ou o turno estendido a 2 vistas. Limite do
    mantenedor para qualquer um deles: nada a menos de 15 por segundo em cada vista (a aura a 7,5 com o turno foi
    recusada). Antes de fazer: medir se o Tag Team de uma e de duas telas passa dos 33 ms (falta roteiro de cada um).
+6. **Nota de 15/11: nenhum corte novo.** Depois da medida de desligar cada elemento no Tag Team de quatro vistas
+   (nenhum elemento sozinho passa de 0,2 quadro por segundo de ganho, porque a gravação continua em ~34 ms nos quadros
+   lentos com qualquer um deles desligado), o mantenedor decidiu não cortar mais nada. A aura a cada 2 quadros
+   (`BT3_AURA_METADE`, branches `bt4-aura-metade` e `bt4-aura3`) não entra, e o pedido do item 5 fica cancelado. O único
+   corte que muda a imagem continua o turno das vistas do item 1.
