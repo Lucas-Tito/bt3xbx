@@ -198,6 +198,10 @@ def coleta(s, nome, destino, capturas=None, sobrescreve=False):
     if capturas:
         itens = s.tenta("coleta lista de capturas", entradas)
         pastas = sorted(n for n, p in itens if p and (n == capturas or n.startswith(capturas)))
+        if capturas in pastas:
+            # a pasta exata do ambiente: o prefixo só vale sem ela (a fila passa o BT3_SHOT_PASTA, e "shrcb3" pegava também
+            # a "shrcb3ref" de outra abertura da mesma sessão, já coletada, e a coleta parava)
+            pastas = [capturas]
         if not pastas:
             avisar(f"AVISO: nenhuma pasta de captura '{capturas}' na pasta do jogo")
         for pasta in pastas:

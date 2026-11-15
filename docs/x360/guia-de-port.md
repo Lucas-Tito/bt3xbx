@@ -193,6 +193,9 @@ falhar).
   (`BT3_CONSOLE_XEX`) e um trecho do caminho da dashboard (`BT3_CONSOLE_DASH`).
 - **Uma sessão inteira sem o mantenedor:** `xbdm_console.py fila AMB1 AMB2 ... --pasta local/console/RODADA` põe cada
   ambiente, abre, espera a volta e coleta (com as capturas do `BT3_SHOT_PASTA`), e para na primeira falha.
+  A coleta pega a pasta de captura de nome exato quando ela existe; o prefixo (`--capturas shc7` pega `shc7q4` e
+  `shc7off`) só vale sem ela. Antes (14/11) era só prefixo, e na mesma sessão o `shrcb3` pegou também o `shrcb3ref` de
+  outra abertura, já colhido: a fila parou na última abertura com os dados certos já baixados.
 
 Regras (a parte de segurança do que o xbdm passou a permitir):
 
