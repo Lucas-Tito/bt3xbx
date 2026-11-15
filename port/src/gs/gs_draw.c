@@ -576,6 +576,11 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
     extern int Gs_EoClut(uint32_t cbp, uint32_t cpsm, uint32_t count, uint64_t *sig, uint32_t *h);
     extern void Gs_EoClutFim(uint64_t sig, uint32_t h);
     uint64_t eoSig;
+    /* (BT3_CLUT_DIRETO, gs_core.c) as cores lidas direto da VRAM, com os ganchos uma vez por bloco */
+    extern int Gs_ClutLe(uint32_t cbp, uint32_t cpsm, uint32_t count, uint32_t *cor, int *confere);
+    extern void Gs_ClutConfere(uint32_t hDireto, uint32_t hVram);
+    uint32_t cor[256], hd = 2166136261u;
+    int direto = 0, confere = 0;
 #endif
 
     if (memo[slot].key == key + 1 && memo[slot].gen0 == g0 && memo[slot].gen1 == g1) {
@@ -590,6 +595,18 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
         return h;
     }
 #endif
+#ifdef PORT_X360
+    if (Gs_ClutLe(cbp, cpsm, count, cor, &confere)) {
+        for (i = 0; i < count; i++) {
+            COR_MISTURA(hd, cor[i]);
+        }
+        direto = 1;
+        if (!confere) {
+            h = hd;
+        }
+    }
+    if (!direto || confere) {
+#endif
     for (i = 0; i < count; i++) {
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
         /* CLUT16 em CSM1: duas linhas de oito cores, como na decodificação. */
@@ -599,6 +616,10 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
 #endif
     }
 #ifdef PORT_X360
+    }
+    if (direto && confere) {
+        Gs_ClutConfere(hd, h);
+    }
     Gs_EoClutFim(eoSig, h);
 #endif
     memo[slot].key = key + 1;
@@ -7512,6 +7533,10 @@ void GsDraw_DesenhoResumo(void) {
             {
                 extern void Gs_TexAdiadaResumo(int final); /* gs_core.c: o do BT3_TEX_ADIADA, se ligado */
                 Gs_TexAdiadaResumo(0);
+                {
+                    extern void Gs_ClutDiretoResumo(int final); /* gs_core.c: o do BT3_CLUT_DIRETO, se ligado */
+                    Gs_ClutDiretoResumo(0);
+                }
             }
             GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
 #ifdef GS_GIF_VERT

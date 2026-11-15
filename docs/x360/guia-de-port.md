@@ -5713,6 +5713,8 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   (o brilho depois do especial do Hit volta à GPU), então a referência dele é a captura de antes do especial e o par do BT3.
 - `BT3_VU0_LUZ`: padrão 1 no 360 (14/11/2026, consolidado 8); desliga com `BT3_VU0_LUZ=0` (a linha `vu0: luz` diz a
   origem).
+
+- `BT3_CLUT_DIRETO` e `BT3_SOMA_PEDE` (a provar no console) seguem padrão 0 e o de antes (512).
 - O `BT3_PALETA_RAPIDA` (provado no console, 14/11) segue padrão 0: com o brilho na GPU ele só pega a passada das paletas.
 - Ambiente de referência de uma rodada: as dezesseis `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
   fora, porque muda a cena e não só o tempo.
@@ -5773,6 +5775,28 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - **Um mutante que troca a chave de uma memória por hash só é visto se duas entradas caem na mesma vaga.** A vaga pelo
   ponteiro e o tamanho deixava passar o mutante que não compara o tamanho; a vaga só pelo ponteiro e um caso direto com
   dois ponteiros da mesma vaga (procurados em 4 MB) pegam os dois.
+
+### As cores da paleta direto da VRAM e a distância do pedido da soma (BT3_CLUT_DIRETO, BT3_SOMA_PEDE, 14/11/2026)
+
+- **Ler uma paleta cor a cor pelo `vram_rw` paga o gancho de cada pixel; os ganchos de leitura são dois e baratos de repetir.**
+  O `clut_hash` lia as 256 cores (16 a 42 paletas por quadro, 186 no bloco das quatro vistas) uma a uma pelo `vram_rw`, que
+  a cada cor calcula o bloco (`ei_bloco`), marca o bloco lido e materializa a linha da cópia adiada. `BT3_CLUT_DIRETO=1`
+  (padrão 0; `_CONFERE=1` calcula pelos dois e conta divergências; `_ESTRAGA=1`, só com a conferência, erra um bit para ver a
+  conferência acusar) lê as cores direto da `sVram` com a mesma conta de endereço (largura 1, PSMCT32, PSMCT24, PSMCT16,
+  PSMCT16S), a mesma ordem (a CSM1: 16 x 16 para as 256; no 360, duas linhas de oito para as 16) e os mesmos ganchos: a
+  marca de lido uma vez por bloco (idempotente), e a linha da cópia adiada pixel a pixel (`AD_LINHA` é um teste e um desvio
+  quando nada está pendente). **Hookar por bloco as duas linhas de 128 bytes parecia equivalente e não é:** as 16 cores
+  (8 x 2) tocam só uma linha do bloco e o teste via a VRAM diferente da referência (materializar a mais é inofensivo, mas o
+  teste compara exato e a referência é o `vram_rw`).
+- **Mutante equivalente: o PSMCT16S das paletas.** Nos 16 x 16 pixels de uma paleta a tabela de blocos do PSMCT16S é a do
+  PSMCT16 (a diferença está em colunas de bloco mais à direita), então trocar uma pela outra não muda nada e o teste, com razão,
+  não o acusa. Antes de dizer que um mutante escapou, ver se ele muda o resultado em algum caso do domínio.
+- **A distância do pedido adiante da soma (`BT3_SOMA_PEDE=N`, bytes, 0 sem pedido; padrão 512, o de antes).** O `eo_soma`
+  pede uma linha de 128 bytes a 512 bytes (quatro linhas) adiante a cada 128 bytes somados; a origem é fria e quatro linhas
+  não cobrem a latência da memória do Xenon. No host (`port/x360/tools/bench_soma_pede.c`, anel de 256 MB, só indicativo:
+  linhas de 64 bytes e prefetcher de hardware) o ns por KB cai de 61 a 71 (sem pedido ou 512) para 52 a 61 a partir de 2048 (o ganho é menor nos pedaços de 1 KB) e
+  não melhora além; o pedido é por soma de ponteiro (`dcbt` com deslocamento 0 e base adiantada), que serve a qualquer
+  distância. A soma não muda com a distância (o benchmark confere). A distância boa no 360 se escolhe no console.
 
 ### Os vértices diretos da GIF na segunda rodada (BT3_GIF_VERTICES, 14/11/2026)
 
