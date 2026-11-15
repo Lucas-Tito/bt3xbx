@@ -5266,6 +5266,26 @@ muda), com o teste no host `teste_histsel_bt4.py`.
   `EftGfx_DrawPolyScaledZ`. Das chamas são o `Vu0Cur_ProjectPoint` (com o `f_toi`), as raízes do `GetNodeFade`, o
   `Vec3_Normalize` do `EftAura_BuildFlameMtx` e parte do `Mtx_MulVec4`, do `Vec4_Scale` e do `RefVu0_SqrtBits`/`DivBits`.
 
+### A luz dos modelos lembrada (BT3_VU0_LUZ, 14/11/2026)
+
+- **Estado da VU0 que sobra não impede tirar a emulação quando a rotina é função pura do que lê.** O
+  `Mtx_MakeNormalLight` (2,2 ms nos quadros lentos do Tag Team, 0,55 nos normais) é chamado uma vez por parte no
+  `ObjDraw_DrawParts`, sempre com a luz da vista e o vetor zero duas vezes. Lido instrução por instrução, o que ele deixa
+  (m, vf4, vf5, vf6, ACC.x, Q, as flags e $t0..$t7) depende só de l0, l1, l2, vf0, vf3, dos bits 64..127 do $t0 (que o
+  mfc1 preserva e o qmtc2 leva ao vf5.w) e das flags de antes (cada instrução faz `s = (s & 0xFC0) | c | c << 6`; o fim é
+  `(s & 0xFC0) | OU(c) << 6 | último c`). Em vez de refazer as contas, a chave lembra o registro pelas entradas e o
+  reescreve inteiro; quem lê os registradores depois vê o mesmo.
+- **O ACC.yzw só decide a recusa do Vn_Bc4, e no 360 a recusa não muda bits** (o `Sf_*Bits` de `port/x360/src/hw` é a
+  mesma `fadds`/`fmuls`). Por isso ele fica fora da chave da tabela. No modelo inteiro a recusa muda bits: a chave só vale
+  com o número do 360, e o teste roda só nele.
+- **Mutante de chave da tabela só aparece com entradas quase iguais.** Tirar uma palavra da chave passou no teste
+  enquanto as luzes sorteadas mudavam inteiras; o teste agora troca às vezes um componente só. Tirar o vf3.w é equivalente
+  (as instruções só usam o vf3.x), e não restaurar na gravação um registrador que a aplicação reescreve inteiro também.
+- **A gravação roda as instruções com as flags forçadas a partir de zero** (`sFlagsLive = 1`, status 0) e devolve os
+  registradores: o registro serve a qualquer chamada depois, com ou sem as flags vivas.
+- **Nada de `git stash` no worktree com um teste em segundo plano lendo a árvore**: o teste lê os fontes ao montar e pode
+  compilar a versão errada; perdeu uma rodada do teste da BT3_VU0_DIRETO2.
+
 ### Relendo a coleta da VU0 (05/11/2026)
 
 - Um mapa preservado ao lado de duas coletas pode corresponder só a uma delas.
@@ -5691,8 +5711,10 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   diz a origem).
 - `BT3_BRILHO_GPU`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_BRILHO_GPU=0`. Muda a imagem de propósito
   (o brilho depois do especial do Hit volta à GPU), então a referência dele é a captura de antes do especial e o par do BT3.
+- `BT3_VU0_LUZ`: padrão 1 no 360 (14/11/2026, consolidado 8); desliga com `BT3_VU0_LUZ=0` (a linha `vu0: luz` diz a
+  origem).
 - O `BT3_PALETA_RAPIDA` (provado no console, 14/11) segue padrão 0: com o brilho na GPU ele só pega a passada das paletas.
-- Ambiente de referência de uma rodada: as quinze `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
+- Ambiente de referência de uma rodada: as dezesseis `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
   fora, porque muda a cena e não só o tempo.
 
 ### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)
