@@ -2,7 +2,7 @@
 # Compila o conversor para Windows x86_64 a partir do Linux, sem sudo: o conv_tool.exe (o mesmo programa que o
 # README manda compilar com gcc, para o convert_iso.py do BT3) e o conv_bt4.dll (a mesma biblioteca que o
 # bt4_censo_formatos.construir compila com gcc, para o imagem_bt4.py --conversor). Os binários são gerados: não
-# entram no git (o pacote_pc_windows.py chama este script).
+# entram no git (o pacote_pc.py chama este script).
 #
 #   conv_windows.sh SAIDA [VENV]
 #
