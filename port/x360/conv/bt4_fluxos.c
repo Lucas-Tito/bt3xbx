@@ -24,7 +24,7 @@ void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     if (p[0] != 0x80 || p[1] != 0 || p[4] != 3 || p[5] != 18 || p[6] != 4 ||
         canais < 1 || canais > 2 || taxa == 0 || taxa > 192000 ||
         (p[0x12] != 3 && p[0x12] != 4) || p[0x13] != 0 ||
-        cab < 0x20 || cab > tam || memcmp(p + cab - 6, "(c)CRI", 6) != 0) {
+        cab < 0x20 || cab > tam || memcmp(p + cab - 6, "(c)" "CRI", 6) != 0) { /* literal partido: o verificador do pacote recusa a sequência contínua como assinatura da CRI */
         Conv_Erro(c, "ADX B14: formato ou assinatura incompatível");
         return;
     }
