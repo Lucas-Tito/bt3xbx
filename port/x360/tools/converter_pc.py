@@ -3,7 +3,7 @@
 
 Usage: converter_pc.py [ISO [OUTPUT_FOLDER]] [--conv-tool PATH] [--conversor PATH]
 
-Finds out which game the ISO is, shows the free space it needs, runs convert_iso.py (BT3) or imagem_bt4.py --teste (BT4)
+Finds out which game the ISO is, shows the free space it needs, runs convert_iso.py (BT3) or imagem_bt4.py (BT4)
 and says what to copy to the console. Without ISO it asks for the path. The output folder defaults to x360-bt3 or
 x360-bt4 next to the ISO. The pack for Windows (pacote_pc_windows.py) runs this through converter.bat, with the embedded
 Python and the converter built by conv_windows.sh; on Linux it builds nothing and uses the same defaults as the scripts.
@@ -29,7 +29,6 @@ WINDOWS = os.name == "nt"
 GIB = 1024 ** 3
 # A cauda da imagem do BT4 (json, roster e as duas tabelas) mais o índice: bem menos que isto.
 FOLGA_BT4 = 64 * 1024 * 1024
-AMBIENTE_BT4 = b"BT3_IMAGEM_TESTE=1\nBT3_ISO=game:\\bt4-x360.idx\n"
 
 
 class Recusa(Exception):
@@ -142,8 +141,7 @@ def executar(a):
     nome = {"bt3": "Budokai Tenkaichi 3 USA (SLUS-21678)", "bt4": "Budokai Tenkaichi 4 Beta 14 Rev2 English"}[jogo]
     print(f"game: {nome}")
     saida = (a.saida if a.saida is not None else iso.parent / f"x360-{jogo}").absolute()
-    alvos = ["bt3-x360.iso"] if jogo == "bt3" else ["bt4-x360.000", "bt4-x360.001", "bt4-x360.idx",
-                                                    "environment.txt"]
+    alvos = ["bt3-x360.iso"] if jogo == "bt3" else ["bt4-x360.000", "bt4-x360.001", "bt4-x360.idx"]
     ja = [n for n in alvos if os.path.lexists(saida / n)]
     if ja:
         raise Recusa(f"{saida / ja[0]} already exists; move or delete it first")
@@ -166,14 +164,11 @@ def executar(a):
             ok = rc == 0 and (saida / "bt3-x360.iso").is_file()
         else:
             print("converting (this takes a while; progress every 10000 of 116678 entries)", flush=True)
-            comando = [AQUI / "imagem_bt4.py", iso, saida / "bt4-x360", "--teste"]
+            comando = [AQUI / "imagem_bt4.py", iso, saida / "bt4-x360"]
             if conversor is not None:
                 comando += ["--conversor", conversor]
             rc, segundos = rodar(comando)
-            ok = rc == 0 and all((saida / n).is_file() for n in alvos[:3])
-            if ok:
-                with (saida / "environment.txt").open("xb") as f:
-                    f.write(AMBIENTE_BT4)
+            ok = rc == 0 and all((saida / n).is_file() for n in alvos)
     except BaseException:
         if criou and saida.is_dir() and not any(saida.iterdir()):
             saida.rmdir()
@@ -188,8 +183,8 @@ def executar(a):
     if jogo == "bt3":
         print(f"Copy bt3-x360.iso from {saida} into the game folder on the console (next to default.xex).")
     else:
-        print(f"Copy the 4 files in {saida} (bt4-x360.000, .001, .idx and environment.txt) into the game folder on the "
-              "console (next to default.xex).")
+        print(f"Copy the 3 files in {saida} (bt4-x360.000, .001 and .idx) into the game folder on the console "
+              "(next to default.xex). Nothing else is needed.")
     return 0
 
 
