@@ -2087,7 +2087,7 @@ static uint32_t sCdDiretas, sCdConferidas, sCdDivergencias, sCdTotal[3];
 static void clut_direto_le(void) {
     const char *e = getenv("BT3_CLUT_DIRETO"), *c = getenv("BT3_CLUT_DIRETO_CONFERE"), *x = getenv("BT3_CLUT_DIRETO_ESTRAGA");
     sCdLido = 1;
-    sCdLiga = e != NULL && atoi(e) != 0;
+    sCdLiga = GS_CHAVE(e); /* (BT3_CLUT_DIRETO: padrão 1 no 360 desde 14/11/2026, consolidado 9; "0" desliga) */
     sCdConfere = sCdLiga && c != NULL && atoi(c) != 0;
     sCdEstraga = sCdConfere && x != NULL && atoi(x) != 0;
 #ifdef PORT_X360
@@ -4153,7 +4153,7 @@ static void copia_antes_inicia(int liga, int confere, int estraga) {
 
 static void copia_antes_le(void) {
     const char *e = getenv("BT3_COPIA_ANTES"), *c = getenv("BT3_COPIA_ANTES_CONFERE"), *s = getenv("BT3_COPIA_ANTES_ESTRAGA");
-    copia_antes_inicia(e != NULL && atoi(e) != 0, c != NULL && atoi(c) != 0, s != NULL && atoi(s) != 0); /* (padrão 0: não é GS_CHAVE) */
+    copia_antes_inicia(GS_CHAVE(e), c != NULL && atoi(c) != 0, s != NULL && atoi(s) != 0); /* (padrão 1 no 360 desde 14/11/2026, consolidado 9; "0" desliga) */
     if (sCa.liga) {
         CA_ESCREVE("gs: BT3_COPIA_ANTES=1: os REF pequenos da lista copiados antes da primeira espera do Gfx_EndFrame, em duas "
                    "\303\241reas alternadas (%u KB cada), e a lista vai com essa c\303\263pia se na entrega for a mesma, com o "

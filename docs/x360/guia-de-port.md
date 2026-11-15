@@ -5714,9 +5714,13 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
 - `BT3_VU0_LUZ`: padrão 1 no 360 (14/11/2026, consolidado 8); desliga com `BT3_VU0_LUZ=0` (a linha `vu0: luz` diz a
   origem).
 
-- `BT3_CLUT_DIRETO` e `BT3_SOMA_PEDE` (a provar no console) seguem padrão 0 e o de antes (512).
+- `BT3_CLUT_DIRETO`: padrão 1 no 360 (14/11/2026, consolidado 9); desliga com `BT3_CLUT_DIRETO=0`.
+- `BT3_COPIA_ANTES`: padrão 1 no 360 (14/11/2026, consolidado 9); desliga com `BT3_COPIA_ANTES=0`.
+- `BT3_SOMA_PEDE` segue 512: no console 2048 e 4096 pioraram a gravação (34,0 para 35,9 e 37,5 ms nos lentos do Tag
+  Team), o pedido longe expulsa do cache o que ainda vai ser lido.
+- O código frio fora das funções quentes (consolidado 9) não tem chave: só muda onde o código mora.
 - O `BT3_PALETA_RAPIDA` (provado no console, 14/11) segue padrão 0: com o brilho na GPU ele só pega a passada das paletas.
-- Ambiente de referência de uma rodada: as dezesseis `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
+- Ambiente de referência de uma rodada: as dezoito `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
   fora, porque muda a cena e não só o tempo.
 
 ### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)
