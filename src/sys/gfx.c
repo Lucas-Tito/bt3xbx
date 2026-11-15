@@ -190,6 +190,13 @@ void Gfx_EndFrame(s32 vsyncs) {
     Dbg_ProfColor(gBattleProf, 0x80404040);
     Dbg_EndFrame();
     Vu0_CheckState();
+#ifdef PORT_BIG_ENDIAN
+    {   /* (BT3_COPIA_ANTES, port/x360/include/copia_antes.h) a lista do quadro está fechada: os REF pequenos dela copiados
+           aqui, enquanto a gravação ainda lê a anterior, e não na entrega (o Port_GsVif1Chain do Dma_Flush) */
+        extern void Port_GsCopiaAntes(void);
+        Port_GsCopiaAntes();
+    }
+#endif
     sceGsSyncPath(0, 0);
     Vsync_Wait(vsyncs);
     gGfx.frame++;
