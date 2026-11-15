@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Converts your own game ISO for the Xbox 360 port: BT3 USA (SLUS-21678) or BT4 Beta 14 Rev2 English.
+
+Usage: converter_pc.py [ISO [OUTPUT_FOLDER]] [--conv-tool PATH] [--conversor PATH]
+
+Finds out which game the ISO is, shows the free space it needs, runs convert_iso.py (BT3) or imagem_bt4.py --teste (BT4)
+and says what to copy to the console. Without ISO it asks for the path. The output folder defaults to x360-bt3 or
+x360-bt4 next to the ISO. The pack for Windows (pacote_pc_windows.py) runs this through converter.bat, with the embedded
+Python and the converter built by conv_windows.sh; on Linux it builds nothing and uses the same defaults as the scripts.
+"""
+# (Mensagens em inglês: é o que o jogador lê. Os scripts que fazem a conversão continuam como são e são chamados como
+# programas, com a mesma linha de comando de quem os roda à mão.)
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+AQUI = Path(__file__).resolve().parent
+RAIZ = AQUI.parents[2]
+sys.path.insert(0, str(AQUI))
+
+import convert_iso  # noqa: E402
+
+WINDOWS = os.name == "nt"
+GIB = 1024 ** 3
+# A cauda da imagem do BT4 (json, roster e as duas tabelas) mais o índice: bem menos que isto.
+FOLGA_BT4 = 64 * 1024 * 1024
+AMBIENTE_BT4 = b"BT3_IMAGEM_TESTE=1\nBT3_ISO=game:\\bt4-x360.idx\n"
+
+
+class Recusa(Exception):
+    pass
+
+
+def gb(n):
+    return f"{n / GIB:.1f} GB"
+
+
+def pedir_iso():
+    try:
+        texto = input("Drag your ISO onto this window (or type its path) and press Enter: ")
+    except EOFError:
+        texto = ""
+    texto = texto.strip().strip('"').strip()
+    if not texto:
+        raise Recusa("no ISO given")
+    return Path(texto)
+
+
+def identificar(iso, tool):
+    """('bt3', bytes necessários) ou ('bt4', bytes necessários); Recusa se não é nenhum dos dois."""
+    tamanho = iso.stat().st_size
+    if tamanho == convert_iso.TAMANHO:
+        # O convert_iso.py confere MD5 e SHA256 antes de escrever qualquer coisa; aqui só a conta do espaço:
+        # a cópia da ISO e, no temporário, os originais e os convertidos de cada arquivo que muda.
+        try:
+            with iso.open("rb") as f:
+                entradas = convert_iso.inventario(f)
+                nomes = convert_iso.selecionados(str(tool), entradas)
+            return "bt3", convert_iso.TAMANHO + 2 * sum(entradas[n][1] for n in nomes)
+        except (ValueError, OSError, subprocess.CalledProcessError):
+            return "bt3", 2 * convert_iso.TAMANHO
+    import imagem_bt4
+    try:
+        origem = imagem_bt4.Origem(iso)
+    except OSError as e:
+        raise Recusa(f"cannot read the ISO: {e}") from None
+    try:
+        imagem_bt4.identificar_revisao(imagem_bt4.Iso9660(origem))
+    except ValueError:
+        raise Recusa("this ISO is neither the BT3 USA release (SLUS-21678) nor the BT4 Beta 14 Rev2 English; "
+                     "other versions are not supported") from None
+    finally:
+        origem.fechar()
+    # A imagem lógica inteira num temporário e, ao mesmo tempo, as partes copiadas dela.
+    return "bt4", 2 * (tamanho + FOLGA_BT4)
+
+
+def livre(pasta):
+    p = pasta
+    while not p.exists():
+        p = p.parent
+    return shutil.disk_usage(p).free
+
+
+def rodar(comando):
+    """Roda um dos scripts mostrando cada linha com o tempo; sem linha por um minuto, diz que continua."""
+    t0 = time.time()
+    ultima = [t0]
+    trava = threading.Lock()
+    fim = threading.Event()
+
+    def mostrar(linha):
+        with trava:
+            m, s = divmod(int(time.time() - t0), 60)
+            print(f"  [{m:3d}:{s:02d}] {linha}", flush=True)
+            ultima[0] = time.time()
+
+    def vigia():
+        while not fim.wait(5):
+            if time.time() - ultima[0] >= 60:
+                mostrar("... still working")
+
+    ambiente = dict(os.environ, PYTHONUNBUFFERED="1")
+    p = subprocess.Popen([sys.executable, "-X", "utf8", "-u", *map(str, comando)], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=ambiente)
+    t = threading.Thread(target=vigia, daemon=True)
+    t.start()
+    try:
+        for linha in p.stdout:
+            mostrar(linha.rstrip())
+        return p.wait(), time.time() - t0
+    finally:
+        fim.set()
+        if p.poll() is None:
+            # Ctrl+C chega também ao script, que apaga o que criou; só se ele não sair se mata o processo.
+            try:
+                p.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+
+
+def executar(a):
+    iso = a.iso if a.iso is not None else pedir_iso()
+    iso = Path(str(iso).strip().strip('"')).absolute()
+    if not iso.is_file():
+        raise Recusa(f"file not found: {iso}")
+    tool = a.conv_tool or RAIZ / ("port/build/conv_tool.exe" if WINDOWS else "port/build/conv_tool")
+    conversor = a.conversor or (RAIZ / "port/build/conv_bt4.dll" if WINDOWS else None)
+    if not tool.is_file():
+        raise Recusa(f"the converter is missing: {tool}")
+    if conversor is not None and not conversor.is_file():
+        raise Recusa(f"the converter library is missing: {conversor}")
+    print(f"ISO: {iso}")
+    print("checking which game this is...", flush=True)
+    jogo, precisa = identificar(iso, tool)
+    nome = {"bt3": "Budokai Tenkaichi 3 USA (SLUS-21678)", "bt4": "Budokai Tenkaichi 4 Beta 14 Rev2 English"}[jogo]
+    print(f"game: {nome}")
+    saida = (a.saida if a.saida is not None else iso.parent / f"x360-{jogo}").absolute()
+    alvos = ["bt3-x360.iso"] if jogo == "bt3" else ["bt4-x360.000", "bt4-x360.001", "bt4-x360.idx",
+                                                    "environment.txt"]
+    ja = [n for n in alvos if os.path.lexists(saida / n)]
+    if ja:
+        raise Recusa(f"{saida / ja[0]} already exists; move or delete it first")
+    tem = livre(saida)
+    print(f"output folder: {saida}")
+    print(f"free space needed during the conversion: {gb(precisa)} (free there now: {gb(tem)})", flush=True)
+    if tem < precisa:
+        raise Recusa("not enough free space; free some space or give another output folder: "
+                     "converter.bat ISO OUTPUT_FOLDER")
+    criou = not saida.exists()
+    try:
+        saida.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise Recusa(f"cannot create the output folder ({e}); give another one: converter.bat ISO OUTPUT_FOLDER") \
+            from None
+    try:
+        if jogo == "bt3":
+            print("converting (this takes several minutes; the last line must be \"all done\")", flush=True)
+            rc, segundos = rodar([AQUI / "convert_iso.py", iso, saida / "bt3-x360.iso", "--conv-tool", tool])
+            ok = rc == 0 and (saida / "bt3-x360.iso").is_file()
+        else:
+            print("converting (this takes a while; progress every 10000 of 116678 entries)", flush=True)
+            comando = [AQUI / "imagem_bt4.py", iso, saida / "bt4-x360", "--teste"]
+            if conversor is not None:
+                comando += ["--conversor", conversor]
+            rc, segundos = rodar(comando)
+            ok = rc == 0 and all((saida / n).is_file() for n in alvos[:3])
+            if ok:
+                with (saida / "environment.txt").open("xb") as f:
+                    f.write(AMBIENTE_BT4)
+    except BaseException:
+        if criou and saida.is_dir() and not any(saida.iterdir()):
+            saida.rmdir()
+        raise
+    if not ok:
+        if criou and saida.is_dir() and not any(saida.iterdir()):
+            saida.rmdir()
+        raise Recusa("the conversion failed (see the lines above); nothing usable was left behind")
+    m, s = divmod(int(segundos), 60)
+    print()
+    print(f"Done in {m} min {s:02d} s.")
+    if jogo == "bt3":
+        print(f"Copy bt3-x360.iso from {saida} into the game folder on the console (next to default.xex).")
+    else:
+        print(f"Copy the 4 files in {saida} (bt4-x360.000, .001, .idx and environment.txt) into the game folder on the "
+              "console (next to default.xex).")
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("iso", type=Path, nargs="?", help="your ISO (asked for when missing)")
+    p.add_argument("saida", type=Path, nargs="?", metavar="OUTPUT_FOLDER",
+                   help="where to write the files (default: x360-bt3 or x360-bt4 next to the ISO)")
+    p.add_argument("--conv-tool", type=Path, help="the conv_tool program (default: next to the scripts)")
+    p.add_argument("--conversor", type=Path, help="the converter library for BT4 (default on Windows: conv_bt4.dll)")
+    a = p.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)
+    try:
+        return executar(a)
+    except Recusa as e:
+        print(f"\nERROR: {e}", file=sys.stderr, flush=True)
+        return 1
+    except KeyboardInterrupt:
+        print("\nstopped; nothing usable was left behind", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
