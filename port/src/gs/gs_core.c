@@ -2014,6 +2014,143 @@ void Gs_EoClutFim(uint64_t sig, uint32_t h) {
     eo_poe(&sEo, sEo.clut, EO_CLUT, sig, h);
 }
 
+#if defined(PORT_X360) || defined(BT3_TESTE_CLUT_DIRETO)
+/* (BT3_CLUT_DIRETO=1, padrão 0) As cores de uma paleta sem assinatura lidas direto da VRAM emulada, no lugar de um vram_rw por
+   cor (gs_draw.c, clut_hash: 186 por quadro no bloco das quatro vistas do Tag Team, 16 a 42 nos outros trechos; cada um com
+   a chamada, o ei_bloco e os ganchos do BT3_ENVIO_ORIGEM e da cópia adiada, uns 0,45 ms por quadro no perfil do console, 14/11).
+   As mesmas cores, na mesma ordem (o hash que o clut_hash faz delas não muda): o endereço é a conta do vram_rw com a largura
+   1 (PSMCT32, PSMCT24, PSMCT16 e PSMCT16S; os outros formatos de paleta voltam 0 e seguem pelo vram_rw), e a ordem é a da
+   decodificação (CSM1: 16 x 16 cores para as 256; para as 16, duas linhas de oito no 360 e uma de dezesseis no resto). Os
+   ganchos do vram_rw de leitura, uma vez por bloco tocado: o BT3_TEX_ADIADA materializa as duas linhas de 128 bytes do bloco
+   (a cópia adiada pode ter a linha ainda não escrita) e o BT3_ENVIO_ORIGEM marca o bloco como lido. Nada mais é tocado.
+   BT3_CLUT_DIRETO_CONFERE=1 (com a chave): o clut_hash calcula também pelo vram_rw, compara os dois hashes e usa o do vram_rw
+   (a imagem fica a de sem a chave); as diferenças contam no diário. BT3_CLUT_DIRETO_ESTRAGA=1 (só com a conferência): o
+   caminho direto erra um bit de uma cor, para ver a conferência acusar. O teste no host: port/x360/tools/teste_clut_direto.sh. */
+static int sCdLido, sCdLiga, sCdConfere, sCdEstraga;
+static uint32_t sCdDiretas, sCdConferidas, sCdDivergencias, sCdTotal[3];
+
+static void clut_direto_le(void) {
+    const char *e = getenv("BT3_CLUT_DIRETO"), *c = getenv("BT3_CLUT_DIRETO_CONFERE"), *x = getenv("BT3_CLUT_DIRETO_ESTRAGA");
+    sCdLido = 1;
+    sCdLiga = e != NULL && atoi(e) != 0;
+    sCdConfere = sCdLiga && c != NULL && atoi(c) != 0;
+    sCdEstraga = sCdConfere && x != NULL && atoi(x) != 0;
+#ifdef PORT_X360
+    if (sCdLiga) {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_CLUT_DIRETO=1: as cores das paletas sem assinatura lidas direto da VRAM, com os ganchos uma vez por "
+                        "bloco, no lugar de um vram_rw por cor%s", sCdConfere ? sCdEstraga ?
+                        "; confer\303\252ncia total (BT3_CLUT_DIRETO_CONFERE=1) com o caminho direto estragado de prop\303\263sito "
+                        "(BT3_CLUT_DIRETO_ESTRAGA=1): tem de acusar diverg\303\252ncias" :
+                        "; confer\303\252ncia total (BT3_CLUT_DIRETO_CONFERE=1): cada hash tamb\303\251m pelo vram_rw e comparado" : "");
+    }
+#endif
+}
+
+/* o bloco do pixel (x, y) de uma paleta em cbp (largura 1), como o vram_rw o calcula */
+static uint32_t cd_bloco(uint32_t cbp, uint32_t cpsm, uint32_t x, uint32_t y) {
+    if (cpsm == 0x02 || cpsm == 0x0A) {
+        return cbp + ((y >> 1) & ~0x1Fu) + ((x >> 1) & ~0x1Fu) + (cpsm == 0x0A ? kBlock16S : kBlock16)[(y >> 3) & 7][(x >> 4) & 3];
+    }
+    return cbp + (y & ~0x1Fu) + ((x >> 1) & ~0x1Fu) + kBlock32[(y >> 3) & 3][(x >> 3) & 7];
+}
+
+/* 1: cor[0..count) tem as cores da paleta, como o vram_rw as lê; *confere: o clut_hash também calcula pelo vram_rw e chama o
+   Gs_ClutConfere. 0: quem chama lê pelo vram_rw */
+int Gs_ClutLe(uint32_t cbp, uint32_t cpsm, uint32_t count, uint32_t *cor, int *confere) {
+    uint32_t w, h, x, y, i, pw, ph;
+    int c16 = cpsm == 0x02 || cpsm == 0x0A;
+
+    if (!sCdLido) {
+        clut_direto_le();
+    }
+    if (!sCdLiga || (cpsm != 0x00 && cpsm != 0x01 && !c16) || (count != 16 && count != 256)) {
+        return 0;
+    }
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
+    w = count == 16 ? 8 : 16; /* CLUT16 em CSM1: duas linhas de oito cores, como na decodificação */
+#else
+    w = 16;
+#endif
+    h = count / w;
+    pw = c16 ? 16 : 8;
+    ph = 8;
+    for (y = 0; y < h; y += ph) { /* o gancho do BT3_ENVIO_ORIGEM (o bloco lido), uma vez por bloco */
+        for (x = 0; x < w; x += pw) {
+#ifdef GS_ENVIO_ORIGEM
+            if (sEo.sig != NULL) {
+                eo_lido(&sEo, cd_bloco(cbp, cpsm, x, y) & (EI_BLOCOS - 1));
+            }
+#endif
+        }
+    }
+    for (i = 0; i < count; i++) {
+        uint32_t b, k;
+        x = i % w;
+        y = i / w;
+        b = cd_bloco(cbp, cpsm, x, y);
+        if (c16) {
+            uint32_t a = (b << 7) + kCol16[y & 7][x & 15];
+            k = (a >> 1) & 0xFFFFF;
+            AD_LINHA(k >> 5, AD_VRAMRW); /* (BT3_TEX_ADIADA) a linha do pixel, como o vram_rw (um teste e um desvio) */
+            cor[i] = (GS_LE32(sVram[k]) >> ((a & 1) * 16)) & 0xFFFF;
+        } else {
+            k = ((b << 6) + kCol32[y & 7][x & 7]) & 0xFFFFF;
+            AD_LINHA(k >> 5, AD_VRAMRW);
+            cor[i] = GS_LE32(sVram[k]);
+            if (cpsm == 0x01) {
+                cor[i] &= 0xFFFFFF;
+            }
+        }
+    }
+    if (sCdEstraga) {
+        cor[count >> 1] ^= 0x100;
+    }
+    sCdDiretas++;
+    *confere = sCdConfere;
+    return 1;
+}
+
+/* (a conferência) o hash do caminho direto e o do vram_rw */
+void Gs_ClutConfere(uint32_t hDireto, uint32_t hVram) {
+    if (hDireto == hVram) {
+        sCdConferidas++;
+    } else {
+        sCdDivergencias++;
+    }
+}
+
+#ifdef PORT_X360
+/* (BT3_CLUT_DIRETO) o trecho no diário (gs_draw.c, GsDraw_DesenhoResumo) e, com final 1, a rodada inteira (o Port_Sair) */
+void Gs_ClutDiretoResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes, tQuadros;
+    unsigned quadros = sFrame - sQuadroAntes;
+    double q;
+    if (!sCdLiga) {
+        return;
+    }
+    sQuadroAntes = sFrame;
+    tQuadros += quadros;
+    sCdTotal[0] += sCdDiretas;
+    sCdTotal[1] += sCdConferidas;
+    sCdTotal[2] += sCdDivergencias;
+    if (final) {
+        quadros = tQuadros;
+    }
+    q = quadros ? (double)quadros : 1.0;
+    Diario_Escrever("gs: paletas diretas (BT3_CLUT_DIRETO)%s: %u quadros; %.1f paletas lidas direto por quadro (%u no total)",
+                    final ? ", a rodada inteira" : "", quadros, (final ? sCdTotal[0] : sCdDiretas) / q, sCdTotal[0]);
+    if (sCdConfere) {
+        Diario_Escrever("gs: paletas diretas: confer\303\252ncia total (BT3_CLUT_DIRETO_CONFERE)%s: %u paletas com o hash dos dois "
+                        "caminhos igual, %u diverg\303\252ncias", final ? ", a rodada inteira" : "",
+                        final ? sCdTotal[1] : sCdConferidas, final ? sCdTotal[2] : sCdDivergencias);
+    }
+    sCdDiretas = sCdConferidas = sCdDivergencias = 0;
+}
+#endif
+#endif
+
 #ifdef PORT_X360
 /* (BT3_ENVIO_ORIGEM) o trecho no diário, junto da divisão (gs_draw.c, GsDraw_DesenhoResumo) */
 void Gs_SomaMemoResumo(int final);
