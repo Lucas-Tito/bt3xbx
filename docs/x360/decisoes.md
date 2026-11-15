@@ -1104,10 +1104,19 @@ nunca fora dele. As otimizações de imagem idêntica (provadas por capturas igu
 o jogo.
 
 1. **Cortes de hoje:** o turno das vistas (`BT3_VISTAS_TURNO`, ligado por padrão desde 13/11, metade das vistas com o
-   quadro anterior) e a aura a cada 2 quadros (`BT3_AURA_METADE`, em desenvolvimento). O turno age hoje em qualquer
-   tela dividida, inclusive no 1x1 dividido com dois jogadores, e tem de passar a olhar o modo Tag Team.
-2. **A condição é o modo de jogo, não o número de vistas.** Um 1x1 dividido não é Tag Team.
+   quadro anterior) e a aura a cada 2 quadros (`BT3_AURA_METADE`, em desenvolvimento). Correção (15/11): o turno já olha
+   o modo desde o primeiro commit (`vistas_turno360.c` conta as vistas só com `TagTeam_Active()`, e o `vt_decide` só
+   reveza com 3 ou 4 vistas visíveis); nunca agiu no 1x1 dividido. A frase anterior, que dizia o contrário, estava errada.
+2. **A condição é o modo de jogo, não o número de vistas.** Um 1x1 dividido não é Tag Team. E o contrário também vale:
+   o Tag Team de uma tela e o de duas telas são Tag Team e devem receber os cortes.
 3. **Descartados ou fora por mudar a imagem sem ganho que pague:** o turno no Ready/Go (`BT3_VISTAS_PRONTO`): a luta
    inteira sai visualmente diferente da referência (a lógica não diverge), mesmo com o quadro cheio de realinhamento.
 4. **Não vale agora:** o pulo de quadro (troca 2 a 3% de lentidão por 12 a 20% de imagens a menos, porque o jogo e a
    gravação estão no limite juntos).
+5. **Pedido do mantenedor, adiado (15/11): os cortes do Tag Team também com uma e com duas telas.** Hoje o único corte
+   ligado, o turno das vistas, só age com 3 ou 4 vistas, então o Tag Team de uma tela e o de duas não ganham nada. O
+   pedido é que todo corte exclusivo do Tag Team valha nele com qualquer número de telas, inclusive uma só. O turno, como
+   está, não serve para uma tela (não há outra vista para revezar); com uma ou duas telas o corte tem de ser outro (a aura
+   a cada 2 quadros, que lá fica a 15 por segundo, ou outro que se escolher), ou o turno estendido a 2 vistas. Limite do
+   mantenedor para qualquer um deles: nada a menos de 15 por segundo em cada vista (a aura a 7,5 com o turno foi
+   recusada). Antes de fazer: medir se o Tag Team de uma e de duas telas passa dos 33 ms (falta roteiro de cada um).
