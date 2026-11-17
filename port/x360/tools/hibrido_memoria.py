@@ -15,6 +15,9 @@ import subprocess
 import tempfile
 
 
+VERSAO = 2  # o manifesto da decisão por hash (hibrido.h, HB_VERSAO)
+
+
 def exigir(ok, msg):
     if not ok:
         raise ValueError(msg)
@@ -25,11 +28,11 @@ def entradas(caminho):
     exigir(len(dados) >= 160+512, 'manifesto truncado')
     b, rodape = dados[:-512], dados[-512:]
     exigir(rodape[:16] == b'BT3HIB-PILOTO'.ljust(16, b'\0') and
-           struct.unpack_from('<II', rodape, 16) == (1, 512), 'rodapé inválido')
+           struct.unpack_from('<II', rodape, 16) == (VERSAO, 512), 'rodapé inválido')
     exigir(struct.unpack_from('<I', rodape, 40)[0] == len(b) and
            hashlib.sha256(b).digest() == rodape[48:80], 'hash do manifesto inválido')
     exigir(b[:16] == b'BT3HIB-SEMANTICO'.ljust(16, b'\0') and
-           struct.unpack_from('<II', b, 16) == (1, 112), 'esquema inválido')
+           struct.unpack_from('<II', b, 16) == (VERSAO, 112), 'esquema inválido')
     n, perfil = struct.unpack_from('<II', b, 24)
     exigir(perfil == 1 and len(b) == 160+n*112, 'perfil ou contagem inválida')
     out = {}
