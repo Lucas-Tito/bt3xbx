@@ -27,4 +27,7 @@ int IsoImagem_Igual(const char *nome, const conv_u8 *b, unsigned n);
 int IsoConv_Entrada(const ImEntrada *e, conv_u8 *buf, conv_u8 *feito, char *msg);
 int IsoImagem_HashIgual(const char *nome, unsigned n, const conv_u8 h[32]);
 void IsoImagem_HashCatalogo(conv_u8 h[32]);
+/* O catálogo do BT3 USA (catalogo.h) para a decisão por hash; NULL só sem memória. */
+struct Catalogo;
+const struct Catalogo *IsoImagem_Catalogo(void);
 #endif

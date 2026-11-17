@@ -2,6 +2,7 @@
    Nada é publicado sem os limites, todos os conversores e a releitura integral. */
 #include "iso_imagem.h"
 #include "iso_conv.h"
+#include "catalogo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -192,4 +193,23 @@ void IsoImagem_HashCatalogo(conv_u8 h[32]) {
         IsoSha_Atualizar(&s,b,8);IsoSha_Atualizar(&s,originais[i].sha,32);
     }
     IsoSha_Final(&s,h);
+}
+/* O catálogo do BT3 USA para a decisão por hash: as 3366 entradas de pzs3us1 com receita, na ordem do
+   iso_originais.h, com o formato de cada posição pela tabela do conv.c. Montado na primeira chamada. */
+const Catalogo *IsoImagem_Catalogo(void) {
+    static Catalogo cat;
+    static CatRegistro *r;
+    unsigned i, n = sizeof(originais) / sizeof(originais[0]);
+    char nome[32];
+    if (cat.por_hash) return &cat;
+    if (!r) r = (CatRegistro *)malloc(n * sizeof(*r));
+    if (!r) return NULL;
+    for (i = 0; i < n; i++) {
+        sprintf(nome, "pzs3us1/%05u.bin", originais[i].id);
+        r[i].parte = 1; r[i].id = originais[i].id; r[i].tam = originais[i].tam;
+        r[i].formato = r[i].receita = Conv_FormatoDe(nome);
+        memcpy(r[i].sha, originais[i].sha, 32);
+    }
+    cat.perfil = CAT_PERFIL_BT3; cat.r = r; cat.n = n; cat.formatos = NULL;
+    return Cat_Preparar(&cat) ? &cat : NULL;
 }

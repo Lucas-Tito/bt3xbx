@@ -43,7 +43,7 @@ def main():
     lib = biblioteca(a.trabalho)
     c = Conjunto(a.conjunto)
     try:
-        b, rodape, entradas = manifesto(c)
+        b, rodape, entradas = manifesto(c, lambda nome: (lib.Conv_FormatoDe(nome.encode()) or b'').decode())
         conjunto_original = auditor.Conjunto
         class CopiaAdulterada(conjunto_original):
             def ler(self, pos, n):

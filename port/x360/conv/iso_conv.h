@@ -34,6 +34,9 @@ typedef struct IsoConvIO {
     conv_u8 sha_saida[32];
     conv_u64 relidos;
     conv_u32 originais, modificadas, hash_origem_ms, conversao_ms, hash_releitura_ms, lotes;
+    /* Só o híbrido: entre as originais, as convertidas pela receita de outra posição da USA (mesmo hash e formato);
+       entre as modificadas, as que têm o hash de outra posição da USA, mas de outro formato. */
+    conv_u32 realocadas, realocadas_cruas;
     conv_u32 (*relogio)(void);
     int (*espaco)(void *); /* tamanho da origem mais 1 MiB de margem, além da origem */
     int (*iniciar)(void *);
@@ -56,6 +59,8 @@ typedef struct IsoConvIO {
    menos 128 bytes, retorno 1 ou -1 sem escrita parcial. É o que o imagem_bt4.py chama para o pzs4us1/00004.bin. */
 int Conv_Icones360Padrao(conv_u8 *buf, conv_ofs tam, char *msg);
 int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned n);
+/* Só para provas no PC (conversor.c --hibrido): o caminho híbrido sobre qualquer origem do BT3, inclusive a USA. */
+int IsoConv_ExecutarHibrido(IsoConvIO *io, char *erro, unsigned n);
 /* SHA256 portátil, sem acesso desalinhado nem dependência da ordem do host. */
 typedef struct IsoSha {
     conv_u32 h[8], baixo, alto;

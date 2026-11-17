@@ -1,6 +1,7 @@
 /* O manifesto inteiro e o payload são autenticados antes de iniciar o jogo.
    Cada registro também vincula representação, tipo e identidade do catálogo. */
 #include "hibrido.h"
+#include "catalogo.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -31,6 +32,18 @@ const conv_u8 *Hb_Entrada(const HbManifesto *m, unsigned part, unsigned id) {
         if(Hb_Ler32(e)==part && Hb_Ler32(e+4)==id)return e;
     }
     return NULL;
+}
+int Hb_Decidir(unsigned part, unsigned id, const char *tipo, conv_u32 tam, const conv_u8 h[32], char base[32],
+               int *outra) {
+    const Catalogo *c = IsoImagem_Catalogo();
+    const CatRegistro *r;
+    int estado;
+    base[0] = 0;
+    if (outra) *outra = 0;
+    if (!c) return 0;
+    estado = Cat_Decidir(c, part, id, tipo, tam, h, &r, outra);
+    if (estado == CAT_LEGADO_BE) sprintf(base, "pzs3us%u/%05u.bin", (unsigned)r->parte, (unsigned)r->id);
+    return estado == CAT_LEGADO_BE ? (int)HB_LEGADO_BE : estado == CAT_CRU_LE ? (int)HB_CRU_LE : (int)HB_OPACO;
 }
 int Hb_ConferirEntrada(const conv_u8 *e, const void *b, unsigned n) {
     conv_u8 h[32];
@@ -63,7 +76,7 @@ int Hb_Abrir(HbManifesto *m, conv_u8 *b, unsigned n, const conv_u8 r[HB_RODAPE],
         conv_u64 pos=Hb_Ler64(e+8);
         char nome[32];
         const char *tipo;
-        int igual;
+        char base[32];
         if(p>2 || j>=100000 || pos>novo.origem || tam>novo.origem-pos ||
            (i && (p<part || (p==part && j!=id+1))) || (!i && (p || j)) ||
            (i && p!=part && (p!=part+1 || j)))return 0;
@@ -77,8 +90,8 @@ int Hb_Abrir(HbManifesto *m, conv_u8 *b, unsigned n, const conv_u8 r[HB_RODAPE],
         if(tipo) {
             if(strlen(tipo)>=24 || memcmp(e+24,tipo,strlen(tipo)+1))return 0;
             { unsigned k; for(k=(unsigned)strlen(tipo)+1;k<24;k++)if(e[24+k])return 0; }
-            igual=IsoImagem_HashIgual(nome,tam,e+80);
-            if(estado!=(igual?HB_LEGADO_BE:HB_CRU_LE))return 0;
+            /* A mesma decisão do instalador: hash igual na mesma posição, ou em outra do mesmo formato. */
+            if((int)estado!=Hb_Decidir(p,j,tipo,tam,e+80,base,NULL))return 0;
             if(estado==HB_CRU_LE && memcmp(e+48,e+80,32))return 0;
         } else {
             unsigned k;for(k=24;k<48;k++)if(e[k])return 0;

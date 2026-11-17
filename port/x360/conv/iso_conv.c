@@ -454,3 +454,15 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro
     }
     return hibrido(io, tamanho, erro, nmsg);
 }
+
+int IsoConv_ExecutarHibrido(IsoConvIO *io, char *erro, unsigned nmsg) {
+    conv_u64 tamanho;
+    if (!io->tamanho(io->ctx, 0, &tamanho)) {
+        if (nmsg) {
+            strncpy(erro, "origem ilegível", nmsg - 1);
+            erro[nmsg - 1] = 0;
+        }
+        return IC_ORIGEM;
+    }
+    return hibrido(io, tamanho, erro, nmsg);
+}

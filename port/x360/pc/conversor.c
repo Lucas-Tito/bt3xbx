@@ -157,7 +157,10 @@ int main(int argc,char **argv) {
     int r;
     char erro[512],origem[1024];
     unsigned i;
+    int forcado=0;
     if(argc==5 && !strcmp(argv[1],"--mods"))return Mod_Gerar(argv[2],argv[3],argv[4],MOD_LIMITE);
+    /* Só para provas: o caminho híbrido também sobre a USA exata (cada entrada deve sair LEGADO_BE). */
+    if(argc>3 && !strcmp(argv[argc-1],"--hibrido")) {forcado=1;argc--;}
     memset(&p,0,sizeof(p));memset(&io,0,sizeof(io));p.limite=IP_LIMITE;p.porcento=-1;
     if(argc==1) {
         if(!linha("Caminho da ISO: ",origem,sizeof(origem)) ||
@@ -169,7 +172,7 @@ int main(int argc,char **argv) {
             if(strcmp(argv[3],"--parte-mib") || mib<128 || mib>4095)return 2;
             p.limite=mib*1024U*1024U;
         }
-    } else {fprintf(stderr,"Uso: conversor ISO PASTA [--parte-mib 128..4095]\n");return 2;}
+    } else {fprintf(stderr,"Uso: conversor ISO PASTA [--parte-mib 128..4095] [--hibrido]\n");return 2;}
     p.origem=fopen(origem,"rb");
     if(!p.origem || !tamanho(p.origem,&p.total)) {perror("origem");if(p.origem)fclose(p.origem);return 1;}
     p.arquivos.ctx=&p;p.arquivos.abrir=abrir;p.arquivos.fechar=fechar;p.arquivos.tamanho=tamanho;
@@ -180,8 +183,11 @@ int main(int argc,char **argv) {
     io.alocar=alocar;io.liberar=liberar;io.relogio=relogio;io.espaco=espaco;io.iniciar=iniciar;
     io.dimensionar=dimensionar;io.aviso_hibrido=aviso_hibrido;
     io.reabrir=reabrir;io.conferir_indices=indices;io.publicar=publicar;io.descartar=descartar;io.progresso=progresso;
-    r=IsoConv_Executar(&io,sIsoSelo,erro,sizeof(erro));fclose(p.origem);
-    printf("resultado %d: %s; entradas iguais %u, modificadas %u\n",r,erro,io.originais,io.modificadas);
+    r=forcado?IsoConv_ExecutarHibrido(&io,erro,sizeof(erro)):IsoConv_Executar(&io,sIsoSelo,erro,sizeof(erro));
+    fclose(p.origem);
+    printf("resultado %d: %s; entradas iguais %u, modificadas %u, iguais a outra posição %u, "
+           "modificadas com hash de outra posição e outro formato %u\n",r,erro,io.originais,io.modificadas,
+           io.realocadas,io.realocadas_cruas);
     if(!r) {printf("SHA256 saída ");for(i=0;i<32;i++)printf("%02x",io.sha_saida[i]);puts("");}
     return r?1:0;
 }

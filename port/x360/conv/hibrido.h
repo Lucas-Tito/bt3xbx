@@ -4,7 +4,8 @@
 #define BT3_HIBRIDO_H
 #include "iso_conv.h"
 #include "iso_imagem.h"
-#define HB_VERSAO 1U
+/* 2: a decisão por hash (etapa 2a do conversor global); a 1 decidia pela posição e não abre mais. */
+#define HB_VERSAO 2U
 #define HB_CAB 160U
 #define HB_REG 112U
 #define HB_RODAPE 512U
@@ -28,6 +29,11 @@ void Hb_Catalogo(conv_u8 h[32]);
 int Hb_Abrir(HbManifesto *m, conv_u8 *b, unsigned n, const conv_u8 rodape[HB_RODAPE], conv_u64 total);
 const conv_u8 *Hb_Entrada(const HbManifesto *m, unsigned part, unsigned id);
 int Hb_ConferirEntrada(const conv_u8 *e, const void *b, unsigned n);
+/* O estado de um arquivo do BT3 pelo catálogo da USA (catalogo.h): HB_LEGADO_BE com `base` = o nome da entrada da USA
+   cuja receita converte esses bytes (a mesma posição, ou outra de mesmo formato), HB_CRU_LE ou HB_OPACO; 0 sem
+   catálogo (memória). *outra (pode ser NULL): o hash existe em outra posição da USA. */
+int Hb_Decidir(unsigned part, unsigned id, const char *tipo, conv_u32 tam, const conv_u8 h[32], char base[32],
+               int *outra);
 /* 0: sem rodapé; -1: corrompido/incompatível; 1: autenticado integralmente.
    No sucesso, liberar m->b depois de fechar todos os arquivos. */
 int Hb_Carregar(void *ctx, ImagemLer ler, conv_u64 total, HbManifesto *m);

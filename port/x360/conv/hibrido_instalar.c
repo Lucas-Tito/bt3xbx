@@ -55,7 +55,7 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
     codigo=IC_DESTINO;if(!io->iniciar(io->ctx))goto fim;criado=1;
     codigo=IC_IO;
     IsoSha_Iniciar(&fonte);IsoSha_Iniciar(&payload);IsoSha_Iniciar(&conjunto);
-    io->originais=io->modificadas=0;
+    io->originais=io->modificadas=io->realocadas=io->realocadas_cruas=0;
     for(i=0;i<=im.n;i++) {
         conv_u64 ate=i<im.n?e[i].pos:tamanho;
         unsigned resto=i<im.n?e[i].tam:0;
@@ -73,14 +73,25 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
         IsoSha_Iniciar(&arq);
         if(a && a[24]) {
             conv_u32 inicio;
+            int estado,outra;
+            ImEntrada receita;
             if(resto>HB_BLOCO || !io->ler(io->ctx,0,pos,b,resto))goto fim;
             IsoSha_Atualizar(&fonte,b,resto);Hb_Hash(b,resto,a+80);
-            if(IsoImagem_HashIgual(e[i].nome,resto,a+80)) {
+            /* Pelo hash: a entrada da USA com esses bytes, na mesma posição ou em outra do mesmo formato,
+               dá a receita; nada mais autoriza a conversão. */
+            receita=e[i];
+            estado=Hb_Decidir(Hb_Ler32(a),Hb_Ler32(a+4),(const char *)a+24,resto,a+80,receita.nome,&outra);
+            if(!estado) {msg="instalação híbrida: catálogo sem memória";goto fim;}
+            if(estado==(int)HB_LEGADO_BE) {
                 Hb_Gravar32(a+20,HB_LEGADO_BE);io->originais++;
+                if(strcmp(receita.nome,e[i].nome))io->realocadas++;
                 inicio=io->relogio();
-                if(!IsoConv_Entrada(e+i,b,feito,detalhe)) {msg=detalhe;codigo=IC_FORMATO;goto fim;}
+                if(!IsoConv_Entrada(&receita,b,feito,detalhe)) {msg=detalhe;codigo=IC_FORMATO;goto fim;}
                 io->conversao_ms+=io->relogio()-inicio;
-            } else { Hb_Gravar32(a+20,HB_CRU_LE);io->modificadas++; }
+            } else {
+                Hb_Gravar32(a+20,HB_CRU_LE);io->modificadas++;
+                if(outra)io->realocadas_cruas++;
+            }
             Hb_Hash(b,resto,a+48);IsoSha_Atualizar(&payload,b,resto);
             if(!escrever(io,&conjunto,pos,b,resto))goto fim;
             pos+=resto;

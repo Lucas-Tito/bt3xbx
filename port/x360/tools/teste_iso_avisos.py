@@ -206,7 +206,7 @@ def compilar(raiz, pasta, fonte=None, teste=None):
                     str(fonte or raiz / "port/x360/src/iso360.c"),
                     *([] if teste is False else [str(teste or raiz / "port/x360/src/teste_iso/teste_iso.c")]),
                     *(str(raiz / "port/x360/conv" / f) for f in
-                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c", "hibrido.c", "hibrido_ler.c", "mods.c")), str(raiz / "port/x360/src/teste_iso/mods_ausentes.c"), "-lpthread", "-o", str(exe)], check=True)
+                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "catalogo.c", "iso_sha.c", "hibrido.c", "hibrido_ler.c", "mods.c")), str(raiz / "port/x360/src/teste_iso/mods_ausentes.c"), "-lpthread", "-o", str(exe)], check=True)
     return exe
 
 

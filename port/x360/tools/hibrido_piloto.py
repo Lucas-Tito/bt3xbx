@@ -20,6 +20,7 @@ import convert_iso as iso
 
 RAIZ = iso.RAIZ
 CAB, REG, RODAPE = 160, 112, 512
+VERSAO = 2  # a decisão por hash (hibrido.h, HB_VERSAO)
 AVISO = ('Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. '
          'They will be loaded through the experimental compatibility path.')
 
@@ -135,16 +136,29 @@ def converter_iso_hibrida(args):
         iso.publicar(destino, args.saida.absolute())
 
 
-def manifesto(c):
+def decidir(cat, por_hash, formato, p, i, tipo, tam, h):
+    """A regra da etapa 2a, escrita à parte do C: (estado, nome da receita, hash em outra posição)."""
+    if not tipo:
+        return 3, None, False
+    if p == 1 and cat.get(i) == (tam, h):
+        return 1, f'pzs3us1/{i:05d}.bin', False
+    outros = por_hash.get((tam, h), [])
+    for j in outros:
+        if formato(f'pzs3us1/{j:05d}.bin') == tipo:
+            return 1, f'pzs3us1/{j:05d}.bin', True
+    return 2, None, bool(outros)
+
+
+def manifesto(c, formato):
     r = c.ler(c.total-RODAPE, RODAPE)
     magia, v, tamanho, total, origem, n = struct.unpack_from('<16sIIQQI', r)
-    exigir(magia == b'BT3HIB-PILOTO'.ljust(16,b'\0') and v == 1 and tamanho == RODAPE and total == c.total,
+    exigir(magia == b'BT3HIB-PILOTO'.ljust(16,b'\0') and v == VERSAO and tamanho == RODAPE and total == c.total,
            'rodapé semântico inválido')
     exigir(CAB <= n <= CAB+70000*REG and origem >= 18*2048 and origem % 2048 == 0 and
            c.total == (origem+n+RODAPE+2047)//2048*2048, 'extensão do manifesto inválida')
     b = c.ler(origem, n)
     exigir(hashlib.sha256(b).digest() == r[48:80], 'hash do manifesto inválido')
-    exigir(b[:16] == b'BT3HIB-SEMANTICO'.ljust(16,b'\0') and struct.unpack_from('<4I', b, 16)[:2] == (1, REG),
+    exigir(b[:16] == b'BT3HIB-SEMANTICO'.ljust(16,b'\0') and struct.unpack_from('<4I', b, 16)[:2] == (VERSAO, REG),
            'esquema semântico inválido')
     quantos, perfil = struct.unpack_from('<II', b, 24)
     exigir(perfil == 1 and n == CAB+quantos*REG, 'perfil ou contagem inválida')
@@ -152,17 +166,19 @@ def manifesto(c):
     can = b''.join(struct.pack('<II', i, n)+h for i, (n, h) in sorted(cat.items()))
     exigir(hashlib.sha256(can).digest() == b[104:136], 'catálogo diferente')
     exigir(not any(c.ler(origem+n, c.total-RODAPE-origem-n)), 'padding alterado')
+    por_hash = {}
+    for j, chave in sorted(cat.items()):
+        por_hash.setdefault(chave, []).append(j)
     entradas = []
     for k in range(quantos):
         e = b[CAB+k*REG:CAB+(k+1)*REG]
         p, i, pos, tam, estado = struct.unpack_from('<IIQII', e)
         tipo = e[24:48].split(b'\0')[0].decode('ascii')
         nome = f'pzs3us{p}/{i:05d}.bin'
-        igual = p == 1 and cat.get(i) == (tam, e[80:112])
-        exigir(estado == (1 if igual else 2) if tipo else estado == 3,
-               f'{nome}: estado incoerente com o catálogo')
+        esperado, receita, outra = decidir(cat, por_hash, formato, p, i, tipo, tam, e[80:112])
+        exigir(estado == esperado, f'{nome}: estado incoerente com o catálogo')
         exigir(estado == 1 or e[48:80] == e[80:112], f'{nome}: arquivo cru alterado')
-        entradas.append(dict(nome=nome, pos=pos, tam=tam, estado=estado, tipo=tipo,
+        entradas.append(dict(nome=nome, pos=pos, tam=tam, estado=estado, tipo=tipo, receita=receita, outra=outra,
                              hash=e[48:80].hex(), origem=e[80:112].hex()))
     return b, r, entradas
 
@@ -174,8 +190,8 @@ class Entrada(C.Structure):
 def conferir(args):
     c = Conjunto(args.conjunto)
     try:
-        b, r, entradas = manifesto(c)
         lib = biblioteca(args.trabalho)
+        b, r, entradas = manifesto(c, lambda nome: (lib.Conv_FormatoDe(nome.encode()) or b'').decode())
         descritor = C.create_string_buffer(64)
         exigir(lib.Hb_Abrir(descritor, b, len(b), r, c.total) == 1, 'leitor C recusou manifesto')
         if args.extrair:
@@ -211,7 +227,7 @@ def conferir(args):
                 exigir(hashlib.sha256(original).hexdigest() == e['origem'] and
                        hashlib.sha256(atual).hexdigest() == e['hash'], f'{nome}: hash do arquivo diferente')
                 if e['estado'] == 1:
-                    entrada = Entrada(pos, n, nome.encode(), 0)
+                    entrada = Entrada(pos, n, e['receita'].encode(), 0)
                     saida = C.create_string_buffer(original, n)
                     marcas = C.create_string_buffer(n+1)
                     erro = C.create_string_buffer(240)
@@ -235,7 +251,9 @@ def conferir(args):
             sha.update(c.ler(p, min(iso.BLOCO, c.total-p)))
         exigir(c.digest is None or sha.digest() == c.digest, 'hash do conjunto físico diferente')
         resumo = dict(total=c.total, sha256=sha.hexdigest(), arquivos=len(entradas),
-                      estados={str(k): sum(e['estado'] == k for e in entradas) for k in (1, 2, 3)})
+                      estados={str(k): sum(e['estado'] == k for e in entradas) for k in (1, 2, 3)},
+                      outra_posicao_mesmo_formato=sum(e['estado'] == 1 and e['receita'] != e['nome'] for e in entradas),
+                      outra_posicao_outro_formato=sum(e['estado'] == 2 and e['outra'] for e in entradas))
         (args.trabalho/'resumo.json').write_text(json.dumps(resumo, indent=2)+'\n')
         print(json.dumps(resumo), flush=True)
         print('tudo certo', flush=True)
