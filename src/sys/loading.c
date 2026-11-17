@@ -78,6 +78,12 @@ void Load_RunBlocking(void) {
     Port_LoadTrace(0);
 #endif
 
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",1);
+    }
+#endif
     PadWatch_SetEnabled(0);
     Dma_ResetBuffers();
     Load_InitScreen();
@@ -112,6 +118,12 @@ void Load_RunBlocking(void) {
     }
     Dma_ResetBuffers();
     gProgress->flags &= ~PROGRESS_FLAG_LOADING;
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",0);
+    }
+#endif
     PadWatch_SetEnabled(1);
 #ifdef PORT
     Port_LoadTrace(2);
@@ -436,6 +448,12 @@ void Load_DrawScreen(void) {
 
 /* Shows the loading screen until the file request queue has been read. No callers. */
 void Load_RunFileQueue(void) {
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",1);
+    }
+#endif
     PadWatch_SetEnabled(0);
     Dma_ResetBuffers();
     Load_InitScreen();
@@ -454,5 +472,11 @@ void Load_RunFileQueue(void) {
         Load_ReadInput();
     }
     Dma_ResetBuffers();
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",0);
+    }
+#endif
     PadWatch_SetEnabled(1);
 }

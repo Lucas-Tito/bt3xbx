@@ -17,6 +17,8 @@
  * todo arquivo que tem conversor ao abrir); aqui a leitura para na hora, com o nome do arquivo.
  */
 #include <stdint.h>
+#include "../src/hibrido_carga.h"
+#include "../conv/hibrido.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,6 +156,10 @@ size_t __wrap_Port_FileReadAt(const char *rel, long offset, void *buf, size_t by
         fprintf(stderr, "inverter: leu %s +0x%lX -> %p (%u bytes)%s\n", rel, offset, buf, (unsigned)got,
                 achar(rel, 0) == NULL ? " SEM MAPA" : "");
     }
+    if (got > 0 && getenv("BT3_HIBRIDO_LISTA") != NULL) {
+        extern int Port_HbTesteCarga(const char *,long,void *,unsigned);
+        if(Port_HbTesteCarga(rel,offset,buf,(unsigned)got))return got;
+    }
     if (got > 0 && sConvN > 0 && !convertido(rel) && achar(rel, 0) == NULL && Conv_FormatoDe(rel) != NULL) {
         fprintf(stderr, "inverter: %s tem conversor (%s) e não está em BT3_CONVERTIDOS nem no mapa: chegaria cru\n", rel,
                 Conv_FormatoDe(rel));
@@ -204,6 +210,7 @@ void *__wrap_Bpe_Decode(void *src, void *dst, int32_t *rawSize) {
     void *out;
     int32_t tam;
     int k;
+    if(getenv("BT3_HIBRIDO_LISTA") != NULL)return __real_Bpe_Decode(src,dst,rawSize);
     if (rawSize == NULL) {
         rawSize = &tam; /* quem chama nem sempre pede o tamanho; aqui ele é preciso */
     }

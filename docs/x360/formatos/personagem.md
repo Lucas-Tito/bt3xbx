@@ -70,6 +70,125 @@ Conversão: a tabela inteira, de `buf[0]` até o início da entrada 1, é u32 (a
 zero). O rastreio confirma: em 01473 e 01793, 147 palavras lidas como u32 (`BObjFile_GetEntry`), e em
 01481/01801, 415.
 
+### 2.1 Tabela externa dos slots modificados (5/11/2026, r9)
+
+`BObjFile_GetEntry` compara os dois índices para decidir se devolve NULL,
+mas só usa o primeiro no ponteiro. `BtlScene_GetPackEntrySize` delimita o
+pacote pela diferença entre os índices. Nenhum inclui os bytes AFS após o
+sentinela. Os file[0] e file[2] agora validam a tabela até esse fim e
+preservam a cauda externa. Não se relaxaram as tabelas internas dos efeitos.
+O file[1] já conservava essa cauda desde a r8. Contagem, ordem e recursos
+internos continuam obrigatórios; a exceção ao fim físico do modelo completo
+está descrita abaixo.
+
+O ensaio `teste_dublagens_slots.py` usa `BObjFile_GetEntry`,
+`BtlScene_GetPackEntry` e `BtlScene_GetPackEntrySize` reais. Confere seus
+resultados contra os índices crus, inclusive vazios, sem criar efeitos.
+Compara os recursos anteriores aos lábios à saída da ferramenta r8 sobre
+uma cópia privada com a área de lábios zerada e a cauda removida; compara
+independentemente todos os bytes da área de lábios e da cauda real.
+Isso não é um segundo conversor independente dos demais formatos.
+
+### 2.2 Enchimento final ausente no modelo completo (5/11/2026, r11)
+
+No file[0] de 252 entradas, o sentinela 253 pode ultrapassar os bytes
+presentes. `BObjFile_GetEntry` só o compara ao início do último lábio;
+`BtlObj_SetSubState` e `BObjFace_StepLipData` leem count e chaves, sem
+consultar esse fim. Exigir todos os inícios dentro do arquivo e conferir
+os lábios até o menor entre o fim declarado e o tamanho físico. Não
+acrescentar bytes, mudar índices ou reduzir contagens. O cabeçalho inteiro
+de 16 bytes e todas as chaves continuam obrigatórios no conversor.
+As tabelas dos efeitos, animações e pacotes internos mantêm suas regras.
+
+Isso resolve Latino 01680/02348 e BR 01635/01639/02446/02450,
+02595/02596/02599/02600 e 02906/02910. Nove outros candidatos têm todos os
+lábios presentes, mas continuam recusados por VIF, tabela ou textura.
+Modelos com cabeçalhos ou chaves ausentes continuam recusados. As reservas
+zeradas de `BtlRes_Init` não justificam completar nem converter dados que
+não vieram do AFS, especialmente depois da reutilização do buffer.
+
+`teste_dublagens_fins.py` compara a área inteira de lábios independentemente
+e os demais formatos à ferramenta r10 sobre uma cópia privada com lábios
+zerados e tamanho completo. Essa cópia serve apenas de referência dos
+formatos anteriores. São 14 arquivos, incluindo dois controles USA, com
+200 índices de lábio por modelo. A sonda real admite `--guarda`: põe uma
+página inacessível após o tamanho arredondado a quatro bytes; os zero a
+três bytes adicionais ficam envenenados. Não há afirmação de guarda exata
+para arquivos de tamanho ímpar. O negativo retira a última chave num
+limite alinhado e exige SIGSEGV da função real. Comparadores também
+recusam sentinela, chave e byte opaco alterados. Prova nativa preliminar
+em `dublagens-r11/fins-nativo4.log`; PPC e regressões na r11 armada.
+
+### 2.3 Índice de lábio que volta a uma faixa anterior (6/11/2026, r16)
+
+A sequência crescente é uma observação da USA, não uma exigência do
+leitor de lábios. Latino 01765 e 01769 têm a entrada 226 em 0xAB300,
+depois da 225 em 0xAB3C0, reutilizando a faixa da 222. Os dois índices
+são distintos do seguinte, portanto `BObjFile_GetEntry` devolve ponteiros
+ativos. `BtlObj_SetSubState` lê count e a última chave; nenhum desses
+leitores subtrai o índice seguinte para delimitar o lábio.
+
+No modelo completo de 252 entradas, a conversão conserva todos os índices
+e exige ordem até a entrada 53. Daí até a 252, cada início precisa ficar
+entre o começo da área de lábios e o sentinela. A validação individual
+continua limitada aos bytes presentes, inclusive quando o sentinela
+inclui enchimento ausente. Contagens cruas e união dos campos u16 seguem
+a regra de 6.6, sem trocar duas vezes a faixa compartilhada. A tabela
+geral, o file[2] e os pacotes internos continuam estritos.
+
+`teste_dublagens_slots.py` passou nativamente em 44 arquivos. Confere
+índices, recursos anteriores, área inteira de lábios, cauda e mapas de
+bytes/bits; compara ponteiros e todas as chaves nos leitores reais. Para
+as duas novas entradas, somente a cópia que fornece a referência dos
+outros recursos tem índices normalizados. A tabela original tem seus
+bytes conferidos separadamente. Índice, count e chave compartilhada
+adulterados foram acusados; inícios fora da área continuam recusados.
+O teste atualizado foi visto falhando com o conversor anterior em 01765.
+A r16 do commit 8ff03648 confirmou os 44 arquivos na PPC, 225 saídas
+nativo/PPC iguais e as regressões USA. Não aprovou as duas ISOs inteiras.
+
+### 2.4 Contagem 251 com os 252 índices presentes (6/11/2026, r17)
+
+BR 02309 declara 251 em buf[0], mas mantém a tabela de 0x400 bytes e os
+índices até buf[253]. Os últimos são 0xB1630, 0xB1670 e 0xB16B0; o último
+também é o tamanho físico. BObjFile_GetEntry não lê buf[0], e
+BtlObj_BindTables consulta os 200 lábios pelos índices fixos 53..252,
+conforme a língua. Os três leitores de índices e os 200 lábios crus
+terminam normalmente na x86, inclusive a entrada 252 ativa.
+
+O conversor reconhece esta forma somente no modelo, com tabela em
+0x400, e percorre os 252 índices presentes. Conserva a palavra 251, todos
+os deslocamentos e o tamanho original. A tabela geral, o file[2] e os
+pacotes internos mantêm suas regras. Nenhum índice ou cabeçalho é criado.
+
+O teste de slots atualizado falhou antes da correção em 02309. Depois
+passou nativamente em 45 arquivos: confere a contagem original, os 252
+índices, os recursos anteriores contra a r8, a área inteira de lábios,
+cauda e mapas. Somente a cópia usada como referência dos outros recursos
+declara 252; os quatro bytes da contagem são conferidos separadamente.
+Os leitores reais consultam também o último índice e os 200 lábios.
+Contagem 250, tabela curta, último par invertido, chave ausente e cópias
+adulteradas continuam recusados. PPC e regressão integral pendentes da r17.
+
+### 2.5 Contagem e última chave fora da origem (6/11/2026, r17)
+
+`teste_dublagens_labios_crus.py` demonstra falhas em 33 arquivos crus:
+20 ao ler count e 13 ao ler keys[count-1].frame em BtlObj_SetSubState.
+O diagnóstico nativo confere SIGSEGV, função, campo, índice, ponteiro e
+tamanho, recusando registros adulterados e uma cópia USA com count 65535.
+Quatro controles intactos terminam normalmente. Isso não prova que uma
+luta comum peça esses índices, nem permite excluir a segunda língua.
+
+A sonda protege 256 KiB após o arquivo, cobrindo o salto máximo dos
+65535 registros de quatro bytes. Uma página só poderia deixar a leitura
+da última chave chegar a outro mapeamento, ou fazer a impressão de chaves
+cair antes da próxima chamada. A base continua alinhada, com no máximo
+três bytes de veneno antes da guarda. Só se aceita como prova um campo
+cujo início já está na guarda e uma queda dentro do leitor real.
+PPC pendente: a visão diagnóstica troca apenas os campos presentes e
+mantém o tamanho e todas as ausências; não constitui modelo convertido.
+
+
 ## 3. Tabela de entradas
 
 "Objeto" é o campo do objeto onde `BtlObj_BindTables` guarda o ponteiro (`obj + 0x18 + campo de
@@ -268,6 +387,30 @@ V2-32/S-32 são palavras de 32 bits, V4-16/V3-16/V2-16/S-16 são u16, V4-8/V3-8/
 O jogo grava no pacote: `MdlTex_RebaseChain` (chamado por `BtlObjMdl_BindFiles` na primeira ligação)
 muda TBP0/CBP das palavras 5, 6, 9 e 10 de cada lote. A conversão tem de vir antes.
 
+#### 4.2.1.1 Sentinela na segunda ou terceira palavra (6/11/2026, r21)
+
+BR 01765/01769/02415/02419 têm 22 quadwords finais em que a palavra
+0x70000000 vem depois de NOP ou MSCNT (0x17000000), com zeros depois.
+O ret e seu QWC ainda terminam antes desse quadword; next ainda aponta
+para o registro imediatamente posterior. Não deslocar ou completar bytes.
+
+MdlTex_RebaseChain(0), em gfxm_e_c.c, procura o sentinela por palavra u32
+nas duas passagens de cada malha habilitada. A posição dentro do quadword
+não participa desse percurso. Vu1Pkt_CallProg0/1/2 chamam o ret com o QWC
+original. A conversão troca todas as palavras, incluindo esse quadword,
+sem mudar o fluxo enviado por ret. Só a lista de malhas usa a nova forma:
+boca e cenário conservam a exigência anterior. Valores diferentes de
+NOP/MSCNT antes do sentinela ou não nulos depois continuam recusados.
+
+A prova nativa de seis arquivos, incluindo controles USA/Latino 01473,
+compara o arquivo inteiro à receita r20 sobre cópia privada com sentinelas
+canônicos, restaurando apenas as palavras do quadword original em ordem
+big-endian. Confere cobertura, mapas bytes/bits, todos os registros e a
+saída do rebase real, com página inacessível após last. O verificador
+inteiro recusou uma cópia BR 01765 sem o sentinela, saída 1. O teste fins
+agora exige aceitação dos quatro modelos. PPC e rodada integral ainda
+pendentes na preparação da r21; a sonda não executa VU, DMA ou luta.
+
 #### 4.2.2 Seção de costura (entrada 3 + seamOfs)
 
 Não existe na demo (seamOfs = 0 nos dois modelos), mas existe em 73 file[0] do disco (por exemplo 01454,
@@ -343,6 +486,25 @@ no 360).
 
 ### 4.4 Arquivos de textura (entradas 1, 12, 13, 14..17)
 
+Nas entradas **12..17 de file[0]**, os bytes após o maior fim entre a
+tabela e os pacotes referenciados são opacos, mesmo quando não são zero.
+Res_RelocateOffsets e TexFile_UploadAll não percorrem essa cauda.
+Conservam-se todos os limites e tamanhos; pacotes fora da entrada,
+DIRECT incoerente e lacunas anteriores não nulas continuam recusados.
+A entrada 1, usada pelo rosto/HUD, continua no caminho estrito.
+
+Prova r19, commit 6f6659ca: BR 01603/01607/01613/01617/02014/02454/
+02457/02458 e controles USA/Latino 01473. O teste
+`teste_dublagens_caudas_texturas.py` compara o arquivo inteiro contra
+a receita anterior numa cópia privada com a cauda zerada, repõe somente
+os bytes opacos e confere separadamente cabeçalhos, registros e pacotes.
+São dez arquivos, 20 recursos, mapas bytes/bits e relocação/envio reais
+x86/PPC, com a guarda imediatamente após o último pacote. As cópias com
+DIRECT, tabela, tamanho, lacuna, pacote além da entrada e rosto adulterados
+são recusadas; a tabela ausente cai na guarda em ambas as arquiteturas.
+Registros e bytes adulterados também são acusados pelos comparadores.
+O destino DMA registra referências e conteúdo, sem executar GPU ou luta.
+
 Formato `TexFile`/`TexEntry` (include/sys/gfxm_b_b.h:29 e :47). `Res_RelocateOffsets`
 (src/sys/gfxm_b_b.c:244) transforma os deslocamentos em ponteiros **no próprio arquivo**; base = início
 da entrada.
@@ -416,6 +578,35 @@ malha + 0x60, começando no início da entrada, seguido da etiqueta `end` de 16 
 0x40. `MdlTex_RebaseChain(1, ...)` reescreve o TEX0 dos lotes na primeira ligação. Na demo: 4..8
 presentes em 01473 (4..7 em 01793), lidas por `MdlTex_RebaseChain`; nenhuma forma de boca chegou a ser
 desenhada como substituta no rastreio (só há leituras do rebase).
+
+#### 4.5.1 Cauda depois do pacote da boca (6/11/2026, r18)
+
+BR 02623/02624/02627/02628 têm a entrada 4 em 0x44D10..0x49250,
+mas o pacote termina em 0x46FB0, incluindo a etiqueta end. Sobram
+8.864 bytes, dos quais 6.269 não são zero. `MdlTex_RebaseChain(1)`
+percorre palavras até o primeiro 0x70000000; `ObjDraw_DrawParts`
+seleciona o início da cadeia pelo índice da boca, e o DMA ret devolve
+ao chamador após seu QWC. Nenhum desses caminhos percorre essa cauda.
+
+Converter o pacote como antes e preservar a cauda em bytes. Continuam
+obrigatórios ret, QWC dentro da entrada e end na posição calculada.
+Isso não permite procurar um terminador mais adiante, converter a cauda
+como outro pacote ou afrouxar os pacotes das malhas e texturas.
+
+`teste_dublagens_caudas_boca.py` compara o arquivo inteiro à referência
+r17 numa cópia privada com a cauda zerada, substituindo somente esses
+bytes pela origem. Confere separadamente todas as palavras do pacote
+ativo, mapas de bytes/bits e cópias com índice, pacote ou cauda alterados.
+O teste falhou no conversor anterior em 02623, depois dos controles USA
+01473 e Latino 01473. A cópia USA com DMA adulterado também fez o
+verificador inteiro falhar. Ret, QWC e end adulterados são recusados.
+
+A sonda chama o rebase real com o pacote imediatamente antes de uma
+página inacessível, sem incluir a cauda. Os seis arquivos têm 22 cadeias
+no total. Na prova nativa, todas terminaram normalmente; retirar end
+provocou SIGSEGV antes da impressão. Prova PPC na r18 preparada, ainda
+sem resultado. A sonda não demonstra a chamada automática dessas bocas
+numa luta nem aprova a ISO integralmente.
 
 ## 5. file[0]: parâmetros de jogo, IA, câmera e texto
 
@@ -702,6 +893,25 @@ tempo final) e nunca lê o excedente, mas o conversor tem de trocar **toda palav
 bloco, uma vez**: pular o array quando o primeiro byte já estava marcado deixava 284 chaves alcançáveis da 02209 (canais 2 e 4) e
 143 chaves da 02149 em little-endian (`Conv_Camera`, corrigido em `camera_chaves`).
 
+BR BETA2, 02172/02242 (r10, 5/11/2026): na segunda câmera do pacote de
+técnicas, o último canal tem 34 chaves, mas a entrada acaba 16 bytes antes
+do fim físico da última. Seus 12 bytes de flags/time/value estão presentes;
+faltam somente bytes de `unkC`. `DemoCam_EvalAnim` avança 0x20 por chave e
+lê apenas esses três campos. `DemoCam_FixupAnim` reloca a lista sem ler sua
+cauda. A x86 crua relocou e avaliou cada tempo de chave e os intervalos
+com uma página inacessível imediatamente após o recurso.
+
+O conversor exige os 12 bytes lidos da última chave e conserva a receita
+histórica das chaves completas. Na última incompleta converte só esses
+três campos e preserva os bytes opacos presentes. Não acrescenta bytes,
+não muda offsets/count e continua recusando a falta de qualquer campo
+lido. `teste_dublagens_cameras.py` confere a câmera inteira por um leitor
+independente, mapas de bytes/bits e o arquivo completo contra a referência
+r9 com câmeras vazias numa cópia. Os demais recursos só são comparados à
+referência anterior, sem alegar interpretação independente deles.
+A prova PPC é uma etapa explícita da rodada final r10; a sonda não prova
+Missão 22, todas as técnicas ou a ISO inteira.
+
 ### 5.13 Entradas 0x2D..0x34 (e 0x2C): roteiro da lista de golpes (texto u16)
 
 `u16 *`: o leitor pula a primeira palavra e percorre palavras u16 até uma palavra 0 ou a marca `'@'`
@@ -777,6 +987,25 @@ o mantenedor, não tomada aqui):
    chamar `Bpe_Decode`).
 
 ### 6.3 Animação decodificada (`BobjAnim`)
+
+Nas dublagens há bytes não nulos entre/depois das estruturas apontadas.
+Os leitores `BtlObjAnim_*` seguem somente os eventos, seus volumes e as 71
+trilhas pelos respectivos campos e contagens. Depois de validar esses
+limites e converter os campos, conservar todo restante em bytes, inclusive
+o alinhamento das trilhas. A constatação de zeros na USA abaixo não é uma
+exigência do consumidor. A prova independente cobre 78 animações internas
+de 26 modelos modificados, incluindo lacunas e caudas inteiras. O leitor
+real de carga direta e `BtlObjAnim_QueryEvent` são conferidos na sonda.
+
+No file[1] BR 02241, os 2.113 bytes após o sentinela também não são lidos:
+`BObjFile_GetEntry` usa cada par de índices e `BtlObjAnim_Load` entrega o
+início a `Bpe_Decode`, que termina por packSize. Validar a tabela até o
+sentinela, os cabeçalhos e cada fluxo dentro de sua entrada; conservar a
+cauda externa inteira. Não estender a regra aos modelos ou efeitos.
+As 414 posições alcançáveis pela tabela de animações do objeto são
+exercitadas nos leitores reais. Há BPE vazios válidos, rawSize 0 e packSize
+6, com gramática identidade e bloco de zero bytes; não são animações
+truncadas. A prova PPC do novo commit fica registrada na rodada da tarefa.
 
 Structs: `BobjAnim` (include/battle/bobj_a.h:89), `BobjAnimEvent` (:81), `BobjTrack` (:72),
 `BobjKey` (:64), `BobjPackedQuat` (:58), `BobjAnimShape` (:99); descrição em bobj_a.h:13..37.
@@ -944,6 +1173,55 @@ Na demo: 37..40 vazias em 01473 e 01793. Não usadas na demo.
 
 ### 6.6 Entradas 0x35..0xFC do file[0] (53..252): faixas de lábio
 
+**Índices que atravessam outra faixa (r9):** `BtlObj_SetSubState` guarda
+`count` e lê `keys[count-1].frame`; `BObjFace_StepLipData` percorre as
+chaves por essa contagem. Nenhum usa o tamanho até o índice seguinte.
+Na Latino, 01474 tem 18 faixas que atravessam outro início; na BR, os sete
+modelos 01483..01489 têm 61 chaves na entrada 53, ultrapassando o início da
+54. Todas permanecem na área de lábios do arquivo. Não se deslocam LIPS,
+não se normalizam chaves nem se alteram contagens ou índices.
+
+O conversor coleta todas as contagens antes da troca. Depois converte a
+união dos campos u16 uma vez e preserva os demais bytes. Isso é necessário
+porque uma chave pode ocupar o count de outra entrada. Arredonda os inícios para
+baixo a quatro bytes, como o leitor, sem mudar os índices. Exige ausência
+de sobreposição com outros recursos e todos os campos
+antes do sentinela final. Não se liberaram leituras fora do arquivo, nem
+se trataram as caudas externas como novas chaves. Os quatro modelos
+Latino 02433/02434/02437/02438 continuam recusados: 21.328 chaves extrapolam
+a área disponível. Essa recusa ainda não demonstra queda da ISO crua.
+
+Treze modelos já aceitos (12 Latino e BR 02153) têm os inícios com os dois
+bits baixos ligados. O leitor enxerga count zero, enquanto na posição sem
+arredondar há uma assinatura LIPS e count não nulo. Converter os campos
+na posição lida, preservando os números sem leitor, sem introduzir uma
+recusa nova por alinhamento. Isso ainda não aprova os demais recursos
+desalinhados desses modelos.
+
+O ensaio compara 200 índices e todas as chaves nos leitores x86/PPC,
+mais a transformação independente da área inteira. Os controles adulteram
+índice, count, uma chave compartilhada e a cauda; também provocam contagem,
+fim e índices inválidos, tabela curta e chaves fora da área. Prova nativa
+preliminar em `dublagens-r9/slots-nativo3.log`; PPC e regressões finais na r9,
+ainda pendentes ao armar a rodada.
+
+Variantes medidas nas dublagens (5/11/2026): a assinatura e os bytes depois
+das chaves não são consultados pelos leitores. `BtlObj_SetSubState` lê
+`count` em +8 e `keys[count-1].frame`; com contagem zero essa última leitura
+u16 fica em **+0x0C**, dentro do cabeçalho. `BObjFace_StepLipData` não entra
+no laço e retorna ao repouso. Converter também esse u16 quando count é zero,
+preservando o restante em bytes, sem mover a assinatura para coincidir com
+os deslocamentos. Contagens que passam da entrada continuam recusadas.
+Latino 01498 e BR 02756/02760 têm bytes não nulos sem leitor e passam.
+
+`teste_dublagens_movimentos.py` confere todas as faixas desses três modelos
+e de dois controles USA por um leitor independente. A sonda liga os
+`BObjFile_GetEntry`, `BtlObj_SetSubState` e `BObjFace_StepLipData` reais;
+confronta 200 índices, chaves, último quadro e o repouso em cada modelo.
+Usa uma face com boca habilitada e um modelo sem mandíbula, sem relocar
+texturas nem iniciar a luta. Um controle privado grava 0x1234 em +0x0C para
+provar a leitura com count zero. Isso não prova todas as falas em jogo.
+
 Duas tabelas de 100: entradas 0x35..0x98 (53..152) quando `gSaveData->flags & 1` é 0, e 0x99..0xFC
 (153..252) quando é 1 (bobj_a.c:2337..2343; o mesmo bit escolhe a segunda língua das vozes em
 src/battle/view_b_c.c:37, `VOICE_LANG2_OFFSET`). Daí sai que N = 0xFC = 0x35 + 200 - 1.
@@ -1102,6 +1380,48 @@ diz que alguém a lê (23 casos), e o formato encontrado é o que a tabela diz e
 
 ### 7.5 F2.3 Pacote do personagem (entrada 6)
 
+#### Variante compacta das dublagens (6/11/2026, r12)
+
+Alguns pacotes mantêm N=11, mas a primeira entrada começa em 0x30:
+há onze inícios, sem sentinela. Os índices 1..9 delimitam os primeiros
+oito recursos; 10 e 11 são zero. Não interpretar os bits da entrada 1
+como um décimo segundo deslocamento. `BtlScene_GetCharPackEntry` e
+`BtlScene_GetPackEntry` consultam somente o início solicitado, com
+arredondamento para quatro bytes.
+
+As entradas 9 e 11 são pedidas pelos gerenciadores de CharaFx e absorção.
+`EftChar_Init` só os cria com os bits 7 e 9 ligados, respectivamente;
+as substituições de rajadas só atingem os tipos 1..3. Não há consumidor
+da entrada 10. A variante aceita exige os bits 7..9 desligados e o
+deslocamento em +4 do bloco de bits igual a zero: `TestCharPackBit`
+faz uma segunda consulta de pacote antes de testar os bits. O valor
+0x77 observado sozinho não permite ignorar essa consulta indireta.
+
+O conversor exige os oito recursos em ordem e dentro dos bytes presentes,
+conserva todos os índices originais e converte cada recurso pelo formato
+anterior. A mesma regra atende a tabela de 0x40 quando 9..12 são iguais
+ao fim. Bytes posteriores a esse fim são preservados, sem ampliar os
+limites dos recursos internos. Com outros bits, deslocamentos ou formas,
+continua a validação estrita anterior. Não vale para o file[0], para a
+tabela externa do file[2] nem para suas outras tabelas internas.
+
+`teste_dublagens_pacotes.py` passou nativamente em nove arquivos:
+Latino 02012/02022/02212/02242/02532/02922, BR 02142 e dois controles USA.
+Sete recusas antigas resolvidas. A sonda liga os leitores de índices e
+bits de `btl_scene.c` e `EftChar_Init`/`EftChar_CreateKind` de `eft_q.c`.
+Exerce as quatro combinações de tipos de rajada e compara os gerenciadores
+com uma interpretação independente. As funções de criação da árvore só
+registram as classes; não executam partículas ou uma luta.
+
+A tabela, os bits e a cauda têm comparação independente. Os recursos
+anteriores são comparados à ferramenta r11 sobre uma cópia privada com
+tabela canônica e sem cauda, nunca usada como prova da origem intacta.
+Mapas de bytes e bits coincidem, com cobertura integral. Índice, bit,
+recurso e cauda adulterados foram acusados. Duas caudas artificiais não
+nulas, compacta e canônica, foram conservadas. Nove outros candidatos
+continuam recusados por tabelas internas, sem classificação de corrupção.
+A prova PPC dos novos leitores fica na r12.
+
 Pacote F2.1 com N = 11 (idêntico em estrutura nos dois arquivos, exceto a 8):
 
 | Sub | Uso | Formato | Quem lê | Demo |
@@ -1191,6 +1511,54 @@ primeiro `nRes` entradas de pacote de texturas (F2.5, carregadas por `EftTexSet_
 para cada uma das `nParts` partes, a entrada **a** e, salvo nos tipos 2 e 14, a entrada **b** (F2.6). Grupos de
 tipo 0 (luz) não consomem entradas. Conferido: em todos os 9 conjuntos de cada arquivo esse percurso consome
 exatamente as N entradas do pacote, sem sobra.
+
+#### Conjunto vazio, último arco e câmera na cauda (6/11/2026, r14)
+
+BR 01782 tem três diferenças encadeadas no pacote do personagem:
+
+- Sub 2, carga de ki: N=37, com todos os inícios presentes e alinhados.
+  O sentinela excede o fim do conjunto em 16 bytes, mas os 0x114 bytes
+  finais de `EftArcKeys` cabem. `EftEmit_LoadSet` consulta somente os
+  inícios via `BtlScene_GetPackEntry`; `EftChain_SetKey` lê as três chaves,
+  inclusive `mulTime[2]` em +0x110. O fim declarado permanece intacto.
+  A exceção exige menos de 0x40 bytes ausentes, grupos únicos em 0..18,
+  máscara coerente, totais de partes/recursos dentro das tabelas do jogo,
+  consumo exato das N entradas e último grupo 18 com partes. Só o limite
+  local da última entrada passa a ser o fim físico presente do conjunto.
+- Sub 3, rajadas: N=0 e índice 1=0. O leitor real devolve o próprio
+  pacote como cabeçalho, com máscara, grupos e partes zero. Não consulta
+  recursos ou pares. Converter o cabeçalho de 0x40 conforme F2.4 e
+  preservar os bytes posteriores, sem inventar uma tabela canônica.
+  Não aceitar zero grupos com partes não zero ou cabeçalho incompleto.
+- Sub 8, câmeras: somente o segundo espaço está ativo. A tabela tem
+  N=4, início 0x40, índices 1/2 iguais e 3/4/5 iguais ao fim interno.
+  O segundo gerenciador aponta para +0x40; os campos da câmera continuam
+  depois dos limites internos e do sentinela externo do file[2], ainda
+  nos bytes físicos desse arquivo. A extensão até o fim físico só vale
+  nessa forma, com 9..11 desativadas pela variante de oito recursos.
+  Nenhum início, contagem ou sentinela é alterado. Os casos anteriores
+  conservam o limite externo antigo. Marcar a cauda só após a câmera.
+
+`teste_dublagens_conjuntos.py` compara o arquivo inteiro, mapas de bytes
+e bits, índices/cabeçalho vazio/últimas chaves/câmera de forma
+independente e os demais recursos contra a r13 sobre cópia normalizada
+privada. A cópia não prova a ISO intacta nem interpreta os outros formatos.
+A sonda usa `EftEmit_LoadSet`, `EftChain_SetKey`, os dois gerenciadores
+reais e a avaliação real da câmera. Texturas e alocações são auxiliares;
+não executa partículas ou uma técnica numa luta. A guarda fica imediatamente
+após cada origem. A prova nativa completa é `r14/conjuntos-nativo-prova.log`.
+A r14 oficial parou na regressão integral de BR 02242 antes desta prova
+PPC. A r15 conserva o limite interno quando cabeçalho, pose, canais e os
+três campos lidos de cada chave já cabem nele. Só amplia na forma descrita
+quando algum desses campos exige a cauda, como em BR 01782. Em BR 02242,
+o último campo termina em 0x9D07C, antes do limite 0x9D080; manter a última
+chave curta e os bytes opacos da receita anterior. A prova PPC e a
+regressão integral ficam para a r15.
+
+Latino e BR 02132 continuam recusadas: o início da última entrada b do
+arco coincide com o fim do conjunto e o sentinela aponta muito além.
+A ausência não é só enchimento demonstrado. Não usar o recurso seguinte
+como chaves sem seguir os consumidores, nem concluir corrupção pela tabela.
 
 ### 7.7 F2.5 Pacote de texturas (`TexFile`)
 
@@ -1327,6 +1695,108 @@ registros). O número de cenários não está no arquivo (vem de `Battle_GetStag
 
 `DemoCam_FixupAnim` (`src/battle/btl_demo_cam.c:31`) soma o endereço da animação a `channels`, `defaults`,
 `unk1C` e a cada `keys`, IN-PLACE, e zera `needsFixup`. A conversão de ordem de bytes tem de acontecer antes.
+
+#### Limites antigos das três câmeras BR (6/11/2026, r13)
+
+`EftShotTechMgr_Init` e `EftRushShotMgr_Init`, em `eft_k.c`, percorrem
+somente três pares, índices 1/2, 2/3 e 3/4. A igualdade dos valores
+originais significa ausência. Caso contrário, `BtlScene_GetPackEntry`
+arredonda somente o início para baixo a quatro bytes. Ninguém usa o
+índice 5 desse pacote, nem `GetPackEntrySize` para essas câmeras.
+
+Em BR 01772/02112/02422/02532/03012, os limites antigos não delimitam
+os bytes efetivos da câmera. Em 03002 o quinto índice é menor, mas não
+tem consumidor. Os seis arquivos preservam todos os campos das câmeras
+nos bytes do pacote externo. A primeira câmera de 01772 começa depois
+do fim interno declarado; a reserva de heap não entra nesta prova.
+
+A exceção exige o pacote de personagem da variante de oito recursos,
+com bits 7..9 desligados e o bloco de bits apontando para si. O pacote
+de câmeras precisa declarar N=4, início 0x40, e reprovar a validação
+estrita. Os inícios ativos dos três pares devem caber, em ordem e sem
+repetição, até o fim externo presente. Cada câmera é validada até o
+próximo início ativo ou esse fim. Todos os canais, a pose e os campos
+lidos das chaves precisam existir. Índices, contagens, tamanhos e caudas
+permanecem nos mesmos lugares, sem acrescentar bytes ou consertar a ISO.
+A receita estrita anterior continua nos outros casos.
+
+`teste_dublagens_indices_cameras.py` compara oito arquivos, incluindo
+dois controles USA, nove câmeras, mapas de bytes/bits e as seleções dos
+dois gerenciadores reais. A avaliação real usa guarda após cada recurso.
+Os índices e as câmeras têm interpretação independente; os demais
+recursos são comparados à versão r12 sobre cópia privada com câmeras
+vazias, nunca usada como prova da origem intacta. Os stubs só dispensam
+partículas e listas de tarefas. Não demonstram as técnicas numa luta.
+BR 02032 continua sem chaves suficientes; Latino 02222/02642 têm início
+ativo fora. Os três permanecem recusados, sem diagnóstico de corrupção.
+
+### 7.12.1 Limites antigos e câmeras presentes no fim físico (7/11/2026, r22)
+
+Na forma de oito recursos, os bits 7..9 desligados desativam 9..11;
+GetCharPackEntry usa somente o início pedido. A palavra 12 não participa
+nem da escolha das câmeras nem dos três pares de EftShotTechMgr_Init e
+EftRushShotMgr_Init. Em BR 02632 ela conserva 0x353C0, dentro da câmera,
+antes do limite 0x374C0. A conversão preserva essa palavra como u32;
+exige sua forma delimitada, alinhada e entre o início e o fim da câmera.
+
+Os mesmos consumidores não leem o limite final de file[2] nem os fins
+antigos depois do recurso 8. BR 02002/02022/02152/02412/02682 conservam
+fins internos maiores que a origem. BR 02182 também tem o limite externo
+maior. BR 02032 e Latino 02222 têm campos presentes depois do fim antigo;
+BR 02212 tem duas câmeras e três bytes finais de alinhamento ausentes.
+Só os limites locais do conversor mudam: nenhum índice ou byte é reparado.
+
+Todos os inícios anteriores ficam em ordem e dentro da origem. As três
+câmeras ativas precisam ter inícios distintos, em ordem, depois da tabela
+de 0x40, e antes do fim físico. Cada uma termina antes da próxima ativa
+ou no fim físico. Se seu limite original já contém todos os campos lidos,
+conservar esse limite e a receita antiga, inclusive as chaves curtas de
+BR 02242. Caso contrário, conferir cada canal, pose e flags/time/value
+até esse limite físico. A cauda só fica opaca depois dessa validação.
+BR 02152 tem os três pares vazios, sem animação para avaliar. Latino
+02642 e BR 02192 continuam recusados; a seção 7.12.2 distingue
+o início anterior ao pacote dos inícios fora dos bytes da origem.
+
+Provas nativas: teste_dublagens_pacotes.py inclui BR 02632, com arquivo
+inteiro, mapas e seleção/avaliação reais. Trocar somente a palavra 12
+numa cópia não muda a seleção dos dois gerenciadores; alterar um valor
+lido muda a avaliação. teste_dublagens_limites_cameras.py confere 11
+arquivos e 12 câmeras, incluindo USA 01482 e BR 02242. Referências dos
+recursos anteriores vêm da r21 sobre cópias privadas sem câmeras; os
+índices, a cauda e os campos das câmeras são interpretados separadamente.
+A sonda alinhada deixa até três bytes finais sem campos fora de seu
+buffer; a comparação integral continua incluindo esses bytes. Campo
+retirado atinge a guarda no avaliador real. Os dois verificadores foram
+vistos falhando em cópias sabotadas. PPC e rodada integral r22 pendentes.
+Não executa técnicas numa luta nem aprova todas as falas ou a ISO inteira.
+
+### 7.12.2 Câmeras recusadas pelo uso dirigido da origem (7/11/2026, r24)
+
+Em Latino 02642, o pacote de câmeras começa em 0xC7F40. Seus índices
+1..4 são 0x40, 0x40, 0xFFFFEE80 e 0x27C0. Os dois gerenciadores
+EftShotTechMgr_Init/EftRushShotMgr_Init desativam a primeira e escolhem
+as outras duas. BtlScene_GetPackEntry soma deslocamentos em 32 bits:
+a terceira volta a 0xC6DC0, dentro da origem de 0xCA800 bytes. Portanto
+sair do pacote não implica sair do arquivo. Esses bytes têm needsFixup
+zero e defaults nulo. DemoCam_SetAnim conserva o ponteiro nulo e
+DemoCam_EvalAnim cai ao copiar a pose padrão. A segunda câmera, em
+0xC7F80, é válida e serve de controle da própria origem.
+
+Em BR 02192, o pacote começa em 0x99B80, com índices 0x40, 0x40,
+0x4F80 e 0x7BC0. As câmeras 2/3 escolhidas começam em 0x99BC0/0x9EB00,
+mas a origem termina em 0x99BC0. As duas caem ao ler needsFixup em +4
+em DemoCam_FixupAnim. A sonda protege 0x20000 bytes após a origem para
+que o salto da terceira não escape da guarda de uma única página.
+
+teste_dublagens_cameras_cruas.py chama a seleção e SetAnim/EvalAnim
+reais, pelos dois gerenciadores separadamente. A x86 recebe a origem
+intacta; a visão PPC troca só as tabelas e os campos presentes lidos,
+sem chamar o conversor, completar bytes ou restaurar recursos. Dois
+controles avaliam poses iguais nas duas arquiteturas. As três falhas
+têm os mesmos endereços; gdb confirma a expressão real na x86. O
+julgador recusa registros adulterados e o teste inteiro recusa um
+controle USA sabotado. Nenhum desses usos dirigidos prova a chamada
+automática da técnica numa luta. As duas entradas continuam recusadas.
 
 ### 7.13 Escritas no file[2] na carga
 

@@ -18,6 +18,13 @@ void *Bpe_Decode(void *src, void *dst, s32 *rawSize) {
     s32 hi;
     void *buf;
 
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern int Port_HbBpe(void *,void *,int *,void **);
+        void *res;
+        if(Port_HbBpe(src,dst,rawSize,&res))return res;
+    }
+#endif
     size = *(s32 *)src;
     src = (s32 *)src + 1;
     packSize = *(s32 *)src;

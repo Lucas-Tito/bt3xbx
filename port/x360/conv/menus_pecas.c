@@ -57,7 +57,7 @@ static void bloco_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
 void Conv_LipPack(ConvCtx *c, conv_ofs a, conv_ofs b) {
     static conv_u32 ent[0x800 + 2];
     conv_u32 n, i;
-    n = Conv_Tabela(c, a, b - a, ent, 0x800);
+    n = Conv_TabelaMpack(c, a, b - a, ent, 0x800);
     if (!c->erro && n % 2 != 0) {
         Conv_Erro(c, "legendas com %lu entradas (duas por fala)", (unsigned long)n);
     }
@@ -192,7 +192,7 @@ void Conv_ItemHelp(ConvCtx *c, conv_ofs a, conv_ofs b) {
    +0x10; depois, zeros. `minimo`: contagem mínima que o leitor exige; `teto`: maior id aceito (0x7FFFFFFF = sem teto).
    O jogo GRAVA ids nesta lista depois da conversão (StgGrid_ApplyUnlocks, BgmList_ApplyUnlocks, bgmIds[n - 5] = 0x18),
    já em ordem nativa: nada a fazer aqui. */
-void Conv_ListaIdsFaixa(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 minimo, conv_u32 teto) {
+static void lista_ids(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 minimo, conv_u32 teto, conv_u32 sobra) {
     conv_u32 n, i, id;
     if (!alinhada(c, a, "lista de ids")) {
         return;
@@ -211,15 +211,20 @@ void Conv_ListaIdsFaixa(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 minimo, con
     /* +4..+0xF: ninguém lê (todos os leitores vão de +0 direto a +0x10); zero em todas as listas do disco */
     Conv_Zeros(c, a + 4, a + 0x10, "cabeçalho da lista de ids");
     for (i = 0; i < n && !c->erro; i++) {
+        conv_u32 limite = sobra && i >= n - sobra ? 31 : teto;
         id = Conv_U32(c, a + 0x10 + (conv_ofs)i * 4);
-        if (id > teto) {
+        if (id > limite) {
             Conv_Erro(c, "lista de ids em 0x%lX: id %lu = 0x%lX acima de 0x%lX", (unsigned long)a, (unsigned long)i,
-                      (unsigned long)id, (unsigned long)teto);
+                      (unsigned long)id, (unsigned long)limite);
         }
     }
     /* depois da lista até o fim da seção: zeros (hipótese). Atenção à grade de estágios, que lê 36 ids sem olhar a
        contagem: quem chama para a seção 39 da seleção passa minimo = 36 */
     Conv_Zeros(c, a, b, "depois da lista de ids");
+}
+
+void Conv_ListaIdsFaixa(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 minimo, conv_u32 teto) {
+    lista_ids(c, a, b, minimo, teto, 0);
 }
 
 /* a peça sem os limites de cada uso (menus-pecas.md 5.3.4 dá os de cada seção):
@@ -236,7 +241,8 @@ void Conv_ListaIds(ConvCtx *c, conv_ofs a, conv_ofs b) {
 
 /* lista mestra da grade de personagens (ChrGrid_Build, src/battle/view_a_e.c:776; DcPass_IsListed, menu_z_d.c:435):
    contagem s32 em +0, +4..+0xF sem leitor (s32 unk4[3] nas structs), células de 0x24 a partir de +0x10 (s32 id, s32
-   formCount, s32 form[7]: a célula inteira é copiada como struct, então as 9 palavras são u32); depois, zeros */
+   formCount, s32 form[7]: a célula inteira é copiada como struct, então as 9 palavras são u32).
+   ChrGrid_Build e DcPass_IsListed param na contagem; a cauda não tem leitor. */
 static void celulas(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 n, i, k, id, nf, f;
     conv_ofs e;
@@ -276,7 +282,7 @@ static void celulas(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
             }
         }
     }
-    Conv_Zeros(c, a, b, "depois das células"); /* hipótese: nada depois da última célula */
+    Conv_RestoBytes(c, a + 0x10 + (conv_ofs)n * CEL_TAM, b);
 }
 
 void Conv_Celulas(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -298,7 +304,7 @@ void Conv_SubpacoteTexN(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 esperado) {
     if (!alinhada(c, a, "subpacote de texturas")) {
         return;
     }
-    n = Conv_Tabela(c, a, b - a, ent, 0x100);
+    n = Conv_TabelaMpack(c, a, b - a, ent, 0x100);
     if (!c->erro && esperado != 0 && n != esperado) {
         Conv_Erro(c, "subpacote de texturas com %lu subseções (o laço reloca %lu)", (unsigned long)n,
                   (unsigned long)esperado);
@@ -328,7 +334,10 @@ void Conv_ListaEstagios(ConvCtx *c, conv_ofs a, conv_ofs b) { /* seleção 39: a
     Conv_ListaIdsFaixa(c, a, b, 36, 0x25);
 }
 void Conv_ListaMusicas(ConvCtx *c, conv_ofs a, conv_ofs b) { /* seleção 56: o jogo grava em ids[n - 5] */
-    Conv_ListaIdsFaixa(c, a, b, 5, 0x19);
+    /* CharSel_Init e TeamSel_Init retiram quatro posições e substituem a quinta
+       por RANDOM. BgmList_ApplyUnlocks ainda consulta esses ids antes disso,
+       mas só como índice da máscara u32 do save. Não chegam ao desenho/som. */
+    lista_ids(c, a, b, 5, 0x19, 5);
 }
 void Conv_ListaMusicasOpcoes(ConvCtx *c, conv_ofs a, conv_ofs b) { /* Opções 37: seis linhas sobre n - 5 */
     Conv_ListaIdsFaixa(c, a, b, 11, 0x19);

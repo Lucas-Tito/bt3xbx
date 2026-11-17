@@ -1,3 +1,4 @@
+#include "mods_pasta.h"
 /*
  * Ferramenta de PC da conversão (e o teste dos conversores na F1).
  *
@@ -195,11 +196,13 @@ static conv_u8 *descomprimir(const conv_u8 *arq, long tam, unsigned long ofs, lo
             }
         }
     }
-    if (in != fimin || out != (unsigned long)n) {
+    if (in != fimin || out == 0) {
         free(res);
         return NULL;
     }
-    *bruto = n;
+    /* Como Bpe_Decode: n é a reserva, o fim do fluxo vem de packSize.
+       O formato e o rastreio só podem consultar os bytes produzidos. */
+    *bruto = (long)out;
     return res;
 }
 
@@ -776,6 +779,8 @@ static int pecas(const char *dados) {
 int main(int argc, char **argv) {
     const char *dados = NULL;
     int i, falhas = 0, disco = 0, so_pecas = 0;
+    if (argc == 5 && !strcmp(argv[1], "--mods"))
+        return Mod_Gerar(argv[2], argv[3], argv[4], MOD_LIMITE);
     if (!faixas_conferidas()) {
         return 1;
     }

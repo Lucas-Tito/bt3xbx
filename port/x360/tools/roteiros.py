@@ -170,7 +170,7 @@ ESSENCIAL = {"menu_a.c:MainMenu_Init:1", "menu_c_e.c:CharSel_UpdateFaceLoad:1", 
              "menu_a_c.c:Title_Init:1", "menu_i_b.c:BootCard_Init:1", "menu_i_c.c:FirstRun_Main:1", "loading.c:Load_InitScreen:1", "mcflow_a.c:McFlow_Init:1"}
 
 
-def lista_chamadas():
+def lista_chamadas(estrita=True):
     """[(chave estável, situação, arquivo, função, linha)], na ordem do fonte.
 
     A linha só localiza o retorno no DWARF; o inventário usa função e ordem.
@@ -190,15 +190,29 @@ def lista_chamadas():
         ordem[(arq, func)] += 1
         k = f"{arq}:{func}:{ordem[(arq, func)]}"
         out.append((k, situacao, arq, func, int(linha)))
-    if {k for k, *_ in out} != set(CONTEUDO):
+    if estrita and {k for k, *_ in out} != set(CONTEUDO):
         raise ValueError("chamadas e CONTEUDO diferentes: " +
                          str(sorted({k for k, *_ in out} ^ set(CONTEUDO))))
     return out
 
 
-def lista_unpacks():
-    """{arquivo:função:ordem: (situação, função)} das 82 chamadas."""
-    return {k: (s, f) for k, s, _, f, _ in lista_chamadas()}
+def lista_unpacks(estrita=True):
+    """{arquivo:função:ordem: (situação, função)} das 82 chamadas.
+
+    estrita=False deixa a diferença com CONTEUDO para inventario_coerente, que a relata antes do cruzamento."""
+    return {k: (s, f) for k, s, _, f, _ in lista_chamadas(estrita)}
+
+
+def inventario_coerente(todas):
+    """Recusa tabelas desatualizadas antes de cruzar as chamadas da rodada."""
+    erros = []
+    for nomes, motivo in ((todas.keys() - CONTEUDO.keys(), "sem conteúdo cadastrado"),
+                          (CONTEUDO.keys() - todas.keys(), "conteúdo sem chamada no fonte"),
+                          (ESSENCIAL - todas.keys(), "essencial sem chamada no fonte")):
+        erros.extend(f"  DIFERENÇA: inventário: {k}: {motivo}" for k in sorted(nomes))
+    for erro in erros:
+        print(erro)
+    return not erros
 
 
 def linhas_de_chamada():
@@ -1509,7 +1523,9 @@ def main():
         print(f"iguais ({len(x)} linhas)")
         return 0
 
-    todas = lista_unpacks()
+    todas = lista_unpacks(estrita=a.acao not in ("confere", "soma"))
+    if a.acao in ("confere", "soma") and not inventario_coerente(todas):
+        return 1
     if a.acao == "chamadas":
         ev = chamadas(a.arqs[0], a.prog)
         cont = collections.Counter(k for _, _, k in ev)

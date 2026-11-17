@@ -1,0 +1,36 @@
+# Missão 22 da BR BETA2: DP 4 mostra a linha 346, sem ativar o limite da seleção.
+# O resultado deve gravar a missão 22. Não modifica a regra nem os dados da ISO.
+inclui boot.txt
+quadros 90
+aperta BAIXO
+aperta X ate tela 13
+quadros 200
+aperta BAIXO
+quadros 30
+aperta X ate tela 14 max 600
+quadros 200
+aperta DIREITA 4
+aperta BAIXO 2
+quadros 60
+confere save u8 0x394 0           # 0x28C + 22 * 12
+aperta X
+quadros 60
+aperta X ate tela 15 max 1200
+quadros 300
+repete ate luta max 6000
+    aperta X
+    quadros 30
+    aperta DIREITA
+    quadros 30
+volta
+quadros 60
+termina luta vence max 20000
+espera tela 16 max 6000
+quadros 150
+repete ate tela 14 max 4000
+    aperta X
+    quadros 60
+volta
+confere save u8 0x394 1
+quadros 150
+fim

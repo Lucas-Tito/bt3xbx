@@ -5939,3 +5939,737 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   vazia (`liberadas=frozenset()`), senão a base deixava de ser vista recusando. A prova de host usa um conversor falso
   e três mutantes (lista aceitando tudo, modo normal sem a lista, passar sem a receita converter), em
   `teste_liberadas_bt4.py`; a imagem inteira normal só se prova com a ISO.
+
+### Modificadas, selo e partes da ISO (4/11/2026)
+
+- A PT-BR tem 64 KiB além do volume ISO 9660 declarado. Conferir que o volume cabe na imagem, usar o volume como
+  limite dos arquivos e preservar a cauda externa. Exigir igualdade entre tamanho físico e volume recusou a
+  primeira tentativa antes de alcançar os formatos. Isso não autoriza referências de arquivo fora do volume.
+- Oito erros de conversão da PT-BR eram cópias do mesmo pacote, não oito variantes dos formatos esperados:
+  MD5 `176976160773ea1ff81706025f6b4b0f`, 3.023.136 bytes. Conferir igualdade dos conteúdos e os leitores antes de
+  relaxar contagens. A investigação posterior com os leitores reais está em "PT-BR intacta: conferir a premissa antes da conversão", abaixo.
+- O primeiro ensaio de partes achou a assinatura truncada por um `memcpy` com 13 em vez de 14 bytes. O teste deve
+  abrir o manifesto que o próprio produtor gravou, além de testar planejamento e arquivos individuais.
+- Depois da pré-conferência integral, contar interseções de cada leitura contra todas as anteriores superconta
+  índices lidos pela terceira vez. A simulação mantém a união dos intervalos, com posições e contadores de 64 bits.
+  Exigir que bytes lidos menos repetidos fechem exatamente no tamanho da origem, e sabotar também o registro.
+- O cruzador da PPC não pode gerar o executável de referência do selo. `HOST_CC` compila o `conv_tool` que entra
+  na procedência; `CC` compila o adaptador sob ensaio. A simulação PPC precisa de `_FILE_OFFSET_BITS=64` para arquivos
+  acima de 2 GiB, mesmo usando posições de 64 bits na interface C.
+- O setor de sistema usado para conferir o espaço da marca v5 não é um índice imutável. Guardá-lo no cache dos
+  índices fez a primeira releitura integral aprovar o hash e depois recusar o próprio selo, comparando a marca
+  com os zeros da origem. Ler esse setor sem cache e conferir o selo separadamente, como já se faz para v4.
+- Mudar uma frase pode trocar o primeiro erro de um mutante de fonte: a primeira proposta sem vírgula só chegava
+  à guarda estática dos glifos. Conservar pontuação usada no texto e exigir a acusação efetiva, sem contar apenas
+  o código de saída. A prova de desenho voltou a acusar todos os treze mutantes pelo motivo previsto.
+
+- Uma prova integral do leitor com a USA não cobre a marca v5 nem o volume de uma modificada. `teste_iso.sh`
+  aceita `DADOS` como os roteiros: referências privadas cruas, convertidas pelo próprio ensaio e comparadas
+  com a ISO única e o conjunto em partes. Conferir também que byte de conteúdo e marca adulterados em cópias
+  fazem o ensaio falhar. O controle com entradas restauradas nunca prova aceitação da PT-BR intacta.
+
+### PT-BR intacta: conferir a premissa antes da conversão (4/11/2026)
+
+- `7z` escolhe o UDF da PT-BR, cujos nomes são minúsculos ou mistos. O comando de extração do port, com filtros
+  `DATA BIN SLUS_216.78`, terminou com sucesso sem extrair arquivo algum. Para investigar essa imagem, extrair
+  as regiões do `convert_iso.inventario` (ISO9660 e AFS), conservando os nomes do port; conferir o número de
+  arquivos e os dois executáveis. O SHA256 do AFS1 extraído pelo UDF e lido pelo ISO9660 foi idêntico, portanto
+  a falha em Opções não veio da escolha do sistema de arquivos. Não alterar os dados compartilhados.
+- Uma linha `tela 62` só confirma a troca do modo. `Option_Init` ainda não terminou. A PT-BR crua chegou a essa
+  linha e caiu em `Res_RelocateOffsets`, chamado pelo `OPT_RES(14)`. Exigir o fim do roteiro e a inicialização
+  concluída antes de dizer que o menu abriu. A x86 instrumentada repetiu a queda. Para guardar seu rastreio,
+  o gdb chamou `exit(139)` depois do sinal, acionando o `atexit`; isso é diagnóstico de falha, nunca aprovação.
+- 03358..03383 ficam depois das 161 vagas do elenco. Nessa faixa, a tabela do conversor se refere a modelos
+  extras de golpes e a atores de Shenlong. Calcular o id por `índice + 1`, depois usar `BTL_FILE_OBJECT` no
+  `BtlLoad_StepObject`, em vez de tentar escolher supostos personagens 193..196 na seleção. A sonda
+  `sondar_tabela_modelo.gdb` chama o `BObjFile_GetEntry` real, sem criar objetos: nos sete arquivos da PT-BR,
+  a entrada 3 aponta exatamente ao fim do arquivo. A sonda não prova a alcançabilidade de cada golpe.
+
+### Dublagens: inventário, contagem e mídia (4/11/2026)
+
+- Conferir as 3.366 entradas individualmente, sem parar na primeira recusa. A Latino apresentou 86 e a BR BETA2
+  156 recusas distintas no primeiro censo. Um executável USA intacto não prova os formatos dos recursos; não
+  classificar todas as falhas de tabela, costura, lábio ou recompressão como corrupção antes de ler seus consumidores.
+- A BR acrescenta AFS1/03399. O id global seguinte já é AFS2/00000: `File_OpenById` e `File_StartAdxById` usam
+  `FILE_PT2_FIRST_ID=0xD48`. Validar e preservar a entrada extra; não deslocar a faixa de vozes nem ampliar
+  automaticamente contagens em todas as partições.
+- O pacote 00004 da Latino tem 23 entradas, com doze avisos de outros idiomas depois das posições que os leitores
+  USA usam. A folha dos ícones continua na entrada 8 e tem o mesmo formato. Conferir a folha, os avisos extras e os
+  limites, em vez de retirar a conferência estrutural para aceitar qualquer contagem.
+- O núcleo e o PC aceitam posições de 64 bits, mas o adaptador do console recebe origem em arquivo único FATX.
+  Recusar tamanho acima de 0xFFFFFFFF antes da pré-conferência, com orientação para converter no PC e levar partes.
+  O teste precisa exercer esse ramo no host, cujo sistema de arquivos permite abrir a Latino inteira.
+
+- `IC_TAMANHO` já é a constante histórica do tamanho da USA. O novo retorno do adaptador chama-se
+  `IC_ORIGEM_GRANDE`, sem reutilizar o nome da macro; a primeira compilação da PPC acusou essa colisão.
+- Ao sabotar a contagem de um pacote, conservar um fim de tabela coerente se a intenção é alcançar a guarda de
+  contagem: trocar 23 por 22 sozinho fez a validação da cauda acusar primeiro os últimos avisos. O negativo final
+  também move o novo sentinela para o fim da cópia e exige a mensagem de contagem 22.
+
+
+### Dublagens: tabelas compactas e origem dos verificadores (4/11/2026, noite)
+
+- `roteiros.sh` exportava BT3_DATA, mas `roteiros.py confere` e a memória por tela conservavam o argumento
+  padrão `gamedata`. Com outra ISO, isso trocava seções válidas por nomes `@0x...` e acusava ganchos ausentes.
+  Passar DADOS explicitamente aos dois. O mesmo registro da BR passa com seus dados e falha com os da USA.
+- MPACK_AT não consulta o deslocamento seguinte: uma tabela compacta pode não ter sentinela. A Latino usa
+  esse caso em 00452, 00473 e num subpacote das Opções. Não generalizar para BObjFile_GetEntry, que compara
+  os dois índices. A função da tabela compacta só atende os leitores MPACK.
+- Nos primeiros BPE de 00452/00473, rawSize coincide com o fim externo e supera a expansão real. Bpe_Decode termina
+  por packSize; exigir saída exatamente igual à reserva recusava conteúdo que o jogo usa. Validar o formato
+  nos bytes efetivamente produzidos e preservar a reserva. O `conv_tool` também precisa usar esse tamanho
+  efetivo ao validar o rastreio. Nunca permitir expansão além da reserva nem validar números na cauda não produzida.
+- Duelo e Torneio da Latino declaram 30, mas os leitores só usam 27 e os três índices extras são zero. Essa
+  variante exige o fim antigo correto e índices extras vazios; não basta aumentar o máximo de Conv_Tabela.
+- Um negativo de Conv_Arquivo precisa conservar um nome reconhecido pela tabela: um rótulo inventado recebe
+  0 (sem conversor) e não alcança a guarda que se pretende testar. Usar o nome real e estragar apenas a cópia.
+- Não promover os marcadores fixos 00923/00921 do roteiro Duelo a cobertura de qualquer grade modificada.
+  A BR terminou a luta e deu as mesmas imagens, mas esses marcadores não provaram os retratos exigidos.
+  Investigar a seleção e o bloco vivo, sem dispensar a comparação por ela ter dado ambiguidade.
+- `memdiff.pelo_formato` recebe `de` antes de `original` e `convertido`. Passar as referências por nome:
+  a chamada posicional do teste de menus pôs os bytes originais em `de` e abortou com TypeError, depois
+  de conferir os 690 arquivos USA. Essa interrupção não é divergência do conversor nem teste aprovado.
+  Exigir também a memória íntegra conforme e as cópias crua e adulterada reprovadas antes de retomar a rodada.
+
+
+### Dublagens: julgar a rodada e seguir os deslocamentos (retomada de 4/11)
+
+- O serviço r3 saiu com 0 embora os dois `roteiros.sh` saíssem com 1. O serviço apenas coletava
+  evidências. Julgar cada código da tabela; os 9/9 PPM do Duelo não aprovam as marcas de memória.
+  Opções passou nas duas ISOs depois de passar DADOS ao verificador.
+- A grade da modificada pode mudar tanto a posição dos marcadores como a quantidade de linhas.
+  `ChrGrid_MoveUp` salta células vazias à direita. Conferir as células reais e escrever o percurso
+  correspondente, conservando o requisito de cada retrato vivo; não retirar a marca que reprovou.
+- `ObjSeam_Transform/Draw` somam seamOfs ao modelo, independentemente do fim das malhas. A igualdade
+  desses pontos era uma observação da USA, não uma regra do leitor. Preservar a lacuna, recusar
+  sobreposição e conferir limites por divisão antes de multiplicar contagens. Isso não explica
+  conteúdo desconhecido depois da costura: sete casos continuam recusados em outra posição.
+- A tabela externa de 00463 Latino declara 28, mas CharRef só pede a seção 1, com o fim em 2 e o
+  restante zerado. Reconhecer essa variante também na conversão antecipada dos BPE, conservando
+  os índices. Converter só o cabeçalho faria o passo seguinte percorrer as 28 seções inexistentes.
+- Sondas do roteiro precisam de cartão vazio: reutilizar a pasta de saves transforma o New Game
+  em Continue e dá uma espera falsa por McFlow 10. Os percursos desta retomada só foram considerados
+  concluídos depois de repetir com a pasta privada de cartão removida. Uma tentativa de breakpoint
+  sobre `diz` foi ineficaz por inlining e não prova o personagem no marcador; a prova é a memória
+  comparada na rodada oficial, que segue pendente.
+
+### Dublagens: GSDT compartilhado e palavras sem operando (5/11/2026)
+
+- `GscTask_NextOperand` ignora o tipo declarado e devolve o endereço calculado por
+  `GscTask_PeekOperand`. Inteiro e float podem compartilhar a mesma palavra, pois ambos
+  precisam da troca u32. A exclusividade observada na USA não é regra do leitor. Não retirar
+  a recusa entre número e cadeia, nem os limites do índice e das cadeias.
+- O GSDT também contém palavras não nulas sem operando. Conservar esses bytes, em vez de
+  exigir zeros ou inferir um tipo. As cadeias ainda reservam suas palavras e não podem ter
+  operandos dentro delas. Os handlers da luta não chamam `Gsc_GetString` para percorrer arrays.
+- Uma sonda deve ligar os leitores reais, e comparar posição relativa e valor, além do
+  conversor. `teste_dublagens_gsc.py` cobre os 100 arquivos das duas ISOs e vê o comparador
+  independente falhar com cabeçalho, valor e palavra sem leitor adulterados. A opção PPC
+  também sabota um valor realmente lido; só pode ser executada pela vez do emulador.
+
+### Dublagens: limites dos textos do Ultimate Battle (5/11/2026)
+
+- DP 4 não indexa uma tabela de quatro regras: `MisSel_Draw` usa a linha `0x156 + dp`,
+  e o switch de `UbTeamSel_Init` só habilita DP nos casos 1, 2 e 3. Exigir que a linha
+  exista, sem supor que 3 seja o maior valor possível. Na BR há 350 linhas e sete missões
+  com DP 4. A x86 crua da missão 22 confirmou DP 4, flags/dpMax/dpLevel zero, vitória e save.
+- Não classificar como descarte os bytes após um sentinela MPACK sem seguir os índices
+  internos. No Disc Fusion BR, o sentinela externo continua em 1.570.304, mas a expansão
+  tem 1.572.192 bytes. A seção 12 de textos cresceu exatamente 1.888 bytes. `MPACK_AT`
+  usa seu início, e a tabela interna alcança essa extensão. Converter a última seção
+  até o fim real, conservando o sentinela externo, e validar os textos inteiros.
+- A sonda crua deve criar a pasta privada de trabalho antes de iniciar o jogo. Uma
+  `BT3_SAVES` sob um pai inexistente levou o boot a McFlow 17, sem sequer chegar à missão.
+  Repetir com o diretório criado e cartão novo; isso não é defeito do pacote do modo.
+- A r4 aprovou os dois retratos do Duelo depois dos percursos específicos. Suas falhas
+  restantes são outras: reserva BPE de Evolution Latino fora do conteúdo marcado,
+  buffer 0x20800 de Referência BR fora da lista de telas e sete cópias ShenWish por
+  `ShenList_Fill` em posições diferentes das da USA. Conservar dumps e os executáveis
+  usados antes da próxima build. Não ampliar exceções só para obter saída zero.
+
+### Dublagens: recusa seguinte e índices compartilhados das bocas (5/11/2026)
+
+- A r5 parou no teste de limites porque ele ainda exigia a recusa BR em 00451,
+  corrigida no commit anterior. O adaptador recusou 00681 com o retorno esperado 4;
+  foi a expectativa antiga do verificador que falhou. O teste de AFS/FATX deve
+  conferir o retorno, o contexto do formato e a limpeza do destino. A primeira
+  recusa exata e sua igualdade PC/PPC são conferidas pelo ensaio dos instaladores
+  contra o censo atual. Rever os dois ao resolver a primeira recusa de uma ISO.
+- `BtlScript_GetFile8Entry` não compara dois índices nem consulta o próximo. Na BR,
+  00681 e 00731 repetem o início 0x500 nas entradas 81..300, depois de inícios maiores.
+  Conservar os ids e converter cada faixa física distinta uma vez. Ordenar apenas
+  uma cópia dos inícios para conferir as fronteiras; não relaxar `Conv_Tabela` dos
+  modelos, cujo leitor é diferente. A sonda dos 300 arquivos das três ISOs compara
+  os ponteiros pelo leitor real x86/PPC e todas as chaves, sem provar um episódio
+  inteiro. Verificadores vistos falhando com índices, chaves e bytes adulterados.
+- Não tratar uma assinatura deslocada como cauda sem leitor antes de seguir o
+  consumidor. Em 01474 Latino, a entrada 53 começa com 20 zeros e só então `LIPS`;
+  o leitor atual vê contagem zero em +8. Isso não autoriza mover a assinatura,
+  restaurar a USA ou declarar queda. A recusa permanece até uma prova dirigida.
+
+
+### Dublagens: julgar recursos alcançados e espaço BPE (5/11/2026, r6)
+
+- A r6 chegou ao fim, mas reprovou História nas duas ISOs, Missão 22 BR e
+  Disc Fusion BR. Julgar cada rede: História teve 14/14 imagens, rastro e luta
+  iguais, porém mapa e memória reprovados. Missão/Disc Fusion só têm imagens
+  iguais até a carga dos recursos recusados; não usar esse prefixo como aceite.
+- A ambiguidade do diálogo de save não é dado quebrado: os conteúdos 460 s4 e
+  473 s2 das dublagens são semelhantes, mas não idênticos. A regra de metade
+  dos trechos de memória casa ambos com o mesmo bloco. Não escolher o primeiro
+  nem ampliar classes de memória. Conservar dumps e executáveis da rodada.
+- A recusa de recompressão também não prova formato inválido. Os cinco BPE BR
+  00791/00795/00838/00839/00858 cabem ao variar a divisão dos blocos e a reserva
+  de códigos da gramática. Tentar a receita histórica primeiro para manter os
+  bytes USA; cada alternativa ainda precisa expandir inteira e coincidir com
+  a conversão do conteúdo. Não mover entradas nem truncar o fluxo.
+- `Snd_SetupBank` e `bank_parts` delimitam a sequência por endOfs, sem incluir
+  bytes posteriores. Oito bancos das duas ISOs têm cauda física não nula.
+  Conferir a tabela até o fim declarado e preservar a cauda, sem estender
+  essa regra aos modelos ou aos índices internos de textos.
+- Uma sonda que liga `snd.c` na x86 de 32 bits precisa também de `-DPORT`:
+  sem isso, `dma.h` pede inteiro TI de 128 bits que esse alvo não oferece.
+  A tentativa anterior não compilou e não constitui prova do leitor.
+
+### Dublagens: diagnósticos da busca por partes (5/11/2026, revisão)
+
+- Uma recusa do manifesto pode ser apagada antes mesmo do laço de `*.iso`:
+  a tentativa do nome público único também precisa conservar o motivo e o
+  caminho mais informativos. O teste com só `.idx` e `.000` de outra região
+  mostrou primeiro resultado 3 e depois a falha, resultado 2. Não basta
+  testar partes compatíveis nem deixar outra ISO na pasta.
+- A versão esperada da marca depende da posição: 4 no AFS0 da USA, 5 no
+  setor de sistema da modificada. Conferir a própria linha do diagnóstico,
+  incluindo marca ausente zerada e bytes desconhecidos, além do retorno.
+- A caixa pública não deve mandar ler um log desligado por padrão. A frase
+  proposta orienta conferir a origem e o armazenamento. O teste de textos
+  recusa uma cópia que restaure a orientação antiga para `bt3xbx.log`.
+
+### Dublagens: lábios vazios e restos das animações (5/11/2026, r8)
+
+- Assinatura deslocada não exige mover o recurso: o leitor usa o início
+  registrado. Count zero no lábio ainda lê `keys[-1].frame`, em +0x0C,
+  depois volta ao repouso sem percorrer chaves. Converter esse u16, provar
+  a leitura com valor não nulo e preservar o restante; contagens que
+  ultrapassam a entrada continuam recusadas. Isso resolveu 01498 Latino,
+  mas não 01474, que depois encontra 164 chaves fora da entrada 60.
+- As lacunas e caudas de uma animação não são trilhas implícitas. Seguir
+  os 71 inícios e as contagens de eventos, volumes e chaves. Os 26 modelos
+  com essa recusa passaram, sem mudar os números ou a ordem das chaves.
+- O file[1] usa BObjFile_GetEntry e Bpe_Decode: a cauda externa não aumenta
+  packSize nem a expansão. A BR 02241 tem 2.113 bytes após o fim declarado,
+  preservados. Não extrapolar essa conclusão para o file[0] ou file[2].
+- A sonda de lábios precisa do auxiliar Vec4_Set também no retorno ao
+  repouso, além das tabelas de conversa referenciadas por outros ramos.
+  O controle USA 02756 é traje ausente de 64 bytes, não modelo de 252
+  entradas. Usar controles existentes, sem promover falha da sonda a
+  corrupção dos dados. As primeiras tentativas incompletas não valem.
+- O leitor independente de menus exige rawSize positivo. Animações têm
+  BPE vazios de rawSize 0, packSize 6 e gramática identidade. Conferir
+  esse caso exato e o decodificador real, sem enfraquecer o teste de menus.
+
+
+### Dublagens: o próximo índice não limita as chaves (5/11/2026, r9)
+
+- `BObjFile_GetEntry` só compara o par de índices para distinguir NULL.
+  `BtlObj_SetSubState` e `BObjFace_StepLipData` leem pelo count. Uma faixa
+  pode atravessar o início de outra sem sair do arquivo. As 164 chaves
+  da Latino 01474 não eram prova de corrupção: cabem na área de lábios.
+  Não mover assinaturas ou reparar contagens para fazer o recurso caber.
+- Chaves compartilhadas podem cobrir o count de outra entrada. Primeiro
+  guardar todas as contagens cruas, depois trocar a união dos campos u16
+  uma vez. Conferir o mapa de bits também, pois nele não há largura para
+  distinguir uma segunda troca. Não aplicar a regra a outros formatos.
+- A cauda externa de file[0]/file[2] não pertence a entrada alguma. Validar
+  o sentinela e preservar esses bytes, mantendo estritas as tabelas dos
+  recursos internos. Na BR 02242 isso apenas alcançou a recusa seguinte,
+  da câmera; não resolveu a Missão 22. O mesmo vale para novos sintomas
+  em modelos antes recusados pela cauda. Não contabilizar uma troca de
+  diagnóstico como arquivo aceito.
+- O teste de slots usa a ferramenta r8 para comparar os recursos que não
+  mudaram, sobre uma cópia privada com lábios zerados e sem cauda. Só a
+  área de lábios, os índices e a cauda têm comparação independente nova.
+  Não atribuir independência a todos os formatos de modelo. Os leitores
+  reais conferem os 200 índices de lábios e as chaves, mas não demonstram
+  todas as falas em jogo ou a alcançabilidade de cada técnica.
+
+- O primeiro censo r9 encontrou 13 recusas novas por uma guarda de
+  alinhamento indevida. `BObjFile_GetEntry` faz `offset >> 2 << 2`,
+  inclusive quando o índice termina em 2. Nesses modelos, o lábio lido
+  tem count zero, e o LIPS dois bytes depois não autoriza mover o ponteiro.
+  Arredondar como o consumidor antes de coletar os campos; repetir o
+  censo completo e incluir os 13 controles nos leitores. A tentativa
+  intermediária não conta como regressão aprovada. Os formatos anteriores
+  aos lábios continuam comparados à referência, sem alegar que esta
+  correção resolva todos os recursos desalinhados dos modelos.
+
+- Em ctypes, guardar `marcas.raw` uma vez antes de percorrer seus bits.
+  Acessar a propriedade dentro de cada iteração copia o vetor inteiro a
+  cada byte conferido. A primeira execução ampliada foi encerrada por essa
+  lentidão; a prova nativa foi refeita inteira após corrigir o verificador.
+
+### Dublagens: tamanho da chave e bytes efetivamente lidos (5/11/2026, r10)
+
+- BR 02172/02242 têm 34 chaves no último canal de câmera, com os três
+  campos lidos da última presentes e 16 bytes opacos faltando depois.
+  `DemoCam_EvalAnim` só lê flags/time/value nos primeiros 12 bytes, com
+  passo 0x20. O tamanho da struct inteira não é o mínimo da última
+  leitura. A sonda x86 chama o fixup e a avaliação reais, com guarda de
+  memória imediatamente após o recurso; não preencher o final com zeros
+  para fazer essa prova. Converter somente os três campos da última
+  incompleta, preservar a receita USA das completas e testar a falta de
+  um byte lido. Esta regra não se aplica aos lábios ou a outras structs.
+- A Latino 02242 possui uma câmera válida, mas o arquivo inteiro ainda
+  é recusado pela tabela de efeitos. O primeiro ensaio nativo parou ao
+  tentar usá-lo como controle aceito. Usar um controle inteiro realmente
+  aceito pela versão anterior; não transformar uma mudança de diagnóstico
+  em arquivo resolvido. A prova foi refeita inteira com a Latino 01482.
+- Os primeiros slots curtos são diferentes da câmera: Latino 01514 já
+  não tem o cabeçalho do lábio 252; BR 01490 não tem os de 251/252.
+  O jogo dispõe de reservas maiores que o arquivo. A sonda de limites
+  não prova uma queda da x86 crua nem autoriza completar o arquivo ou
+  preservar números crus que possam ser lidos. Manter a recusa e seguir
+  os consumidores e a inicialização da reserva.
+
+
+### Dublagens: fim declarado e bytes realmente lidos (5/11/2026, r11)
+
+- O sentinela do modelo completo pode incluir enchimento ausente sem
+  faltar nenhum campo de lábio. BObjFile_GetEntry só compara o último par;
+  os leitores de lábio seguem count. Conservar o sentinela original e
+  validar todos os inícios e campos nos bytes presentes, sem acrescentar
+  dados nem usar a reserva maior como substituto da origem. A exceção
+  não vale automaticamente para efeitos ou tabelas internas.
+- Vinte e um slots tinham os lábios presentes, mas só doze converteram
+  inteiros: nove escondiam outra recusa de VIF, tabela ou textura. O ensaio
+  completo precisa da referência de todos os recursos. A primeira prova
+  parou em BR 01765 por VIF; não contar esse arquivo como aceito porque
+  seu lábio isolado é válido. USA 01482 também é efeitos, não modelo:
+  usar USA 01473/01483 como controles desta sonda.
+- Uma página de guarda exige alinhamento. Nos modelos com tamanho ímpar,
+  arredondar a quatro e envenenar os até três bytes adicionais, deixando
+  esse limite explícito. O negativo que retira a última chave termina
+  alinhado, exatamente junto à página inacessível, e deve receber SIGSEGV
+  pela função real, com core desativado.
+- Uma guarda de fim maior que o arquivo deixa de ser negativa nesse
+  formato quando só falta enchimento. Sabotar campo lido, início ou ordem
+  para testar a regra atual. Latino 01695/01699 têm início no fim físico,
+  mas falta o cabeçalho: exigir essa causa, sem pedir a mensagem de início
+  fora dos bytes. As execuções com expectativa incorreta param e não
+  substituem a rodada inteira corrigida.
+
+### Dublagens: tabela compacta dos efeitos e bits indiretos (6/11/2026, r12)
+
+- O N=11 dos efeitos do personagem não obriga a existir um sentinela.
+  Há tabelas de 0x30 com os índices 10/11 zerados e a palavra seguinte já
+  pertencendo ao bloco de bits. Os leitores MPACK só usam o início pedido.
+  Não generalizar para BObjFile_GetEntry, que compara dois índices.
+- Seguir a leitura inteira dos bits: TestCharPackBit consulta a entrada 1
+  duas vezes. A segunda usa o deslocamento em +4 do bloco. Exigir zero
+  nessa variante antes de usar a palavra inicial como máscara. A prova
+  inclui o deslocamento adulterado, além dos três bits dos recursos
+  ausentes e das quatro combinações de tipos de rajada em EftChar_Init.
+- Dezesseis candidatos tinham a tabela externa dessa variante, mas só
+  sete converteram inteiros. O primeiro ensaio parou na Latino 02132,
+  cujo conjunto de emissores tem outra tabela recusada. A execução nativa
+  completa é pacotes-nativo3.log; os nove candidatos restantes precisam
+  continuar recusados. Uma troca de diagnóstico não resolve o arquivo.
+- Uma referência com tabela canônica só confere os recursos anteriores.
+  Interpretar independentemente os índices originais, bits e caudas, sem
+  atribuir independência aos demais formatos. Os gerenciadores registrados
+  pela sonda não são partículas executadas nem cobertura de todas as técnicas.
+
+### Dublagens: distinguir início ativo de limite não consumido (6/11/2026, r13)
+
+- Os gerenciadores de técnicas leem três pares de índices das câmeras,
+  não N câmeras. Em 03002 BR, o quinto índice inválido não é consumido.
+  Em cinco outros arquivos BR, o limite seguinte antigo não impede a
+  leitura da câmera presente depois do fim interno. Seguir os campos
+  até o fim externo presente, somente na variante de oito recursos com
+  os posteriores desativados. Não usar a reserva de heap como origem.
+- A cauda do pacote não pode ser marcada como opaca antes de converter
+  a câmera que a ocupa. Adiar a marcação e preservar só o que sobrou.
+  Guardar os índices crus antes de trocar a tabela: a igualdade usa os
+  bits baixos originais, o arredondamento só vale para o ponteiro.
+- Um negativo que iguala o segundo índice ao terceiro pode apenas mudar
+  o espaço da técnica que seleciona a mesma câmera, sem criar início
+  inválido. O primeiro ensaio nativo parou por essa expectativa errada.
+  Usar início ativo além do fim, não o próprio valor do sentinela antigo.
+  A terceira execução nativa inteira é a válida, com o comparador de
+  avaliação também visto recusando chave adulterada. Os três candidatos
+  sem campos presentes continuam recusados; não contar diagnóstico novo
+  como conversão resolvida.
+
+
+### Dublagens: recusas encadeadas e limites físicos (6/11/2026, r14)
+
+- Corrigir só o sentinela de BR 01782 revelou N=0 na sub 3; tratá-la
+  como tabela inválida escondia o cabeçalho vazio que LoadSet lê no
+  próprio pacote. Depois apareceu a câmera na cauda. Investigar as três
+  recusas antes de contar um arquivo resolvido. A prova usa a origem
+  intacta; as normalizações só fornecem a referência dos outros recursos.
+- Passar o fim físico a todas as câmeras de oito recursos ampliou a
+  regra indevidamente: o censo preliminar aceitou Latino 02222 e o teste
+  anterior o acusou. O ensaio foi reprovado. Restringir a extensão à
+  forma de câmera única no segundo espaço, com todos os limites finais
+  iguais e os recursos posteriores desativados. A rodada nativa completa
+  refeita mantém 02222/02642 Latino e 02032 BR recusadas. Não transformar
+  um diagnóstico novo ou uma guarda mais larga em prova de conversão.
+- Sondas com as structs do jogo usam os tipos de port_compat.h, inclusive
+  u64 de 64 bits. Esse header também redireciona malloc para Port_Malloc;
+  numa sonda isolada com a libc comum, desfazer somente esse redirecionamento
+  no header gerado da sonda. A primeira ligação dos gerenciadores falhou
+  por essa dependência; a execução inteira foi refeita após a correção.
+- O sentinela além do fim só era enchimento no conjunto BR 01782. Nos
+  dois 02132, a última chave começa já fora do conjunto. São casos
+  distintos; a regra dos arcos não permite lê-la do próximo recurso.
+
+
+### Dublagens: preservar a receita quando a câmera já cabe (6/11/2026, r15)
+
+- A r14 oficial parou no comparador integral de BR 02242. A forma de
+  câmera única no segundo espaço também aparece nesse controle antigo:
+  ampliar sempre até o fim físico transformou a última chave curta em
+  completa e trocou oito bytes que a referência preservava. Houve
+  diferenças em 0x9D07C..0x9D07F e 0x9D084..0x9D087, sem falta de cobertura.
+  Não atualizar a referência para acomodar essa regressão.
+- Antes de ampliar, conferir sem mutação se cabeçalho, pose, tabela de
+  canais e os três campos lidos de cada chave já cabem no limite interno.
+  Se couberem, conservar o limite e a receita anteriores. Em BR 02242 o
+  último campo termina em 0x9D07C, antes de 0x9D080; a cauda não precisa
+  participar. BR 01782 ainda exige extensão: quatro canais ultrapassam
+  o fim interno 0xBD0D0, com campos presentes até 0xBF06C no arquivo.
+- A seleção do limite não substitui a validação de Conv_Camera. Manter
+  a forma delimitada da r14 e conferir todos os campos contra o limite
+  escolhido. Os testes antigos de câmeras, índices e pacotes precisam
+  continuar passando junto da sonda nova. A r14 não executou as etapas
+  posteriores à falha; as provas integrais anteriores continuam sendo r13.
+
+
+### Dublagens: retorno de índice e cabeçalhos ausentes (6/11/2026, r16)
+
+- Latino 01765/01769 não têm a tabela quebrada só porque o índice 226
+  volta ao 222. BObjFile_GetEntry só compara o par para reconhecer NULL,
+  e os campos lidos cabem. Exigir ordem nos recursos anteriores e limites
+  físicos em todos os lábios; preservar os índices e trocar a união dos
+  campos uma vez. Não aplicar isso às tabelas que delimitam pelo próximo
+  índice. A prova atualizada falhou antes da correção e passou depois em
+  44 arquivos, com referências anteriores e cópias adulteradas.
+- Uma recusa do conversor e uma queda da sonda ao imprimir chaves não
+  demonstram uma queda no leitor do jogo. Exigir o SIGSEGV dentro da
+  função real e conferir entrada, ponteiro e tamanho. Nas primeiras
+  recusas, Latino 01514 e BR 01490, BtlObj_SetSubState cai lendo count
+  em +8 além do arquivo. O mesmo foi demonstrado em 20 arquivos, usando
+  os tipos de port_compat.h e o redirecionamento de malloc desfeito só
+  na sonda. Os outros 15 ensaios exploratórios não provam esse resultado.
+- Essas entradas pertencem à segunda língua, escolhida pela máscara 1 de
+  gSaveData->flags em BtlObj_BindTables. A sonda força o uso do recurso:
+  não demonstra que um diálogo comum pede aquele índice, nem permite
+  dispensar a língua, completar zeros ou usar a reserva de heap. Uma
+  visão com troca só dos campos presentes serve ao diagnóstico PPC e
+  não constitui conversão integral ou aprovação da ISO.
+
+### Dublagens: contagem declarada e salto da última chave (6/11/2026, r17)
+
+- Em BR 02309, buf[0] é 251, mas os índices até buf[253] existem na
+  tabela de 0x400 bytes. BObjFile_GetEntry não consulta a contagem, e
+  BtlObj_BindTables usa índices fixos até 252. Não reduzir o percurso a
+  251 nem corrigir a origem para 252: validar todos os índices presentes
+  e conservar a palavra original. A exceção só vale nessa forma do
+  modelo, sem relaxar as tabelas internas. O teste atualizado falhou na
+  versão anterior e passou nativamente em 45 arquivos após a correção.
+- A guarda de uma página após o arquivo não cobre uma leitura que salta
+  count registros de quatro bytes. Um count u16 pode saltar 256 KiB e
+  alcançar outro mapeamento. Reservar toda essa faixa inacessível e
+  exigir a queda no campo lido da função real, com índice e ponteiro
+  conferidos. Queda na impressão da sonda não comprova queda no jogo.
+- A r16 demonstrou 20 contagens ausentes; a sonda ampliada também
+  demonstrou 13 últimas chaves ausentes nativamente, com controles e
+  mutantes. Não confundir esse uso dirigido com a chamada automática
+  numa luta. A visão PPC não pode acrescentar bytes nem restaurar USA;
+  trocar só os campos presentes permite testar a mesma ausência.
+
+### Dublagens: cauda da cadeia da boca (6/11/2026, r18)
+
+- BR 02623/02624/02627/02628 não têm um pacote inválido só porque há
+  bytes não nulos após end. O pacote da entrada 4 termina em 0x46FB0,
+  antes do próximo índice em 0x49250. MdlTex_RebaseChain(1) para em end;
+  o desenho escolhe o início pelo índice da boca e o DMA ret retorna
+  após QWC. Preservar os 8.864 bytes seguintes, sem converter outra
+  cadeia nem mudar os limites das malhas ou das texturas.
+- O controle USA 02623 não tem cadeia de boca. A primeira versão do
+  teste parou ao pressupor que ela existia; esse ensaio não valia como
+  falha anterior da correção. O teste corrigido usa USA/Latino 01473 e
+  falhou precisamente na recusa de BR 02623 antes da mudança. Depois
+  passou nos seis arquivos, com comparação integral, mapas, negativos
+  e rebase real com guarda. Uma entrada USA adulterada também o fez
+  falhar. Não contar somente o desaparecimento da primeira mensagem:
+  o censo deve demonstrar que os quatro arquivos convertem inteiros.
+
+### Dublagens: caudas de texturas e controles antigos (6/11/2026, r19)
+
+- As entradas 12..17 de file[0] podem conter bytes não nulos depois da
+  tabela e do último pacote referenciado. Res_RelocateOffsets percorre
+  count e entOfs; TexFile_UploadAll segue os pares ofs/size. Preservar
+  essa cauda como bytes, conservando os limites da entrada. As lacunas
+  anteriores continuam exigindo zeros; DIRECT, tamanho, tabela e rosto
+  da HUD mantêm as verificações. O ensaio anterior recusou BR 01603
+  precisamente nessa cauda. A r19 passou em dez arquivos, 20 recursos,
+  mapas bytes/bits, relocação e envio reais x86/PPC com guarda, incluindo
+  cópias sabotadas. O registro do DMA não executa GPU nem prova uma luta.
+- Atualizar também os negativos de outras famílias quando uma recusa
+  conhecida passa a ter suporte. A r19 parou em fins porque BR
+  02454/02457/02458 ainda eram esperadas como recusadas por textura.
+  Esses controles agora exigem aceitação e mapas iguais; a prova
+  integral fica no teste específico de texturas. O teste corrigido
+  passou nativamente e recusou uma cópia BR 02454 com DIRECT sabotado,
+  saída 1. Não retirar o controle sem substituir sua expectativa.
+- Ao copiar uma rodada, conferir também os arquivos de entrada privados
+  lidos pelos scripts. A r19 não tinha novas-entradas.json, exigido por
+  ppc-entradas.py; teria parado mais adiante. Gerar a lista da referência
+  preservada e acrescentar as oito novas entradas BR sem duplicatas.
+
+
+### Dublagens: sentinela por palavra nas malhas (6/11/2026, r21)
+
+- Não confundir o sentinela do rebase com uma etiqueta DMA executada.
+  Nas quatro malhas BR 01765/01769/02415/02419, ret/QWC termina antes
+  do quadword final. MdlTex_RebaseChain(0) procura a palavra 0x70000000,
+  que aparece na segunda ou terceira posição, após NOP/MSCNT. Preservar
+  QWC, next e as palavras; não mover o sentinela para imitar a USA.
+- Normalizar só a primeira ocorrência revelou outras cinco no mesmo
+  modelo. Conferir todos os registros e o arquivo inteiro antes de
+  contar uma recusa resolvida. As 22 variantes dos quatro arquivos
+  passaram nativamente com mapas e rebase real; PPC fica para a rodada.
+  A referência r20 normalizada só fornece os recursos que não mudaram.
+- Manter a exceção na lista de malhas: boca e cenário têm outros
+  chamadores e não foram demonstrados com essa variante. O teste inclui
+  boca adulterada, palavras desconhecidas, sentinela retirado, QWC e next
+  ruins. A cópia sem sentinela fez o verificador inteiro falhar, saída 1.
+  Fins agora exige aceitação dos quatro modelos, em vez da recusa antiga.
+- Apagar ensaios na ext4 do WSL libera blocos internos, mas pode não
+  diminuir o arquivo virtual no C:. Conferir também o df de /mnt/c antes
+  da rodada grande, sem inferir seus 40 GiB livres pelo df de /home.
+
+
+### Dublagens: limites antigos das câmeras e negativos ativos (7/11/2026, r22)
+
+- Um fim interno maior que a origem não prova chave ausente. Nos nove
+  novos casos de câmeras, os três pares selecionam campos presentes,
+  ou nenhum recurso em BR 02152. Seguir GetCharPackEntry e os dois
+  gerenciadores; preservar os índices e limitar só a visão local aos
+  bytes físicos. BR 02632 tem ainda a palavra 12 antiga dentro da câmera,
+  sem consumidor. Não ampliar os demais pacotes por essa observação.
+- Manter a precedência do limite antigo quando os campos já cabem.
+  O controle BR 02242 continua igual por byte à receita anterior; a
+  cauda física maior não autoriza converter mais campos da chave curta.
+- Não presumir o espaço da câmera pela aparência dos índices. A primeira
+  sonda de BR 02632 esperou o segundo espaço; os dois gerenciadores reais
+  devolvem o terceiro. Derivar e conferir os três pares da origem.
+- O negativo que muda apenas o fim desativado deixou de ser negativo.
+  O primeiro teste de pacotes parou por esperar recusa do índice 9 maior
+  que o arquivo. Agora sabota a ordem ou um início ativo além do fim
+  físico; os controles Latino 02222 e BR 02032 exigem aceitação e mapas
+  iguais, com a prova inteira no teste novo. Latino 02642 e BR 02192
+  conservam as recusas por início ativo fora do pacote. O diagnóstico
+  dirigido r24 abaixo distingue os dois casos nos bytes da origem.
+- Usar port_compat.h também nas sondas de seleção e avaliação. Desfazer
+  malloc só no header privado da sonda. O tipo u64 de types.h sozinho
+  tem largura errada nessas builds de 32 bits. A regressão nativa foi
+  refeita com os tipos do port em pacotes, índices e limites de câmeras.
+- A limpeza autorizada de final-r1 removeu 29,226 GiB lógicos de saídas
+  antigas e preservou logs/tabelas/fontes. O C: ficou com 63 GiB livres
+  antes e depois: apagar na ext4 não implica encolher o arquivo virtual.
+
+### Dublagens: a sonda de câmera também precisa de SSE (7/11/2026, r23)
+
+- A r22 parou antes da rodada integral: a avaliação de BR 02632 no teste
+  de pacotes diferiu em 69 das 905 linhas entre x86 e PPC. A compilação
+  x86 dessa sonda tinha apenas `-m32`, usando intermediários x87. Recompilar
+  somente a sonda com `-msse2 -mfpmath=sse`, mantendo os mesmos bytes e o
+  leitor real, deu as 905 linhas idênticas à PPC. As demais sondas de
+  câmera já usavam essas opções e todas conservam `-ffp-contract=off`.
+  Manter a comparação exata; não introduzir tolerância nem mudar dados
+  ou conversor para compensar a precisão intermediária do teste.
+- Depois do ajuste, as provas específicas PPC passaram: dez pacotes,
+  incluindo seleção e avaliação de BR 02632, e onze arquivos com doze
+  câmeras nos limites físicos. Os dois verificadores inteiros recusaram
+  novamente cópias de origem sabotadas, com retorno 1. A r22 não tem tabela
+  integral nem as cinco builds da rodada: não lhe atribuir etapas que
+  não começaram.
+
+### Dublagens: ponteiro anterior não é falta de bytes na origem (7/11/2026, r24)
+
+- Latino 02642 tem o terceiro índice de câmera 0xFFFFEE80. A soma real
+  de 32 bits de BtlScene_GetPackEntry volta de 0xC7F40 para 0xC6DC0,
+  dentro do arquivo. A recusa por sair do pacote não prova falta física.
+  A chamada dirigida pelos gerenciadores reais seleciona esses bytes;
+  needsFixup e defaults são zero. DemoCam_SetAnim não reloca e o avaliador
+  cai ao copiar a pose padrão nula. A segunda câmera do mesmo arquivo
+  é válida e avalia igualmente na x86 e na visão PPC.
+- BR 02192 é outro caso: as câmeras 2/3 começam em 0x99BC0/0x9EB00,
+  com arquivo de 0x99BC0 bytes. DemoCam_FixupAnim cai ao ler needsFixup,
+  quatro bytes após cada início. A guarda deve cobrir também o salto
+  maior, pois uma única página pode deixar outro mapeamento ser lido.
+- A sonda registra o endereço da falha com sigaction/write e o compara
+  nas duas arquiteturas; a x86 também exige a expressão real pelo gdb.
+  Calcular a posição dos dígitos por sizeof do prefixo: um índice manual
+  errado no primeiro registro ocultou o espaço, sem mudar a falha real.
+- Nenhuma dessas chamadas dirigidas prova o uso automático numa luta.
+  A visão PPC troca somente tabelas e campos presentes que serão lidos;
+  não repara a origem nem passa pelo conversor. Conservar a recusa até
+  resolver esse uso. O teste inteiro também deve recusar um controle
+  USA sabotado, além dos registros de diagnóstico adulterados.
+
+
+### Dublagens: costura vazia ainda lê TEX0 sobre o cabeçalho (7/11/2026, r25)
+
+- Latino 01996/02000 têm seamOfs não nulo e os quatro campos da costura
+  zero. ObjSeam_Draw ainda lê os dois TEX0 de triOfs+0x10/+0x18 antes
+  dos laços. Como triOfs=0, os bytes são os u32/float do cabeçalho do
+  modelo, não uma segunda área livre para converter por u64. Recompor
+  baixa/alta no leitor big-endian somente nessa forma preserva ambos
+  os usos e todos os 128 bytes do DMA vazio; não basta ignorar o desenho.
+- A cauda após essa costura não tem leitor nos laços vazios. A sonda
+  conserva a origem crua na x86 e testa a conversão na PPC com toda a
+  cauda retirada e guarda logo após os 16 bytes da costura. O DMA fica
+  igual. Outra guarda demonstra que a leitura TEX0 existe mesmo com
+  triCount zero; gdb confirma rawBase em ObjSeam_Draw. Não generalizar
+  para costuras com outros campos ou para alcance automático em luta.
+- Conv_RestoBytes precisa vir depois da marcação da lacuna anterior:
+  a primeira tentativa marcou a lacuna como opaca e tentou marcá-la
+  novamente. A cobertura recusou a conversão por marca duplicada. Não
+  relaxar esse verificador; ordenar a marcação e repetir a prova inteira.
+- O censo salva resultados em resultados/nome/codigo, não em erros.
+  Uma comparação local usou a chave errada depois de salvar o censo
+  Latino. Conferir o JSON já salvo e calcular só o BR que faltava evita
+  repetir extração e 3.366 conversões sem mudar fonte nem hipótese.
+### Sondas do conversor global (pesquisa 05)
+
+- O rastreio da base das dublagens ainda consultava a origem ao esvaziar o anel. A pesquisa usa as duas correções
+  da `bt4-base`: guardar a origem no instante da leitura e só reconhecer reescrita se ela continuar igual.
+  `teste_rastreio.py --mutantes` confere as duas, incluindo reutilização da pilha. Sem isso uma leitura antiga
+  pode ser atribuída ao arquivo seguinte e inventar conflito de larguras.
+- `headless.py --alvo x86 --cargas` cria a variante de teste `x86q`, fora da build normal e do produto.
+  `BT3_CARGAS=arquivo` registra volumes de leitura e descompressão e os tempos das regiões de carga.
+  A `x86r` também aceita essa variável, com a origem dos BPE, mas seus tempos não servem para desempenho.
+  Bytes lidos, bytes descomprimidos e bytes numéricos distintos são denominadores diferentes. A união do
+  rastreio multiplicada pelas cargas é orçamento da amostra, não prova de conversão nem receita universal.
+- Os 360 ns por cópia de 264 bytes da F5/08-gravacao, seção 13, medem cópia VIF no Xenon, com pré-carga.
+  Dividir dá uma referência de 1,36 ns/byte, não uma medição de troca de bytes. Campos pequenos dispersos,
+  validação e relocações precisam de medida própria no console antes de prometer o tempo de carga.
+- Sondas dirigidas precisam instrumentar somente o leitor, não o código que imprime os campos para conferência.
+  `sonda_conversor_global.py` faz isso e marca a origem no fread da sonda. A resolução pendente do rastreio tem
+  de acontecer antes de free/munmap do recurso, pois o harness não recebe callbacks de escrita do compilador.
+  Também é preciso esvaziar o anel antes de testar se a tabela de usos existe: menos de 32 leituras podiam
+  terminar sem produzir rastreio. O mutante do anel final em `teste_rastreio.py` demonstra essa perda.
+- Na repetição do estudo global, o verificador recusou o reuso do mapa: contagens de uso/escrita do rastreio
+  variaram em Duelo, embora volumes, união numérica e orçamento coincidissem. Igualdade dos totais não prova
+  igualdade do rastreio. Não afrouxar o verificador para obter reuso: recalcular o mapa contra a build nova e
+  conservar a recusa como diagnóstico. A tabela de investigação mantém separada a saída bruta 1 da História,
+  pelas duas larguras já documentadas de itens, da conclusão dos roteiros.
+
+### Piloto híbrido: BPE, gerações e sondas (7/11/2026)
+
+- O inventário de `roteiros.py` também depende das linhas do fonte. A r4
+  aprovou memória, rastro e 9/9 imagens do Duelo USA, mas `confere` terminou
+  com `KeyError: loading.c:178`: CONTEUDO e ESSENCIAL ainda usavam a linha 166.
+  Atualizar ambas e conferir todas as chaves contra `unpacks.levantar()` antes
+  de cruzar a rodada. `teste_roteiros_inventario.py` recusa cópias com linha
+  antiga, essencial antigo e folha sem conversão. Não dispensar a folha nem
+  alterar o consumidor para fazer o inventário passar.
+- BootCard_Init passa pack[0] ao gancho mesmo com rawSize=NULL. Deixar o cabeçalho
+  LE permite expandir corretamente e entregar tamanho invertido ao gancho. A primeira
+  PPC caiu em Res_RelocateOffsets de Dialog_Init. Materializar somente o cabeçalho
+  uma vez, com geração e limites, atende os dois leitores e conserva o fluxo.
+- Na sonda de modelo, nem toda textura tem CLUT. A leitura incondicional caiu no
+  resumo da sonda. Ponteiros ausentes devem ser normalizados como zero: subtrair
+  a base de NULL fazia o hash depender do mmap e inventou divergência x86/PPC.
+  Com isso corrigido, duas cargas e duas ligações por carga coincidiram para 01473
+  das duas dublagens, sem reconversão na ligação. Não era falha do conversor.
+- O BPE sintético precisa de alinhamento u32. O vetor local de 15 chars ficou
+  desalinhado e a guarda nova o recusou. Usar armazenamento de u32 com 15 bytes
+  úteis; não retirar a guarda para acomodar o teste.
+- O nome lógico game:\\bt3-x360.iso também representa as partes dos ambientes:
+  somente se o arquivo único estiver ausente, o leitor tenta bt3-x360.idx.
+  Arquivo único presente e inválido continua recusado, sem outra tentativa.
+- A memória do piloto não tem o fluxo BPE recomprimido da ISO legada: o
+  contêiner CRU_LE conserva os bytes comprimidos da origem. Usar seu `.convertido`
+  legado acusou milhões de bytes diferentes, mesmo com 11/11 imagens iguais.
+  `hibrido_memoria.py` gera uma referência exata por ponto, somente para os
+  contêineres crus autenticados: índice nativo e cabeçalhos já consumidos nativos,
+  restante idêntico à origem. A sequência de cargas/BPE vem da x86r com
+  `BT3_CARGAS`, inclusive geração e vblank, sem consultar bytes PPC. Recarga
+  reinicia os cabeçalhos; BPE futuro não se antecipa. Conteúdos expandidos e
+  LEGADO_BE continuam com as marcas anteriores. O memdiff não foi relaxado.
+  `teste_hibrido_memoria.py` vê índice cru, cabeçalho não convertido, fluxo
+  adulterado e conversão prematura reprovarem, além dos insumos corrompidos.
+- No manifesto híbrido, `comum4` LEGADO_BE também conserva a aplicação dos
+  ícones do 360 da receita legada. Na BR BETA2 ele é idêntico à USA; comparar
+  só pela inversão da origem PS2 acusou 9.321 números/bytes diferentes, apesar
+  de 11/11 imagens iguais. A referência reproduz `conv_tool --icones360` sobre
+  a origem autenticada e exige tamanho e SHA256 armazenado no manifesto.
+  Só esse estado recebe a referência com arte; CRU_LE mantém sua origem.
+  Nenhum byte da instalação ou da PPC escolhe o resultado esperado. Os dumps
+  preservados passaram no fim e em Opções, sem alterar o produto ou o memdiff.
+  O teste vê ícones ausentes, hash errado, receita ausente e conversor que
+  falha serem recusados, incluindo o despacho por estado no preparador.
+
+### Caminho dos mods: pacote e registro cumulativo (7/11/2026)
+
+- A USA original tem bytes ocupados na área de sistema usada pela marca v5.
+  Ao reaproveitar `IsoImagem_Inventariar` para um pacote separado, autenticar a
+  ISO inteira primeiro e marcar `im.original` antes do inventário. Sem isso a
+  USA correta é recusada por uma exigência que pertence à instalação híbrida.
+- A referência do pacote precisa vir do conversor anterior: comparar PC com
+  `conv_tool` novo apenas prova dois chamadores da mesma implementação. O
+  ensaio compara também cada payload com a receita anterior e cada hash com
+  SHA256 independente, e faz o auditor recusar uma cópia adulterada.
+- O arquivo solto antigo não aplica os ícones 360 de `IsoConv_Entrada`.
+  Comparar essa abertura com um menu sem a troca de ícones, sem corrigir o
+  comportamento legado como efeito colateral da tarefa dos mods.
+- Na sonda de `iso360.c` em x86/PPC de 32 bits, usar `_FILE_OFFSET_BITS=64`
+  também na unidade do leitor e da API simulada. Sem isso o `open` da ISO
+  esparsa de 3 GB falha com `EOVERFLOW`, antes de ler qualquer cabeçalho.
+- Sem a pasta, a tela de mods retorna antes de criar auxiliar ou tocar saves.
+  Com a pasta, metadados, hashes do índice e registro ficam na auxiliar de boot e a
+  main continua apresentando. Uma medida no qemu não é tempo do Xenon: FATX,
+  fragmentação e armazenamento exigem medição no console.
+- Nesta base a triagem ainda não tinha o rodapé automático de `troca/main`.
+  A integração de `modded-setup` precisa preservar a alteração aprovada em
+  6/11 e o teste do rodapé, além de conferir o novo texto exato.
+- O hash de identidade da entrada do pacote zera a posição antes de calcular
+  SHA256. O hash do índice inteiro ainda protege a posição real. Usar o
+  registro físico inteiro como identidade faria a remoção da primeira entrada
+  avisar de novo sobre todas as seguintes, contrariando o fluxo aprovado.
+  O ensaio remove a primeira entrada e desloca os demais payloads de propósito.
+
+### Mods: custo do boot e diferença dos headers do XDK (8/11/2026)
+
+- `xtl.h` do XDK 2.0.21256 não define `FILE_ATTRIBUTE_REPARSE_POINT`.
+  A enumeração usa uma guarda local com o valor 0x400. Compilar C89 no WSL
+  não descobre uma constante ausente dos headers do SDK. A prova da UI usa
+  outro `xtl.h`, próprio, e tampouco prova isso. O teste localizado compila a
+  enumeração com um header mínimo sem a constante e reproduz a falha ao
+  remover a guarda; a build XDK completa continua responsabilidade da revisão.
+- Não autenticar gigabytes de payload em `Mod_Abrir`: esse custo retorna em
+  todo boot, mesmo quando o registro já confirmou os avisos. Conferir no boot
+  apenas cabeçalho, base, catálogo, hash do índice, descritores, ordem, limites
+  e tamanhos das partes. Com receita, o buffer de abertura já passa por
+  `Hb_ConferirEntrada`; OPACO usa SHA256 em blocos de 64 KiB na primeira
+  abertura da sessão e memoriza sucesso ou falha, com a trava das partes.
+  Uma recusa registra o caminho antes da queda, sem devolver handle ou bytes.
+- A prova de custo precisa incluir pacote grande: 2 MB não representa os
+  4,4 GB do caso real. O ensaio gera mais de 2 GiB e 29 mil entradas de uma
+  amostra da ISO própria, fora do git. Além do tempo, contar bytes lidos pelo
+  adaptador: depois da correção o boot lê só cabeçalho e índice, qualquer que
+  seja o total do payload. As sondas recusam boot que lê um byte de payload
+  e cache que reconfere; ambas são vistas falhando com cópias sabotadas.
+
+**Ramo do Xbox que só o console exercita (mods, 11/11/2026).** A varredura da pasta `mods` tem um ramo POSIX (o que os
+testes do WSL rodam) e um ramo `FindFirstFile` só do Xbox. Com a pasta base terminando em `\`, o ramo do Xbox montava
+`mods\\pzs3us2\*`: na raiz (`mods\\*`) passava, na subpasta o `FindFirstFile` recusava, e o boot mostrava "Cannot load
+mods" com `mods: nenhum`. Nenhum teste via isso, porque o POSIX aceita barra dupla. A separação no console foi barata (um
+arquivo solto na raiz, depois o mesmo numa subpasta, sem roteiro). Agora a junção é uma função pura testada nos dois
+estilos de separador e o diário diz o caminho e o erro de qualquer falha da varredura (`mods: varredura: ...`). Lição:
+código com ramo próprio do Xbox precisa de uma prova no console logo na primeira build, e falha nele tem de dizer onde.

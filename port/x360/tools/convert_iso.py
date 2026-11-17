@@ -54,11 +54,26 @@ def hashes(f):
 
 
 def original(f):
-    exigir(os.fstat(f.fileno()).st_size == TAMANHO, "the ISO is truncated or has an unexpected size")
-    exigir(not ler(f, MARCA_POS, MARCA_TAM).startswith(MAGIA), "this ISO is already converted")
+    tamanho = os.fstat(f.fileno()).st_size
+    exigir(tamanho >= 18 * SETOR and tamanho % SETOR == 0 and tamanho <= 32 * 1024**3,
+           "ISO: tamanho inválido")
+    exigir(not ler(f, MARCA_POS, MARCA_TAM).startswith(MAGIA) and
+           not ler(f, 80, MARCA_TAM).startswith(MAGIA), "ISO já convertida")
     h = hashes(f)
-    exigir(h == (MD5, SHA256), "this is not the original USA ISO (SLUS-21678): the checksums do not match")
-    print(f"original: md5 {h[0]}, sha256 {h[1]}", flush=True)
+    entradas = inventario(f)
+    for nome, n, sha in (
+        ('disc/SLUS_216.78', 2115684, '811188ba9b416500d921cd4d9514df0cbf42f3a41a99cf5aac5a3da37171bf99'),
+        ('disc/BIN/DBZP.BIN', 563996, '30f61f9c78c3859e5dd4fcfd8df6753b0f2d2c64beb924b92da5b2eaaa5e09cc')):
+        exigir(nome in entradas and entradas[nome][1] == n and
+               hashlib.sha256(ler(f, *entradas[nome])).hexdigest() == sha,
+               f"{nome}: executável diferente do BT3 USA")
+    exigir('disc/SYSTEM.CNF' in entradas, 'SYSTEM.CNF ausente')
+    cnf = ler(f, *entradas['disc/SYSTEM.CNF'])
+    exigir(0 < len(cnf) <= 1024 and b'\0' not in cnf, 'SYSTEM.CNF inválido')
+    for chave, valor in ((b'BOOT2', b'cdrom0:\\SLUS_216.78;1'), (b'VER', b'1.00'), (b'VMODE', b'NTSC')):
+        encontrados = re.findall(rb'^\s*' + chave + rb'\s*=([^\r\n]*)', cnf, re.MULTILINE)
+        exigir(len(encontrados) == 1 and encontrados[0].strip() == valor, 'SYSTEM.CNF incompatível')
+    print(f"origem: {tamanho} bytes, md5 {h[0]}, sha256 {h[1]}", flush=True)
     return h
 
 
@@ -77,6 +92,8 @@ def inventario(f):
     A imagem também tem UDF. Nenhum metadado dele é reescrito: a marca ocupa folga interna
     do cabeçalho AFS0, e a comparação integral cobre tudo fora das entradas e da marca.
     """
+    tamanho = os.fstat(f.fileno()).st_size
+
     def duplo(b, pos, n):
         a = int.from_bytes(b[pos:pos + n], "little")
         exigir(a == int.from_bytes(b[pos + n:pos + 2 * n], "big"), "ISO: both-endian fields disagree")
@@ -84,9 +101,9 @@ def inventario(f):
 
     pvd = ler(f, 16 * SETOR, SETOR)
     exigir(pvd[:7] == b"\1CD001\1", "ISO: invalid primary volume descriptor")
-    exigir(duplo(pvd, 80, 4) * SETOR == TAMANHO and duplo(pvd, 128, 2) == SETOR,
+    exigir(18 * SETOR <= duplo(pvd, 80, 4) * SETOR <= tamanho and duplo(pvd, 128, 2) == SETOR,
            "ISO: unexpected volume or sector size")
-    exigir(ler(f, 17 * SETOR, 7) == b"\xffCD001\1", "ISO: unexpected volume descriptors")
+    volume = duplo(pvd, 80, 4) * SETOR
     arquivos, regioes, visitados = {}, [], set()
 
     def registro(b):
@@ -126,7 +143,7 @@ def inventario(f):
                 regioes.append((a, (t + SETOR - 1) // SETOR * SETOR, rel))
 
     pasta(*registro(pvd[156:156 + pvd[156]]), "")
-    sem_sobreposicao(regioes, TAMANHO)
+    sem_sobreposicao(regioes, volume)
     entradas = {}
     afs_nomes = {f"DATA/PZS3US{p}.AFS" for p in range(3)}
     for p in range(3):
@@ -136,7 +153,9 @@ def inventario(f):
         cab = ler(f, ini, 8)
         exigir(cab[:4] == b"AFS\0", f"{nome}: invalid signature")
         n = struct.unpack_from("<I", cab, 4)[0]
-        exigir(n == (1, 3399, 65201)[p], f"{nome}: unexpected file count")
+        # A entrada extra AFS1/03399 da BR BETA2 não tem id global no executável USA.
+        exigir(n == (1, 3399, 65201)[p] or (p == 1 and n == 3400),
+               f"{nome}: unexpected file count")
         tabela = ler(f, ini + 8, n * 8 + 8)
         meta, meta_tam = struct.unpack_from("<II", tabela, n * 8)
         exigir(meta_tam == n * 48, f"{nome}: unexpected name table")
@@ -147,16 +166,10 @@ def inventario(f):
             entradas[rel] = (ini + a, t)
             ocupados.append((a, t, rel))
         sem_sobreposicao(ocupados, tam)
-        if p == 0:
-            exigir(ini == 0x3DF000 and tam == 14336, "AFS0: unexpected position or size")
-            # Inclui o ponteiro opcional aos nomes; a marca não toca nenhum campo AFS.
-            sem_sobreposicao(ocupados + [(MARCA_POS - ini, MARCA_TAM, "marca")], tam)
-            exigir(ler(f, ini + 24, 1000) == bytes(1000) and
-                   ler(f, MARCA_POS + MARCA_TAM, 512) == bytes(512), "AFS0: unexpected data in the free area")
     for nome, regiao in arquivos.items():
         if nome not in afs_nomes:
             entradas["disc/" + nome] = regiao
-    sem_sobreposicao([(a, t, r) for r, (a, t) in entradas.items()], TAMANHO)
+    sem_sobreposicao([(a, t, r) for r, (a, t) in entradas.items()], volume)
     return entradas
 
 
@@ -187,15 +200,21 @@ def converter(tool, dados, saida, nomes, icones=True):
     print(f"converted {len(nomes)} files, full coverage", flush=True)
 
 
-def marca(tool):
+def marca(tool, tamanho=TAMANHO, sha256=SHA256, receita=True):
+    if receita and tamanho == TAMANHO and sha256 == SHA256:
+        texto = (RAIZ / "port/x360/conv/iso_receita_usa.h").read_text()
+        return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", texto))
     # Identifica o programa efetivamente usado e seu código, sem depender do git do usuário.
     h = hashlib.sha256()
     fontes = sorted((RAIZ / "port/x360/conv").glob("*.[ch]")) + [Path(__file__)]
     for f in fontes:
         h.update(f.name.encode("ascii") + b"\0" + f.read_bytes())
     executavel = hashlib.sha256(Path(tool).read_bytes()).digest()
-    b = struct.pack("<16sIIQ16s32s32s32s", MAGIA, VERSAO, MARCA_TAM, TAMANHO,
-                    bytes.fromhex(MD5), bytes.fromhex(SHA256), h.digest(), executavel)
+    modificada = tamanho != TAMANHO or sha256 != SHA256
+    b = struct.pack("<16sIIQ16s32s32s32s", MAGIA, 5 if modificada else VERSAO, MARCA_TAM, tamanho,
+                    bytes(16) if modificada else bytes.fromhex(MD5), bytes.fromhex(sha256), h.digest(), executavel)
+    if modificada:
+        b += b'modificada\0'
     return b.ljust(MARCA_TAM, b"\0")
 
 
@@ -208,10 +227,12 @@ def comparar(a, b, pos, n, nome):
 
 
 def conferir(origem, destino, entradas, nomes, ref, selo):
+    tamanho = os.fstat(origem.fileno()).st_size
+    marca_pos = MARCA_POS if int.from_bytes(selo[16:20], "little") == 4 else 80
     """Reabre, relê os índices e compara todos os bytes, inclusive folgas e UDF."""
     with destino.open("rb") as f:
-        exigir(os.fstat(f.fileno()).st_size == TAMANHO, "output: unexpected size")
-        exigir(ler(f, MARCA_POS, MARCA_TAM) == selo, "output: mark, version or converter does not match")
+        exigir(os.fstat(f.fileno()).st_size == tamanho, "output: unexpected size")
+        exigir(ler(f, marca_pos, MARCA_TAM) == selo, "output: mark, version or converter does not match")
         exigir(inventario(f) == entradas, "output: ISO/AFS indexes differ")
         escolhidos = set(nomes)
         for rel, (a, t) in entradas.items():
@@ -221,11 +242,11 @@ def conferir(origem, destino, entradas, nomes, ref, selo):
             else:
                 comparar(origem, f, a, t, rel)
         regioes = sorted([(entradas[n][0], entradas[n][1], n) for n in nomes] +
-                         [(MARCA_POS, MARCA_TAM, "marca")])
-        sem_sobreposicao(regioes, TAMANHO)
+                         [(marca_pos, MARCA_TAM, "marca")])
+        sem_sobreposicao(regioes, tamanho)
         fim = 0
         preservados = 0
-        for a, t, _ in regioes + [(TAMANHO, 0, "fim")]:
+        for a, t, _ in regioes + [(tamanho, 0, "fim")]:
             comparar(origem, f, fim, a - fim, "preserved area")
             preservados += a - fim
             fim = a + t
@@ -261,10 +282,22 @@ def executar(args):
     with args.origem.open("rb") as origem:
         antes = original(origem)
         entradas = inventario(origem)
-        exigir(ler(origem, MARCA_POS, MARCA_TAM) == bytes(MARCA_TAM), "the mark area of the ISO is not free")
+        tamanho = os.fstat(origem.fileno()).st_size
+        modificada = tamanho != TAMANHO or antes[1] != SHA256
+        if modificada:
+            # A família e os índices já foram autenticados por original().
+            # A USA exata sai pelo corpo legado, antes de importar o piloto.
+            from hibrido_piloto import converter_iso_hibrida
+            converter_iso_hibrida(args)
+            print("all done", flush=True)
+            return
+        marca_pos = 80 if modificada else MARCA_POS
+        if modificada:
+            exigir(ler(origem, 0, SETOR) == bytes(SETOR), "área de sistema ocupada")
+        exigir(ler(origem, marca_pos, MARCA_TAM) == bytes(MARCA_TAM), "área da marca ocupada")
         nomes = selecionados(tool, entradas)
         exigir(nomes, "no convertible file found in the ISO")
-        selo = marca(tool)
+        selo = marca(tool, tamanho, antes[1])
         # Somente depois de todas as recusas de entrada se cria qualquer temporário.
         with tempfile.TemporaryDirectory(prefix="bt3-iso-", dir=saida.parent) as pasta:
             trabalho = Path(pasta)
@@ -289,7 +322,7 @@ def executar(args):
                         exigir(len(b) == t, f"{nome}: the converter changed the file size")
                         f.seek(a)
                         f.write(b)
-                    f.seek(MARCA_POS)
+                    f.seek(marca_pos)
                     f.write(selo)
                     f.flush()
                     os.fsync(f.fileno())

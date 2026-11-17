@@ -45,6 +45,7 @@ static void Port_X360FecharSaida() {}
 const char *Port_Versao360() { return "9.8.7"; }
 const char *Port_Carimbo360() { return "teste"; }
 static void mods_no_boot() {}
+static void Mods360_NoBoot(int) {}
 static void *TesteMalloc(size_t n) { ++alocacoes; return malloc(n); }
 static int TesteVfprintf(FILE *f,const char *s,va_list a) { ++formatacoes; return vfprintf(f,s,a); }
 #define vfprintf TesteVfprintf
@@ -144,9 +145,9 @@ def codigos():
     posix = (SRC/'f2/posix360.c').read_text()
     a = posix.index('#define MAX_VARS'); b=posix.index('/* ------------------------------------------------------------------ arquivos */')
     env = PRE+'#include "diagnostico360.h"\n'+posix[a:b]
-    env += 'FILE *Port_X360Saida();\n'+funcao(posix,'depois_do_ambiente')
+    env += 'static int sSemMods=1;\nFILE *Port_X360Saida();\n'+funcao(posix,'depois_do_ambiente')
     env += funcao(posix,'caminho360')+funcao(posix,'escrita_permitida')
-    env += 'static int sSemMods;\n'
+
     env += 'static void *Iso_Abrir(const char *) { return (void *)-1; }\n'
     env += 'static const char *Conv_FormatoDe(const char *) { return NULL; }\n'
     env += 'static void *Iso_DeArquivo(FILE *,const char *) { return NULL; }\n'

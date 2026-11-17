@@ -25,6 +25,11 @@
 typedef unsigned char conv_u8;
 typedef unsigned short conv_u16;
 typedef unsigned int conv_u32;
+#ifdef _MSC_VER
+typedef unsigned __int64 conv_u64;
+#else
+typedef unsigned long long conv_u64;
+#endif
 typedef unsigned long conv_ofs;
 
 /* marcação por byte (ConvCtx.feito) */
@@ -33,7 +38,9 @@ typedef unsigned long conv_ofs;
 #define CONV_CONT 0x80    /* continuação de um número que começou antes */
 /* 2, 4, 8: começo de um número trocado com essa largura */
 
+typedef struct ConvMedidas { conv_u32 u16,u32,u64,opacos; } ConvMedidas;
 typedef struct ConvCtx {
+    ConvMedidas *medidas; /* NULL na receita normal */
     conv_u8 *buf;
     conv_ofs tam;
     const char *nome;
@@ -76,6 +83,10 @@ void Conv_Bytes(ConvCtx *c, conv_ofs ofs, conv_ofs n);
    1: convertido; 0: nenhum conversor conhece esse arquivo; -1: erro (msg). */
 int Conv_Arquivo(const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg, int nmsg);
 
+/* Quantidade efetiva de contêineres: CharRef_Init só lê a seção 1 do 00463.
+   A variante Latino declara 28, mas conserva um único início/fim e o resto zero. */
+conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, int big);
+
 /* Converte com um formato pedido pelo nome do formato ("personagem"...); mesmos retornos. */
 int Conv_Formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg,
                  int nmsg);
@@ -86,6 +97,8 @@ int Conv_Formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs t
    Conv_Marca devolve CONV_BYTE para todo byte marcado. */
 int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
                      int nmsg);
+
+int Conv_FormatoMedido(const char *,const char *,conv_u8 *,conv_ofs,conv_u8 *,char *,int,ConvMedidas *);
 
 /* O maior conteúdo descomprimido que o jogo converte em tempo de jogo (as seções dos menus, as folhas, os retratos,
    estágios e páginas do Treino): o mapa de bits da conversão em jogo se reserva uma vez com este tamanho

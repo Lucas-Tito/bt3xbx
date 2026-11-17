@@ -1031,6 +1031,27 @@ O Duelo passa, com nove imagens iguais, sem ler as oito entradas em questão. Is
 mas mantém pendente o aceite pedido; o resultado global do serviço não aprova a PT-BR.
 
 
+### Proposta para confirmação no console: mods por pacote ou pasta
+
+A tarefa `mods-caminho` implementa as decisões do mantenedor de 7/11/2026:
+[formato e fluxo](mods.md), pacote recomendado e pasta solta preservada com
+aviso vermelho, identidade cumulativa separada dos saves, marca estável nos
+relatórios e rótulo manual `modded-setup`. Na coexistência, por caminho,
+a opção conservadora é pacote antes do solto, e ambos antes da ISO. Pacote
+inválido ou de outra base bloqueia o jogo, sem fallback silencioso. Não muda
+BT4 nem amplia as famílias cruas aprovadas pelo piloto. A implementação WSL
+não constitui aprovação de imagem, texto novo de recusa ou custo no Xenon;
+a revisão do console continua pendente.
+
+**Revisão no console, 9/11/2026 (branch `mods-telas`).** O aviso desenhado à mão esperava um A sem dizer nada e
+parecia travado. Fica decidido: o aviso "Unsupported" do pacote usa a mesma pergunta da conversão da ISO (OK e Cancel
+selecionáveis, Cancel ao abrir, B cancela); Cancel volta ao dashboard sem registrar o aviso como visto. As recusas do
+pacote (outra base, falha de verificação) são erros e usam a janela do sistema, como as recusas da ISO no boot, com os
+textos aprovados sem a frase "Press A to exit.". A tela vermelha dos arquivos soltos fica como estava. Títulos
+"Load mods" e "Cannot load mods" aprovados em 11/11/2026. A frase "Press A to continue or B to exit." foi
+recusada. Fica para o lançamento das próximas versões: o Bad Avatar sem DashLaunch fecha a janela do sistema sozinho
+(motivo da pergunta própria da conversão), o que afeta todas as recusas e a caixa de queda.
+
 ## 42. F8: a imagem da luta com os tratamentos de desfoque do PC, a distância a 25% e mipmap gerado (05/11/2026)
 
 (Os números 40 e 41 são o BT4 com o Tag Team, do `bt4-base`, e as modificadas do `conversor-dublagens`, que entram por merge.)

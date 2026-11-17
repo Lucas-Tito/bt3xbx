@@ -593,11 +593,32 @@ NAO_RASTREAR void *__asan_memmove(void *d, const void *s, size_t n) { return __w
 NAO_RASTREAR void *__asan_memset(void *d, int c, size_t n) { return __wrap_memset(d, c, n); }
 
 extern size_t __real_Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes);
+/* Sonda da pesquisa 05, desligada sem BT3_CARGAS. Conta cada carga, inclusive
+   repetições, sem converter ou alterar os dados. Não mede desempenho da x86. */
+NAO_RASTREAR static void carga(const char *tipo, const char *nome, long ofs, size_t n) {
+    static FILE *fp;
+    static int iniciou;
+    extern unsigned int gPortVBlanks;
+    if (!iniciou) {
+        const char *p = getenv("BT3_CARGAS");
+        iniciou = 1;
+        if (p != NULL) {
+            fp = fopen(p, "w");
+            if (fp == NULL) { perror(p); exit(1); }
+            setvbuf(fp, NULL, _IOLBF, 0);
+        }
+    }
+    if (fp != NULL) {
+        fprintf(fp, "%s\t%u\t%s\t%ld\t%lu\n", tipo, gPortVBlanks, nome, ofs, (unsigned long)n);
+    }
+}
+
 NAO_RASTREAR size_t __wrap_Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes) {
     size_t got, i;
     uint64_t f;
     resolver();
     got = __real_Port_FileReadAt(rel, offset, buf, bytes);
+    carga("arquivo", rel, offset, got);
     neutro((uint32_t)(uintptr_t)buf, got);
     if (sAtivo && got > 0) {
         f = (uint64_t)arquivo(rel) << 40;
@@ -625,6 +646,7 @@ NAO_RASTREAR void *__wrap_Bpe_Decode(void *src, void *dst, int32_t *rawSize) {
         uint64_t f;
         int32_t i;
         snprintf(nome, sizeof(nome), "%s@0x%llX#bpe", sNome[o >> 40], (unsigned long long)(o & 0xFFFFFFFFFFull));
+        carga("bpe", nome, 0, (size_t)*rawSize);
         f = (uint64_t)arquivo(nome) << 40;
         for (i = 0; i < *rawSize; i++) {
             marcar((uint32_t)(uintptr_t)out + (uint32_t)i, f | (uint64_t)i);
@@ -640,7 +662,7 @@ NAO_RASTREAR static void despejar(void) {
     FILE *fp;
     uint32_t i;
     int k;
-    if (caminho == NULL || sTab == NULL) {
+    if (caminho == NULL) {
         return;
     }
     resolver();
@@ -650,6 +672,8 @@ NAO_RASTREAR static void despejar(void) {
             anotar_uso(sAnel[k].addr, sAnel[k].size, sAnel[k].pc, sAnel[k].origem);
         }
     }
+    /* Uma sonda curta pode terminar antes de o anel produzir o primeiro uso. */
+    if (sTab == NULL) return;
     fp = fopen(caminho, "w");
     if (fp == NULL) {
         return;

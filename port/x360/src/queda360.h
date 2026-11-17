@@ -2,6 +2,7 @@
 #ifndef QUEDA360_H
 #define QUEDA360_H
 #include "f2/pilha360.h"
+#include "mods360.h"
 
 static const wchar_t kQuedaTitulo[] = L"Unexpected error";
 static const wchar_t kQuedaTexto[] = L"The game ran into an unexpected error and needs to close. A report was saved to crash.txt in the game folder. Press OK to return to the dashboard.";
@@ -34,10 +35,10 @@ static int Queda_Gravar(void) {
     char texto[4096];
     int n = _snprintf(texto, sizeof(texto),
         "BT3 crash report\r\nVersion: %s\r\nBuild: %s\r\nPhase: %s\r\n"
-        "Exception: %08X  IAR: %08X  LR: %08X\r\n"
+        "%s\r\nException: %08X  IAR: %08X  LR: %08X\r\n"
         "Access type: %u (0=read, 1=write, 8=execute)  Address: %08X\r\n"
         "Thread: %u  Vblank: %u  Frame: %u\r\nContext available: %s\r\nRegisters (64-bit):\r\n",
-        Port_Versao360(), Port_Carimbo360(), sQueda.fase, sQueda.codigo, sQueda.iar, sQueda.lr,
+        Port_Versao360(), Port_Carimbo360(), sQueda.fase, Mods360_Marca(), sQueda.codigo, sQueda.iar, sQueda.lr,
         sQueda.acesso, sQueda.endereco, sQueda.thread, sQueda.vb, sQueda.quadro,
         sQueda.contexto ? "yes" : "no");
     if (n < 0 || n >= (int)sizeof(texto)) return 0;

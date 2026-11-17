@@ -77,10 +77,11 @@ static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval, int bt4) {
                   (unsigned long)idx, (unsigned long)nval, (unsigned long)tipo);
         return;
     }
-    /* Inteiro e float usam a mesma leitura de quatro bytes. No B14 o
-       pool compartilha constantes dos dois tipos; cadeia continua exclusiva. */
+    /* GscTask_NextOperand ignora o tipo e devolve o mesmo endereço. Int e float
+       precisam da mesma troca u32; só a cadeia exige conservar bytes. No B14 o
+       pool compartilha constantes dos dois tipos. */
     if (bt4 && tipo < 2 && sTipo[idx] < 2) return;
-    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo) {
+    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo && (sTipo[idx] == 2 || tipo == 2)) {
         Conv_Erro(c, "roteiro: valor %lu apontado com os tipos %u e %lu", (unsigned long)idx, (unsigned)sTipo[idx],
                   (unsigned long)tipo);
         return;
@@ -146,7 +147,7 @@ static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval, int bt4) {
 }
 
 /* §2.4: os valores do GSDT [a, a + 4 * nval): int e float u32; cadeia (tipo 2, que nenhum comando lê) em bytes até
-   o NUL, arredondada a 4; o que nenhum operando aponta tem de ser zero */
+   o NUL, arredondada a 4; palavras sem operando não têm leitor e se conservam em bytes */
 static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval, int bt4) {
     conv_u32 i, k;
     conv_ofs o, fim;
@@ -173,11 +174,10 @@ static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval, int bt4) {
                 }
             }
             i += (conv_u32)((fim - o) / 4);
-        } else if (bt4) {
-            /* GscTask_PeekOperand só alcança valores pelos operandos. */
-            Conv_Bytes(c, o, 4);
         } else {
-            Conv_Zeros(c, o, o + 4, "valor sem operando");
+            /* GscTask_PeekOperand só alcança valores pelos operandos (BT3 e B14). */
+            (void)bt4;
+            Conv_Bytes(c, o, 4);
         }
     }
 }
@@ -282,27 +282,54 @@ void Conv_TextosLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
-/* §4: faixas de boca das falas (BtlScript_GetFile8Entry, BtlObjFace BOBJ_MOUTH_LIP_PTR): a mesma tabela, cada
-   entrada vazia (fala sem boca) ou um BObjLipData (personagem.md 6.6) */
+/* §4: BtlScript_GetFile8Entry só consulta o início pedido, sem comparar com o
+   seguinte. As falas podem compartilhar faixas anteriores. Ordenar uma cópia
+   dos inícios apenas para validar os limites físicos, sem mudar os ids. */
 void Conv_LabioLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    static conv_u32 ent[FALAS + 2];
-    conv_u32 n, i;
-    n = Conv_Tabela(c, base, tam, ent, FALAS);
-    if (!c->erro && n != FALAS) {
+    conv_u32 ent[FALAS + 1], n, i, j, k, fim, a;
+    if (tam < (FALAS + 2) * 4 || !Conv_Cabe(c, base, tam, "bocas da luta")) {
+        Conv_Erro(c, "bocas da luta: tabela truncada");
+        return;
+    }
+    n = Conv_Ler32(c, base);
+    if (n != FALAS) {
         Conv_Erro(c, "bocas da luta com %lu entradas (esperado %d)", (unsigned long)n, FALAS);
+        return;
     }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "bocas da luta: fim fora do arquivo");
+        return;
+    }
+    k = 0;
     for (i = 1; i <= n && !c->erro; i++) {
-        if (ent[i] == ent[i + 1]) {
-            continue;
+        a = Conv_Ler32(c, base + i * 4);
+        if (a < (n + 2) * 4 || a > fim || a % 4) {
+            Conv_Erro(c, "boca %lu: início fora dos dados ou desalinhado", (unsigned long)i);
+            return;
         }
-        if (ent[i] % 4 != 0 || ent[i + 1] - ent[i] < 0x10) {
-            Conv_Erro(c, "boca %lu em 0x%lX com 0x%lX bytes", (unsigned long)i, (unsigned long)ent[i],
-                      (unsigned long)(ent[i + 1] - ent[i]));
-            break;
+        for (j = 0; j < k && ent[j] < a; j++) {}
+        if (j == k || ent[j] != a) {
+            conv_u32 l;
+            for (l = k; l > j; l--) ent[l] = ent[l - 1];
+            ent[j] = a;
+            k++;
         }
-        Conv_Labio(c, base + ent[i], base + ent[i + 1]);
-        Conv_Onde(c, "boca %lu", (unsigned long)i);
     }
+    /* O fim pode aparecer nas entradas não usadas. Não há faixa nesse endereço. */
+    ent[k] = fim;
+    Conv_U32s(c, base, ent[0] / 4);
+    for (i = 0; i < k && !c->erro; i++) {
+        if (ent[i] == fim) continue;
+        a = base + ent[i];
+        if (ent[i + 1] - ent[i] < 0x10 || Conv_Ler16(c, a + 8) == 0) {
+            Conv_Erro(c, "boca em 0x%lX: faixa curta ou sem chaves", (unsigned long)ent[i]);
+            return;
+        }
+        Conv_Labio(c, a, base + ent[i + 1]);
+        Conv_Onde(c, "faixa física %lu", (unsigned long)i);
+    }
+    Conv_Zeros(c, base + fim, base + tam, "cauda das bocas da luta");
 }
 
 /* BtlScript_GetFile8Entry só lê o deslocamento n+1. O B14 tem tabelas

@@ -168,6 +168,12 @@ void BtlObjMdl_BindFiles(ObjMdlObj *obj) {
     void *res = obj->res;
     s32 i;
 
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRelocar(void *);
+        Port_HbRelocar(mdl->file);
+    }
+#endif
     mdl->model = mdl->file;
     mdl->meshes = (ObjMdlMesh *)((u8 *)mdl->file + mdl->file->meshOfs);
     if (!mdl->file->bound) {

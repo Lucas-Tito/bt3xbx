@@ -45,7 +45,8 @@ int main(int argc, char **argv) {
     subprocess.run(cc + ['-D_FILE_OFFSET_BITS=64', '-std=gnu89', '-O2', '-Wall', '-Wextra', '-Werror', '-Wdeclaration-after-statement',
                          '-Wno-stringop-truncation', '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'),
                          '-I'+str(RAIZ/'port/x360/src'), '-I'+str(RAIZ/'port/x360/conv'), str(src),
-                         str(RAIZ/'port/x360/conv/iso_sha.c'), '-lpthread', '-o', str(exe)], check=True)
+                         *(str(RAIZ/'port/x360/conv'/f) for f in ('iso_conjunto.c', 'iso_partes.c', 'iso_imagem.c', 'iso_sha.c', 'hibrido.c', 'hibrido_ler.c', 'mods.c')),
+                        str(RAIZ/'port/x360/src/teste_iso/mods_ausentes.c'), '-lpthread', '-o', str(exe)], check=True)
     return exe
 
 

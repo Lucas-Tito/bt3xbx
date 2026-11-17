@@ -7,6 +7,8 @@
 
 /* menus.md 2.1: tabela de seções com exatamente n entradas (ent[1..n+1]); devolve !erro. oque vai na mensagem */
 int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 n, const char *oque);
+/* Duelo e Torneio: 27 recursos, inclusive a variante com contagem 30 e índices extras zero. */
+int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, const char *oque);
 /* a seção n de uma tabela já lida tem de ser vazia (sem leitor) */
 void Conv_Vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n);
 void Conv_FlashBT4(ConvCtx *c, conv_ofs a, conv_ofs b);

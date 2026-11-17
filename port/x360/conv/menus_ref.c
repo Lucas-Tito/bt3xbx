@@ -151,7 +151,7 @@ void Conv_MenuShenlong(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 /* Conteúdos sem chamada no inventário: não se infere tipo pela aparência. Só a extensão é conhecida no disco. */
 void Conv_MenuInativo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    if (tam != 551808 && tam != 99584) {
+    if (tam != 551808 && tam != 555776 && tam != 99584) {
         Conv_Erro(c, "conteúdo inativo: extensão desconhecida (%lu bytes)", (unsigned long)tam);
         return;
     }

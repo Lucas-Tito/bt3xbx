@@ -18,6 +18,7 @@ enum {
    partes do índice (tira .idx, acrescenta .000), então o jogador do BT4 não precisa de arquivo com "bt3" no nome. */
 #define ISO_NOME_BT4_IDX "bt4-x360.idx"
 #define ISO_MARCA_VERSAO 4
+#define ISO_MARCA_MOD_VERSAO 5
 void Iso_Iniciar(void);
 int Iso_Recusada(void);
 const char *Iso_Pedida(void); /* caminho escolhido, inclusive nas recusas da busca automática */

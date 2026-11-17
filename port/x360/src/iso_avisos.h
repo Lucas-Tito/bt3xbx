@@ -3,21 +3,36 @@
 #define X360_ISO_AVISOS_H
 #include <wchar.h>
 #include "iso360.h"
+static const wchar_t *const ISO_CONV_HIBRIDO = L"Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. They will be loaded through the experimental compatibility path.";
 #define ISO_LARGO_(s) L##s
 #define ISO_LARGO(s) ISO_LARGO_(s)
 /* Textos aprovados em 29/10/2026. Toda frase da instalação fica aqui. */
 static const wchar_t *const ISO_CONV_TITULO = L"Convert ISO";
-static const wchar_t *const ISO_CONV_PERGUNTA = L"Convert your original USA ISO for Xbox 360? It needs 3 GB of free space. Your original will be kept.";
+static const wchar_t *const ISO_CONV_PERGUNTA = L"Convert this BT3 USA based ISO for Xbox 360? Free space must exceed the ISO size, and your original will be kept.";
 static const wchar_t *const ISO_CONV_SIM = L"Convert";
 static const wchar_t *const ISO_CONV_NAO = L"Cancel";
 static const wchar_t *const ISO_CONV_OK = L"OK";
 static const wchar_t *const ISO_CONV_SUCESSO = L"ISO ready";
 static const wchar_t *const ISO_CONV_PRONTA = L"Conversion complete. The game will restart.";
 static const wchar_t *const ISO_CONV_ESPACO_TITULO = L"Not enough space";
-static const wchar_t *const ISO_CONV_ESPACO = L"Free at least 3 GB in the game drive and try again.";
+static const wchar_t *const ISO_CONV_ESPACO = L"Free more space than the ISO size in the game drive and try again.";
 static const wchar_t *const ISO_CONV_FALHA_TITULO = L"Conversion failed";
-static const wchar_t *const ISO_CONV_FALHA = L"The ISO could not be converted. Check your original USA disc image and storage, then try again.";
-static const wchar_t *const ISO_CONV_DESTINO = L"Rename your original ISO to bt3.iso and try again. The name bt3-x360.iso is reserved for the converted ISO.";
+/* Telas dos mods. Os dois títulos são propostas pendentes de aprovação do Lucas; os dois textos são os já aprovados,
+   sem a frase final "Press A to exit." (a recusa agora usa a janela do sistema, que tem o próprio botão OK). */
+static const wchar_t *const MODS_T_TITULO = L"Load mods";
+static const wchar_t *const MODS_RECUSA_TITULO = L"Cannot load mods";
+static const wchar_t *const MODS_RECUSA_BASE = L"Mod package was made for a different base ISO.";
+static const wchar_t *const MODS_RECUSA_VERIFICACAO = L"Mod files could not be verified. Check the package and storage.";
+/* O aviso dos arquivos de mods soltos (OK e Cancel; só o destaque sai em vermelho). PROPOSTA, pendente da auditoria do
+   mantenedor: troca a MOD_SOLTO_AVISO anterior, sem o "Press A to continue." que não vale com OK e Cancel. */
+static const wchar_t *const MODS_SOLTOS_DESTAQUE = L"WARNING: unconverted mod files detected.";
+static const wchar_t *const MODS_SOLTOS_MENSAGEM = L"This game is loading files that were not converted or verified for Xbox 360. Crashes, freezes and broken saves are likely. Do not report problems from this setup on the official bt3xbx repo.";
+/* Propostas em uso para mods e partes, pendentes da revisão do Lucas. */
+static const wchar_t *const ISO_CONV_ARQUIVO = L"Unsupported file: ";
+static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.";
+static const wchar_t *const ISO_CONV_DESTINO = L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.";
+/* Proposta para revisão: a Latino excede o limite do arquivo de origem no console. */
+static const wchar_t *const ISO_CONV_TAMANHO = L"This source ISO exceeds the console file size limit. Convert it on your PC with conversor-bt3, then copy all converted parts and bt3-x360.idx next to default.xex.";
 static const char *const ISO_CONV_PROGRESSO[] = { "Checking ISO...", "Copying ISO...", "Converting ISO...", "Verifying ISO...", "Finishing..." };
 static const char *const ISO_CONV_AGUARDE = "Please wait. Do not turn off the console.";
 /* Tela de progresso em estilo de terminal (só maiúsculas: a fonte 5x7 do port não tem minúsculas).
@@ -26,7 +41,7 @@ static const char *const ISO_CONV_T_TITULO = "BT3 X360 %s  ISO CONVERSION";
 /* A conversão inteira levou 9 min 21 s no HD interno do console (1/11/2026); 15 dá folga para mídia lenta. */
 static const char *const ISO_CONV_T_PRAZO = "THIS CAN TAKE UP TO 15 MINUTES.";
 static const char *const ISO_CONV_T_AVISO = "DO NOT TURN OFF THE CONSOLE.";
-static const char *const ISO_CONV_T_CONFERINDO = "CHECKING ORIGINAL ISO";
+static const char *const ISO_CONV_T_CONFERINDO = "CHECKING SOURCE ISO";
 static const char *const ISO_CONV_T_COPIANDO = "COPYING GAME DATA";
 /* Na ordem de IC_CAT_* (personagens, cenários, menus, batalha, sons). */
 static const char *const ISO_CONV_T_CATEGORIAS[5] = {"CONVERTING CHARACTERS", "CONVERTING STAGES", "CONVERTING MENUS",
@@ -78,15 +93,15 @@ static void Iso_Aviso(int motivo, const wchar_t **titulo, const wchar_t **texto)
     *texto = L"The ISO in the game folder is unreadable, incomplete or damaged.";
     if (motivo == ISO_ORIGINAL) {
         *titulo = L"ISO conversion required";
-        *texto = L"Convert your original USA SLUS-21678 ISO on your PC with convert_iso.py. "
-                 L"Copy the result to the root of the game folder as " ISO_LARGO(ISO_NOME) L", next to default.xex.";
+        *texto = L"Convert this BT3 USA based ISO on your PC with conversor-bt3. "
+                 L"Copy all converted files to the root of the game folder, next to default.xex.";
     } else if (motivo == ISO_NAO_SUPORTADA) {
         *titulo = L"Unsupported game version";
-        *texto = L"Only the USA SLUS-21678 is supported. Convert your original USA ISO on your PC with convert_iso.py. "
-                 L"Copy the result to the root of the game folder as " ISO_LARGO(ISO_NOME) L", next to default.xex.";
+        *texto = L"This ISO must use the BT3 USA SLUS-21678 executable and supported data formats. "
+                 L"Use conversor-bt3 on your PC. Copy all converted files to the root of the game folder, next to default.xex.";
     } else if (motivo == ISO_AUSENTE) {
         *titulo = L"ISO not found";
-        *texto = L"No ISO in the game folder. Copy your original USA ISO next to default.xex.";
+        *texto = L"No ISO in the game folder. Copy your source ISO or all converted files next to default.xex.";
     } else if (motivo == ISO_COMPLEMENTO_BT4) {
         /* Mesmo estilo das duas caixas acima: o que está errado, onde, e o que fazer. Proposta, a revisar pelo Lucas. */
         *titulo = L"Equipment save damaged";

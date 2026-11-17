@@ -147,8 +147,8 @@ static int bt4_volumes(void) {
     unsigned char *dbz4;
     unsigned v, i;
     __int64 ini;
-    long tam;
-    if (achar("BIN/DBZ4.BIN", &ini, &tam) <= 0 || tam <= 0 || tam > 1024 * 1024)
+    unsigned tam;
+    if (achar("BIN/DBZ4.BIN", &ini, &tam) <= 0 || tam == 0 || tam > 1024 * 1024)
         return bt4_erro("DBZ4 ausente ou inválido");
     dbz4 = (unsigned char *)malloc((size_t)tam);
     if (dbz4 == NULL || !ler(ini, dbz4, (unsigned long)tam)) {
@@ -162,7 +162,7 @@ static int bt4_volumes(void) {
         char nome[32], indice[16];
         unsigned hit = 0, achados = 0, cont = sBT4Contagens[v], ofs = 0;
         unsigned *tab;
-        long volume;
+        unsigned volume;
         sprintf(nome, "DATA/PZS4US%u.AFS", v);
         sprintf(indice, "pzs4us%u.afs", v);
         for (i = 16; i + 11 <= (unsigned)tam; i++) {
@@ -197,7 +197,7 @@ static int bt4_identificar(void) {
     unsigned char hash[32];
     char hex[65];
     __int64 ini;
-    long tam;
+    unsigned tam;
     int r;
     /* A imagem B14 é maior que 4 GiB. O tamanho do PVD é só o da ISO,
        enquanto o transporte inclui também a cauda e seu rodapé. */
@@ -205,7 +205,7 @@ static int bt4_identificar(void) {
     r = bt4_rodape();
     if (r != ISO_OK) return r;
     for (i = 0; i < 3; i++) {
-        if (achar(sBT4Programas[i], &ini, &tam) <= 0 || tam <= 0 || tam > 16 * 1024 * 1024 ||
+        if (achar(sBT4Programas[i], &ini, &tam) <= 0 || tam == 0 || tam > 16 * 1024 * 1024 ||
             !bt4_hash(ini, (unsigned)tam, hash)) return bt4_erro("programa de identidade ausente ou ilegível");
         hexa(hash, 32, hex);
         if (strcmp(hex, sBT4Hashes[i])) {
@@ -216,12 +216,12 @@ static int bt4_identificar(void) {
     return bt4_volumes();
 }
 
-static int bt4_cauda_achar(const char *rel, __int64 *ini, long *tam) {
+static int bt4_cauda_achar(const char *rel, __int64 *ini, unsigned *tam) {
     unsigned i;
     for (i = 0; i < 4; i++) {
         if (!strcmp(rel, sBT4Nomes[i])) {
             *ini = sBT4Cauda[i];
-            *tam = (long)sBT4CaudaTam[i];
+            *tam = (unsigned)sBT4CaudaTam[i];
             return 1;
         }
     }

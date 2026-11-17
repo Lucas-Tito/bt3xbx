@@ -196,7 +196,7 @@ def troca(p, pos, b):
         f.write(b)
 
 
-def compilar(raiz, pasta, fonte=None):
+def compilar(raiz, pasta, fonte=None, teste=None):
     exe = pasta / "teste_iso"
     cc = ["powerpc-linux-gnu-gcc", "-static", "-fsigned-char"] if PPC else [os.environ.get("CC", "gcc")]
     subprocess.run(cc + ["-std=gnu89", "-Wdeclaration-after-statement",
@@ -204,8 +204,9 @@ def compilar(raiz, pasta, fonte=None):
                     "-I" + str(raiz / "port/x360/src/som/teste/xtl"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
                     str(fonte or raiz / "port/x360/src/iso360.c"),
-                    str(raiz / "port/x360/src/teste_iso/teste_iso.c"),
-                    str(raiz / "port/x360/conv/iso_sha.c"), "-lpthread", "-o", str(exe)], check=True)
+                    *([] if teste is False else [str(teste or raiz / "port/x360/src/teste_iso/teste_iso.c")]),
+                    *(str(raiz / "port/x360/conv" / f) for f in
+                      ("iso_conjunto.c", "iso_partes.c", "iso_imagem.c", "iso_sha.c", "hibrido.c", "hibrido_ler.c", "mods.c")), str(raiz / "port/x360/src/teste_iso/mods_ausentes.c"), "-lpthread", "-o", str(exe)], check=True)
     return exe
 
 
@@ -308,6 +309,17 @@ def rodada(exe, pasta, anunciar=True):
     b.unlink()
     a.unlink()
     casos += nomes_das_imagens(exe, pasta)
+    # Só partes na pasta: uma recusa informativa do manifesto não pode
+    # desaparecer quando bt3-x360.iso está ausente.
+    parte, manifesto = pasta / 'bt3-x360.000', pasta / 'bt3-x360.idx'
+    m = struct.pack('<16sIIQII', b'BT3X360-PARTES', 1, 512, TAMANHO, 0xfff00000, 1).ljust(512, b'\0')
+    manifesto.write_bytes(m)
+    imagem(parte, cnf=CNF.replace(b'SLUS_216.78', b'SLES_549.45'))
+    casos.append(('manifesto recusado sem ISO única conserva motivo e caminho',
+                  conferir(exe, pasta, 3, 'game:\\bt3-x360.idx')))
+    imagem(parte)
+    casos.append(('só manifesto compatível carrega', conferir(exe, pasta, 0, 'game:\\bt3-x360.idx')))
+    manifesto.unlink(); parte.unlink()
     for nome, r in casos:
         if anunciar:
             exigir(r, nome)
@@ -333,15 +345,16 @@ int main(void) {
     };
     int i;
     if (wcscmp(ISO_CONV_TITULO, L"Convert ISO") ||
-        wcscmp(ISO_CONV_PERGUNTA, L"Convert your original USA ISO for Xbox 360? It needs 3 GB of free space. Your original will be kept.") ||
+        wcscmp(ISO_CONV_PERGUNTA, L"Convert this BT3 USA based ISO for Xbox 360? Free space must exceed the ISO size, and your original will be kept.") ||
         wcscmp(ISO_CONV_SIM, L"Convert") || wcscmp(ISO_CONV_NAO, L"Cancel") || wcscmp(ISO_CONV_OK, L"OK") ||
         wcscmp(ISO_CONV_SUCESSO, L"ISO ready") ||
         wcscmp(ISO_CONV_PRONTA, L"Conversion complete. The game will restart.") ||
         wcscmp(ISO_CONV_ESPACO_TITULO, L"Not enough space") ||
-        wcscmp(ISO_CONV_ESPACO, L"Free at least 3 GB in the game drive and try again.") ||
+        wcscmp(ISO_CONV_ESPACO, L"Free more space than the ISO size in the game drive and try again.") ||
         wcscmp(ISO_CONV_FALHA_TITULO, L"Conversion failed") ||
-        wcscmp(ISO_CONV_FALHA, L"The ISO could not be converted. Check your original USA disc image and storage, then try again.") ||
-        wcscmp(ISO_CONV_DESTINO, L"Rename your original ISO to bt3.iso and try again. The name bt3-x360.iso is reserved for the converted ISO.") ||
+        wcscmp(ISO_CONV_FALHA, L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.") ||
+        wcscmp(ISO_CONV_DESTINO, L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.") ||
+        wcscmp(ISO_CONV_HIBRIDO, L"Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. They will be loaded through the experimental compatibility path.") ||
         strcmp(ISO_CONV_AGUARDE, "Please wait. Do not turn off the console.") ||
         sizeof(ISO_CONV_PROGRESSO) / sizeof(ISO_CONV_PROGRESSO[0]) != 5) return 1;
     for (i = 0; i < 5; i++)
@@ -350,14 +363,14 @@ int main(void) {
         Iso_Aviso(i, &titulo, &texto);
         if (wcsstr(texto, L"ambiente.txt") || wcsstr(texto, L"environment.txt") || wcsstr(texto, L"BT3_ISO")) return 1;
         /* A original e a versão não suportada ensinam a conversão no PC e o nome da convertida. */
-        if ((i == 1 || i == 3) && (!wcsstr(texto, L"bt3-x360.iso") || !wcsstr(texto, L"root of the game folder") ||
-                                   !wcsstr(texto, L"convert_iso.py"))) return 1;
+        if ((i == 1 || i == 3) && (!wcsstr(texto, L"all converted files") || !wcsstr(texto, L"root of the game folder") ||
+                                   !wcsstr(texto, L"conversor-bt3"))) return 1;
         /* A ausente e a ilegível (1/11/2026) nunca citam o nome reservado da convertida. */
         if ((i == 2 || i == 4) && wcsstr(texto, L"bt3-x360")) return 1;
     }
     Iso_Aviso(2, &titulo, &texto);
     if (wcscmp(titulo, L"ISO not found") ||
-        wcscmp(texto, L"No ISO in the game folder. Copy your original USA ISO next to default.xex.")) return 1;
+        wcscmp(texto, L"No ISO in the game folder. Copy your source ISO or all converted files next to default.xex.")) return 1;
     Iso_Aviso(4, &titulo, &texto);
     if (wcscmp(titulo, L"Cannot read ISO") ||
         wcscmp(texto, L"The ISO in the game folder is unreadable, incomplete or damaged.")) return 1;
@@ -382,14 +395,16 @@ int main(void) {
     for j, (de, para) in enumerate([("root of the game folder", "ambiente.txt"),
                                   ("root of the game folder", "environment.txt"),
                                   ("No ISO in the game folder.", "No ISO found."),
+                                  ("Unsupported ISO detected.", "Modified ISO detected."),
                                   ("next to default.xex.\";", "next to default.xex as bt3-x360.iso.\";"),
                                   ("unreadable, incomplete or damaged.", "damaged. Copy bt3-x360.iso again."),
                                   ("ISO conversion required", "Unsupported converted ISO version"),
-                                  ("convert_iso.py", "iso_convertida.py"),
+                                  ("conversor-bt3", "instalador-antigo"),
                                   ('L"Convert ISO"', 'L"Prepare ISO"'),
-                                  ("? It needs 3 GB", "? This takes up to 40 minutes and needs 3 GB"),
-                                  ("The ISO could not be converted.", "The ISO could not be prepared."),
-                                  ("Rename your original ISO to bt3.iso and try again.", "Keep your original as bt3.iso."),
+                                  ("Free space must exceed the ISO size,", "It needs 3 GB,"),
+                                  ("This ISO contains unsupported or damaged data.", "The ISO failed."),
+                                  ("Check your source ISO and storage, then try again.", "Check bt3xbx.log for the reason."),
+                                  ("Converted files already exist", "Output exists"),
                                   ("Equipment save damaged", "Save damaged"),
                                   ("Restore a good copy or delete it", "Restore a good copy of the ISO"),
                                   ("in your saves folder", "in the game folder")]):
@@ -401,6 +416,60 @@ int main(void) {
         if executar(d).returncode != 1:
             raise ValueError("verificador dos textos aceitou mutante: "+de)
         print("ok: texto estragado recusado: "+de, flush=True)
+
+
+def diagnosticos(raiz, pasta):
+    # A identificação integral de uma modificada pede os executáveis do jogo.
+    # Aqui isolamos só tem_marca, mantendo sua leitura real sobre o arquivo lógico.
+    fonte = pasta / 'diagnosticos.c'
+    fonte.write_text(f'''#include "{raiz / 'port/x360/src/iso360.c'}"
+#define main programa_avisos
+#include "{raiz / 'port/x360/src/teste_iso/teste_iso.c'}"
+#undef main
+int main(int argc, char **argv) {{
+    int r;
+    if (argc != 3) return 2;
+    ia_iniciar(&sArquivos, NULL);
+    if (!IsoConjunto_Abrir(&sConjunto, &sArquivos, argv[1])) return 2;
+    sIso = (HANDLE)sConjunto.h[0];
+    sIsoTam = (__int64)sConjunto.partes.total;
+    r = tem_marca(argv[1]);
+    IsoConjunto_Fechar(&sConjunto);
+    return r != atoi(argv[2]);
+}}
+''')
+    exe = compilar(raiz, pasta, fonte, teste=False)
+    p = pasta / 'diagnosticos.iso'
+
+    def validar_log(codigo, log, texto):
+        if codigo or texto not in log:
+            raise ValueError(f'diagnóstico ausente: {texto}: {log}')
+
+    def conferir_log(esperado, texto):
+        r = subprocess.run([str(exe), str(p), str(esperado)], capture_output=True, text=True, timeout=10)
+        validar_log(r.returncode, r.stdout, texto)
+        # O mesmo comparador tem de recusar a linha ausente numa cópia.
+        try:
+            validar_log(r.returncode, r.stdout.replace(texto, 'linha adulterada'), texto)
+        except ValueError:
+            pass
+        else:
+            raise ValueError('comparador do diagnóstico aceitou cópia alterada')
+        print(f'ok: diagnóstico {texto}; linha adulterada recusada', flush=True)
+
+    imagem(p, marca=False)
+    conferir_log(0, 'região zerada como na original')
+    troca(p, MARCA, b'X')
+    conferir_log(-1, 'bytes desconhecidos')
+    imagem(p)
+    troca(p, MARCA + 16, struct.pack('<I', 5))
+    conferir_log(-2, 'conversão versão 5, esperada 4')
+    imagem(p, marca=False)
+    with p.open('r+b') as f:
+        f.truncate(TAMANHO + SETOR)
+    troca(p, 80, struct.pack('<16sIIQ', b'BT3X360-ISO', 4, 512, TAMANHO + SETOR).ljust(512, b'\0'))
+    conferir_log(-2, 'conversão versão 4, esperada 5')
+    p.unlink()
 
 
 def main():
@@ -420,6 +489,7 @@ def main():
             return
         rodada(exe, pasta)
         textos(args.raiz, pasta)
+        diagnosticos(args.raiz, pasta)
         # Entrada estragada: o mesmo verificador externo precisa recusar, com código 1, uma cópia sintética.
         p = pasta / "estragada.iso"
         imagem(p)
@@ -436,8 +506,8 @@ def main():
             ("volume ignorado", 'usa = memcmp(pvd + 40, "SLUS_21678", 10) == 0;', 'usa = 1;'),
             ("BOOT2 ignorado", '!cnf_valor(cnf, "BOOT2", "cdrom0:\\\\SLUS_216.78;1")', '0'),
             ("revisão ignorada", '!cnf_valor(cnf, "VER", "1.00")', '0'),
-            ("tamanho ignorado", 'sIsoTam != sVolumeTam', 'sIsoTam < 0'),
-            ("versão dispensada", 'le32(m + 16) != ISO_MARCA_VERSAO', '0'),
+            ("tamanho ignorado", 'sIsoTam < sVolumeTam', 'sIsoTam < 0'),
+            ("versão dispensada", 'le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)', '0'),
             ("nome público ignorado", 'tentar("game:\\\\" ISO_NOME)', 'ISO_AUSENTE'),
             ("marca dispensada", 'marca > 0 ? ISO_OK', 'marca >= 0 ? ISO_OK'),
             ("busca para na primeira", 'while (FindNextFile(h, &d))', 'while (0 && FindNextFile(h, &d))'),
@@ -469,6 +539,7 @@ def main():
             ("recusa das partes do BT3 escondida", 'if (m_idx != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {', 'if (0) {'),
             ("recusa segue a ordem das tentativas (BT4 na frente)", 'sRecusada = m_iso;\n        strcpy(sNomeIso, "game:\\\\" ISO_NOME);',
              'sRecusada = m_bt4 != ISO_AUSENTE ? m_bt4 : m_iso;\n        strcpy(sNomeIso, m_bt4 != ISO_AUSENTE ? "game:\\\\" ISO_NOME_BT4_IDX : "game:\\\\" ISO_NOME);'),
+            ("recusa do conjunto híbrido escondida", 'if (m_man != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {', 'if (0) {'),
         ]
         for i, (nome, de, para) in enumerate(mutantes):
             if fonte.count(de) != 1:

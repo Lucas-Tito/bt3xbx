@@ -11,33 +11,36 @@
    690 pacotes custa muito mais CPU por byte que a cópia. Valor provisório: será calibrado pela medida no
    console de 31/10 (tempo da etapa converter com e sem menus). */
 #define IC_PESO_MENU 12
-enum { IC_OK, IC_ORIGEM, IC_ESPACO, IC_IO, IC_FORMATO, IC_CONFERE, IC_DESTINO };
+enum { IC_OK, IC_ORIGEM, IC_ESPACO, IC_IO, IC_FORMATO, IC_CONFERE, IC_DESTINO, IC_ORIGEM_GRANDE };
 enum { IC_IDENTIFICAR, IC_COPIAR, IC_CONVERTER, IC_VERIFICAR, IC_PUBLICAR };
-/* Posições e tamanhos cabem em u32, inclusive no Xenon. Nenhum FILE/long de 32 bits.
-   ler: 0 = original somente leitura, 1 = temporário reaberto somente leitura.
+/* Posições e tamanho total em u64; cada transferência e entrada AFS em u32.
+   ler: 0 = índices da origem, 1 = temporário reaberto, 2 = origem sem cache (pré-conferência).
    iniciar cria exclusivamente; reabrir sincroniza, fecha e reabre; publicar não substitui.
    descartar fecha e remove somente o temporário desta operação. */
 typedef struct IsoConvIO {
     void *ctx;
-    int (*tamanho)(void *, int, conv_u32 *);
-    int (*ler)(void *, int, conv_u32, void *, unsigned);
+    int (*tamanho)(void *, int, conv_u64 *);
+    int (*ler)(void *, int, conv_u64, void *, unsigned);
     /* Um pedido de leitura e um de escrita podem coexistir. O buffer pertence
        ao pedido até esperar_* devolver; mesmo na falha, esperar drena o pedido.
        antecipar lê da original (0) ou do temporário reaberto (1), como ler. */
-    int (*antecipar)(void *, int, conv_u32, void *, unsigned);
+    int (*antecipar)(void *, int, conv_u64, void *, unsigned);
     int (*esperar_leitura)(void *);
-    int (*enviar)(void *, conv_u32, const void *, unsigned);
+    int (*enviar)(void *, conv_u64, const void *, unsigned);
     int (*esperar_gravacao)(void *);
     void (*hash_saida)(void *, conv_u8 *);
     void *(*alocar)(unsigned); /* buffers de E/S alinhados a 128 bytes */
     void (*liberar)(void *);
     conv_u8 sha_saida[32];
-    conv_u32 relidos, hash_origem_ms, conversao_ms, hash_releitura_ms, lotes;
+    conv_u64 relidos;
+    conv_u32 originais, modificadas, hash_origem_ms, conversao_ms, hash_releitura_ms, lotes;
     conv_u32 (*relogio)(void);
-    int (*espaco)(void *); /* pelo menos 3 GiB livres, além da original */
+    int (*espaco)(void *); /* tamanho da origem mais 1 MiB de margem, além da origem */
     int (*iniciar)(void *);
+    int (*dimensionar)(void *, conv_u64); /* só o caminho híbrido, antes de iniciar */
+    void (*aviso_hibrido)(void *, const char *);
     int (*reabrir)(void *);
-    int (*conferir_indices)(void *, conv_u32 *);
+    int (*conferir_indices)(void *, conv_u64 *);
     int (*publicar)(void *);
     void (*descartar)(void *);
     /* Progresso do processo inteiro, em KiB lidos ou gravados: a passagem lê e

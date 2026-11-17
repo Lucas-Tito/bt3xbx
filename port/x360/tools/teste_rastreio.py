@@ -24,6 +24,16 @@ int main(int argc, char **argv) {
     sTabBits = 16;
     sAtivo = 1;
     marcar(a, antiga);
+    if (strcmp(argv[1], "fim_curto") == 0) {
+        setenv("BT3_RASTREIO", argv[2], 1);
+        ler(a, 4, 0x1234);
+        despejar();
+        if (sTab == NULL || uso(antiga)->usos != 1) {
+            fprintf(stderr, "FALHA: leitura final perdida no anel\n");
+            return 1;
+        }
+        return 0;
+    }
     if (strncmp(argv[1], "escrita_", 8) == 0) {
         int normal = strcmp(argv[1], "escrita_normal") == 0;
         uint64_t substituta = strcmp(argv[1], "escrita_deslocada") == 0 ? antiga | 9 : nova;
@@ -63,9 +73,9 @@ def ensaia(pasta, fonte):
     subprocess.run(["clang", "-m32", "-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                     str(pasta / "caso.c"), "-o", str(exe)], check=True)
     ambiente = {k: v for k, v in os.environ.items() if k not in ("BT3_RASTREIO", "BT3_VISOES")}
-    return [subprocess.run([str(exe), caso], capture_output=True, text=True, env=ambiente)
+    return [subprocess.run([str(exe), caso, str(pasta / 'curto.tsv')], capture_output=True, text=True, env=ambiente)
             for caso in ("normal", "nova", "apagada", "escrita_normal", "escrita_nova", "escrita_apagada",
-                         "escrita_deslocada")]
+                         "escrita_deslocada", "fim_curto")]
 
 
 def main():
@@ -89,6 +99,8 @@ def main():
                 "origem perdida": fonte.replace("sAnel[i].origem = origem(addr);", "sAnel[i].origem = 0;"),
                 "reescrita com origem substituída": fonte.replace(
                     "if (sAnel[k].origem == origem(addr)) {", "if (1) {"),
+                "anel final descartado": fonte.replace(
+                    'if (caminho == NULL) {', 'if (caminho == NULL || sTab == NULL) {'),
             }
             for nome, mutante in mutantes.items():
                 if mutante == fonte:

@@ -5,7 +5,7 @@
  * plat_fcache.c, plat_mem.c, snd_adx.c): <raiz>/disc/<arquivo do disco>, <raiz>/pzs3usN/NNNNN.bin (a entrada NNNNN
  * do AFS DATA/PZS3USN.AFS) e <raiz>/mods/<o mesmo caminho>. Com uma ISO na pasta do .xex, o fopen do shim
  * (port/x360/shim/stdio.h, Port_X360Fopen em posix360.c) entrega esses caminhos a Iso_Abrir:
- *   - mods/...    arquivo de verdade, como no PC;
+ *   - mods/...    pacote já convertido, ou arquivo de verdade como no PC;
  *   - disc/...    o arquivo da ISO (ISO 9660, sem extensões: nomes em maiúsculas com ";1");
  *   - pzsN/...    a entrada do AFS dentro da ISO.
  * A carga exige a ISO convertida (decisão 23): o PC ou iso_instalar.c a prepara antes do jogo. Iso_Iniciar identifica o volume
@@ -15,7 +15,7 @@
  * vem na ordem do 360: é lida inteira na abertura, sem Conv_Arquivo; o resto (fluxos de som, filmes) é lido da ISO
  * a cada fread. Os menus BPE já trazem o conteúdo convertido. Folhas e animações ainda usam os ganchos do
  * jogo (port/x360/conv/conv_jogo.c). Um arquivo de mods/ ou de uma pasta solta (sem ISO) está no formato do PS2 e
- * o que tem conversor se converte ao abrir (Iso_DeArquivo; os mods/ ficam assim até as últimas fases). O arquivo
+ * o que tem conversor se converte ao abrir (Iso_DeArquivo); um pacote já convertido é atendido antes da pasta. O arquivo
  * aberto é um IsoArq do vetor sAbertos, e as funções de stdio do shim (Port_X360Fread...) reconhecem um IsoArq
  * pelo endereço e mandam o resto para a CRT. Caminho sob a raiz que não é do disco (fases e músicas de fora,
  * port/src/plat_stages.c, plat_songs.c) vai para o arquivo de verdade.
@@ -33,6 +33,12 @@
 #include "diario.h"
 #include "iso360.h"
 #include "conv.h"
+#include "iso_imagem.h"
+#include "hibrido.h"
+#include "hibrido_carga.h"
+#include "mods360.h"
+#define ISO_ARQUIVOS_SOMENTE_LEITURA
+#include "iso_arquivos360.h"
 #include "f2/blocos.h"
 
 void Port_Abortar(void);
@@ -45,6 +51,8 @@ int Filme360_BlocoKb(void); /* f2/filme360.c: BT3_FILME e BT3_FILME_BLOCO_KB */
 
 typedef struct IsoArq {
     int usado;
+    int mod;
+    const conv_u8 *semantica;
     __int64 ini;            /* posição na ISO */
     long tam, pos;
     unsigned char *dados;   /* convertido (lido inteiro), ou NULL: lido da ISO a cada fread */
@@ -55,6 +63,8 @@ typedef struct IsoArq {
 
 typedef struct Afs { volatile int lido; __int64 ini; unsigned n; unsigned *tab; } Afs; /* tab: deslocamento e tamanho */
 
+static IsoArquivos sArquivos;
+static IsoConjunto sConjunto,sConjuntoLeitora;
 static HANDLE sIso = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION sTrava;       /* o handle comum (cada ler()) e a carga das tabelas dos AFS */
 /* (F6) o handle da thread de leitura dos fluxos de som: só ela lê por ele (ler() reconhece a thread), com a trava
@@ -91,6 +101,10 @@ static unsigned le32(const unsigned char *p) {
 
 #include "iso_partes.h"
 
+/* 1: o conjunto do piloto híbrido (manifesto bt3-x360.idx de 512 bytes e partes bt3-x360.000..., iso_conjunto.c).
+   A USA, o BT4 e as partes da 1.2.0 (iso_partes.h) continuam pelos handles de sempre. */
+static int sConjuntoAtivo;
+
 static int ler(__int64 pos, void *buf, unsigned long n) {
     LARGE_INTEGER p, t0 = {0}, t1;
     DWORD lidos = 0;
@@ -104,6 +118,9 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
     EnterCriticalSection(trava);
     if (sNPartes) {
         ok = partes_ler(propria ? 1 : 0, pos, buf, n);
+        if (ok) lidos = n;
+    } else if (sConjuntoAtivo) {
+        ok = IsoConjunto_Ler(propria ? &sConjuntoLeitora : &sConjunto, (conv_u64)pos, buf, (unsigned)n);
         if (ok) lidos = n;
     } else {
         ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
@@ -128,41 +145,62 @@ static void hexa(const unsigned char *p, unsigned n, char *s) {
     s[n * 2] = '\0';
 }
 
-/* A marca da ISO convertida no PC (decisão 23, docs/x360/formatos/iso-convertida.md): 512 bytes em 0x3DF400 que
-   começam por "BT3X360-ISO" e cinco zeros. A versão 3 exige também as duas transições de cenário convertidas. */
+static HbManifesto sHibrido;
+static int imagem_ler(void *,int,conv_u64,void *,unsigned);
+
+/* USA: selo v4 histórico no AFS0. Modificada: selo v5 no setor de sistema, offset 80.
+   Ambos têm tamanho de 64 bits e procedência; versões e posições não se confundem. */
 static int tem_marca(const char *caminho) {
     static unsigned char m[MARCA_TAM];
     static char md5[33], fontes[65], exe[65];
-    unsigned i, zeros = 0;
+    unsigned i, zeros = 0, zeros_antes=0, marca_pos=MARCA_POS;
+    int modificada=0;
     if (!ler(MARCA_POS, m, MARCA_TAM)) {
         Diario_Escrever("iso: %s: a leitura da marca em 0x%X falhou (imagem menor que o esperado?)", caminho, MARCA_POS);
         return -1;
     }
-    if (memcmp(m, "BT3X360-ISO\0\0\0\0\0", 16) != 0) {
-        for (i = 0; i < MARCA_TAM; i++) {
-            zeros += m[i] == 0;
-        }
-        Diario_Escrever("iso: %s sem a marca da ISO convertida em 0x%X (%s): recusada", caminho, MARCA_POS,
-                        zeros == MARCA_TAM ? "a região está zerada, como na ISO original" : "bytes desconhecidos");
-        return zeros == MARCA_TAM ? 0 : -1;
+    if (memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+        for(i=0;i<MARCA_TAM;i++)zeros_antes+=m[i]==0;
+        marca_pos=IM_MARCA_MOD;
+        if(!ler(marca_pos,m,MARCA_TAM))return -1;
+        if(memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+    {
+        int hb=Hb_Carregar(NULL,imagem_ler,(conv_u64)sIsoTam,&sHibrido);
+        if(hb<0) {Diario_Escrever("iso: manifesto híbrido ou conjunto corrompido");return -1;}
+        if(hb>0) {Diario_Escrever("iso: manifesto híbrido v1 autenticado, %u arquivos",sHibrido.n);return 1;}
     }
-    if (le32(m + 16) != ISO_MARCA_VERSAO) {
-        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16), ISO_MARCA_VERSAO);
+            for(i=0;i<MARCA_TAM;i++)zeros+=m[i]==0;
+            if (zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)) {
+                Diario_Escrever("iso: %s: sem marca de conversão, região zerada como na original", caminho);
+                return 0;
+            }
+            Diario_Escrever("iso: %s: sem marca de conversão reconhecida, bytes desconhecidos", caminho);
+            return -1;
+        }
+    }
+    modificada=marca_pos==IM_MARCA_MOD;
+    if (le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)) {
+        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16),
+                        modificada ? ISO_MARCA_MOD_VERSAO : ISO_MARCA_VERSAO);
         return -2;
     }
-    if (le32(m + 20) != MARCA_TAM || le32(m + 24) != 3020816384U || le32(m + 28) != 0) return -1;
+    if (le32(m+20)!=MARCA_TAM ||
+        ((conv_u64)le32(m+24)|((conv_u64)le32(m+28)<<32))!=(conv_u64)sIsoTam ||
+        (modificada && memcmp(m+144,"modificada\0",11)) ||
+        (!modificada && sIsoTam!=3020816384U))return -1;
+    Diario_Escrever("iso: origem %s",modificada?"modificada":"USA original");
     hexa(m + 32, 16, md5);
     hexa(m + 80, 32, fontes);
     hexa(m + 112, 32, exe);
     Diario_Escrever("iso: marca da ISO convertida em 0x%X: versão %u, marca de %u bytes, origem de %.0f bytes com MD5 "
-                    "%s; fontes dos conversores %s; conv_tool %s", MARCA_POS, le32(m + 16), le32(m + 20),
+                    "%s; fontes dos conversores %s; conv_tool %s", marca_pos, le32(m + 16), le32(m + 20),
                     (double)le32(m + 24) + (double)le32(m + 28) * 4294967296.0, md5, fontes, exe);
     return 1;
 }
 
 static Afs *afs(int n);
 
-static int achar(const char *caminho, __int64 *ini, long *tam);
+static int achar(const char *caminho, __int64 *ini, unsigned *tam);
 
 #include "iso_bt4.h"
 
@@ -228,15 +266,19 @@ static int cnf_valor(const char *cnf, const char *chave, const char *valor) {
 
 /* A identificação vem antes da marca, que só faz sentido no layout da USA conhecida. Não calcula hashes no 360:
    a autenticação integral da original continua no instalador do PC (decisão 23). */
+static int imagem_ler(void *ctx,int qual,conv_u64 p,void *b,unsigned n) {
+    (void)ctx;(void)qual;return ler((__int64)p,b,n);
+}
 static int identificar(void) {
     unsigned char pvd[SETOR];
     char cnf[1025];
     __int64 ini;
-    long tam;
+    unsigned tam;
     unsigned setores, i;
     int r, usa;
     LARGE_INTEGER tamanho;
     if (sNPartes) tamanho.QuadPart = sIsoTam;
+    else if (sConjuntoAtivo) tamanho.QuadPart = (__int64)sConjunto.partes.total;
     else if (!GetFileSizeEx(sIso, &tamanho)) return ISO_ILEGIVEL;
     if (tamanho.QuadPart < 17 * SETOR) {
         return ISO_ILEGIVEL;
@@ -274,13 +316,35 @@ static int identificar(void) {
         cnf_valor(cnf, "VER", "1.00") && cnf_valor(cnf, "VMODE", "NTSC")) {
         return bt4_identificar();
     }
-    if (sIsoTam != sVolumeTam) return ISO_ILEGIVEL;
-    if (!usa || sVolumeTam != (__int64)3020816384u ||
+    if (
         !cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_216.78;1") ||
         !cnf_valor(cnf, "VER", "1.00") || !cnf_valor(cnf, "VMODE", "NTSC")) {
         return ISO_NAO_SUPORTADA;
     }
+    /* A USA exata segue como na 1.2.0. Outro volume com o executável da USA (uma modificada, crua ou pelo
+       conjunto híbrido) só passa com os dois executáveis e os índices autenticados (iso_imagem.c). */
+    if (!usa || sIsoTam != (__int64)3020816384u || sVolumeTam != sIsoTam) {
+        IsoImagem im;
+        char erro[240];
+        int ok;
+        memset(&im,0,sizeof(im));im.ler=imagem_ler;im.tamanho=(conv_u64)sIsoTam;im.convertida=1;
+        im.entradas=(ImEntrada *)malloc(IM_MAX_ENTRADAS*sizeof(ImEntrada));
+        if(!im.entradas)return ISO_ILEGIVEL;
+        ok=IsoImagem_Inventariar(&im,erro,sizeof(erro));free(im.entradas);
+        if(!ok){Diario_Escrever("iso: %s",erro);return ISO_NAO_SUPORTADA;}
+    }
     return ISO_OK;
+}
+
+/* 1 se o .idx é o manifesto de 512 bytes do conjunto híbrido, e não o índice das partes da 1.2.0. */
+static int idx_conjunto(const char *caminho) {
+    LARGE_INTEGER t;
+    HANDLE h = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    int r;
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    r = GetFileSizeEx(h, &t) && t.QuadPart == IP_TAM;
+    CloseHandle(h);
+    return r;
 }
 
 static int tentar(const char *caminho) {
@@ -289,7 +353,18 @@ static int tentar(const char *caminho) {
     size_t nc = strlen(caminho);
     bt4_limpar();
     sNPartes = 0;
-    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
+    sConjuntoAtivo = 0;
+    free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
+    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0 && idx_conjunto(caminho)) {
+        /* O manifesto de 512 bytes do conjunto híbrido (iso_conjunto.c); o índice da 1.2.0 tem 40 + 8 N bytes. */
+        ia_iniciar(&sArquivos,NULL);
+        if (!IsoConjunto_Abrir(&sConjunto,&sArquivos,caminho)) {
+            Diario_Escrever("iso: conjunto %s com manifesto ou partes inválidos", caminho);
+            return ISO_ILEGIVEL;
+        }
+        sConjuntoAtivo = 1;
+        sIso = (HANDLE)sConjunto.h[0];
+    } else if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
         motivo = partes_abrir(caminho);
         if (motivo != ISO_OK) return motivo;
     } else {
@@ -310,8 +385,11 @@ static int tentar(const char *caminho) {
     if (motivo != ISO_OK) {
         bt4_limpar();
         if (sNPartes) partes_fechar(0);
+        else if (sConjuntoAtivo) IsoConjunto_Fechar(&sConjunto);
         else CloseHandle(sIso);
         sNPartes = 0;
+        sConjuntoAtivo = 0;
+        free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
         sIso = INVALID_HANDLE_VALUE;
     }
     return motivo;
@@ -330,7 +408,7 @@ void Iso_Iniciar(void) {
     char caminho[512];
     const char *escolhido = getenv("BT3_ISO");
     int pedida = escolhido != NULL && escolhido[0] != '\0';
-    int i, m_bt4 = ISO_AUSENTE, m_iso = ISO_AUSENTE, m_idx = ISO_AUSENTE;
+    int i, m_bt4 = ISO_AUSENTE, m_iso = ISO_AUSENTE, m_idx = ISO_AUSENTE, m_man = ISO_AUSENTE;
     int motivo;
     LARGE_INTEGER t0;
 
@@ -353,13 +431,20 @@ void Iso_Iniciar(void) {
         /* Partes do BT3 preparadas no PC: o índice é a entrada do transporte. */
         m_idx = tentar("game:\\" ISO_NOME ".idx");
         if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME ".idx"); goto carregar; }
-        /* Nenhuma boa: a recusa que já se mostrava. A primeira que não é ausente, na ordem BT3, partes do BT3, BT4;
-           a recusa da imagem que está lá vale mais que a ausência de outra. */
+        /* O conjunto do piloto híbrido (manifesto de 512 bytes), depois dos nomes da 1.2.0. */
+        m_man = tentar("game:\\" IP_MANIFESTO);
+        if (m_man == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" IP_MANIFESTO); goto carregar; }
+        /* Nenhuma boa: a recusa que já se mostrava. A primeira que não é ausente, na ordem BT3, partes do BT3,
+           conjunto híbrido, BT4; a recusa da imagem que está lá vale mais que a ausência de outra. */
         sRecusada = m_iso;
         strcpy(sNomeIso, "game:\\" ISO_NOME);
         if (m_idx != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
             sRecusada = m_idx;
             strcpy(sNomeIso, "game:\\" ISO_NOME ".idx");
+        }
+        if (m_man != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_man;
+            strcpy(sNomeIso, "game:\\" IP_MANIFESTO);
         }
         if (m_bt4 != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
             sRecusada = m_bt4;
@@ -374,6 +459,10 @@ void Iso_Iniciar(void) {
         }
         caminho[sizeof(caminho) - 1] = '\0';
         motivo = tentar(caminho);
+        if(pedida && motivo==ISO_AUSENTE && !_stricmp(caminho,"game:\\" ISO_NOME)) {
+            motivo=tentar("game:\\" IP_MANIFESTO);
+            strcpy(caminho,"game:\\" IP_MANIFESTO);
+        }
         if (motivo == ISO_OK || sRecusada == ISO_OK || sRecusada == ISO_AUSENTE || motivo == ISO_ORIGINAL) {
             sRecusada = motivo;
             strncpy(sNomeIso, caminho, sizeof(sNomeIso) - 1);
@@ -389,7 +478,8 @@ void Iso_Iniciar(void) {
         return;
     }
 carregar:
-    Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
+    if(sHibrido.b)Diario_Escrever("iso: %s; carga pelo manifesto híbrido",sNomeIso);
+    else Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
     /* (F6) as três tabelas aqui, antes das threads: a do PZS3US2.AFS (65.201 entradas, 509 KiB) era lida no primeiro
        ADX da partição 2, dentro do afs(), na thread do jogo e com a trava comum */
     QueryPerformanceCounter(&t0);
@@ -399,7 +489,9 @@ carregar:
     if (sBT4) Diario_Escrever("iso: as tabelas dos quatro volumes lidas no boot em %.1f ms", ms_desde(t0));
     else Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
     if (sNPartes) partes_leitora(sNomeIso);
-    else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    else if (sConjuntoAtivo) {
+        if (IsoConjunto_Abrir(&sConjuntoLeitora, &sArquivos, sNomeIso)) sIsoLeitora = (HANDLE)sConjuntoLeitora.h[0];
+    } else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (sIsoLeitora == INVALID_HANDLE_VALUE) {
         Diario_Escrever("iso: o segundo handle (o da leitura dos fluxos de som) não abriu (erro %u): ela lê pelo comum",
                         (unsigned)GetLastError());
@@ -461,7 +553,7 @@ static int mesmo_nome(const char *a, size_t na, const unsigned char *b, unsigned
 }
 
 /* "DATA/PZS3US1.AFS" -> posição e tamanho na ISO; 0 se não há, -1 se ilegível. Registros não cruzam setores. */
-static int achar(const char *caminho, __int64 *ini, long *tam) {
+static int achar(const char *caminho, __int64 *ini, unsigned *tam) {
     unsigned lba = sRaizLba, dirTam = sRaizTam;
     unsigned char setor[SETOR];
     const char *p = caminho;
@@ -511,11 +603,8 @@ static int achar(const char *caminho, __int64 *ini, long *tam) {
             return 0;
         }
         if (ultimo) {
-            if (dirTam > 0x7FFFFFFFu) {
-                return 0; /* tamanho em long de 32 bits: nenhum arquivo do disco passa disso (os AFS se leem por entrada) */
-            }
             *ini = (__int64)lba * SETOR;
-            *tam = (long)dirTam;
+            *tam = dirTam;
             return 1;
         }
         p = fim + 1;
@@ -534,7 +623,7 @@ static Afs *afs(int n) {
     unsigned *tab = NULL;
     unsigned i, cont = 0;
     __int64 ini = 0;
-    long tam;
+    unsigned tam;
     if (sBT4) return a->lido && a->tab != NULL ? a : NULL;
     if (a->lido) { /* já lida: sem trava */
         __lwsync(); /* a tabela gravada antes do `lido` */
@@ -605,6 +694,8 @@ static IsoArq *novo(__int64 ini, long tam) {
         Diario_Escrever("iso: mais de %d arquivos abertos", MAX_ABERTOS);
         return NULL;
     }
+    r->mod = 0;
+    r->semantica = NULL;
     r->ini = ini;
     r->tam = tam;
     r->pos = 0;
@@ -769,7 +860,7 @@ void *Iso_Abrir(const char *rel) {
 
 static void *abrir_interno(const char *rel, long *ptam) {
     __int64 ini;
-    long tam;
+    unsigned tam;
     int part = -1, ent = -1;
     char resto[8];
     IsoArq *r;
@@ -781,7 +872,29 @@ static void *abrir_interno(const char *rel, long *ptam) {
         return NULL; /* (o jogo nem começa; por garantia, nada da ISO recusada) */
     }
     if (sBT4 && strncmp(rel, "mods/", 5) == 0) return NULL;
-    if (sIso == INVALID_HANDLE_VALUE || strncmp(rel, "mods/", 5) == 0) {
+    if (!strncmp(rel, "mods/", 5)) {
+        const conv_u8 *e = Mods360_Achar(rel + 5);
+        if (e) {
+            const conv_u8 *a = e + 128;
+            r = novo((__int64)Hb_Ler64(a + 8), (long)Hb_Ler32(a + 16));
+            if (!r) return NULL;
+            r->mod = 1;
+            if (Conv_FormatoDe(rel + 5)) {
+                r->semantica = a;
+                strncpy(r->nome, rel + 5, sizeof(r->nome) - 1);
+                r->dados = (unsigned char *)malloc((size_t)r->tam + 1);
+                if (!r->dados || !Mods360_Ler(r->ini, r->dados, r->tam) ||
+                    !Hb_ConferirEntrada(a, r->dados, r->tam)) {
+                    Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
+                }
+            } else if (!Mods360_Conferir(e)) {
+                Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
+            }
+            return r;
+        }
+        return (void *)-1;
+    }
+    if (sIso == INVALID_HANDLE_VALUE) {
         return (void *)-1;
     }
     if (strncmp(rel, "disc/", 5) == 0) {
@@ -806,12 +919,15 @@ static void *abrir_interno(const char *rel, long *ptam) {
             return NULL;
         }
         ini = a->ini + a->tab[ent * 2];
-        tam = (long)a->tab[ent * 2 + 1];
+        tam = a->tab[ent * 2 + 1];
     } else {
         return (void *)-1; /* sob a raiz mas não do disco (fases, músicas de fora): o arquivo de verdade */
     }
-    *ptam = tam;
-    r = novo(ini, tam);
+    if(tam>0x7fffffffU) {
+        Diario_Escrever("iso: entrada individual acima de 2 GiB: %s",rel);return NULL;
+    }
+    *ptam = (long)tam;
+    r = novo(ini, (long)tam);
     if (r == NULL) {
         return NULL;
     }
@@ -826,6 +942,13 @@ static void *abrir_interno(const char *rel, long *ptam) {
             return r;
         }
     }
+    if(sHibrido.b && strncmp(rel,"disc/",5)) {
+        r->semantica=Hb_Entrada(&sHibrido,(unsigned)part,(unsigned)ent);
+        if(!r->semantica || Hb_Ler64(r->semantica+8)!=(conv_u64)ini || Hb_Ler32(r->semantica+16)!=tam) {
+            Diario_Escrever("iso: arquivo fora do contrato híbrido: %s",rel);Port_Abortar();
+        }
+        strncpy(r->nome,rel,sizeof(r->nome)-1);r->nome[sizeof(r->nome)-1]=0;
+    }
     if (!sBT4 && Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
@@ -839,6 +962,9 @@ static void *abrir_interno(const char *rel, long *ptam) {
         if (r->dados == NULL || !ler(ini, r->dados, (unsigned long)tam)) {
             Diario_Escrever("iso: %s (%ld bytes): sem memória ou leitura falhou", rel, tam);
             Port_Abortar();
+        }
+        if(r->semantica && !Hb_ConferirEntrada(r->semantica,r->dados,tam)) {
+            Diario_Escrever("iso: hash do arquivo híbrido mudou: %s",rel);Port_Abortar();
         }
         Diario_Escrever("iso: %s, %ld bytes: leitura %.1f ms (da ISO convertida, sem conversão)", rel, tam,
                         ms_desde(t0));
@@ -904,8 +1030,15 @@ size_t Iso_Ler(void *buf, size_t tam, size_t n, void *f) {
             return 0;
         }
         quer = (size_t)g - (size_t)g % tam;
-    } else if (quer > 0 && !ler(r->ini + r->pos, buf, (unsigned long)quer)) {
+    } else if (quer > 0 && !(r->mod ? Mods360_Ler(r->ini + r->pos, buf, (unsigned)quer) :
+                           ler(r->ini + r->pos, buf, (unsigned long)quer))) {
         return 0;
+    }
+    if(r->semantica && r->dados && quer) {
+        if(!r->mod && (r->pos || quer!=(size_t)r->tam)) {
+            Diario_Escrever("iso: carga parcial fora do piloto: %s",r->nome);Port_Abortar();
+        }
+        Port_HbCarga(r->nome,buf,(unsigned)quer,Hb_Ler32(r->semantica+20));
     }
     r->pos += (long)quer;
     return quer / tam;
@@ -951,4 +1084,13 @@ int Iso_Fechar(void *f) {
 int Iso_Caractere(void *f) {
     unsigned char c;
     return Iso_Ler(&c, 1, 1, f) == 1 ? c : EOF;
+}
+
+/* Identidade original autenticada pelo instalador, sem reler a ISO inteira no boot. */
+int Iso_BaseMods(conv_u8 base[32]) {
+    unsigned char m[MARCA_TAM];
+    if (sHibrido.b) {memcpy(base,sHibrido.b+40,32);return 1;}
+    if (sIso == INVALID_HANDLE_VALUE || !ler(MARCA_POS,m,sizeof(m)) ||
+        memcmp(m,"BT3X360-ISO\0\0\0\0\0",16) || le32(m+16)!=ISO_MARCA_VERSAO) return 0;
+    Mod_BaseUsa(base);return 1;
 }

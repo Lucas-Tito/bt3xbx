@@ -41,7 +41,7 @@ static void tour_cpu(ConvCtx *c, conv_ofs a, conv_ofs b) {
 void Conv_MenuTourMenu(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[28] = {0, 8, 4, 4, 3, 2, 1, 1, 3, 1, 1, 1, 3, 2, 1, 0, 2, 2, 0, 0, 0, 0, 2, 0, 0, 3, 2, 0};
     conv_u32 ent[29], i;
-    if (!Conv_Secoes(c, base, tam, ent, 27, "menu do Torneio")) {
+    if (!Conv_SecoesMenu27(c, base, tam, ent, "menu do Torneio")) {
         return;
     }
     for (i = 1; i <= 27 && !c->erro; i++) {

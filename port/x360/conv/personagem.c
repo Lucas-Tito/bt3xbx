@@ -10,8 +10,8 @@
 /* ------------------------------------------------------------------ peças comuns */
 
 /* §2: tabela de deslocamentos. Devolve N; ent[n] = início da entrada n (n = 1..N+1, o último é o fim). */
-conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
-    conv_u32 n = Conv_Ler32(c, base), i, ini;
+static conv_u32 tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max, int compacta) {
+    conv_u32 n = Conv_Ler32(c, base), i, ini, limite;
     if (c->erro) {
         return 0;
     }
@@ -19,17 +19,23 @@ conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, con
         Conv_Erro(c, "Conv_Tabela: %lu entradas (máximo %lu)", (unsigned long)n, (unsigned long)max);
         return 0;
     }
-    for (i = 1; i <= n + 1; i++) {
+    ini = Conv_Ler32(c, base + 4);
+    /* MPACK_AT consulta somente o índice pedido. A tabela compacta termina
+       logo depois do índice n, sem sentinela: o limite final vem do contêiner.
+       Não ler o primeiro número do recurso como se fosse outro deslocamento. */
+    limite = compacta && ini == (n + 1) * 4 ? n : n + 1;
+    for (i = 1; i <= limite; i++) {
         ent[i] = Conv_Ler32(c, base + i * 4);
         if (!c->erro && (ent[i] > tam || (i > 1 && ent[i] < ent[i - 1]))) {
             Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo", (unsigned long)i, (unsigned long)ent[i]);
         }
     }
-    if (!c->erro && ent[n + 1] != tam) {
-        Conv_Erro(c, "Conv_Tabela: fim 0x%lX, arquivo 0x%lX", (unsigned long)ent[n + 1], (unsigned long)tam);
-    }
-    ini = ent[1];
-    if (!c->erro && ini < (n + 2) * 4) {
+    if (limite == n) ent[n + 1] = (conv_u32)tam;
+    /* O leitor PS2 usa os deslocamentos, não o tamanho externo do AFS. Alguns
+       mods arredondam esse tamanho. Só zeros depois do fim declarado são seguros. */
+    if (!c->erro && ent[n + 1] < tam)
+        Conv_Zeros(c, base + ent[n + 1], base + tam, "cauda depois da tabela");
+    if (!c->erro && ini < (limite + 1) * 4) {
         Conv_Erro(c, "Conv_Tabela: entrada 1 em 0x%lX, dentro da tabela", (unsigned long)ini);
     }
     if (!c->erro) {
@@ -38,12 +44,80 @@ conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, con
     return c->erro ? 0 : n;
 }
 
+conv_u32 Conv_Tabela(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    return tabela(c, base, tam, ent, max, 0);
+}
+
+conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    return tabela(c, base, tam, ent, max, 1);
+}
+
+/* Tabela externa dos arquivos de slot. BObjFile_GetEntry compara o par de
+   índices, sem incluir os bytes AFS após o sentinela em nenhuma entrada.
+   As tabelas internas continuam estritas: seus consumidores são diferentes. */
+static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 max) {
+    conv_u32 n = Conv_Ler32(c, base), fim, i;
+    if (c->erro || n == 0 || n > max || tam < (n + 2) * 4) {
+        Conv_Erro(c, "slot: tabela curta ou contagem inválida");
+        return 0;
+    }
+    if (max == 0xFC && n == 0xFB) {
+        /* BtlObj_BindTables consulta os 252 índices fixos, sem ler buf[0].
+           A forma de 251 conserva todos eles na tabela de 0x400 bytes,
+           inclusive o par do último lábio. Só a quantidade local muda:
+           a palavra original continua 251 e cada índice será validado. */
+        if (tam < 0x400 || Conv_Ler32(c, base + 4) != 0x400) {
+            Conv_Erro(c, "slot: modelo de 251 sem tabela de 0x400 bytes");
+            return 0;
+        }
+        n = 0xFC;
+    }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    /* No modelo completo, o sentinela só distingue o último lábio de NULL.
+       No file[2], pode conservar o fim antigo das câmeras. Nenhum início
+       pode sair do arquivo; todos os campos lidos serão conferidos. */
+    if ((fim > tam && !((max == 0xFC && n == 0xFC) || (max == 6 && n == 6))) || fim < (n + 2) * 4) {
+        Conv_Erro(c, "slot: fim fora do arquivo");
+        return 0;
+    }
+    if (max == 0xFC && n == 0xFC) {
+        /* Os lábios são escolhidos por BObjFile_GetEntry, que só compara
+           o par de índices para reconhecer NULL. Um índice pode voltar
+           a uma faixa já usada. Só os recursos anteriores precisam ficar
+           em ordem; todos os lábios continuam dentro da própria área. */
+        for (i = 1; i <= n + 1 && !c->erro; i++) {
+            ent[i] = Conv_Ler32(c, base + i * 4);
+            if (ent[i] > fim || (i <= 53 && i > 1 && ent[i] < ent[i - 1]) ||
+                (i > 53 && ent[i] < ent[53])) {
+                Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo",
+                          (unsigned long)i, (unsigned long)ent[i]);
+            }
+        }
+        if (!c->erro && ent[1] < (n + 2) * 4) {
+            Conv_Erro(c, "Conv_Tabela: entrada 1 em 0x%lX, dentro da tabela", (unsigned long)ent[1]);
+        }
+        if (!c->erro) Conv_U32s(c, base, ent[1] / 4);
+    } else {
+        n = Conv_Tabela(c, base, fim, ent, max);
+    }
+    if (!c->erro && ent[n] > tam) {
+        Conv_Erro(c, "slot: início fora do arquivo");
+    }
+    /* No file[2], o último limite pode ser antigo. Todos os inícios
+       anteriores cabem; só o pacote final recebe o fim físico local.
+       A palavra original já foi convertida e continua preservada. */
+    if (!c->erro && max == 6 && fim > tam) ent[n + 1] = (conv_u32)tam;
+    /* O file[2] pode ter a última câmera nos bytes após o fim declarado.
+       Seu chamador marca a cauda depois de seguir os campos consumidos. */
+    if (!c->erro && fim < tam && max != 6) Conv_Bytes(c, base + fim, tam - fim);
+    return n;
+}
+
 /* §4.2.1: pacote DMA/VIF (etiqueta ret, fluxo, etiqueta end de 16 Conv_BytesEntrada): toda palavra u32. Devolve o fim. */
-static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int bt4) {
+static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int malha) {
     conv_u32 tag = Conv_Ler32(c, ofs), qwc;
     conv_ofs fimpac;
-    conv_u32 i, sentinelas = 0;
-    int deslocado = 0;
+    int end = 0;
     if (c->erro) {
         return ofs;
     }
@@ -53,16 +127,23 @@ static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int bt4) {
         return ofs;
     }
     fimpac = ofs + 16 + (conv_ofs)qwc * 16;
-    if (bt4 && fimpac <= fim && fim - fimpac >= 16) {
-        deslocado = 1;
-        for (i = 0; i < 4; i++) {
-            conv_u32 v = Conv_Ler32(c, fimpac + i * 4);
-            if (v == 0x70000000u) sentinelas++;
-            else if (v != 0 && !(v == 0x17000000u && sentinelas == 0)) deslocado = 0;
+    if (fimpac + 16 <= fim) {
+        end = Conv_Ler32(c, fimpac) == 0x70000000u;
+        /* Nas malhas, o rebase procura uma palavra end, sem exigir que
+           seja a primeira do quadword após ret/QWC. NOP e MSCNT podem
+           precedê-la; o fim do registro e o QWC continuam os mesmos. */
+        if (!end && malha) {
+            conv_u32 k, achou = 0;
+            end = 1;
+            for (k = 0; k < 4; k++) {
+                conv_u32 v = Conv_Ler32(c, fimpac + k * 4);
+                if (!achou && v == 0x70000000u) achou = 1;
+                else if (v != 0 && (achou || v != 0x17000000u)) end = 0;
+            }
+            if (!achou) end = 0;
         }
-        if (sentinelas != 1) deslocado = 0;
     }
-    if (fimpac + 16 > fim || (Conv_Ler32(c, fimpac) != 0x70000000u && !deslocado)) {
+    if (!end) {
         Conv_Erro(c, "pacote VIF em 0x%lX: sem a etiqueta end em 0x%lX", (unsigned long)ofs, (unsigned long)fimpac);
         return ofs;
     }
@@ -76,7 +157,8 @@ conv_ofs Conv_PacoteVif(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
 
 /* MdlTex_RebaseChain procura a palavra END, não uma etiqueta alinhada.
    O B14 guarda zeros ou MSCNT antes dela, no mesmo rodapé de 16.
-   O fluxo da DMA continua limitado por qwc, sem aumentar seu tamanho. */
+   O fluxo da DMA continua limitado por qwc, sem aumentar seu tamanho.
+   As malhas das dublagens BT3 seguem a mesma regra (o mesmo rebase). */
 static conv_ofs pacote_vif_bt4(ConvCtx *c, conv_ofs ofs, conv_ofs fim) {
     return pacote_vif(c, ofs, fim, 1);
 }
@@ -103,9 +185,10 @@ void Conv_PacoteImagem(ConvCtx *c, conv_ofs ofs, conv_ofs tam) {
 /* §4.4: arquivo de textura (TexFile + TexEntry[count] + pacotes) em [a, b), com os deslocamentos (entOfs, pixOfs,
    clutOfs, em palavras) contados a partir de base. No personagem base = a; no cenário (cenario.md 4.11) a base é o
    início da entrada 1, que contém o TexFile. */
-static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud, conv_u32 limite) {
+static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud, conv_u32 limite,
+                              int cauda) {
     conv_u32 n = Conv_U32(c, a), ent = Conv_U32(c, a + 4), i;
-    conv_ofs e0;
+    conv_ofs e0, fim;
     Conv_U32s(c, a + 8, 3); /* 0x08 não determinado (2 x u32 provável), 0x10 ponteiro gravado na carga */
     if (c->erro || n > 256 || ent > (b - base) / 4 || base + ent * 4 < a + 0x14 || base + ent * 4 + n * 0x40 > b) {
         Conv_Erro(c, "texturas em 0x%lX: %lu registros em +0x%lX", (unsigned long)a, (unsigned long)n,
@@ -113,6 +196,7 @@ static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b,
         return;
     }
     e0 = base + ent * 4;
+    fim = e0 + n * 0x40;
     if (limite && limite < n) n = limite;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs e = e0 + i * 0x40;
@@ -128,20 +212,33 @@ static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b,
         Conv_U32s(c, e + 0x38, 2);
         if (pix != 0) {
             Conv_PacoteImagem(c, base + pix * 4, ptam);
+            if (base + pix * 4 + ptam > fim) fim = base + pix * 4 + ptam;
         }
         if (clut != 0) {
             Conv_PacoteImagem(c, base + clut * 4, ctam);
+            if (base + clut * 4 + ctam > fim) fim = base + clut * 4 + ctam;
         }
+    }
+    /* Só file[0]: Res_RelocateOffsets e TexFile_UploadAll seguem count,
+       entOfs e os pares ofs/size. Nenhum deles percorre a cauda após o
+       último pacote. As lacunas anteriores continuam exigindo zeros. */
+    if (cauda && !c->erro) {
+        if (fim > b) Conv_Erro(c, "texturas: pacote fora da entrada");
+        else Conv_Bytes(c, fim, b - fim);
     }
 }
 
+static void texfile(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud, int cauda) {
+    texfile_registros(c, base, a, b, hud, 0, cauda);
+    Conv_Zeros(c, a, b, "texturas");
+}
+
 void Conv_TexFileRegistros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
-    texfile_registros(c, base, a, b, hud, 0);
+    texfile_registros(c, base, a, b, hud, 0, 0);
 }
 
 void Conv_TexFileEm(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b, int hud) {
-    Conv_TexFileRegistros(c, base, a, b, hud);
-    Conv_Zeros(c, a, b, "texturas");
+    texfile(c, base, a, b, hud, 0);
 }
 
 /* B14: Res_RelocateOffsets (SLUS 0x10A028..0x10A0A8) lê count, entOfs e os
@@ -178,7 +275,7 @@ static void texturas_modelo_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs mod
                 Conv_Erro(c, "texturas B14: registro sobreposto pertence ao intervalo vivo do modelo");
                 return;
             }
-            texfile_registros(c, a, a, b, 0, n - 1);
+            texfile_registros(c, a, a, b, 0, n - 1, 0);
             if (!c->erro) Conv_RestoBytes(c, a, b);
             return;
         }
@@ -257,7 +354,7 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         }
         if (ligado) {
             Conv_U32s(c, r + 0x40, 8);
-            if ((bt4 ? pacote_vif_bt4(c, r + 0x60, b) : Conv_PacoteVif(c, r + 0x60, b)) != r + prox) {
+            if (pacote_vif(c, r + 0x60, b, 1) != r + prox) {
                 Conv_Erro(c, "malha em 0x%lX: next 0x%lX não fecha com o pacote", (unsigned long)r, (unsigned long)prox);
             }
         } else if (bt4 && !ultimo) {
@@ -280,20 +377,34 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
         /* §4.2.2: ObjSeamSec, ObjSeamVtx[vtxCount] (0x70), ObjSeamTri[triCount] (0x20); deslocamentos a partir de a */
         conv_ofs s = a + costura;
         conv_u32 nv, nt, ov, ot, i;
-        if (bt4 && s < fimregs) {
-            Conv_Erro(c, "modelo B14: costura sobrepõe as malhas");
-            return;
+        int fora;
+        if (bt4) {
+            if (s < fimregs) {
+                Conv_Erro(c, "modelo B14: costura sobrepõe as malhas");
+                return;
+            }
+            nv = Conv_U32(c, s);
+            nt = Conv_U32(c, s + 4);
+            ov = Conv_U32(c, s + 8);
+            ot = Conv_U32(c, s + 12);
+            if ((nv && (ov < costura + 16 || ov % 16 != 0 || ov > b - a || nv > (b - a - ov) / 0x70)) ||
+                (nt && (ot < costura + 16 || ot % 16 != 0 || ot > b - a || nt > (b - a - ot) / 0x20))) {
+                Conv_Erro(c, "modelo B14: vértices ou triângulos fora da costura");
+                return;
+            }
+            fora = a + ov + nv * 0x70 > b || a + ot + nt * 0x20 > b;
+        } else {
+            /* ObjSeam_Transform/Draw somam seamOfs ao modelo, sem percorrer a lacuna.
+               Ela pode existir, mas nunca sobrepor os registros nem sair da entrada. */
+            if (costura > b - a || s < fimregs || costura % 16 || b - s < 16) {
+                Conv_Erro(c, "costura com início inválido ou sobreposto às malhas");
+                return;
+            }
+            nv = Conv_U32(c, s); nt = Conv_U32(c, s + 4);
+            ov = Conv_U32(c, s + 8); ot = Conv_U32(c, s + 12);
+            fora = ov > b - a || ot > b - a || nv > (b - a - ov) / 0x70 || nt > (b - a - ot) / 0x20;
         }
-        nv = Conv_U32(c, s);
-        nt = Conv_U32(c, s + 4);
-        ov = Conv_U32(c, s + 8);
-        ot = Conv_U32(c, s + 12);
-        if (bt4 && ((nv && (ov < costura + 16 || ov % 16 != 0 || ov > b - a || nv > (b - a - ov) / 0x70)) ||
-                    (nt && (ot < costura + 16 || ot % 16 != 0 || ot > b - a || nt > (b - a - ot) / 0x20)))) {
-            Conv_Erro(c, "modelo B14: vértices ou triângulos fora da costura");
-            return;
-        }
-        if (!c->erro && (a + ov + nv * 0x70 > b || a + ot + nt * 0x20 > b)) {
+        if (!c->erro && fora) {
             Conv_Erro(c, "costura em 0x%lX fora do modelo", (unsigned long)s);
         }
         if (bt4 && nv && nt && ov < ot + nt * 0x20 && ot < ov + nv * 0x70) {
@@ -313,7 +424,6 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
             Conv_U64(c, t + 0x10); /* TEX0 lido como u64 inteiro aqui (gfxm_d_c.c) */
             Conv_U64(c, t + 0x18);
         }
-        /* §4.2.2: a costura começa onde o último registro de malha termina (conferido nos 73 modelos do disco) */
         if (bt4 && !c->erro) {
             /* ObjSeam_Transform, SLUS B14 0x1101F4..0x11020C: a seção
                vem de seamOfs; nenhum leitor percorre o vão após last. */
@@ -323,9 +433,15 @@ static void modelo_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
                Os índices acima limitam também as leituras indiretas.
                Só o complemento dessas tabelas fica como bytes. */
             Conv_RestoBytes(c, s + 16, b);
-        } else if (!c->erro && a + costura != fimregs) {
-            Conv_Erro(c, "costura em +0x%lX, mas os registros terminam em +0x%lX", (unsigned long)costura,
-                      (unsigned long)(fimregs - a));
+        } else if (!c->erro) {
+            /* BT3: a costura começa onde o último registro de malha termina nos 73 modelos da USA; as dublagens
+               deixam uma lacuna sem leitor antes dela. */
+            Conv_Bytes(c, fimregs, s - fimregs);
+            /* Costura vazia com os quatro campos zero: Draw ainda lê os TEX0
+               em modelo+0x10/0x18, sobre os u32 do cabeçalho já convertidos.
+               O leitor big-endian recompõe esses dois valores por palavras.
+               Nenhum vértice, triângulo ou byte da cauda é percorrido. */
+            if (nv == 0 && nt == 0 && ov == 0 && ot == 0) Conv_RestoBytes(c, fimregs, b);
         }
     } else {
         /* sem costura: os 0x40 bytes depois do último registro têm palavras não nulas que ninguém lê */
@@ -519,6 +635,10 @@ static void camera_chaves(ConvCtx *c, conv_ofs ini, conv_ofs palavras) {
 /* §5.12, §6.5: animação de câmera (deslocamentos a partir de a) */
 void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 canais, n, pose, i;
+    if (b < a || b - a < 0x24) {
+        Conv_Erro(c, "câmera em 0x%lX: cabeçalho curto", (unsigned long)a);
+        return;
+    }
     Conv_Bytes(c, a, 4); /* assinatura */
     Conv_U32(c, a + 4);
     canais = Conv_U32(c, a + 8);
@@ -526,7 +646,8 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_U32s(c, a + 0x10, 2);
     pose = Conv_U32(c, a + 0x18);
     Conv_U32s(c, a + 0x1C, 2);
-    if (c->erro || n > 64 || a + canais + n * 0x10 > b || a + pose + 0x20 > b) {
+    if (c->erro || n > 64 || canais > b - a || n > (b - a - canais) / 0x10 ||
+        pose > b - a || b - a - pose < 0x20) {
         Conv_Erro(c, "câmera em 0x%lX: %lu canais em +0x%lX", (unsigned long)a, (unsigned long)n, (unsigned long)canais);
         return;
     }
@@ -544,12 +665,22 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
             camera_chaves(c, a + chaves, kfis * 8);
             continue;
         }
-        if (k > 4096 || a + chaves + k * 0x20 > b) {
+        /* DemoCam_EvalAnim lê flags/time/value, com passo 0x20. Os últimos
+           0x14 bytes da última chave não têm leitor e podem faltar (dublagens BR). */
+        if (k > 4096 || chaves > b - a || (k != 0 &&
+            (b - a - chaves < 12 || k - 1 > (b - a - chaves - 12) / 0x20))) {
             Conv_Erro(c, "câmera em 0x%lX: canal %lu com %lu chaves", (unsigned long)a, (unsigned long)i, (unsigned long)k);
             break;
         }
         if (k != 0) {
-            camera_chaves(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
+            if (k <= (b - a - chaves) / 0x20) {
+                camera_chaves(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
+            } else if (Conv_Marca(c, a + chaves) == CONV_LIVRE) {
+                /* Última chave curta: só as dublagens; a mesma receita do conversor das dublagens. */
+                conv_ofs fim = a + chaves + (k - 1) * 0x20 + 12;
+                Conv_U32s(c, a + chaves, (k - 1) * 8 + 3);
+                Conv_Bytes(c, fim, b - fim);
+            }
         }
     }
     Conv_RestoBytes(c, a, b); /* o bloco unk1C (nunca lido; version 0) e o alinhamento ficam como estão */
@@ -567,15 +698,68 @@ void Conv_Texto(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* §6.6: faixa de lábio */
 void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     conv_u32 n;
+    if (b - a < 0x10) {
+        Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
+        return;
+    }
     Conv_Bytes(c, a, 8);
     n = Conv_U16(c, a + 8);
-    Conv_Bytes(c, a + 0x0A, 6);
-    if (!c->erro && a + 0x10 + n * 4 > b) {
+    if (!c->erro && n > (b - a - 0x10) / 4) {
         Conv_Erro(c, "lábio em 0x%lX: %lu chaves", (unsigned long)a, (unsigned long)n);
         return;
     }
+    /* BtlObj_SetSubState lê keys[count-1].frame inclusive com count zero:
+       nesse caso a leitura u16 fica no cabeçalho, em +0x0C. StepLipData
+       não percorre chaves e volta ao repouso. Não mover assinaturas de mods. */
+    if (n == 0) {
+        Conv_U16(c, a + 0x0C);
+    }
     Conv_U16s(c, a + 0x10, n * 2);
-    Conv_Zeros(c, a, b, "lábio");
+    Conv_RestoBytes(c, a, b); /* só count e as chaves têm leitor; o resto pode não ser zero */
+}
+
+/* BObjFile_GetEntry usa o índice seguinte só para reconhecer NULL. As chaves
+   podem atravessar outro início de lábio no mesmo arquivo. Guardar todas as
+   contagens cruas antes de trocar campos compartilhados, todos u16 alinhados.
+   O leitor arredonda cada início para baixo a quatro bytes, sem mudar o índice.
+   Nenhum campo pode sair da área de lábios delimitada pelo arquivo. */
+static void labios_modelo(ConvCtx *c, conv_ofs base, conv_ofs tam, const conv_u32 *ent) {
+    conv_u16 contagens[200];
+    conv_u32 i, j;
+    conv_ofs inicio = base + ent[53], fim = base + ent[253], p;
+    if (ent[253] > tam) fim = base + tam;
+    for (p = inicio; p < fim && !c->erro; p++) {
+        if (Conv_Marca(c, p) != CONV_LIVRE) {
+            Conv_Erro(c, "lábios sobrepostos a outro recurso em 0x%lX", (unsigned long)p);
+        }
+    }
+    for (i = 53; i <= 252 && !c->erro; i++) {
+        conv_ofs a = base + (ent[i] & ~3u);
+        if (ent[i] == ent[i + 1]) continue;
+        if (a > fim || fim - a < 16) {
+            Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
+            break;
+        }
+        contagens[i - 53] = Conv_Ler16(c, a + 8);
+        if (!c->erro && contagens[i - 53] > (fim - a - 16) / 4) {
+            Conv_Erro(c, "lábio em 0x%lX: %lu chaves fora da área de lábios", (unsigned long)a,
+                      (unsigned long)contagens[i - 53]);
+        }
+        Conv_Onde(c, "entrada %lu", (unsigned long)i);
+    }
+    for (i = 53; i <= 252 && !c->erro; i++) {
+        conv_ofs a = base + (ent[i] & ~3u);
+        conv_u32 n;
+        if (ent[i] == ent[i + 1]) continue;
+        n = contagens[i - 53];
+        if (Conv_Marca(c, a + 8) == CONV_LIVRE) Conv_U16(c, a + 8);
+        if (!n && Conv_Marca(c, a + 12) == CONV_LIVRE) Conv_U16(c, a + 12);
+        for (j = 0; j < n * 2 && !c->erro; j++) {
+            p = a + 16 + j * 2;
+            if (Conv_Marca(c, p) == CONV_LIVRE) Conv_U16(c, p);
+        }
+    }
+    if (!c->erro) Conv_RestoBytes(c, inicio, fim);
 }
 
 /* No B14 há chaves antigas sem referência entre trilhas e depois delas.
@@ -762,13 +946,11 @@ static void animacao_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
             }
         }
     }
-    if (bt4 && !c->erro) {
-        /* SLUS B14 0x24C998..0x24CC44: só track[id], id < 71;
-           0x24BF98..0x24C584: chaves até count; 0x24CD28..0x24CFD0:
-           eventos até eventCount e volumes apontados por shape. */
-        Conv_RestoBytes(c, a, b);
-    }
-    Conv_Zeros(c, a, b, "animação");
+    /* BtlObjAnim_* só segue os eventos, volumes e as 71 trilhas delimitadas
+       acima (B14: SLUS 0x24C998..0x24CC44 só track[id], id < 71; 0x24BF98..0x24C584 chaves até count;
+       0x24CD28..0x24CFD0 eventos até eventCount e volumes apontados por shape). Lacunas e bytes posteriores
+       não pertencem a outra trilha. */
+    Conv_RestoBytes(c, a, b);
 }
 
 static void animacao(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -780,8 +962,11 @@ static void animacao_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void malha_boca(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    Conv_PacoteVif(c, a, b);
-    Conv_Zeros(c, a, b, "boca");
+    conv_ofs fim = Conv_PacoteVif(c, a, b);
+    /* MdlTex_RebaseChain(1) para na etiqueta end, e o DMA ret devolve
+       ao chamador sem percorrer a cauda da entrada. Ela pode conter
+       outros dados, mas nenhum índice desta boca a seleciona. */
+    if (!c->erro) Conv_Bytes(c, fim, b - fim);
 }
 
 /* Uma cadeia de boca tem um único RET. Depois do rodapé END nem a
@@ -804,7 +989,7 @@ void Conv_U32Entrada(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void texturas(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    Conv_TexFile(c, a, b, 0);
+    texfile(c, a, a, b, 0, 1);
 }
 
 static void texturas_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
@@ -925,7 +1110,8 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
             return;
         }
     }
-    if (!anim_nula) n = Conv_Tabela(c, base, limite, ent, 0xFC);
+    /* BT3: tabela_slot aceita a forma de 251 e os lábios que voltam (dublagens); a USA sai igual. */
+    if (!anim_nula) n = bt4 ? Conv_Tabela(c, base, limite, ent, 0xFC) : tabela_slot(c, base, tam, ent, 0xFC);
     if (!c->erro && n == 1 && limite <= 0x40) {
         if (bt4 && ent[1] == ent[2]) Conv_Bytes(c, base + limite, tam - limite);
         return; /* traje que não existe: o disco tem uma tabela de uma entrada vazia no lugar */
@@ -945,7 +1131,8 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
        registro 1 da boca 14..17, mesmo além de count: por isso a boca só
        dispensa o zero fora dos registros quando a 26 falta. */
     com26 = bt4 && !c->erro && n >= 27 && ent[26] != ent[27];
-    for (i = 1; i <= n && !c->erro; i++) {
+    /* BT3: os lábios (53 em diante) seguem labios_modelo, pelos índices reais. */
+    for (i = 1; i <= n && (bt4 || i < 53) && !c->erro; i++) {
         ConvFn f;
         if (ent[i] == ent[i + 1]) {
             continue;
@@ -992,6 +1179,7 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
        complemento apenas depois das peças: qualquer referência indireta
        convertida ali causaria sobreposição, em vez de ser ignorada. */
     if (bt4 && !c->erro && limite < tam) Conv_Bytes(c, base + limite, tam - limite);
+    if (!bt4 && !c->erro && n == 0xFC) labios_modelo(c, base, tam, ent);
 }
 
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -1308,7 +1496,74 @@ conv_u32 Conv_Conjunto(ConvCtx *c, conv_ofs base, const conv_u32 *ent, conv_u32 
 /* um pacote F2.1 cujo conteúdo é um conjunto de emissores com cabeçalho na entrada idx e nada mais */
 static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx, int bt4) {
     conv_u32 ent[0x100 + 2], n, k;
-    n = pacote_versao(c, a, b, ent, 0x100, bt4);
+    if (bt4) {
+        n = pacote_versao(c, a, b, ent, 0x100, 1);
+    } else {
+        conv_u32 fim, grupos, partes, g, total = 0, entradas = 1, ultimo = 0, mascara = 0, recursos = 0;
+        conv_ofs h;
+        /* LoadSet usa GetPackEntry, sem consultar N. Na variante vazia, o
+           índice 1 é zero: o próprio pacote é o cabeçalho, sem grupos ou
+           partes. Os bytes restantes não são recursos selecionáveis. */
+        n = Conv_Ler32(c, a);
+        if (!c->erro && idx == 1 && n == 0 && b - a >= 0x40 && Conv_Ler32(c, a + 4) == 0) {
+            Conv_U32(c, a);
+            Conv_Bytes(c, a + 4, 4);
+            Conv_U32s(c, a + 8, 6);
+            Conv_Bytes(c, a + 0x20, 8);
+            Conv_U32s(c, a + 0x28, 6);
+            Conv_RestoBytes(c, a + 0x40, b);
+            return;
+        }
+        /* Só o sentinela do último bloco de chaves tipo 18 pode incluir
+           enchimento ausente. Preservar seu valor, mas conferir os 0x114
+           bytes das chaves dentro do conjunto, sem invadir o recurso seguinte. */
+        if (!c->erro && idx == 1 && n > 1 && n <= 0x100 && b - a >= (n + 2) * 4) {
+            fim = Conv_Ler32(c, a + (n + 1) * 4);
+            if (fim > b - a && fim - (b - a) < 0x40) {
+                for (k = 1; k <= n + 1; k++) ent[k] = Conv_Ler32(c, a + k * 4);
+                for (k = 1; k <= n; k++) {
+                    if ((ent[k] & 3) || ent[k] < (n + 2) * 4 || ent[k] >= b - a ||
+                        (k > 1 && ent[k] < ent[k - 1])) {
+                        Conv_Erro(c, "conjunto: início fora dos bytes presentes");
+                        return;
+                    }
+                }
+                h = a + ent[1];
+                if (ent[2] - ent[1] < 0x40) {
+                    Conv_Erro(c, "conjunto: cabeçalho curto");
+                    return;
+                }
+                grupos = c->buf[h + 4]; partes = c->buf[h + 5];
+                if (0x40 + grupos * 0x20 + partes * 0x40 > ent[2] - ent[1]) {
+                    Conv_Erro(c, "conjunto: grupos ou partes fora do cabeçalho");
+                    return;
+                }
+                for (g = 0; g < grupos; g++) {
+                    conv_ofs gr = h + 0x40 + g * 0x20;
+                    conv_u32 tipo = c->buf[gr], np = c->buf[gr + 1];
+                    if (tipo >= 19 || (mascara & (1U << tipo))) {
+                        Conv_Erro(c, "conjunto: grupos não determinados");
+                        return;
+                    }
+                    mascara |= 1U << tipo;
+                    total += np;
+                    if (tipo) {
+                        recursos += c->buf[gr + 2];
+                        entradas += c->buf[gr + 2] + np * (tipo == 2 || tipo == 14 ? 1 : 2);
+                    }
+                    ultimo = tipo;
+                }
+                if (total != partes || total > 40 || recursos > 32 || mascara != Conv_Ler32(c, h) ||
+                    entradas != n || ultimo != 18 ||
+                    !grupos || !c->buf[h + 0x40 + (grupos - 1) * 0x20 + 1] || b - a - ent[n] < 0x114) {
+                    Conv_Erro(c, "conjunto: últimas chaves ausentes ou variante não determinada");
+                    return;
+                }
+                n = Conv_Tabela(c, a, fim, ent, 0x100);
+                ent[n + 1] = (conv_u32)(b - a);
+            } else n = pacote(c, a, b, ent, 0x100);
+        } else n = pacote(c, a, b, ent, 0x100);
+    }
     if (c->erro || n < idx) {
         if (!c->erro) {
             Conv_Erro(c, "pacote em 0x%lX: %lu entradas, cabeçalho em %lu", (unsigned long)a, (unsigned long)n, (unsigned long)idx);
@@ -1573,9 +1828,131 @@ static void cameras_pacote_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim,
                               conv_u32 maximo, conv_u32 esperado, conv_u32 mascara);
 
 /* §7.5: pacote do personagem (entrada 6 do topo) */
-static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4, int so_camera2) {
+static conv_u32 tabela_efeitos_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim, conv_u32 *ent) {
+    conv_u32 n = Conv_Ler32(c, a), ini = Conv_Ler32(c, a + 4), i, bits, sentinela;
+    /* GetCharPackEntry/GetPackEntry usam somente o início. Em alguns mods,
+       9..11 estão desativadas pelos bits do próprio pacote e não há sentinela.
+       Aceitar só essa variante delimitada: oito recursos em ordem, índices
+       restantes zerados ou iguais ao fim, bits 7..9 desligados. O bloco
+       de bits precisa apontar para si mesmo, como TestCharPackBit o lê. */
+    if (!c->erro && n == 11 && (ini == 0x30 || ini == 0x40) && b - a >= ini) {
+        for (i = 1; i <= 11; i++) ent[i] = Conv_Ler32(c, a + i * 4);
+        sentinela = ini == 0x40 ? Conv_Ler32(c, a + 48) : 0;
+        if (!c->erro && ent[1] + 8 <= ent[2] && ent[2] <= b - a) {
+            bits = Conv_Ler32(c, a + ent[1]);
+            if (Conv_Ler32(c, a + ent[1] + 4) == 0 && !(bits & 0x380) && ent[8] <= fim - a &&
+                ((ent[10] == 0 && ent[11] == 0 && ini == 0x30) ||
+                 (ent[10] == ent[9] && ent[11] == ent[9] && ini == 0x40 &&
+                  sentinela >= ent[8] && sentinela <= ent[9] && !(sentinela & 3)))) {
+                /* A palavra 12 pode conservar um fim antigo dentro da
+                   câmera. Com 9..11 desativadas, nenhum consumidor a
+                   consulta; o limite usado nunca ultrapassa o arquivo. */
+                for (i = 2; i <= 9; i++) {
+                    if (ent[i] < ent[i - 1]) {
+                        Conv_Erro(c, "efeitos do personagem: início fora de ordem");
+                        return 0;
+                    }
+                }
+                Conv_U32s(c, a, ini / 4);
+                /* Só as três câmeras são lidas no último recurso. Um fim
+                   antigo além da origem não fornece bytes adicionais. */
+                if (ent[9] > fim - a) ent[9] = (conv_u32)(fim - a);
+                return c->erro ? 0 : 8;
+            }
+        }
+    }
+    return pacote(c, a, b, ent, 11);
+}
+
+/* Escolher o limite antes de converter. Uma cauda física maior não torna
+   completos os bytes opacos de uma chave cujo último campo já cabe no
+   limite original. Conv_Camera conserva a receita anterior nesse caso. */
+static int camera_cabe(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_u32 canais, n, pose, i;
+    conv_ofs tam;
+    if (b < a || b - a < 0x24) return 0;
+    tam = b - a;
+    canais = Conv_Ler32(c, a + 8);
+    n = Conv_Ler32(c, a + 12);
+    pose = Conv_Ler32(c, a + 24);
+    if (c->erro || n > 64 || canais > tam || n > (tam - canais) / 16 ||
+        pose > tam || tam - pose < 32) return 0;
+    for (i = 0; i < n; i++) {
+        conv_ofs ch = a + canais + i * 16;
+        conv_u32 inicio = Conv_Ler32(c, ch + 4), k = Conv_Ler32(c, ch + 8);
+        if (c->erro || k > 4096 || inicio > tam || (k &&
+            (tam - inicio < 12 || k - 1 > (tam - inicio - 12) / 32))) return 0;
+    }
+    return 1;
+}
+
+/* EftShotTechMgr_Init/EftRushShotMgr_Init comparam somente os pares 1..4.
+   Na variante com 9..11 desativadas, a câmera é o último recurso. Alguns
+   mods deixam os limites seguintes antigos, mas conservam os campos lidos
+   dentro do pacote externo. Não usar esses limites como inícios ativos. */
+static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim, int ultima) {
+    conv_u32 sub[10], inicio[4], n, j, k, ini;
+    int estrita = 1;
+    if (ultima && y - x >= 0x40 && Conv_Ler32(c, x) == 4 && Conv_Ler32(c, x + 4) == 0x40) {
+        for (j = 1; j <= 5; j++) sub[j] = Conv_Ler32(c, x + j * 4);
+        /* Uma única câmera, no segundo espaço, pode continuar na cauda
+           física do file[2]. Os outros pares precisam estar vazios e os
+           três limites finais precisam coincidir com o fim interno. */
+        if (fim > y && sub[1] == 0x40 && sub[2] == 0x40 &&
+            sub[3] == y - x && sub[4] == sub[3] && sub[5] == sub[3]) estrita = 0;
+        for (j = 1; j <= 5; j++) {
+            if (sub[j] > y - x || (j > 1 && sub[j] < sub[j - 1])) estrita = 0;
+        }
+        for (j = 1; j <= 3 && estrita; j++) {
+            if (sub[j] != sub[j + 1] &&
+                !camera_cabe(c, x + sub[j], x + sub[j + 1])) estrita = 0;
+        }
+        if (!c->erro && !estrita) {
+            /* Conferir todos os inícios antes de trocar a tabela. O quarto
+               índice só distingue a terceira câmera de NULL; o quinto não
+               é consultado. Nenhum campo da câmera pode sair da origem. */
+            ini = 0x40;
+            for (j = 1; j <= 3; j++) {
+                if (sub[j] == sub[j + 1]) continue;
+                inicio[j] = sub[j] & ~3U;
+                if (inicio[j] < ini || inicio[j] >= fim - x) {
+                    Conv_Erro(c, "câmeras do personagem: início ativo fora do pacote");
+                    return;
+                }
+                ini = inicio[j] + 1;
+            }
+            Conv_U32s(c, x, 0x40 / 4);
+            for (j = 1; j <= 3 && !c->erro; j++) {
+                conv_ofs limite = fim;
+                /* A igualdade usa os índices originais, inclusive seus bits
+                   baixos. O arredondamento é só do ponteiro devolvido. */
+                if (sub[j] == sub[j + 1]) continue;
+                for (k = j + 1; k <= 3; k++) {
+                    if (sub[k] != sub[k + 1]) {
+                        limite = x + inicio[k];
+                        break;
+                    }
+                }
+                /* O limite original tem precedência quando já contém os
+                   campos lidos. Evita ampliar chaves curtas antigas só
+                   porque há mais bytes físicos depois delas. */
+                if (sub[j + 1] > inicio[j] && sub[j + 1] <= limite - x &&
+                    camera_cabe(c, x + inicio[j], x + sub[j + 1])) limite = x + sub[j + 1];
+                Conv_Camera(c, x + inicio[j], limite);
+            }
+            if (!c->erro) Conv_RestoBytes(c, x + 0x40, fim);
+            return;
+        }
+    }
+    n = pacote(c, x, y, sub, 8);
+    for (j = 1; j <= n && !c->erro; j++) {
+        if (sub[j] != sub[j + 1]) Conv_Camera(c, x + sub[j], x + sub[j + 1]);
+    }
+}
+
+static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim, int bt4, int so_camera2) {
     conv_u32 ent[16], sub[16], n, i, m, j;
-    n = pacote_versao(c, a, b, ent, 11, bt4);
+    n = bt4 ? pacote_versao(c, a, b, ent, 11, 1) : tabela_efeitos_personagem(c, a, b, fim, ent);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs x = a + ent[i], y = a + ent[i + 1];
         if (x == y) {
@@ -1624,17 +2001,21 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
                 cameras_pacote_bt4(c, x, y, y, 8, 0, 2);
                 break;
             }
-            if (bt4) {
-                conv_u32 nc = Conv_Ler32(c, x), fim, k;
+            if (!bt4) {
+                cameras_personagem(c, x, y, n == 8 ? fim : b, n == 8);
+                break;
+            }
+            {
+                conv_u32 nc = Conv_Ler32(c, x), fimc, k;
                 if (nc && nc <= 8 && y - x >= (nc + 2) * 4) {
-                    fim = Conv_Ler32(c, x + (nc + 1) * 4);
-                    if (fim > y - x) {
+                    fimc = Conv_Ler32(c, x + (nc + 1) * 4);
+                    if (fimc > y - x) {
                         /* 02204: a câmera alcança a cauda física do pacote
                            pessoal. GetPackEntry não limita pelo pai, e
                            FixupAnim/EvalAnim usam a base da própria câmera
                            (0x23D1E8..0x23D3F0). Nada posterior pode ocupar
                            a região que a câmera passa a consumir. */
-                        if (fim > b - x) {
+                        if (fimc > b - x) {
                             Conv_Erro(c, "câmeras dos efeitos B14: fim fora do pacote físico");
                             break;
                         }
@@ -1644,7 +2025,7 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
                                 break;
                             }
                         }
-                        fimcam = x + fim;
+                        fimcam = x + fimc;
                     }
                 }
             }
@@ -1685,28 +2066,31 @@ static void pacote_personagem_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4
         Conv_Onde(c, "sub %lu", (unsigned long)i);
     }
     if (bt4 && !c->erro) Conv_RestoBytes(c, a + ent[n + 1], b);
+    if (!bt4 && !c->erro && n == 8) Conv_RestoBytes(c, a + ent[9], b);
 }
 
-static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    pacote_personagem_versao(c, a, b, 0, 0);
+static void pacote_personagem(ConvCtx *c, conv_ofs a, conv_ofs b, conv_ofs fim) {
+    pacote_personagem_versao(c, a, b, fim, 0, 0);
 }
 
 static void pacote_personagem_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
-    pacote_personagem_versao(c, a, b, 1, 0);
+    pacote_personagem_versao(c, a, b, b, 1, 0);
 }
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[8], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 6);
+    n = tabela_slot(c, base, tam, ent, 6);
     if (!c->erro && n != 6) {
         Conv_Erro(c, "file[2] com %lu entradas (esperado 6)", (unsigned long)n);
     }
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
-            (i == 6 ? pacote_personagem : pacote_tecnica)(c, base + ent[i], base + ent[i + 1]);
+            if (i == 6) pacote_personagem(c, base + ent[i], base + ent[i + 1], base + tam);
+            else pacote_tecnica(c, base + ent[i], base + ent[i + 1]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }
+    if (!c->erro) Conv_RestoBytes(c, base + ent[n + 1], base + tam);
 }
 
 /* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta
@@ -1739,7 +2123,7 @@ static void personagem_efeitos_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, int 
             } else if ((contexto & 2) && i == 2) {
                 Conv_Bytes(c, base + ent[2] + 4, 12); /* a palavra 0 pertence também a scroll[2] */
             } else if (i == 6 && (contexto & 1)) {
-                pacote_personagem_versao(c, base + ent[i], base + ent[i + 1], 1, 1);
+                pacote_personagem_versao(c, base + ent[i], base + ent[i + 1], base + ent[i + 1], 1, 1);
             } else {
                 (i == 6 ? pacote_personagem_bt4 : pacote_tecnica_bt4)(c, base + ent[i], base + ent[i + 1]);
             }
@@ -1777,23 +2161,40 @@ void Conv_EfeitosHabilidade2VaziaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    se converte depois de descomprimida (Conv_Animacao, chamada por BtlObjAnim_Load). */
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static conv_u32 ent[0x200 + 2];
-    conv_u32 n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0x200);
+    conv_u32 n, i, fim;
+    n = Conv_Ler32(c, base);
+    if (c->erro || n == 0 || n > 0x200 || tam < (n + 2) * 4) {
+        Conv_Erro(c, "animações: tabela curta ou contagem inválida");
+        return;
+    }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "animações: fim fora do arquivo");
+        return;
+    }
+    /* BObjFile_GetEntry usa os pares de índices. BtlObjAnim_Load passa só
+       o início a Bpe_Decode, que termina em packSize; não lê a cauda AFS. */
+    n = Conv_Tabela(c, base, fim, ent, 0x200);
     for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs a = base + ent[i], b = base + ent[i + 1];
         conv_u32 pack;
         if (a == b) {
             continue;
         }
+        if (b - a < 8) {
+            Conv_Erro(c, "BPE da entrada %lu: cabeçalho curto", (unsigned long)i);
+            break;
+        }
         Conv_U32(c, a);
         pack = Conv_U32(c, a + 4);
-        if (!c->erro && 8 + pack > b - a) {
+        if (!c->erro && pack > b - a - 8) {
             Conv_Erro(c, "BPE da entrada %lu: fluxo de 0x%lX passa do fim", (unsigned long)i, (unsigned long)pack);
             break;
         }
         /* o fluxo e o resto da entrada: Conv_BytesEntrada (há bytes não nulos depois do fluxo, que o decodificador não lê) */
         Conv_Bytes(c, a + 8, b - a - 8);
     }
+    if (!c->erro) Conv_Bytes(c, base + fim, tam - fim);
 }
 
 /* 01896, animação 261: o volume vivo começa no último evento. Separar

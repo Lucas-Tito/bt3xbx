@@ -15,7 +15,7 @@ static void gravar32(conv_u8 *p, conv_u32 v) {
 }
 
 /* Limites de saída, fluxo, pilha e expansão cíclica conferidos mesmo em entrada ruim. */
-int Conv_BpeAbrir(const conv_u8 *p, conv_ofs n, conv_u8 *out, conv_ofs tam) {
+static int bpe_abrir(const conv_u8 *p, conv_ofs n, conv_u8 *out, conv_ofs tam, conv_ofs *produzido) {
     conv_ofs in = 0, o = 0, passos = 0;
     conv_u8 esq[256], dir[256], pilha[256];
     while (in < n) {
@@ -54,7 +54,13 @@ int Conv_BpeAbrir(const conv_u8 *p, conv_ofs n, conv_u8 *out, conv_ofs tam) {
             }
         }
     }
-    return o == tam;
+    *produzido = o;
+    return o != 0;
+}
+
+int Conv_BpeAbrir(const conv_u8 *p, conv_ofs n, conv_u8 *out, conv_ofs tam) {
+    conv_ofs produzido = 0;
+    return bpe_abrir(p, n, out, tam, &produzido) && produzido == tam;
 }
 
 /* Substituição gulosa de pares por códigos ausentes do bloco. Empates escolhem o
@@ -257,11 +263,13 @@ conv_ofs Conv_BpeRegravar(const conv_u8 *anterior, conv_ofs pack,
 }
 
 static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, int nmsg, conv_ofs limite) {
-    conv_ofs tam, pack, novo = 0;
+    conv_ofs tam, pack, produzido = 0, novo = 0;
     conv_u8 *raw = NULL, *bits = NULL, *fluxo = NULL, *prova = NULL;
     int r = -1;
     static const unsigned limites[] = {10000, 8192, 16384, 4096, 32760};
-    unsigned i;
+    static const unsigned limites_extras[] = {10000, 8192, 16384, 12288, 15000};
+    static const unsigned distintos_extras[] = {160, 192, 208, 232};
+    unsigned i, j;
     if (nmsg) msg[0] = 0;
     if (cap < 8) goto fim;
     tam = be32(p); pack = be32(p + 4);
@@ -269,13 +277,24 @@ static int conteudo(const char *formato, conv_u8 *p, conv_ofs cap, char *msg, in
     raw = (conv_u8 *)malloc(tam); bits = (conv_u8 *)calloc((tam + 7) / 8, 1);
     fluxo = (conv_u8 *)malloc(cap - 8); prova = (conv_u8 *)malloc(tam);
     if (!raw || !bits || !fluxo || !prova) goto fim;
-    if (!Conv_BpeAbrir(p + 8, pack, raw, tam)) goto fim;
+    /* Bpe_Decode usa rawSize para reservar e packSize para terminar o fluxo.
+       Algumas tabelas compactas declaram uma reserva maior que o conteúdo.
+       Converter só os bytes produzidos,
+       exigindo que o formato caiba neles, e preservar o tamanho da reserva. */
+    if (!bpe_abrir(p + 8, pack, raw, tam, &produzido)) goto fim;
+    tam = produzido;
     memcpy(prova, raw, tam);
     if (Conv_FormatoBits(formato, formato, raw, tam, bits, msg, nmsg) != 1) goto fim;
     for (i = 0; i < tam; i++) if (!(bits[i >> 3] & (1u << (i & 7)))) goto fim;
     novo = preservar(p + 8, pack, prova, raw, tam, fluxo, cap - 8);
     for (i = 0; i < sizeof(limites) / sizeof(limites[0]) && !novo; i++)
         novo = comprimir(raw, tam, fluxo, cap - 8, limites[i], 200);
+    /* Só depois das tentativas históricas: preservar literalmente a receita USA.
+       Trocar a divisão dos blocos e a reserva de códigos pode fazer um fluxo
+       válido caber, sem mover nenhuma entrada nem alterar o conteúdo expandido. */
+    for (i = 0; i < sizeof(limites_extras) / sizeof(limites_extras[0]) && !novo; i++)
+        for (j = 0; j < sizeof(distintos_extras) / sizeof(distintos_extras[0]) && !novo; j++)
+            novo = comprimir(raw, tam, fluxo, cap - 8, limites_extras[i], distintos_extras[j]);
     if (!novo) {
         if (nmsg) { strncpy(msg, "menu recomprimido não cabe na entrada original", nmsg - 1); msg[nmsg - 1] = 0; }
         goto fim;
@@ -302,10 +321,11 @@ int Conv_MenusISO(const char *nome, conv_u8 *buf, conv_ofs tam, char *msg, int n
     }
     if (strcmp(arquivo, "menu_pacote")) return 0;
     if (tam < 8) return -1;
-    n = be32(buf);
+    n = Conv_MenuPacoteN(nome, buf, tam, 1);
     if (n > 64 || (n + 2) * 4 > tam) return -1;
     for (i = 1; i <= n; i++) {
-        conv_ofs a = be32(buf + i * 4), b = be32(buf + (i + 1) * 4);
+        conv_ofs a = be32(buf + i * 4);
+        conv_ofs b = i == n && be32(buf + 4) == (n + 1) * 4 ? tam : be32(buf + (i + 1) * 4);
         if (a > b || b > tam) return -1;
         if (a == b) continue;
         f = Conv_FormatoSecao(nome, (int)i);

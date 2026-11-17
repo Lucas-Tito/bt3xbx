@@ -67,10 +67,11 @@ SEM_RASTREIO = {"state", "namefont"}
 
 class Alvo:
     def __init__(self, nome, rastreio, chamadas=False, gpu=False, vu1=False, gravador=False, teste_som=False, fluxo=False,
-                 alfa=False, lotes=False):
+                 alfa=False, lotes=False, cargas=False):
         self.desfoque = os.environ.get("BT3_TESTE_DESFOQUE") == "1"
         self.nome, self.rastreio, self.chamadas, self.gpu, self.vu1, self.alfa = nome, rastreio, chamadas, gpu, vu1, alfa
         self.gravador, self.teste_som, self.fluxo = gravador, teste_som, fluxo
+        self.cargas = cargas
         self.be = nome == "ppc"  # big-endian: campos de bits na ordem do PS2 (bitfields.py)
         # -O2 nas duas (em -O0 o jogo se comporta diferente: há comportamento indefinido no código e a luta
         # diverge no quadro 2755).
@@ -82,7 +83,7 @@ class Alvo:
         if self.vu0_conta and not self.vu0_nativo:
             raise ValueError("BT3_VU0_CONTA exige BT3_TESTE_VU0_NATIVO=1")
         pasta = nome + ("b" if self.desfoque else "") + ("r" if rastreio else "") + ("c" if chamadas else "") + ("g" if gpu else "") + ("v" if vu1 else "") + \
-            ("a" if gravador else "") + ("t" if teste_som else "") + ("f" if fluxo else "") + ("l" if alfa else "") + ("e" if lotes else "")
+            ("a" if gravador else "") + ("t" if teste_som else "") + ("f" if fluxo else "") + ("l" if alfa else "") + ("e" if lotes else "") + ("q" if cargas else "")
         if self.vu0_conta: pasta += "vc"
         self.b = ROOT / "port/build" / pasta
         self.obj = self.b / "obj"
@@ -322,7 +323,7 @@ def construir(alvo):
             cmd += ["-Iport/x360/headless"]
         junta(f, o, run(cmd + [f, "-o", o]))
 
-    extras = (["desfoque"] if alvo.desfoque else []) + ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
+    extras = (["desfoque"] if alvo.desfoque else []) + ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["cargas"] if alvo.cargas else []) + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
         (["chamadas"] if alvo.chamadas else []) + (["gpu_falso"] if alvo.gpu else []) + (["gravador"] if alvo.gravador else [])
     if conta:
         conta.escrever()
@@ -366,6 +367,14 @@ def construir(alvo):
          "-o", alvo.obj / "local_stage_scale.o"]))
     # big-endian: a conversão por formato (port/x360/conv), que o jogo chama em tempo de jogo (Port_ConvertAnim)
     if alvo.be:
+        apoio = ROOT / "port/x360/headless/hibrido_teste.c"
+        o = alvo.obj / "x360_hibrido_teste.o"
+        junta(apoio, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                     "-Iport/x360/conv"] + alvo.hard + [apoio, "-o", o]))
+        hb = ROOT / "port/x360/src/hibrido_carga.c"
+        o = alvo.obj / "x360_hibrido_carga.o"
+        junta(hb, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                  "-Iport/x360/conv"] + alvo.hard + [hb, "-o", o]))
         for f in sorted((ROOT / "port/x360/conv").glob("*.c")):
             if f.stem == "conv_tool":
                 continue
@@ -419,6 +428,8 @@ def flags_ligacao(alvo):
         resto += ["-Wl,--wrap=memcpy", "-Wl,--wrap=memmove", "-Wl,--wrap=memset"]
     if alvo.rastreio or alvo.nome == "ppc":  # o rastreio marca a origem; a PowerPC inverte os bytes (inverter.c)
         resto += ["-Wl,--wrap=Port_FileReadAt", "-Wl,--wrap=Bpe_Decode"]
+    if alvo.cargas:
+        resto += [f"-Wl,--wrap={s}" for s in ("Port_FileReadAt", "Bpe_Decode", "Load_RunBlocking", "Load_RunFileQueue")]
     return resto
 
 
@@ -615,6 +626,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--alvo", choices=["ppc", "x86"], required=True)
     ap.add_argument("--rastreio", action="store_true")
+    ap.add_argument("--cargas", action="store_true", help="pesquisa 05: x86q com volume e tempo de cargas, BT3_CARGAS=arquivo")
     ap.add_argument("--chamadas", action="store_true", help="registra a sequência de funções do jogo (BT3_CHAMADAS)")
     ap.add_argument("--gpu", action="store_true", help="GS em modo gpu com backend falso (F5, etapa 8: custo da VU1)")
     ap.add_argument("--vu1", action="store_true", help="(x86 com --gpu) liga na x86 a otimização da gravação da VU1 que a PPC já tem (BT3_TESTE_VU1)")
@@ -624,6 +636,8 @@ def main():
     ap.add_argument("--alfa", action="store_true", help="(F5, seção 36, com --gpu) o alfa exato na origem (BT3_ALFA_ORIGEM)")
     ap.add_argument("--lotes", action="store_true", help="(com --gpu e PPC ou --vu1) envio durante a gravação")
     a = ap.parse_args()
+    if a.cargas and (a.alvo != "x86" or any((a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes))):
+        sys.exit("--cargas exige somente --alvo x86")
     if a.lotes and not (a.gpu and (a.alvo == "ppc" or a.vu1)):
         sys.exit("--lotes exige --gpu e PPC ou --vu1")
     if a.fluxo and not a.teste_som:
@@ -638,7 +652,7 @@ def main():
         sys.exit("--vu1 só vale com --alvo x86 --gpu (na PPC a otimização já vem com o PORT_BIG_ENDIAN)")
     if a.alfa and not (a.gpu and (a.alvo == "ppc" or a.vu1)):
         sys.exit("--alfa só vale com --gpu (e --vu1 na x86): o alfa mora na gravação da VU1 otimizada")
-    construir(Alvo(a.alvo, a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes))
+    construir(Alvo(a.alvo, a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes, a.cargas))
 
 
 if __name__ == "__main__":
