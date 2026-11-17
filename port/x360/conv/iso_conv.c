@@ -136,14 +136,21 @@ static int autenticar(IsoSha *s, const conv_u8 *b, conv_u32 pos, conv_u32 n, uns
     }
     return 1;
 }
-int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char *erro, unsigned nmsg) {
+/* A USA exata: a receita v4 da 1.2.0, numa passagem única que autentica a origem pelos marcos de 64 MiB, sem
+   pré-conferência, manifesto ou estado híbrido. *outra = 1 quando uma origem do tamanho da USA não é a USA (uma
+   modificada do mesmo tamanho): o temporário já foi descartado e o chamador segue pelo caminho híbrido. */
+/* O selo gravado na USA é o da receita v4 da 1.2.0, fixo: a USA convertida no console e no PC sai byte a byte igual
+   à da 1.2.0 enquanto a receita dos bytes não mudar. O selo da build (sIsoSelo) ainda é conferido, como antes. */
+static const conv_u8 receita_usa[IC_MARCA_TAM] = {
+#include "iso_receita_usa.h"
+};
+static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned nmsg, int *outra) {
     static const conv_u8 esperado[32] = {0x93, 0xf1, 0xf9, 0x11, 0xe9, 0xa2, 0xbb, 0xdf, 0x92, 0xe5, 0x79,
                                          0x4f, 0xc3, 0x07, 0x5d, 0xdf, 0x3f, 0x87, 0xdb, 0x3d, 0xf4, 0xb1,
                                          0xcb, 0x8c, 0xfb, 0xb0, 0x44, 0x87, 0x21, 0xc9, 0x11, 0x72};
-    conv_u8 selo[IC_MARCA_TAM], hash_antes[32];
     IsoImagem im;
-    conv_u64 tamanho, pos, tam_saida;
-    int original;
+    const conv_u64 tamanho = IC_TAMANHO;
+    conv_u64 pos, tam_saida;
     conv_u8 *buf[3] = {NULL, NULL, NULL}, *feito = NULL, hash[32];
     Entrada *e = NULL;
     Peca *v = NULL;
@@ -153,10 +160,12 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     char erro_conv[240];
     unsigned n = 0, i, j, k, quantos, nlotes, janela = 0;
     /* Unidades do progresso em KiB; IC_TAMANHO é múltiplo de 2048. */
-    conv_u32 iso = 0, total = 1, inicio;
+    const conv_u32 iso = IC_TAMANHO >> 10;
+    conv_u32 total = 3 * iso, inicio;
     IcContas contas;
     int r = IC_IO, criado = 0, leitura = 0, escrita = 0;
     const char *msg = "falha de leitura, escrita ou sincronização";
+    *outra = 0;
     for (i = 0; i < 3; i++)
         buf[i] = (conv_u8 *)io->alocar(MAX_ARQUIVO + 1);
     feito = (conv_u8 *)malloc(MAX_ARQUIVO + 1);
@@ -169,52 +178,16 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     progresso(io, IC_IDENTIFICAR, 0, total);
     r = IC_ORIGEM;
     msg = "origem ou índices incompatíveis com a ISO USA";
-    /* A identidade integral escolhe a receita v4 só para a USA exata. O mod
-       autentica os dois executáveis e todos os formatos, sem lista de ISOs. */
-    if (!io->tamanho(io->ctx,0,&tamanho) || tamanho%SETOR || tamanho<18*SETOR ||
-        tamanho>((conv_u64)32<<30)) goto fim;
-    iso=(conv_u32)(tamanho>>10); total=3*iso;
-    IsoSha_Iniciar(&origem);
-    for (pos=0;pos<tamanho;) {
-        unsigned z=tamanho-pos>MAX_ARQUIVO?MAX_ARQUIVO:(unsigned)(tamanho-pos);
-        if (!io->ler(io->ctx,2,pos,buf[0],z)) goto fim;
-        IsoSha_Atualizar(&origem,buf[0],z); pos+=z;
+    /* Ainda não autenticada: os limites do inventário são conferidos e a marca não pode cair numa entrada. Os
+       metadados ficam em cache no adaptador e entram no SHA da passagem única. Outra estrutura com o tamanho da
+       USA não é a USA: vai para o caminho híbrido, que dá o motivo de uma recusa. */
+    memset(&im, 0, sizeof(im));
+    im.ctx = io->ctx; im.ler = io->ler; im.tamanho = tamanho; im.entradas = e; im.original = 1;
+    if (!IsoImagem_Inventariar(&im, detalhe, sizeof(detalhe))) {
+        *outra = 1;
+        goto fim;
     }
-    IsoSha_Final(&origem,hash_antes);
-    original=tamanho==IC_TAMANHO && !memcmp(hash_antes,esperado,32);
-    memset(&im,0,sizeof(im)); im.ctx=io->ctx; im.ler=io->ler;
-    im.tamanho=tamanho; im.entradas=e;im.original=original;
-    if (!IsoImagem_Inventariar(&im,detalhe,sizeof(detalhe))) {msg=detalhe;goto fim;}
-    if (!original) {
-        /* A família e os índices já foram autenticados. A USA exata não
-           constrói manifesto, descritores ou qualquer estado híbrido. */
-        if(io->aviso_hibrido)io->aviso_hibrido(io->ctx,HB_AVISO);
-        r=Hb_Instalar(io,hash_antes,tamanho,erro,nmsg);
-        for(i=0;i<3;i++)if(buf[i])io->liberar(buf[i]);
-        free(feito);free(e);free(v);free(l);
-        return r;
-    }
-    n=im.n;
-    im.original=original; im.marca=original?IC_MARCA_POS:IM_MARCA_MOD;
-    if (!original) {
-        unsigned j;
-        if (!io->ler(io->ctx,2,0,buf[0],2048)) goto fim;
-        for (j=0;j<2048;j++) if (buf[0][j]) {
-            msg="ISO modificada: área de sistema ocupada, sem lugar seguro para a marca";goto fim;
-        }
-    }
-    {
-        static const conv_u8 receita_usa[512]={
-#include "iso_receita_usa.h"
-        };
-        memcpy(selo,original?receita_usa:selo_base,sizeof(selo));
-    }
-    if (!original) {
-        selo[16]=5; selo[17]=selo[18]=selo[19]=0;
-        for (i=0;i<8;i++) selo[24+i]=(conv_u8)(tamanho>>(8*i));
-        memset(selo+32,0,16); memcpy(selo+48,hash_antes,32);
-        memcpy(selo+144,"modificada",11);
-    }
+    n = im.n;
     io->originais=io->modificadas=0;
     /* Totais por categoria e o peso extra dos menus, antes de planejar (que acrescenta a marca). */
     for (i = 0; i < n; i++)
@@ -225,8 +198,8 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     categorias(io, &contas);
     r = IC_FORMATO;
     msg = "selo incompatível";
-    if (memcmp(selo_base, "BT3X360-ISO\0\0\0\0\0", 16) || le32(selo_base + 16) != 4 || le32(selo_base + 20) != 512 ||
-        le32(selo_base + 24) != IC_TAMANHO || le32(selo_base + 28) != 0 || !(quantos = planejar(e, n, v, tamanho, im.marca)))
+    if (memcmp(selo, "BT3X360-ISO\0\0\0\0\0", 16) || le32(selo + 16) != 4 || le32(selo + 20) != 512 ||
+        le32(selo + 24) != IC_TAMANHO || le32(selo + 28) != 0 || !(quantos = planejar(e, n, v, tamanho, IC_MARCA_POS)))
         goto fim;
     msg = "lotes fora do limite de setor";
     if (!(nlotes = agrupar(v, quantos, l)))
@@ -261,9 +234,9 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
         /* Thread 2: identidade da origem antes de qualquer alteração e conversão.
            Thread 1: SHA256 de saída e gravação. Thread 3: próxima leitura. */
         inicio = io->relogio();
-        if (original ? !autenticar(&origem,b,(conv_u32)atual->pos,atual->tam,&janela) :
-            (IsoSha_Atualizar(&origem,b,atual->tam),0)) {
+        if (!autenticar(&origem, b, (conv_u32)atual->pos, atual->tam, &janela)) {
             r = IC_ORIGEM;
+            *outra = 1;
             sprintf(detalhe,
                     "identidade SHA256 da original não confere entre %u e %u MiB (lote %u de %u, em %u, %u bytes)",
                     (janela - 1) * 64, janela * 64, k + 1, nlotes, (unsigned)atual->pos, (unsigned)atual->tam);
@@ -281,8 +254,7 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
                     const char *formato = Conv_FormatoDe(entrada->nome);
                     IsoContas_Comecar(&contas, formato);
                     categorias(io, &contas);
-                    if (IsoImagem_Igual(entrada->nome,trecho,entrada->tam)) io->originais++;
-                    else io->modificadas++;
+                    io->originais++; /* a passagem inteira autentica a USA: nenhum hash por entrada */
                     erro_conv[0]=0;
                     if (!IsoConv_Entrada(entrada, trecho, feito, erro_conv)) {
                         r = IC_FORMATO;
@@ -296,10 +268,11 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
                     for (j = 0; j < IC_MARCA_TAM; j++)
                         if (trecho[j]) {
                             r = IC_ORIGEM;
+                            *outra = 1;
                             msg = "região da marca original não está livre";
                             goto fim;
                         }
-                    memcpy(trecho, selo, IC_MARCA_TAM);
+                    memcpy(trecho, receita_usa, IC_MARCA_TAM);
                 }
             }
             io->conversao_ms += io->relogio() - inicio;
@@ -323,8 +296,10 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     IsoSha_Final(&origem, hash);
     r = IC_ORIGEM;
     msg = "identidade SHA256 da original não confere";
-    if (memcmp(hash, hash_antes, 32))
+    if (memcmp(hash, esperado, 32)) {
+        *outra = 1;
         goto fim;
+    }
     io->hash_saida(io->ctx, io->sha_saida);
     contas.verif_total_mb = (conv_u32)(tamanho >> 20);
     categorias(io, &contas);
@@ -376,7 +351,7 @@ int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo_base[IC_MARCA_TAM], char 
     if (!io->conferir_indices(io->ctx, &io->relidos))
         goto fim;
     msg = "selo gravado difere do esperado";
-    if (!io->ler(io->ctx, 1, im.marca, buf[0], IC_MARCA_TAM) || memcmp(buf[0], selo, IC_MARCA_TAM))
+    if (!io->ler(io->ctx, 1, IC_MARCA_POS, buf[0], IC_MARCA_TAM) || memcmp(buf[0], receita_usa, IC_MARCA_TAM))
         goto fim;
     io->relidos += IC_MARCA_TAM;
     progresso(io, IC_PUBLICAR, total, total);
@@ -407,4 +382,75 @@ fim:
         erro[nmsg - 1] = 0;
     }
     return r;
+}
+
+/* Toda origem que não é a USA exata: a família e os índices autenticados (iso_imagem.c), uma leitura integral que
+   fixa o SHA256 da origem e a instalação híbrida (hibrido_instalar.c), que relê tudo antes de publicar. */
+static int hibrido(IsoConvIO *io, conv_u64 tamanho, char *erro, unsigned nmsg) {
+    IsoImagem im;
+    IsoSha origem;
+    conv_u8 *buf = NULL, hash[32];
+    conv_u64 pos;
+    static char detalhe[512];
+    int r = IC_IO;
+    const char *msg = "falha de leitura, escrita ou sincronização";
+    memset(&im, 0, sizeof(im));
+    buf = (conv_u8 *)io->alocar(MAX_ARQUIVO + 1);
+    im.entradas = (Entrada *)malloc(MAX_ENTRADAS * sizeof(Entrada));
+    if (!buf || !im.entradas)
+        goto fim;
+    progresso(io, IC_IDENTIFICAR, 0, 1);
+    r = IC_ORIGEM;
+    msg = "origem ou índices incompatíveis com o BT3 USA";
+    if (tamanho % SETOR || tamanho < 18 * SETOR || tamanho > ((conv_u64)32 << 30))
+        goto fim;
+    IsoSha_Iniciar(&origem);
+    for (pos = 0; pos < tamanho;) {
+        unsigned z = tamanho - pos > MAX_ARQUIVO ? MAX_ARQUIVO : (unsigned)(tamanho - pos);
+        if (!io->ler(io->ctx, 2, pos, buf, z))
+            goto fim;
+        IsoSha_Atualizar(&origem, buf, z);
+        pos += z;
+    }
+    IsoSha_Final(&origem, hash);
+    im.ctx = io->ctx; im.ler = io->ler; im.tamanho = tamanho;
+    if (!IsoImagem_Inventariar(&im, detalhe, sizeof(detalhe))) {
+        msg = detalhe;
+        goto fim;
+    }
+    io->liberar(buf);
+    free(im.entradas);
+    /* A família e os índices já foram autenticados. */
+    if (io->aviso_hibrido)
+        io->aviso_hibrido(io->ctx, HB_AVISO);
+    return Hb_Instalar(io, hash, tamanho, erro, nmsg);
+fim:
+    if (buf)
+        io->liberar(buf);
+    free(im.entradas);
+    if (nmsg) {
+        strncpy(erro, msg, nmsg - 1);
+        erro[nmsg - 1] = 0;
+    }
+    return r;
+}
+
+/* A decisão sem custo para a USA: só o tamanho escolhe o caminho da 1.2.0, que se autentica na própria passagem.
+   Uma origem do tamanho da USA que não confere (inventário, marcos ou hash final) recomeça pelo caminho híbrido. */
+int IsoConv_Executar(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned nmsg) {
+    conv_u64 tamanho;
+    int r, outra = 0;
+    if (!io->tamanho(io->ctx, 0, &tamanho)) {
+        if (nmsg) {
+            strncpy(erro, "origem ilegível", nmsg - 1);
+            erro[nmsg - 1] = 0;
+        }
+        return IC_ORIGEM;
+    }
+    if (tamanho == IC_TAMANHO) {
+        r = usa(io, selo, erro, nmsg, &outra);
+        if (!outra)
+            return r;
+    }
+    return hibrido(io, tamanho, erro, nmsg);
 }

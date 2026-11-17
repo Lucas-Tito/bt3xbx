@@ -163,10 +163,10 @@ def nativa(a):
     with arquivo.open('r+b') as f:
         f.seek(2048); f.write(byte)
     print('comparador integral: cópia estragada recusada', flush=True)
-    # ISO USA inteira contra a receita anterior, inclusive o selo histórico.
+    # ISO USA inteira contra a receita da 1.2.0 (def28c86), inclusive o selo dela.
     legado = d / 'base'
     legado.mkdir()
-    arquivo = subprocess.check_output(['git', 'archive', '9c69c4ba', 'port/x360/conv', 'port/x360/tools/convert_iso.py'])
+    arquivo = subprocess.check_output(['git', 'archive', 'def28c86', 'port/x360/conv', 'port/x360/tools/convert_iso.py'])
     with tarfile.open(fileobj=io.BytesIO(arquivo)) as tar:
         tar.extractall(legado, filter='data')
     fontes = sorted((legado / 'port/x360/conv').glob('*.c'))
