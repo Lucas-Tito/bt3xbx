@@ -215,10 +215,14 @@ static int iniciar(void *ctx) {
     Instalar *c = (Instalar *)ctx;
     const char *teste;
     conv_u32 limite=IP_LIMITE;
-#ifdef _MSC_VER
-#pragma warning(suppress : 4996) /* (o getenv é o de posix360.c, que lê o environment.txt) */
+#ifdef _MSC_VER /* (o getenv é o de posix360.c, que lê o environment.txt) */
+#pragma warning(push)
+#pragma warning(disable : 4996)
 #endif
     teste=getenv("BT3_TESTE_PARTE_MIB");
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
     if(teste && *teste) {
         unsigned mib=(unsigned)atoi(teste);
         if(mib<128 || mib>4095)return 0;
