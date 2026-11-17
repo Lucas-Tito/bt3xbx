@@ -7,6 +7,9 @@ Não constitui aprovação integral das dublagens nem das famílias seguintes.
 ## Contrato semântico v1
 
 A USA integral sai pelo corpo legado de IsoConv_Executar antes de construir estado híbrido.
+Desde a etapa 2a do conversor global, só o tamanho escolhe esse corpo, sem pré-conferência: ele se
+autentica pelos marcos e pelo hash final, como na 1.2.0, e grava o selo da receita da 1.2.0
+(iso_receita_usa.h). Uma origem do tamanho da USA que não confere recomeça pelo híbrido.
 Receita v4, bytes de saída e índice físico de partes permanecem iguais. Executável BT3 e
 índices são autenticados antes do aviso experimental. Executável desconhecido continua recusado.
 O conversor C e convert_iso.py escolhem o caminho automaticamente.
@@ -22,8 +25,12 @@ tipo ASCII de 24 bytes, SHA256 armazenado e SHA256 original. Inclui entradas vaz
 e arquivos opacos. Inteiros serializados LE. Rodapé de 512 bytes vincula tamanho
 total, tamanho original, extensão e SHA256 do manifesto inteiro. Reservas devem ser zero.
 
-Estados: LEGADO_BE=1 somente com mesmo ID/tamanho/hash do catálogo; CRU_LE=2 para
-arquivos diferentes com contrato numérico; OPACO=3 para os demais. O leitor rejeita
+Estados (contrato v2, conversor global etapa 2a): LEGADO_BE=1 quando o tamanho e o SHA256 são os
+de uma entrada do catálogo na mesma posição, ou em outra posição do mesmo formato (Conv_FormatoDe),
+convertida pela receita daquela entrada (a de menor id entre as iguais); CRU_LE=2 para os demais
+arquivos com contrato numérico, inclusive o hash de outra posição de outro formato; OPACO=3 para os
+sem formato. A regra mora em catalogo.c (Cat_Decidir) e vale igual no instalador e no Hb_Abrir; o
+manifesto v1, que decidia pela posição, não abre mais. O leitor rejeita
 estados, tipos, perfil, versão, hashes e índices incoerentes. Confere o payload inteiro
 antes de oferecer arquivos e compara cada registro com o inventário físico autenticado.
 Partes misturadas falham no boot. Arquivos tipados têm outra conferência de hash ao abrir.
