@@ -6673,3 +6673,22 @@ mods" com `mods: nenhum`. Nenhum teste via isso, porque o POSIX aceita barra dup
 arquivo solto na raiz, depois o mesmo numa subpasta, sem roteiro). Agora a junção é uma função pura testada nos dois
 estilos de separador e o diário diz o caminho e o erro de qualquer falha da varredura (`mods: varredura: ...`). Lição:
 código com ramo próprio do Xbox precisa de uma prova no console logo na primeira build, e falha nele tem de dizer onde.
+
+### Conversor global, etapa 2a: merge do piloto sobre a 1.2.0 (17/11/2026)
+
+- **Selo da USA.** O selo da 1.2.0 carrega o SHA256 das fontes dos conversores e do conv_tool: qualquer mudança em
+  `port/x360/conv` mudava 64 bytes da USA convertida, e "byte a byte igual à release" ficava impossível. A USA grava o
+  selo fixo da receita v4 da 1.2.0 (`iso_receita_usa.h`, tirado da ISO de referência das provas da release) no PC e no
+  console; a prova é `cmp` inteiro contra essa referência, sem máscara.
+- **Pré-conferência só onde precisa.** O piloto lia a ISO inteira antes de decidir USA ou modificada e fazia um SHA256
+  por entrada na passagem. A USA já se autentica pelos marcos de 64 MiB da passagem única: o tamanho escolhe o caminho,
+  e só a falha dos marcos (uma modificada do mesmo tamanho) recomeça pelo híbrido. O `teste_iso_console.py` acusa a
+  leitura a mais (`duplicados` acima dos índices e executáveis).
+- **Restos do selo v5.** O inventário ainda exigia o setor de sistema livre, que só servia ao selo v5 da modificada; o
+  híbrido forçado sobre a USA parou nisso na primeira rodada. Ao tirar um caminho, procurar as guardas dele nos
+  outros módulos.
+- **`#pragma warning(suppress)` atinge a próxima linha do fonte**, e um `#endif` conta como ela: dentro de
+  `#ifdef _MSC_VER` não suprime nada (custou uma build do XDK). Usar `push`/`disable`/`pop` em volta da chamada.
+- **Dois formatos com a mesma assinatura `BT3X360-PARTES`.** O índice das partes da 1.2.0 (40 + 8 N bytes, nomes
+  `<base>.000`) e o manifesto do conjunto do piloto (512 bytes, `bt3-x360.idx` e `bt3-x360.000`) convivem no leitor,
+  separados pelo tamanho do `.idx` (`idx_conjunto` no iso360.c). Unificar é decisão pendente.
