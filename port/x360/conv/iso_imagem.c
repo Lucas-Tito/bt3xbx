@@ -157,10 +157,8 @@ int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg) {
     }
     for (p=0;p<3;p++) for (i=0;i<(unsigned)p;i++)
         if (pa[p]<pa[i]+pt[i] && pa[p]+pt[p]>pa[i]) goto fim;
-    if (!im->original && !im->convertida && (!im->ler(im->ctx,2,0,b,2048))) goto fim;
-    if (!im->original && !im->convertida) for (i=0;i<2048;i++) if (b[i]) {
-        msg="ISO: área de sistema ocupada, sem lugar seguro para a marca";goto fim;
-    }
+    /* (Conversor global, 2a: o setor de sistema livre só servia ao selo v5 da modificada, que saiu; o híbrido grava
+       o manifesto depois do volume e não toca nele. A USA, que tem dados ali, também passa pelo híbrido forçado.) */
     if (!im->todos && im->n!=3366) goto fim;
     ok=1;msg="tudo certo";
 fim:
