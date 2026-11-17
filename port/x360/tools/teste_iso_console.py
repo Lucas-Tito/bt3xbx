@@ -226,7 +226,7 @@ def main():
     h = hashes(convertido)
     rodar(exe,args.origem,d,6)
     exigir(hashes(convertido) == h, "destino existente mudou")
-    rodar(exe,convertido,d,1)
+    rodar(exe,convertido,d,6)  # a mesma recusa da 1.2.0: a USA convertida tem o tamanho da USA e a saída já existe
     print("ok: retomada do zero, saída existente e reconversão recusada", flush=True)
     validar_fluxo(sucesso.stdout, h[1])
     # O verificador das métricas precisa rejeitar cópias de um registro real.
