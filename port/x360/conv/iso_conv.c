@@ -404,6 +404,14 @@ static int hibrido(IsoConvIO *io, conv_u64 tamanho, char *erro, unsigned nmsg) {
     msg = "origem ou índices incompatíveis com o BT3 USA";
     if (tamanho % SETOR || tamanho < 18 * SETOR || tamanho > ((conv_u64)32 << 30))
         goto fim;
+    /* Uma imagem já convertida (selo v4 da USA, selo v5 antigo ou rodapé híbrido) nunca volta a ser origem: os
+       arquivos convertidos sairiam CRU_LE e seriam convertidos de novo na carga. */
+    msg = "ISO já convertida";
+    if (!io->ler(io->ctx, 2, IC_MARCA_POS, buf, IC_MARCA_TAM) || !memcmp(buf, "BT3X360-ISO\0\0\0\0\0", 16) ||
+        !io->ler(io->ctx, 2, IM_MARCA_MOD, buf, IC_MARCA_TAM) || !memcmp(buf, "BT3X360-ISO\0\0\0\0\0", 16) ||
+        !io->ler(io->ctx, 2, tamanho - HB_RODAPE, buf, HB_RODAPE) || !memcmp(buf, "BT3HIB-PILOTO\0\0\0", 16))
+        goto fim;
+    msg = "origem ou índices incompatíveis com o BT3 USA";
     IsoSha_Iniciar(&origem);
     for (pos = 0; pos < tamanho;) {
         unsigned z = tamanho - pos > MAX_ARQUIVO ? MAX_ARQUIVO : (unsigned)(tamanho - pos);

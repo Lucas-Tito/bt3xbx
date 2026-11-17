@@ -29,8 +29,10 @@ def validar_fluxo(texto, sha=None):
     # Cada byte da original lido uma vez na passagem; só os índices do inventário
     # (menos de 1 MiB) são lidos de novo, para conferir o cache com o lote inteiro.
     m = re.search(r"origem=(\d+) escrita=(\d+) relidos=(\d+) duplicados=(\d+)", texto)
-    exigir(m and int(m[2]) == pc.TAMANHO and int(m[1]) - int(m[4]) == pc.TAMANHO and pc.TAMANHO <= int(m[4]) < pc.TAMANHO + 4 * 1024 * 1024,
-           "E/S não cobriu pré-conferência, identidade, passagem e índices, ou escrita não fechou")
+    # (Conversor global, 2a: a USA voltou a não ter pré-conferência; além dos índices, só os dois executáveis que o
+    # inventário autentica, uns 2,6 MB.)
+    exigir(m and int(m[2]) == pc.TAMANHO and int(m[1]) - int(m[4]) == pc.TAMANHO and int(m[4]) < 4 * 1024 * 1024,
+           "E/S repetiu bytes da origem além dos índices e dos executáveis, ou não escreveu exatamente uma ISO")
     exigir(re.search(rf"conversão: \d+ lotes alinhados a 2048 bytes", texto), "lotes ausentes do registro")
     # Releitura integral: a ISO inteira mais índices e selo, nada a menos.
     m = re.search(r"relidos=(\d+) duplicados=", texto)
