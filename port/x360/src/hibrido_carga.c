@@ -44,7 +44,11 @@ static void erro(const char *msg) {
 }
 static int medir(void) {
     if(sMedir<0) {
-        const char *p=getenv("BT3_HIBRIDO_MEDIR");sMedir=p && !strcmp(p,"1");
+        const char *p;
+#ifdef _MSC_VER
+#pragma warning(suppress : 4996) /* (o getenv é o de posix360.c, que lê o environment.txt) */
+#endif
+        p=getenv("BT3_HIBRIDO_MEDIR");sMedir=p && !strcmp(p,"1");
 #ifdef _XBOX
         if(sMedir) {
             LARGE_INTEGER f;QueryPerformanceFrequency(&f);

@@ -75,7 +75,7 @@ static unsigned planejar(Entrada *e, unsigned n, Peca *v, conv_u64 tamanho, conv
             /* Depois de uma entrada de tamanho quebrado, a primeira peça da
                lacuna só completa o setor; as demais começam alinhadas. */
             conv_u32 lim = p % SETOR ? SETOR - p % SETOR : BLOCO;
-            a->tam = fim - p > lim ? lim : fim - p;
+            a->tam = fim - p > lim ? lim : (conv_u32)(fim - p);
         }
         if (!a->tam || p > tamanho || a->tam > tamanho-p)
             return 0;
@@ -277,7 +277,7 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
             }
             io->conversao_ms += io->relogio() - inicio;
             /* Entrada a entrada, para a barra andar também nos menus pesados; nunca passa do fim do lote. */
-            progresso(io, IC_CONVERTER, IsoContas_Passagem(&contas, (a->pos + a->tam) >> 10), total);
+            progresso(io, IC_CONVERTER, IsoContas_Passagem(&contas, (conv_u32)((a->pos + a->tam) >> 10)), total);
         }
         if (escrita && !io->esperar_gravacao(io->ctx))
             goto fim;
@@ -285,10 +285,10 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
         if (!io->enviar(io->ctx, atual->pos, b, atual->tam))
             goto fim;
         /* Cópia e conversão são uma passagem: cada byte lido e gravado conta. */
-        contas.passe_mb = (atual->pos + atual->tam) >> 20;
+        contas.passe_mb = (conv_u32)((atual->pos + atual->tam) >> 20);
         contas.passe_blocos++;
         categorias(io, &contas);
-        progresso(io, IC_CONVERTER, IsoContas_Passagem(&contas, (atual->pos + atual->tam) >> 10), total);
+        progresso(io, IC_CONVERTER, IsoContas_Passagem(&contas, (conv_u32)((atual->pos + atual->tam) >> 10)), total);
     }
     if (escrita && !io->esperar_gravacao(io->ctx))
         goto fim;
@@ -321,7 +321,7 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
     if (!io->antecipar(io->ctx, 1, 0, buf[0], MAX_ARQUIVO))
         goto fim;
     for (pos = 0, k = 0; pos < tamanho; k++) {
-        conv_u32 z = tamanho - pos > MAX_ARQUIVO ? MAX_ARQUIVO : tamanho - pos;
+        conv_u32 z = tamanho - pos > MAX_ARQUIVO ? MAX_ARQUIVO : (conv_u32)(tamanho - pos);
         conv_u8 *b = buf[k & 1];
         if (!io->esperar_leitura(io->ctx))
             goto fim;
@@ -330,7 +330,7 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
             conv_u64 prox = pos + z;
             leitura = 1;
             if (!io->antecipar(io->ctx, 1, prox, buf[(k + 1) & 1],
-                               tamanho - prox > MAX_ARQUIVO ? MAX_ARQUIVO : tamanho - prox))
+                               tamanho - prox > MAX_ARQUIVO ? MAX_ARQUIVO : (unsigned)(tamanho - prox)))
                 goto fim;
         }
         inicio = io->relogio();
@@ -338,10 +338,10 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
         io->hash_releitura_ms += io->relogio() - inicio;
         pos += z;
         io->relidos += z;
-        contas.verif_mb = pos >> 20;
+        contas.verif_mb = (conv_u32)(pos >> 20);
         contas.verif_blocos++;
         categorias(io, &contas);
-        progresso(io, IC_VERIFICAR, IsoContas_Verificacao(&contas, iso, pos >> 10), total);
+        progresso(io, IC_VERIFICAR, IsoContas_Verificacao(&contas, iso, (conv_u32)(pos >> 10)), total);
     }
     IsoSha_Final(&releitura, hash);
     if (memcmp(hash, io->sha_saida, 32))

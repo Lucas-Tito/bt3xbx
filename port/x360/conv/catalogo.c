@@ -120,13 +120,13 @@ int Cat_Carregar(Catalogo *c, const conv_u8 *b, unsigned n) {
         memcpy(r->sha, e + 20, 32);
     }
     novo.n = nreg;
-    free(nomes);
+    free((void *)nomes);
     nomes = NULL;
     if (!Cat_Preparar(&novo)) goto falha;
     *c = novo;
     return 1;
 falha:
-    free(nomes);
+    free((void *)nomes);
     free(novo.formatos);
     free(novo.r);
     free(novo.por_hash);

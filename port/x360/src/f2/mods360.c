@@ -20,7 +20,10 @@ int Mods360_Preparar(void) {
     const char *raiz,*saves;conv_u8 base[32];
     int ok;
     if(sSemMods) {Diario_Escrever("%s",sMarca);return 1;}
-    raiz=getenv("BT3_DATA");saves=getenv("BT3_SAVES");
+#pragma warning(suppress : 4996) /* (o getenv é o de posix360.c, que lê o environment.txt) */
+    raiz=getenv("BT3_DATA");
+#pragma warning(suppress : 4996)
+    saves=getenv("BT3_SAVES");
     if(!raiz || strlen(raiz)>480 || (saves && strlen(saves)>480))return 0;
     sprintf(sPasta,"%s\\mods\\",raiz);strcpy(sPastaSaves,saves?saves:"game:\\saves");
     normalizar(sPasta);normalizar(sPastaSaves);CreateDirectory(sPastaSaves,NULL);strcat(sPastaSaves,"\\");

@@ -101,7 +101,7 @@ static int ler(void *ctx, int qual, conv_u64 pos, void *buf, unsigned n) {
     for (i = 0; i < c->nmeta; i++) {
         const Meta *m = c->meta + i;
         conv_u64 a = m->pos > pos ? m->pos : pos, b = m->pos + m->n < pos + n ? m->pos + m->n : pos + n;
-        if (a < b && memcmp(dest + (a - pos), m->buf + (a - m->pos), b - a)) {
+        if (a < b && memcmp(dest + (a - pos), m->buf + (a - m->pos), (size_t)(b - a))) {
             Diario_Escrever("conversão: índice em cache difere da original em %u, lote em %u", (unsigned)a,
                             (unsigned)pos);
             return 0;
@@ -213,8 +213,12 @@ static int espaco(void *ctx) {
 }
 static int iniciar(void *ctx) {
     Instalar *c = (Instalar *)ctx;
-    const char *teste=getenv("BT3_TESTE_PARTE_MIB");
+    const char *teste;
     conv_u32 limite=IP_LIMITE;
+#ifdef _MSC_VER
+#pragma warning(suppress : 4996) /* (o getenv é o de posix360.c, que lê o environment.txt) */
+#endif
+    teste=getenv("BT3_TESTE_PARTE_MIB");
     if(teste && *teste) {
         unsigned mib=(unsigned)atoi(teste);
         if(mib<128 || mib>4095)return 0;
