@@ -68,6 +68,8 @@ static void conta(const char *tipo,unsigned n,conv_u64 inicio) {
 }
 static HbBuffer *achar(void *buf,unsigned n) {
     unsigned i;size_t p=(size_t)buf;
+    /* Sem nenhuma carga híbrida (a USA, o BT4), nenhum descritor existe: um teste e nada mais. */
+    if(!sGeracao)return NULL;
     for(i=0;i<HB_DESCRITORES;i++) {
         HbBuffer *b=sBuf+i;size_t a=(size_t)b->b;
         if(b->geracao && p>=a && p-a<=b->n && n<=b->n-(p-a))return b;
@@ -144,9 +146,11 @@ void Port_HbCarga(const char *nome,void *buf,unsigned n,unsigned estado) {
     erro("família crua fora do piloto");
 }
 int Port_HbBpeValidar(void *src) {
-    HbBuffer *b=achar(src,8);
+    HbBuffer *b;
     unsigned n,pack,resto,i,livre=HB_DESCRITORES;
     conv_u64 t=0;
+    if(!sGeracao)return 0; /* ISO suportada: nem descritor nem lápide */
+    b=achar(src,8);
     if(!b) {
         unsigned i;size_t p=(size_t)src;
         for(i=0;i<HB_DESCRITORES;i++)if(sBuf[i].estado==HB_CRU_LE && !sBuf[i].geracao &&
