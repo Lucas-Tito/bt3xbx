@@ -1,9 +1,10 @@
-# Conversor global, etapa 3 (Latino): o cenário modificado na carga híbrida. Duelo em time, um contra um, no estágio
-# 19 (pzs3us1/00387, um dos três cenários que a Latino modifica), com dois lutadores de file[1] e file[2] modificados
-# (73 e 110, traje 0). Gerado pelo roteiro() do port/x360/tools/f7_elenco.py com a grade da TeamSel da Latino
-# (f7_elenco.py sonda com BT3_DATA nos dados crus da Latino). Só vale com dados da Latino.
+# Conversor global, etapa 3 (Latino): o cenário modificado na carga híbrida. Duelo em time no estágio 19
+# (pzs3us1/00387, um dos três cenários que a Latino modifica), com lutadores de file[1] e file[2] modificados: 73
+# contra 110 e 149, traje 0 (o "perde apos N" pede ao menos dois do lado 1). Gerado pelo roteiro() do
+# port/x360/tools/f7_elenco.py com a grade da TeamSel da Latino (f7_elenco.py sonda com BT3_DATA nos dados crus
+# da Latino). Só vale com dados da Latino.
 # lado 0: 73/0
-# lado 1: 110/0
+# lado 1: 110/0 149/0
 # Cada membro escolhido pela entrada na TeamSel, conferido no estado da tela (time L chara/cor); na luta,
 # "termina luta" derruba cada membro que entra, e o jogo carrega o seguinte; "rastreia elenco" registra cada
 # carga concluída. O resultado volta à TeamSel (memória no fim).
@@ -43,7 +44,17 @@ aperta CIMA ate time 1 placa 0 max 300
 aperta X ate time 1 estado 5 max 300
 aperta DIREITA ate time 1 cor 0 max 300
 aperta X ate time 1 estado 6 max 300
-espera time 1 membros 1 max 60
+# lado 1, membro 1: id 149, traje 0 (linha 12, coluna 6)
+aperta X ate time 1 estado 0 max 300
+aperta BAIXO ate time 1 linha 12 max 600
+aperta DIREITA ate time 1 coluna 6 max 300
+espera time 1 chara 149 max 60
+aperta X ate time 1 estado 2 max 300
+aperta CIMA ate time 1 placa 0 max 300
+aperta X ate time 1 estado 5 max 300
+aperta DIREITA ate time 1 cor 0 max 300
+aperta X ate time 1 estado 6 max 300
+espera time 1 membros 2 max 60
 aperta DIREITA ate time 1 cursor 5 max 300   # time completo
 aperta X ate time 1 estado 8 max 300
 quadros 60
@@ -55,7 +66,7 @@ quadros 30
 aperta X
 espera luta max 3000
 espera seq 3 max 1200
-termina luta perde apos 0 troca max 40000
+termina luta perde apos 1 troca max 40000
 # o resultado (estado 6): a segunda opção volta à seleção, e a confirmação pede "sim" (para cima)
 espera seq 6 max 1200
 quadros 60
