@@ -11,6 +11,8 @@
 #include <unistd.h>
 extern void BtlObjMdl_BindFiles(ObjMdlObj *);
 int BtlObjVis_AllocFreeBit(void) {return 2;}
+/* A 1.2.0 pergunta o perfil em BObjFile_GetEntry (o B14 tem índices próprios); a sonda é do BT3. */
+int PortGame_IsBT4(void) {return 0;}
 int BtlObjVis_AllocBit(int i) {return i;}
 void Port_UnpackCheck(const char *onde) {(void)onde;}
 void *Heap_Alloc(int n,unsigned a,int t,int h) {(void)n;(void)a;(void)t;(void)h;return NULL;}
