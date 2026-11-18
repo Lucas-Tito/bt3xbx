@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts your own game ISO for the Xbox 360 port: BT3 USA (SLUS-21678) or BT4 Beta 14 Rev2 English.
 
-Usage: converter_pc.py [ISO [OUTPUT_FOLDER]] [--conv-tool PATH] [--conversor PATH]
+Usage: converter_pc.py [ISO [OUTPUT_FOLDER]] [--conv-tool PATH] [--conversor PATH] [--catalogo PATH]
 
 Finds out which game the ISO is, shows the free space it needs, runs convert_iso.py (BT3) or imagem_bt4.py (BT4)
 and says what to copy to the console. Without ISO it asks for the path. The output folder defaults to x360-bt3 or
@@ -15,6 +15,7 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -53,8 +54,20 @@ def pedir_iso():
 
 
 def identificar(iso, tool):
-    """('bt3', bytes necessários) ou ('bt4', bytes necessários); Recusa se não é nenhum dos dois."""
+    """('bt3', bytes necessários) ou ('bt4', bytes necessários); Recusa se não é nenhum dos dois. A família vem do
+    conteúdo (os executáveis do BT3 USA ou os três programas da B14 Rev2), não do tamanho: uma BT3 modificada de outro
+    tamanho é BT3 (convert_iso.py a manda ao caminho híbrido)."""
     tamanho = iso.stat().st_size
+    if tamanho != convert_iso.TAMANHO:
+        try:
+            with iso.open("rb") as f:
+                convert_iso.exigir_executaveis(f, convert_iso.inventario(f))
+        except (ValueError, OSError, struct.error, IndexError, KeyError, UnicodeError):
+            pass  # não é o BT3 USA pelo conteúdo: segue para o BT4
+        else:
+            # O conjunto em partes num temporário e, ao mesmo tempo, a cópia publicada (ISO única ou partes), mais o
+            # manifesto.
+            return "bt3", 2 * (tamanho + FOLGA_BT4)
     if tamanho == convert_iso.TAMANHO:
         # O convert_iso.py confere MD5 e SHA256 antes de escrever qualquer coisa; aqui só a conta do espaço:
         # a cópia da ISO e, no temporário, os originais e os convertidos de cada arquivo que muda.
@@ -139,6 +152,9 @@ def executar(a):
     else:
         so = RAIZ / "port/build/conv_bt4.so"
         conversor = so if so.is_file() else None
+    # O catálogo do BT4 (só hashes e nomes de formato; o pacote leva): com ele, uma BT4 modificada sai como imagem
+    # modificada e a B14 Rev2 continua saindo como a normal. Sem ele, o caminho da 1.2.0.
+    catalogo = a.catalogo or RAIZ / "port/build/catalogo-bt4.cat"
     if not tool.is_file():
         raise Recusa(f"the converter is missing: {tool}")
     if conversor is not None and not conversor.is_file():
@@ -150,7 +166,9 @@ def executar(a):
     print(f"game: {nome}")
     saida = (a.saida if a.saida is not None else iso.parent / f"x360-{jogo}").absolute()
     alvos = ["bt3-x360.iso"] if jogo == "bt3" else ["bt4-x360.000", "bt4-x360.001", "bt4-x360.idx"]
-    ja = [n for n in alvos if os.path.lexists(saida / n)]
+    # Uma BT3 modificada que não cabe numa parte sai em partes (bt3-x360.000... e bt3-x360.idx).
+    possiveis = alvos + (["bt3-x360.idx"] + [f"bt3-x360.{i:03}" for i in range(16)] if jogo == "bt3" else [])
+    ja = [n for n in possiveis if os.path.lexists(saida / n)]
     if ja:
         raise Recusa(f"{saida / ja[0]} already exists; move or delete it first")
     tem = livre(saida)
@@ -169,12 +187,16 @@ def executar(a):
         if jogo == "bt3":
             print("converting (this takes several minutes; the last line must be \"all done\")", flush=True)
             rc, segundos = rodar([AQUI / "convert_iso.py", iso, saida / "bt3-x360.iso", "--conv-tool", tool])
-            ok = rc == 0 and (saida / "bt3-x360.iso").is_file()
+            if rc == 0 and not (saida / "bt3-x360.iso").is_file() and (saida / "bt3-x360.idx").is_file():
+                alvos = sorted(n.name for n in saida.glob("bt3-x360.[0-9][0-9][0-9]")) + ["bt3-x360.idx"]
+            ok = rc == 0 and all((saida / n).is_file() for n in alvos)
         else:
             print("converting (this takes a while; progress every 10000 of 116678 entries)", flush=True)
             comando = [AQUI / "imagem_bt4.py", iso, saida / "bt4-x360"]
             if conversor is not None:
                 comando += ["--conversor", conversor]
+            if catalogo.is_file():
+                comando += ["--catalogo", catalogo]
             rc, segundos = rodar(comando)
             ok = rc == 0 and all((saida / n).is_file() for n in alvos)
     except BaseException:
@@ -188,8 +210,11 @@ def executar(a):
     m, s = divmod(int(segundos), 60)
     print()
     print(f"Done in {m} min {s:02d} s.")
-    if jogo == "bt3":
+    if jogo == "bt3" and alvos == ["bt3-x360.iso"]:
         print(f"Copy bt3-x360.iso from {saida} into the game folder on the console (next to default.xex).")
+    elif jogo == "bt3":
+        print(f"Copy the {len(alvos)} files in {saida} ({', '.join(alvos)}) into the game folder on the console "
+              "(next to default.xex). Nothing else is needed.")
     else:
         print(f"Copy the 3 files in {saida} (bt4-x360.000, .001 and .idx) into the game folder on the console "
               "(next to default.xex). Nothing else is needed.")
@@ -203,6 +228,7 @@ def main():
                    help="where to write the files (default: x360-bt3 or x360-bt4 next to the ISO)")
     p.add_argument("--conv-tool", type=Path, help="the conv_tool program (default: next to the scripts)")
     p.add_argument("--conversor", type=Path, help="the converter library for BT4 (default: conv_bt4.dll on Windows, conv_bt4.so on Linux if present)")
+    p.add_argument("--catalogo", type=Path, help="the BT4 catalogue (default: catalogo-bt4.cat next to the converter, if present)")
     a = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     try:

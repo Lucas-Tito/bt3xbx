@@ -61,12 +61,7 @@ def original(f):
            not ler(f, 80, MARCA_TAM).startswith(MAGIA), "ISO já convertida")
     h = hashes(f)
     entradas = inventario(f)
-    for nome, n, sha in (
-        ('disc/SLUS_216.78', 2115684, '811188ba9b416500d921cd4d9514df0cbf42f3a41a99cf5aac5a3da37171bf99'),
-        ('disc/BIN/DBZP.BIN', 563996, '30f61f9c78c3859e5dd4fcfd8df6753b0f2d2c64beb924b92da5b2eaaa5e09cc')):
-        exigir(nome in entradas and entradas[nome][1] == n and
-               hashlib.sha256(ler(f, *entradas[nome])).hexdigest() == sha,
-               f"{nome}: executável diferente do BT3 USA")
+    exigir_executaveis(f, entradas)
     exigir('disc/SYSTEM.CNF' in entradas, 'SYSTEM.CNF ausente')
     cnf = ler(f, *entradas['disc/SYSTEM.CNF'])
     exigir(0 < len(cnf) <= 1024 and b'\0' not in cnf, 'SYSTEM.CNF inválido')
@@ -75,6 +70,17 @@ def original(f):
         exigir(len(encontrados) == 1 and encontrados[0].strip() == valor, 'SYSTEM.CNF incompatível')
     print(f"origem: {tamanho} bytes, md5 {h[0]}, sha256 {h[1]}", flush=True)
     return h
+
+
+def exigir_executaveis(f, entradas):
+    """Os dois executáveis do BT3 USA: a identidade da família, numa USA ou numa modificada de qualquer tamanho (o
+    converter_pc.py identifica a ISO pelo conteúdo por aqui, sem ler a ISO inteira)."""
+    for nome, n, sha in (
+        ('disc/SLUS_216.78', 2115684, '811188ba9b416500d921cd4d9514df0cbf42f3a41a99cf5aac5a3da37171bf99'),
+        ('disc/BIN/DBZP.BIN', 563996, '30f61f9c78c3859e5dd4fcfd8df6753b0f2d2c64beb924b92da5b2eaaa5e09cc')):
+        exigir(nome in entradas and entradas[nome][1] == n and
+               hashlib.sha256(ler(f, *entradas[nome])).hexdigest() == sha,
+               f"{nome}: executável diferente do BT3 USA")
 
 
 def sem_sobreposicao(trechos, limite):
@@ -285,7 +291,9 @@ def executar(args):
             # A família e os índices já foram autenticados por original().
             # A USA exata sai pelo corpo legado, antes de importar o piloto.
             from hibrido_piloto import converter_iso_hibrida
-            converter_iso_hibrida(args)
+            partes = converter_iso_hibrida(args)
+            if partes:
+                print("several files: " + " ".join(partes), flush=True)
             print("all done", flush=True)
             return
         marca_pos = 80 if modificada else MARCA_POS

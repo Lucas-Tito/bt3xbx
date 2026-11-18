@@ -17,8 +17,11 @@ O conteúdo de cada uma:
   tools/port/x360/tools/*.py          converter_pc.py, convert_iso.py, imagem_bt4.py e o que ele importa
   tools/port/x360/conv/*.c, *.h       os fontes do conversor: o convert_iso.py guarda na marca o hash deles
   tools/port/tools/                   extract_bt4.py, native_tables.py (e receitas), menu_font.py, do upstream
-  tools/port/build/                   Windows: conv_tool.exe e conv_bt4.dll; Linux: conv_tool (estático) e conv_bt4.so,
-                                      compilados agora pelo conv_windows.sh ou pelo conv_linux.sh
+  tools/port/build/                   Windows: conv_tool.exe, conv_bt4.dll e conversor.exe; Linux: conv_tool e
+                                      conversor (estáticos) e conv_bt4.so, compilados agora pelo conv_windows.sh ou
+                                      pelo conv_linux.sh; e o catalogo-bt4.cat (o catálogo do BT4: só tamanhos, SHA256
+                                      e nomes de formato, gerado pelo gerar_catalogo_bt4.py a partir da B14 Rev2 de quem
+                                      monta e conferido pelo SHA256 fixado no imagem_bt4.py)
 
 Os scripts e os fontes vão byte a byte como estão na árvore (o mesmo leiaute do repositório: os scripts acham o resto
 por ele). Nenhum byte do jogo: só código, as receitas de tabelas do upstream (deslocamentos, não dados) e a arte de
@@ -48,7 +51,7 @@ ZIG_VERSAO = "0.17.1"  # o mesmo que conv_windows.sh e conv_linux.sh instalam
 DATA_FIXA = (2026, 1, 1, 0, 0, 0)
 SISTEMAS = ("windows", "linux")
 # O que sai executável no zip do Linux (o resto é 0644).
-EXECUTAVEIS = {"linux": ("converter.sh", "tools/port/build/conv_tool")}
+EXECUTAVEIS = {"linux": ("converter.sh", "tools/port/build/conv_tool", "tools/port/build/conversor")}
 
 # A lista branca é do verificador: o que o empacotador põe e o que o pacote_confere aceita são a mesma lista.
 SCRIPTS = pacote_confere.PC_SCRIPTS
@@ -74,7 +77,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "and run this again." >&2
     exit 1
 fi
-chmod +x "$AQUI/tools/port/build/conv_tool" 2>/dev/null || true
+chmod +x "$AQUI/tools/port/build/conv_tool" "$AQUI/tools/port/build/conversor" 2>/dev/null || true
 exec python3 -X utf8 "$AQUI/tools/port/x360/tools/converter_pc.py" "$@"
 """
 
@@ -96,7 +99,7 @@ licenses/LICENSE-MIT.txt. The parts below were made by others and keep their own
    python.org, unchanged. Its licence is python/LICENSE.txt.
 
 2. Zig and MinGW-w64
-   conv_tool.exe and conv_bt4.dll were built with Zig {zig} (clang and the MinGW-w64 runtime
+   conv_tool.exe, conversor.exe and conv_bt4.dll were built with Zig {zig} (clang and the MinGW-w64 runtime
    it ships). Zig's licence is licenses/zig-LICENSE.txt; the parts of the MinGW-w64 runtime
    linked into the programs are in the public domain.
 
@@ -111,8 +114,8 @@ LICENSE.txt. Earlier versions were under the MIT licence; that notice is kept in
 licenses/LICENSE-MIT.txt. The parts below were made by others and keep their own terms.
 
 1. Zig and musl
-   conv_tool and conv_bt4.so were built with Zig {zig} (clang and the compiler runtime it ships).
-   Zig's licence is licenses/zig-LICENSE.txt. conv_tool is linked statically with the musl C
+   conv_tool, conversor and conv_bt4.so were built with Zig {zig} (clang and the compiler runtime it
+   ships). Zig's licence is licenses/zig-LICENSE.txt. conv_tool and conversor are linked statically with the musl C
    library (MIT licence, licenses/musl-COPYRIGHT.txt). conv_bt4.so uses the C library of your
    system and the python3 of your system loads it; nothing of either is included here.
 
@@ -153,16 +156,34 @@ def compilar(sistema, venv, pasta, raiz):
     return zig, licencas
 
 
+def catalogo_bt4(raiz=RAIZ):
+    """O catálogo do BT4 que o pacote leva: port/build/catalogo-bt4.cat da árvore (ou desta), gerado uma vez por
+    gerar_catalogo_bt4.py a partir da B14 Rev2 de quem monta; só vale o do SHA256 fixado no imagem_bt4.py."""
+    import imagem_bt4
+    for base in (raiz, RAIZ):
+        p = base / "port/build" / imagem_bt4.CATALOGO_NOME
+        if p.is_file():
+            b = p.read_bytes()
+            if hashlib.sha256(b).hexdigest() != imagem_bt4.CATALOGO_SHA256:
+                raise SystemExit(f"{p}: catálogo do BT4 com SHA256 diferente do fixado no imagem_bt4.py")
+            return b
+    raise SystemExit("falta port/build/catalogo-bt4.cat: gere com port/x360/tools/gerar_catalogo_bt4.py ISO_B14_REV2 "
+                     "port/build/catalogo-bt4.cat")
+
+
 def montar(sistema, cache_python, cache_zig, binarios, raiz=RAIZ):
     """Os arquivos de uma pasta de sistema, como {caminho relativo: bytes}; binarios é uma pasta de trabalho e raiz a
     árvore de onde vêm scripts, fontes e licenças (e o conv_<sistema>.sh que compila)."""
     itens = {}
+    import imagem_bt4
+    itens["tools/port/build/" + imagem_bt4.CATALOGO_NOME] = catalogo_bt4(raiz)
     for rel in SCRIPTS:
         itens[f"tools/{rel}"] = (raiz / rel).read_bytes()
     for c in sorted((raiz / "port/x360/conv").glob("*.[ch]")):
         itens[f"tools/port/x360/conv/{c.name}"] = c.read_bytes()
     zig, licencas = compilar(sistema, cache_zig, binarios, raiz)
-    nomes = ("conv_tool.exe", "conv_bt4.dll") if sistema == "windows" else ("conv_tool", "conv_bt4.so")
+    nomes = ("conv_tool.exe", "conv_bt4.dll", "conversor.exe") if sistema == "windows" else \
+        ("conv_tool", "conv_bt4.so", "conversor")
     for n in nomes:
         itens[f"tools/port/build/{n}"] = (binarios / n).read_bytes()
     nl = "\r\n" if sistema == "windows" else "\n"

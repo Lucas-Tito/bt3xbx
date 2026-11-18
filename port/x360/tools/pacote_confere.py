@@ -59,7 +59,7 @@ TETO_CONV = 512 * KIB
 # Os scripts do conversor, relativos à raiz da árvore (o empacotador copia byte a byte, no mesmo leiaute).
 PC_SCRIPTS = ["port/x360/tools/" + n for n in (
     "converter_pc.py", "convert_iso.py", "imagem_bt4.py", "bt4_censo_formatos.py", "bt4_sonda_formatos.py",
-    "dividir_imagem.py")] + ["port/tools/" + n for n in (
+    "dividir_imagem.py", "hibrido_piloto.py")] + ["port/tools/" + n for n in (
         "extract_bt4.py", "native_tables.py", "native_table_recipes.json", "menu_font.py")]
 # Os nomes do Python embutido oficial para Windows x86_64 (python-3.14.10-embed-amd64.zip), sem nenhum a mais.
 PYTHON_NOMES = [
@@ -79,20 +79,24 @@ def _pc_lista():
     for rel in PC_SCRIPTS:
         comum["tools/" + rel] = (2 * MIB if rel.endswith(".json") else 512 * KIB,
                                  "texto" if rel.endswith(".json") else "py")
+    # O catálogo do BT4 (conversor global, etapa 2b): só tamanhos, SHA256 e nomes de formato, conferido pelo SHA256.
+    comum["tools/port/build/catalogo-bt4.cat"] = (8 * MIB, "catalogo")
     win = dict(comum, **{"converter.bat": (4 * KIB, "texto"), "tools/port/build/conv_tool.exe": (2 * MIB, "pe"),
-                         "tools/port/build/conv_bt4.dll": (2 * MIB, "pe")})
+                         "tools/port/build/conv_bt4.dll": (2 * MIB, "pe"),
+                         "tools/port/build/conversor.exe": (2 * MIB, "pe")})
     for n in PYTHON_NOMES:
         tipo = ("pe" if n.endswith((".exe", ".dll", ".pyd")) else "pyzip" if n.endswith(".zip") else
                 "livre" if n.endswith(".cat") else "texto")
         win["python/" + n] = (12 * MIB, tipo)
     lin = dict(comum, **{"converter.sh": (4 * KIB, "texto"), "licenses/musl-COPYRIGHT.txt": (16 * KIB, "texto"),
-                         "tools/port/build/conv_tool": (2 * MIB, "elf"), "tools/port/build/conv_bt4.so": (2 * MIB, "elf")})
+                         "tools/port/build/conv_tool": (2 * MIB, "elf"), "tools/port/build/conv_bt4.so": (2 * MIB, "elf"),
+                         "tools/port/build/conversor": (2 * MIB, "elf")})
     return {"windows": win, "linux": lin}
 
 
 PC_LISTA = _pc_lista()
 # O que sai executável no zip (e só isso).
-PC_EXECUTAVEIS = {"windows": (), "linux": ("converter.sh", "tools/port/build/conv_tool")}
+PC_EXECUTAVEIS = {"windows": (), "linux": ("converter.sh", "tools/port/build/conv_tool", "tools/port/build/conversor")}
 TETO_TOTAL = 64 * MIB
 # Os fontes mínimos do conversor no PC (o resto entra pelo padrão CONV, conferido com --fontes).
 CONV_MINIMO = ("conv.c", "conv.h", "conv_tool.c", "icones360.c", "icones360_arte.h")
@@ -317,6 +321,12 @@ class Conferencia:
         if len(b) < 20 or b[:4] != b"\x7fELF" or b[4] != 2 or b[5] != 1 or struct.unpack("<H", b[18:20])[0] != 0x3E:
             self.falha(nome, "não tem cabeçalho ELF x86-64 (esperado binário de Linux)")
 
+    def catalogo(self, nome, b):
+        """O catálogo do BT4 que o imagem_bt4.py aceita, e nenhum outro: só hashes e nomes de formato."""
+        from imagem_bt4 import CATALOGO_SHA256
+        if b[:8] != b"BT3CAT\0\0" or hashlib.sha256(b).hexdigest() != CATALOGO_SHA256:
+            self.falha(nome, "não é o catálogo do BT4 que o conversor aceita (assinatura ou SHA256)")
+
     def pc_binario(self, nome, rel, sistema, sub, tipo, b):
         """Regras só do pacote do conversor: pasta pessoal, permissão de execução."""
         if sub.startswith("python/"):
@@ -408,7 +418,7 @@ class Conferencia:
             regra = self.nome(rel, nome)
             total += tam
             pc = self.pc(rel)
-            binario = regra is not None and regra[1] in ("pe", "elf", "pyzip", "livre") or \
+            binario = regra is not None and regra[1] in ("pe", "elf", "pyzip", "livre", "catalogo") or \
                 (pc is not None and pc[1].startswith("python/"))
             if not binario:
                 self.assinaturas(nome, rel, b)
@@ -435,6 +445,8 @@ class Conferencia:
                     self.falha(nome, "o python314.zip não é um zip")
             elif tipo == "livre":
                 pass
+            elif tipo == "catalogo":
+                self.catalogo(nome, b)
             else:
                 self.texto(nome, rel, b)
             if pc is not None:

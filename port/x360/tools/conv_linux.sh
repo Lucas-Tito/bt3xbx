@@ -3,7 +3,8 @@
 # musl, roda em qualquer Linux x86_64, inclusive o Steam Deck, sem depender da glibc de quem usa) e o conv_bt4.so
 # (a mesma biblioteca que o bt4_censo_formatos.construir compila com gcc, para o ctypes do python3 do sistema
 # carregar; alvo glibc 2.17, que o ctypes do python3 de qualquer distro atual satisfaz). Os binários são gerados:
-# não entram no git (o pacote_pc.py chama este script).
+# não entram no git (o pacote_pc.py chama este script). Também o conversor (pc/conversor.c), o caminho híbrido da BT3
+# modificada, sem o gcc de quem usa.
 #
 #   conv_linux.sh SAIDA [VENV]
 #
@@ -41,4 +42,15 @@ FONTES_SO=$(ls "$CONV"/*.c | grep -v '/conv_jogo\.c$' | grep -v '/conv_tool\.c$'
 zigcc x86_64-linux-musl -o "$SAIDA/conv_tool" $FONTES_TOOL
 # shellcheck disable=SC2086
 zigcc x86_64-linux-gnu.2.17 -shared -fPIC -o "$SAIDA/conv_bt4.so" $FONTES_SO
-ls -l "$SAIDA/conv_tool" "$SAIDA/conv_bt4.so"
+# conversor: o programa C do caminho híbrido do BT3 (pc/conversor.c, os mesmos fontes da biblioteca), estático como o
+# conv_tool. O iso_selo.h (o selo da USA, que o conversor só usa na USA) sai do convert_iso.marca com o conv_tool acima.
+SELO=$(mktemp -d)
+trap 'rm -rf "$SELO"' EXIT
+python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import convert_iso; from pathlib import Path; \
+s = convert_iso.marca(Path(sys.argv[2])); \
+Path(sys.argv[3]).write_text('static const unsigned char sIsoSelo[512] = {' + ','.join(str(x) for x in s) + '};\\n')" \
+    "$RAIZ/port/x360/tools" "$SAIDA/conv_tool" "$SELO/iso_selo.h"
+# shellcheck disable=SC2086
+"$VENV/bin/python" -m ziglang cc -target x86_64-linux-musl -mcpu=baseline -std=gnu89 -O2 -Wall -s -I"$CONV" -I"$SELO" \
+    -o "$SAIDA/conversor" "$RAIZ/port/x360/pc/conversor.c" $FONTES_SO
+ls -l "$SAIDA/conv_tool" "$SAIDA/conv_bt4.so" "$SAIDA/conversor"

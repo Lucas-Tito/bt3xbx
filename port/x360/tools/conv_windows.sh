@@ -41,5 +41,16 @@ zigcc -o "$SAIDA/conv_tool.exe" $FONTES_TOOL
 # Sem __declspec(dllexport) nos fontes: o lld exporta todas as funções globais, como o gcc faz no .so.
 # shellcheck disable=SC2086
 zigcc -shared -Wl,--export-all-symbols -o "$SAIDA/conv_bt4.dll" $FONTES_DLL
+# conversor.exe: o programa C do caminho híbrido do BT3 (pc/conversor.c). O iso_selo.h sai do convert_iso.marca com o
+# conv_tool.exe acima (o selo só vale para a USA, que o pacote converte pelo convert_iso.py).
+SELO=$(mktemp -d)
+trap 'rm -rf "$SELO"' EXIT
+python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import convert_iso; from pathlib import Path; \
+s = convert_iso.marca(Path(sys.argv[2])); \
+Path(sys.argv[3]).write_text('static const unsigned char sIsoSelo[512] = {' + ','.join(str(x) for x in s) + '};\\n')" \
+    "$RAIZ/port/x360/tools" "$SAIDA/conv_tool.exe" "$SELO/iso_selo.h"
+# shellcheck disable=SC2086
+"$VENV/bin/python" -m ziglang cc -target x86_64-windows-gnu -mcpu=baseline -std=gnu89 -O2 -Wall -s -I"$CONV" \
+    -I"$SELO" -o "$SAIDA/conversor.exe" "$RAIZ/port/x360/pc/conversor.c" $FONTES_DLL
 rm -f "$SAIDA"/*.pdb "$SAIDA"/*.lib
-ls -l "$SAIDA/conv_tool.exe" "$SAIDA/conv_bt4.dll"
+ls -l "$SAIDA/conv_tool.exe" "$SAIDA/conv_bt4.dll" "$SAIDA/conversor.exe"

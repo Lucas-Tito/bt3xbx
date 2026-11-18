@@ -98,27 +98,53 @@ def biblioteca(pasta):
     return c
 
 
+CONVERSOR_PRONTO = RAIZ/'port/build'/('conversor.exe' if os.name == 'nt' else 'conversor')
+
+
+def conversor_c(pasta):
+    """O programa C do conversor (pc/conversor.c): o já compilado ao lado do conv_tool (o pacote do conversor de PC
+    leva o do zig, conv_linux.sh e conv_windows.sh), ou compilado agora com gcc na árvore."""
+    if CONVERSOR_PRONTO.is_file():
+        return CONVERSOR_PRONTO
+    from preparar_iso_console import preparar
+    preparar(pasta/'selo')
+    exe = pasta/('conversor.exe' if os.name == 'nt' else 'conversor')
+    fontes = [p for p in sorted((RAIZ/'port/x360/conv').glob('*.c'))
+              if p.name not in ('conv_tool.c', 'conv_jogo.c')]
+    subprocess.run([os.environ.get('CC', 'gcc'), '-std=gnu89', '-O2', '-I'+str(RAIZ/'port/x360/conv'),
+                    '-I'+str(pasta/'selo'), str(RAIZ/'port/x360/pc/conversor.c'), *map(str, fontes),
+                    '-o', str(exe)], check=True)
+    return exe
+
+
 def converter_iso_hibrida(args):
     """A interface Python reutiliza o núcleo C, inclusive publicação e releitura.
-       Seu contrato histórico é uma ISO única; o programa C entrega partes FATX.
+       Seu contrato histórico é uma ISO única; o programa C entrega partes FATX. Se o conjunto cabe numa parte, sai a
+       ISO única (args.saida) e a função devolve None; se não cabe (o limite FATX de uma parte, a Latino de 4,38 GB),
+       as partes e o índice v2 vão para a pasta de args.saida, que exige o nome público bt3-x360.iso (as partes têm
+       nome fixo, bt3-x360.000... e bt3-x360.idx, o que o leitor do 360 procura), e a função devolve os nomes.
     """
-    from preparar_iso_console import preparar
     with tempfile.TemporaryDirectory(prefix='bt3-hibrido-', dir=args.saida.absolute().parent) as tmp:
         d = Path(tmp)
         if args.conferir:
             conferir(SimpleNamespace(origem=args.origem, conjunto=args.saida, trabalho=d, extrair=None))
-            return
-        preparar(d/'selo')
-        exe = d/('conversor.exe' if os.name == 'nt' else 'conversor')
-        fontes = [p for p in sorted((RAIZ/'port/x360/conv').glob('*.c'))
-                  if p.name not in ('conv_tool.c', 'conv_jogo.c')]
-        subprocess.run([os.environ.get('CC', 'gcc'), '-std=gnu89', '-O2', '-I'+str(RAIZ/'port/x360/conv'),
-                        '-I'+str(d/'selo'), str(RAIZ/'port/x360/pc/conversor.c'), *map(str, fontes),
-                        '-o', str(exe)], check=True)
+            return None
+        exe = conversor_c(d)
         saida = d/'partes'
         saida.mkdir()
         subprocess.run([str(exe), str(args.origem.resolve()), str(saida)], check=True)
-        c = Conjunto(saida/'bt3-x360.idx')
+        indice = saida/'bt3-x360.idx'
+        _, _, _, tamanhos, _ = dividir_imagem.abrir_indice(indice.read_bytes())
+        if len(tamanhos) > 1:
+            exigir(args.saida.name == 'bt3-x360.iso', 'imagem em partes: a saída tem de se chamar bt3-x360.iso')
+            nomes = [f'bt3-x360.{i:03}' for i in range(len(tamanhos))] + ['bt3-x360.idx']
+            destino = args.saida.absolute().parent
+            exigir(not any(os.path.lexists(destino/n) for n in nomes), 'as partes já existem no destino')
+            # O índice por último: sem ele o leitor não vê um conjunto pela metade.
+            for n in nomes:
+                iso.publicar(saida/n, destino/n)
+            return nomes
+        c = Conjunto(indice)
         try:
             h = hashlib.sha256()
             destino = d/'bt3-x360.iso'
