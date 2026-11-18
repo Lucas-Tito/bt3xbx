@@ -23,7 +23,7 @@ proposta ainda sem prova.
 [Lido] O README da raiz (do upstream) não foi tocado: a abertura do repositório ainda não foi planejada (escopo,
 seção 5).
 
-### 1.1 O que vai no zip
+### 1.1 O que vai no zip (leiaute da 1.0.0 e da 1.1.0; o da 1.2.0 está na seção 10)
 
 ```
 bt3-x360-1.0.0/
@@ -40,7 +40,7 @@ bt3-x360-1.0.0/
   SHA256SUMS.txt                          de todos os outros, no formato do sha256sum
 ```
 
-[Lido] Por que o `pc-tools/port/x360/...`: o `convert_iso.py` acha os fontes do conversor por
+[Lido] (1.0.0 e 1.1.0) Por que o `pc-tools/port/x360/...`: o `convert_iso.py` acha os fontes do conversor por
 `parents[3] / "port/x360/conv"` e procura o `conv_tool` em `port/build/conv_tool`, e guarda na marca o SHA256 de
 `port/x360/conv/*.[ch]` mais o dele próprio. Mantendo o leiaute do repositório, o script vai **sem nenhuma mudança**
 e a identidade dos fontes na marca sai igual à do commit. Todos os fontes vão (inclusive `conv_jogo.c`, que não
@@ -74,6 +74,8 @@ python3 port/x360/tools/teste_pacote.py build/x360/pacote/bt3-x360-1.0.0.zip --t
   `bt3-x360-1.0.0` no lugar do zip.
 
 ## 3. As regras do verificador
+
+[Lido] Esta tabela é a da 1.0.0 e da 1.1.0, com o `pc-tools`. Na 1.2.0 a lista branca e as regras do `pc-converter` mudaram (seção 10).
 
 | Regra | O que recusa |
 |---|---|
@@ -164,7 +166,7 @@ O log está em `$S/teste_pacote.log` (scratchpad desta sessão, fora do git).
 traduzidas para o inglês (o README diz "all done"); 3, Linux e WSL bastam; 5 e 6, a linha "Copyright (c) 2026 o mantenedor
 Tito (Xbox 360 port)" no `LICENSE`; 8, pediu explicação antes de decidir; 9, ok.
 
-1. **O leiaute `pc-tools/port/x360/...`** no zip, para o `convert_iso.py` ir sem mudança. A outra saída é mudar o
+1. **O leiaute `pc-tools/port/x360/...`** (da 1.0.0 e da 1.1.0; substituído na 1.2.0, seção 10) no zip, para o `convert_iso.py` ir sem mudança. A outra saída é mudar o
    script para achar os fontes ao lado dele (muda a identidade dos fontes na marca, que o console não confere).
 2. **As mensagens do `convert_iso.py` estão em português** ("tudo certo", "ISO truncada..."). O README avisa e
    traduz o "tudo certo". A pendência 3 pede inglês em todo aviso que o usuário vê; traduzir antes da release seria
@@ -324,3 +326,64 @@ Publicada em https://github.com/Lucas-Tito/bt3xbx/releases/tag/bt3-x360-v1.0.2, 
 | `.map` da build | `build/x360/pacote/default-ea439bb5.map`, fora do git |
 
 Conferência: o zip baixado da página pública deu o mesmo SHA256 e os 43 arquivos do `SHA256SUMS.txt` conferiram.
+
+## 10. O pacote da 1.2.0: `pc-converter/windows` e `pc-converter/linux` no lugar do `pc-tools`
+
+[Lido] Commits `35761337`, `23b620c0` e `def28c86` (e `25ec0ecf`, que fez o `conv_linux.sh`), da leitura dos diffs, sem
+novo empacotamento nesta rodada. A versão é a 1.2.0 (`versao.env`). O que as seções 1 a 9 dizem do `pc-tools` vale para a
+1.0.0 a 1.1.0.
+
+**Por quê.** A 1.1.0 trazia só o `convert_iso.py` e os fontes do conversor, e o jogador compilava o `conv_tool` (e, para o
+BT4, a biblioteca). A 1.2.0 converte também a ISO do BT4 e dispensa compilador e Python instalados: o pacote leva o
+conversor pronto, um por sistema.
+
+**O leiaute.** O zip mantém a pasta raiz `bt3-x360-<versão>/` com os mesmos textos e a pasta `bt3-x360/` do console;
+no lugar de `pc-tools/` entram duas pastas:
+
+```
+pc-converter/windows/
+  converter.bat                  o jogador arrasta a ISO em cima (ou roda e informa o caminho)
+  python/                        Python embutido oficial para Windows x86_64 (3.14.10), com a licença dele
+  tools/port/x360/tools/*.py     converter_pc.py, convert_iso.py, imagem_bt4.py e o que ele importa
+  tools/port/x360/conv/*.c, *.h  fontes do conversor (a marca guarda o hash deles)
+  tools/port/tools/              extract_bt4.py, native_tables.py (e receitas), menu_font.py, do upstream
+  tools/port/build/              conv_tool.exe e conv_bt4.dll, compilados pelo zig (conv_windows.sh)
+  LICENSE.txt, THIRD-PARTY.txt, licenses/
+pc-converter/linux/
+  converter.sh                   sh converter.sh ISO [saída]; sem Python embutido (usa o python3 da distro)
+  tools/...                      os mesmos scripts e fontes
+  tools/port/build/              conv_tool (estático, musl) e conv_bt4.so (glibc 2.17), pelo zig (conv_linux.sh)
+  LICENSE.txt, THIRD-PARTY.txt, licenses/ (com a licença do musl)
+```
+
+- `pacote_pc.py` (substitui o `pacote_pc_windows.py`) monta cada pasta por `--sistema windows|linux`; o `pacote.py` usa a
+  `montar()` dele e põe as duas na release. Os scripts e fontes vão byte a byte, no leiaute do repositório, como no
+  `pc-tools` da 1.1.0, então o `convert_iso.py` segue achando os fontes por `parents[3]`.
+- Novos caches fora do git: `--cache-python` (`local/pc-cache/python`, o Python embutido baixado, conferido pelo SHA-256
+  do SBOM do python.org) e `--cache-zig` (`local/pc-cache/zig-venv`, zig 0.17.1 pelo pip).
+- O `converter_pc.py` no Linux usa `port/build/conv_bt4.so` quando existe, e as mensagens citam o lançador certo
+  (`converter.bat` ou `sh converter.sh`).
+- **Licenças.** Cada pasta leva `LICENSE.txt` (AGPL-3.0, a do repositório) e `licenses/LICENSE-MIT.txt` (o aviso MIT das
+  versões anteriores, também em `licenses/` da raiz do zip), a licença do zig, a de arte do Kenney e, no Linux, a do musl
+  (o `conv_tool` vai ligado estático a ele). O `THIRD-PARTY.txt` de cada pasta dá o texto de cada parte.
+- Sem byte do jogo: só código, as receitas de tabelas do upstream (deslocamentos, não dados) e a arte do Kenney.
+
+**O verificador (`pacote_confere.py`) na 1.2.0.** A lista branca passa a ser a lista fixa mais, em cada pasta de sistema,
+a `PC_LISTA` (scripts, fontes do conversor, binários e, no Windows, os nomes exatos do Python embutido oficial). Regras
+novas:
+
+| Regra | O que recusa |
+|---|---|
+| Binários | `.exe`, `.dll` e `.pyd` sem cabeçalho PE x86-64; `conv_tool` e `.so` sem cabeçalho ELF x86-64. `.exe` e o zip só passam nos nomes exatos da lista |
+| Scripts | `.py` que não compila |
+| Bit de execução | `converter.sh` e `conv_tool` do Linux sem 0755, e qualquer outro arquivo com o bit |
+| Pasta pessoal | binário ou script com o caminho da pasta pessoal de quem montou (menos o Python embutido) |
+| Tetos | total de 64 MiB (era 32); textos e binários com teto próprio por arquivo |
+| Igualdade com `--fontes` | scripts, fontes, licenças, README e os dois lançadores iguais ao que o `pacote_pc.py` gera |
+
+O `teste_pacote.py` ganhou estragos e mutantes para a árvore nova (+113 linhas); o commit `def28c86` fala em 55 estragos e
+14 mutantes do verificador.
+
+[Medido] Na prova de B da `release-1.2.0.md`, o pacote do Linux saiu com 54 arquivos (1426150 bytes; zip de 468105 bytes) e o
+`converter.sh` de dentro dele converteu o BT3 e o BT4. O pacote de Windows e o zip completo da release ainda não foram
+empacotados nem verificados nesta rodada.
