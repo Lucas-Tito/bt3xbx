@@ -197,7 +197,14 @@ int Port_HbBpeValidar(void *src) {
 int Port_HbBpe(void *src,void *dst,int *n,void **saida) {
     unsigned tam,pack,geracao;
     conv_u64 inicio;
-    if(!Port_HbBpeValidar(src))return 0;
+    if(!Port_HbBpeValidar(src)) {
+        /* Expansão pelo caminho normal (LEGADO_BE, ou o BPE já nativo do luta_bt3): a saída deixa de ser o que um
+           descritor antigo no mesmo lugar descrevia. O retrato da CharSel expande num buffer fixo ora um arquivo
+           cru, ora um convertido; sem isto, o Port_HbConteudo achava o descritor do retrato cru anterior e parava
+           o Duelo da Latino em "conteúdo ou geração incompatível". Com ISO suportada, sGeracao é 0: nada muda. */
+        if(sGeracao && dst)Port_HbInvalidar(dst,((conv_u32 *)src)[0]);
+        return 0;
+    }
     geracao=Port_HbGeracao(src);
     tam=((conv_u32 *)src)[0];pack=((conv_u32 *)src)[1];
     inicio=medir()?agora():0;

@@ -139,18 +139,23 @@ def main():
         c.close()
     confere_bpe(bpe(a.trabalho))
     print('BPE e geração sabotados recusados antes do consumo', flush=True)
-    fonte = a.trabalho/'carga-sem-guarda.c'
-    fonte.write_text((RAIZ/'port/x360/src/hibrido_carga.c').read_text().replace(
-        'if(!Port_HbBpeValidar(src))return 0;', 'return 0;'))
-    # O include relativo da fonte copiada deve continuar apontando ao header real.
-    fonte.write_text(fonte.read_text().replace('"hibrido_carga.h"',
-                     '"'+str(RAIZ/'port/x360/src/hibrido_carga.h')+'"'))
-    try:
-        confere_bpe(bpe(a.trabalho, fonte))
-    except ValueError:
-        print('verificador inteiro recusou a cópia sem guarda BPE', flush=True)
-    else:
-        raise ValueError('verificador aceitou a cópia sem guarda')
+    # Mutantes: sem a guarda BPE (todo BPE pelo caminho normal) e, na etapa 3, sem invalidar a saída de uma
+    # expansão normal (o retrato da CharSel da Latino). O alvo de cada um tem de existir uma vez só.
+    original = (RAIZ/'port/x360/src/hibrido_carga.c').read_text()
+    for nome, de, para in [('sem guarda BPE', 'if(!Port_HbBpeValidar(src)) {', 'if(1) {'),
+                           ('sem invalidar a expansão normal',
+                            'if(sGeracao && dst)Port_HbInvalidar(dst,((conv_u32 *)src)[0]);', '')]:
+        exigir(original.count(de) == 1, f'mutante {nome} sem alvo único')
+        fonte = a.trabalho/'carga-mutante.c'
+        # O include relativo da fonte copiada deve continuar apontando ao header real.
+        fonte.write_text(original.replace(de, para).replace('"hibrido_carga.h"',
+                         '"'+str(RAIZ/'port/x360/src/hibrido_carga.h')+'"'))
+        try:
+            confere_bpe(bpe(a.trabalho, fonte))
+        except ValueError:
+            print(f'verificador inteiro recusou a cópia {nome}', flush=True)
+        else:
+            raise ValueError(f'verificador aceitou a cópia {nome}')
     print('tudo certo', flush=True)
 
 
