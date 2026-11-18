@@ -6704,7 +6704,7 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
   (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
   conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
-  carga (`custo.py`/`Conv_FormatoMedido`), não pelo `Conv_Arquivo`, e comparar os dois modos em todos os arquivos do
+  carga (`hibrido_custo.py`, o `Conv_FormatoMedido`), não pelo `Conv_Arquivo`, e comparar os dois modos em todos os arquivos do
   formato (`teste_cenario_bits.py`) antes de ligar um formato novo na carga.
 - **Buffer fixo que recebe ora cru, ora convertido.** O retrato da CharSel se expande no mesmo buffer a partir de um
   arquivo CRU_LE (saída registrada como descritor) ou LEGADO_BE (caminho normal, sem registro). Sem invalidar o que
