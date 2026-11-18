@@ -2,6 +2,7 @@
 """Constrói a imagem convertida do BT4 B14 Rev2 inglês para o Xbox 360, em partes FATX.
 
 Uso: imagem_bt4.py ISO SAIDA_BASE [--diagnostico] [--teste] [--conversor BIBLIOTECA]
+     imagem_bt4.py ISO SAIDA_BASE --catalogo CATALOGO [--forcar-modificada] [--conversor BIBLIOTECA]
 
 Lê a ISO do jogador (nunca a escreve), converte cada entrada dos quatro volumes pelo mesmo
 caminho do censo (`decidir_entrada`), acrescenta a cauda (metadados e rodapé) e divide o
@@ -10,9 +11,19 @@ que o leitor procura sozinho, sem o jogador do BT4 ter arquivo com "bt3" no nome
 entrada recusada ou sem receita impede a imagem (menos as cinco liberadas da 1.2.0, `LIBERADAS_TESTE` no censo). Contrato: docs/x360/formatos/imagem-bt4.md.
 Nenhum byte do jogo vai para o repositório: a saída fica fora do git.
 Roda no Linux e no Windows; no Windows, sem gcc, com `--conversor` apontando o conv_bt4.dll do conv_windows.sh.
+
+Com `--catalogo` (conversor global, etapa 2b), cada entrada se decide pelo catálogo do BT4 (o blob BT3CAT do
+gerar_catalogo_bt4.py: só tamanhos, hashes e nomes de formato): idêntica pelo hash a uma da B14 Rev2 (na mesma posição,
+ou em outra do mesmo formato) sai convertida como na imagem normal (LEGADO_BE); com formato e fora do catálogo fica crua
+e se converte na carga (CRU_LE, o manifesto guarda a receita que o PC provou e o tamanho do corpo); sem formato fica
+crua (OPACO). Se toda entrada é a da base, sai a imagem normal, byte a byte a da 1.2.0. Senão sai a imagem modificada:
+a mesma cauda mais o manifesto (`bt4-manifesto.bin`, quinto arquivo) e o bit 2 das flags do rodapé, que o leitor da
+1.2.0 recusa. `--forcar-modificada` (só provas) grava a modificada mesmo sobre a base. Contrato do manifesto:
+docs/x360/formatos/imagem-bt4.md.
 """
 import argparse
 import collections
+import ctypes
 import hashlib
 import json
 import os
@@ -38,7 +49,25 @@ MAGIA = b'BT4X360-IMAGEM'.ljust(16, b'\0')
 VERSAO = 1
 FLAG_PARCIAL = 1
 FLAG_TESTE = 2  # imagem com conversão de TESTE (nunca release); o leitor do 360 recusa sem BT3_IMAGEM_TESTE=1
+FLAG_MODIFICADA = 4  # imagem de uma ISO modificada: manifesto como quinto arquivo da cauda; o leitor da 1.2.0 recusa
 NOMES_CAUDA = ('native-disc.json', 'native-roster.tsv', 'native-tables0.bin', 'native-tables1.bin')
+NOME_MANIFESTO = 'bt4-manifesto.bin'
+# O catálogo do BT4 B14 Rev2 que este conversor aceita: o SHA256 do blob e o hash canônico (Cat_Hash, catalogo.c),
+# que o manifesto grava e o leitor do 360 confere (iso_bt4.h).
+CATALOGO_SHA256 = 'a56f449c59818151b8cfb2e6f98e3d926ca9a5cdf78ac0cba3e87623d99122f3'
+CATALOGO_HASH = '5ca5284a020cd7a3ea228463cee4fc2998a0bafed56f53c0106d7194c3a8278d'
+CATALOGO_NOME = 'catalogo-bt4.cat'  # (.cat: o pacote recusa .bin, a extensão dos dados do jogo)
+MANIFESTO_MAGIA = b'BT4X360-HIBRIDO\0'
+MANIFESTO_VERSAO = 1
+MANIFESTO_CAB = 128
+MANIFESTO_REG = 112
+MANIFESTO_NOME_TAM = 32
+LEGADO_BE, CRU_LE, OPACO = 1, 2, 3
+SEM_BASE = 0xFFFFFFFF
+EXTRA_ICONES = 1
+# O aviso aprovado do caminho experimental (hibrido.h, HB_AVISO): o mesmo texto do BT3 modificado.
+AVISO = ('Unsupported ISO detected. This ISO contains modified files that are not part of a verified profile. '
+         'They will be loaded through the experimental compatibility path.')
 # Arquivos da ISO que identificam a revisão (mesmos hashes do perfil inglês de extract_bt4.py).
 ARQUIVOS_REVISAO = {'SLUS_219.78': '/SLUS_219.78', 'BIN/DBZ4.BIN': '/BIN/DBZ4.BIN', 'BIN/DBZP.BIN': '/BIN/DBZP.BIN'}
 
@@ -258,13 +287,151 @@ def trocar_icones(conversor, rel, dados):
     return novos
 
 
+class _CatRegistro(ctypes.Structure):
+    # catalogo.h, CatRegistro
+    _fields_ = [('parte', ctypes.c_uint32), ('id', ctypes.c_uint32), ('tam', ctypes.c_uint32),
+                ('formato', ctypes.c_char_p), ('receita', ctypes.c_char_p), ('sha', ctypes.c_ubyte*32)]
+
+
+class Catalogo:
+    """O catálogo do BT4 pelo catalogo.c da mesma biblioteca do conversor (Cat_Carregar, Cat_Decidir, Cat_Hash): a
+    decisão é a mesma do C, não uma cópia em Python. Recusa um blob de outra origem pelo SHA256 fixado aqui."""
+
+    def __init__(self, conversor, blob):
+        if hashlib.sha256(blob).hexdigest() != CATALOGO_SHA256:
+            raise ValueError('catálogo do BT4 de outra origem (SHA256 diferente do que este conversor aceita)')
+        lib = conversor.lib
+        self.lib = lib
+        lib.Cat_Carregar.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint]
+        lib.Cat_Carregar.restype = ctypes.c_int
+        lib.Cat_Decidir.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                    ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.POINTER(_CatRegistro)),
+                                    ctypes.POINTER(ctypes.c_int)]
+        lib.Cat_Decidir.restype = ctypes.c_int
+        lib.Cat_Hash.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self.c = ctypes.create_string_buffer(128)  # Catalogo (catalogo.h) cabe com folga
+        if lib.Cat_Carregar(self.c, blob, len(blob)) != 1:
+            raise ValueError('catálogo do BT4 recusado pelo catalogo.c')
+        h = ctypes.create_string_buffer(32)
+        lib.Cat_Hash(self.c, h)
+        if h.raw.hex() != CATALOGO_HASH:
+            raise ValueError('catálogo do BT4 com hash canônico inesperado')
+        self.hash = h.raw
+
+    def decidir(self, volume, indice, formato, tam, sha):
+        """(estado, (volume, índice, receita) da base ou None, hash em outra posição)."""
+        ref = ctypes.POINTER(_CatRegistro)()
+        outra = ctypes.c_int()
+        estado = self.lib.Cat_Decidir(self.c, volume, indice, formato.encode() if formato else None, tam, sha,
+                                      ctypes.byref(ref), ctypes.byref(outra))
+        if estado not in (LEGADO_BE, CRU_LE, OPACO):
+            raise ValueError(f'pzs4us{volume}/{indice:05d}: decisão inválida do catálogo ({estado})')
+        base = None
+        if estado == LEGADO_BE:
+            r = ref.contents
+            base = (r.parte, r.id, r.receita.decode('ascii'))
+        return estado, base, bool(outra.value)
+
+
+def carregar_catalogo(caminho):
+    return Path(caminho).read_bytes()
+
+
+def montar_manifesto(origem_tam, origem_sha, cat_hash, registros):
+    """Bytes do manifesto (docs/x360/formatos/imagem-bt4.md). `registros`: um dicionário por entrada, na ordem dos
+    volumes, com volume, indice, pos, tam, estado, receita (nome ou None), corpo, base (volume, índice) ou None,
+    extras, sha (bytes na imagem) e sha_origem."""
+    nomes = sorted({r['receita'] for r in registros if r['receita']})
+    numero = {n: i+1 for i, n in enumerate(nomes)}
+    contas = collections.Counter(r['estado'] for r in registros)
+    sem_receita = sum(1 for r in registros if r['estado'] == CRU_LE and not r['receita'])
+    cab = bytearray(MANIFESTO_CAB)
+    struct.pack_into('<16sIIIIQ32s32sIIII', cab, 0, MANIFESTO_MAGIA, MANIFESTO_VERSAO, MANIFESTO_REG,
+                     len(registros), len(nomes), origem_tam, origem_sha, cat_hash, contas[LEGADO_BE], contas[CRU_LE],
+                     contas[OPACO], sem_receita)
+    partes = [bytes(cab)]
+    for n in nomes:
+        b = n.encode('ascii')
+        if not 0 < len(b) < MANIFESTO_NOME_TAM:
+            raise ValueError(f'nome de receita fora do limite do manifesto: {n}')
+        partes.append(b.ljust(MANIFESTO_NOME_TAM, b'\0'))
+    for r in registros:
+        base = r['base'] or (SEM_BASE, SEM_BASE)
+        partes.append(struct.pack('<IIQIIIIIIII32s32s', r['volume'], r['indice'], r['pos'], r['tam'], r['estado'],
+                                  numero.get(r['receita'], 0), r['corpo'], base[0], base[1], r['extras'], 0,
+                                  r['sha'], r['sha_origem']))
+    return b''.join(partes)
+
+
+def ler_manifesto(b, contagens=None):
+    """Confere o manifesto pelas mesmas regras do leitor do 360 (iso_bt4.h, bt4_manifesto) e devolve (cabeçalho,
+    nomes, registros). Sem o DBZ4 não confere as posições; `contagens` são as dos quatro volumes."""
+    contagens = contagens or censo.CONTAGENS
+    if len(b) < MANIFESTO_CAB:
+        raise ValueError('manifesto: curto')
+    (magia, versao, tam_reg, n, k, origem_tam, origem_sha, cat_hash, legado, cru, opaco,
+     sem_receita) = struct.unpack_from('<16sIIIIQ32s32sIIII', b, 0)
+    if (magia != MANIFESTO_MAGIA or versao != MANIFESTO_VERSAO or tam_reg != MANIFESTO_REG or
+            n != sum(contagens) or not k < 256 or any(b[120:128]) or
+            len(b) != MANIFESTO_CAB+MANIFESTO_NOME_TAM*k+MANIFESTO_REG*n):
+        raise ValueError('manifesto: cabeçalho ou tamanho')
+    if cat_hash.hex() != CATALOGO_HASH:
+        raise ValueError('manifesto: catálogo de outra base')
+    nomes = []
+    for i in range(k):
+        z = b[MANIFESTO_CAB+MANIFESTO_NOME_TAM*i:MANIFESTO_CAB+MANIFESTO_NOME_TAM*(i+1)]
+        nome = z.split(b'\0')[0]
+        if not nome or any(z[len(nome):]) or (nomes and nome <= nomes[-1].encode()):
+            raise ValueError('manifesto: tabela de receitas')
+        nomes.append(nome.decode('ascii'))
+    inicio = MANIFESTO_CAB+MANIFESTO_NOME_TAM*k
+    registros, contas, sem = [], collections.Counter(), 0
+    j = 0
+    for v, total in enumerate(contagens):
+        for i in range(total):
+            (vol, ind, pos, tam, estado, receita, corpo, bv, bi, extras, zero, sha,
+             sha_o) = struct.unpack_from('<IIQIIIIIIII32s32s', b, inicio+MANIFESTO_REG*j)
+            j += 1
+            rel = f'pzs4us{v}/{i:05d}.bin'
+            if vol != v or ind != i or zero or receita > k or extras & ~EXTRA_ICONES:
+                raise ValueError(f'manifesto: {rel}: ordem ou campos reservados')
+            if estado == LEGADO_BE:
+                ok = receita and not corpo and bv < len(contagens) and bi < contagens[bv] and not extras
+            elif estado == CRU_LE:
+                ok = (bv, bi) == (SEM_BASE, SEM_BASE) and sha == sha_o and bool(receita) == bool(corpo) and \
+                    corpo <= tam and (not extras or (rel == ENTRADA_ICONES and receita))
+                sem += not receita
+            elif estado == OPACO:
+                ok = (not receita and not corpo and (bv, bi) == (SEM_BASE, SEM_BASE) and sha == sha_o and
+                      not extras)
+            else:
+                ok = False
+            if not ok:
+                raise ValueError(f'manifesto: {rel}: estado {estado} incoerente')
+            contas[estado] += 1
+            registros.append(dict(volume=v, indice=i, pos=pos, tam=tam, estado=estado,
+                                  receita=nomes[receita-1] if receita else None, corpo=corpo,
+                                  base=(bv, bi) if estado == LEGADO_BE else None, extras=extras, sha=sha,
+                                  sha_origem=sha_o))
+    if (contas[LEGADO_BE], contas[CRU_LE], contas[OPACO], sem) != (legado, cru, opaco, sem_receita):
+        raise ValueError('manifesto: contagens do cabeçalho')
+    cab = dict(origem_tam=origem_tam, origem_sha=origem_sha, legado=legado, cru=cru, opaco=opaco,
+               sem_receita=sem_receita)
+    return cab, nomes, registros
+
+
 def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flush=True), teste=False,
-                     conversor=None):
+                     conversor=None, catalogo=None, forcar_modificada=False):
     """Constrói a imagem e as partes. Devolve um dicionário de resumo. ValueError/Pendencias recusam
     sem deixar arquivo. `origem` é um `Origem` (a ISO nunca é escrita). `conversor`: a biblioteca do conversor já
-    compilada (o conv_bt4.dll do Windows); sem ela, compila com gcc como o censo."""
+    compilada (o conv_bt4.dll do Windows); sem ela, compila com gcc como o censo. `catalogo`: os bytes do blob do
+    catálogo do BT4; com ele cada entrada se decide pelo hash (sem ele, o caminho da 1.2.0)."""
     t0 = time.time()
     base = Path(base)
+    if catalogo is not None and (diagnostico or teste):
+        raise ValueError('o catálogo (ISO modificada) não se combina com --diagnostico nem com --teste')
+    if forcar_modificada and catalogo is None:
+        raise ValueError('--forcar-modificada exige o catálogo')
     conferir_saida(base)
     iso = Iso9660(origem)
     blobs = identificar_revisao(iso)
@@ -284,6 +451,9 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
     formatos = collections.Counter()
     pendentes = []
     entradas_teste = []
+    registros = []
+    hibrido = collections.Counter()
+    avisado = False
     try:
         with tempfile.TemporaryDirectory(prefix='.conv-', dir=base.parent) as tmp:
             if conversor is None:
@@ -292,6 +462,8 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
             else:
                 lib = Path(conversor)
             conversor = censo.Conversor(lib)
+            cat = Catalogo(conversor, catalogo) if catalogo is not None else None
+            origem_sha = hashlib.sha256()
             # O_BINARY só existe no Windows: sem ele o os.write troca \n por \r\n.
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o644)
             try:
@@ -300,28 +472,46 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                 while pos < origem.tamanho:
                     b = origem.ler(pos, min(BLOCO, origem.tamanho-pos))
                     _pwrite(fd, b, pos)
+                    if cat is not None:
+                        origem_sha.update(b)
                     pos += len(b)
                 log(f'ISO copiada ({origem.tamanho} bytes); convertendo {sum(censo.CONTAGENS)} entradas')
                 feitos = 0
                 for volume, n in enumerate(censo.CONTAGENS):
                     for indice in range(n):
                         rel = f'pzs4us{volume}/{indice:05d}.bin'
-                        formato, estado, motivo, dados = censo.decidir_entrada(
-                            ler, volume, indice, fim_modelos, conversor, teste=teste)
-                        pos, tam = volumes.entrada(rel)
-                        if estado in ('recusado', 'sem_receita'):
-                            pendentes.append((rel, formato, estado, motivo))
-                        elif estado in ('convertido', 'teste'):
-                            if dados is None or len(dados) != tam:
-                                raise ValueError(f'{rel}: a conversão não preservou o tamanho')
-                            dados = trocar_icones(conversor, rel, dados)
-                            if len(dados) != tam:
-                                raise ValueError(f'{rel}: a conversão não preservou o tamanho')
-                            _pwrite(fd, dados, pos)
-                        elif estado not in ('cru', 'vazio'):
-                            raise ValueError(f'{rel}: estado inesperado {estado}')
-                        if estado == 'teste':
-                            entradas_teste.append(rel)
+                        if cat is not None:
+                            r = decidir_modificada(ler, volume, indice, fim_modelos, conversor, cat, volumes)
+                            registros.append(r)
+                            hibrido[r['estado']] += 1
+                            hibrido['outra_posicao'] += bool(r['base']) and r['base'] != (volume, indice)
+                            hibrido['sem_receita'] += r['estado'] == CRU_LE and not r['receita']
+                            hibrido['igual_base'] += r['igual_base']
+                            if not r['igual_base'] and not avisado:
+                                log(AVISO)
+                                avisado = True
+                            if r['dados'] is not None:
+                                _pwrite(fd, r['dados'], r['pos'])
+                            estado = r['estado_normal']
+                            formato = r['formato']
+                            r['dados'] = None
+                        else:
+                            formato, estado, motivo, dados = censo.decidir_entrada(
+                                ler, volume, indice, fim_modelos, conversor, teste=teste)
+                            pos, tam = volumes.entrada(rel)
+                            if estado in ('recusado', 'sem_receita'):
+                                pendentes.append((rel, formato, estado, motivo))
+                            elif estado in ('convertido', 'teste'):
+                                if dados is None or len(dados) != tam:
+                                    raise ValueError(f'{rel}: a conversão não preservou o tamanho')
+                                dados = trocar_icones(conversor, rel, dados)
+                                if len(dados) != tam:
+                                    raise ValueError(f'{rel}: a conversão não preservou o tamanho')
+                                _pwrite(fd, dados, pos)
+                            elif estado not in ('cru', 'vazio'):
+                                raise ValueError(f'{rel}: estado inesperado {estado}')
+                            if estado == 'teste':
+                                entradas_teste.append(rel)
                         contagem[estado] += 1
                         formatos[(formato or '-', estado)] += 1
                         feitos += 1
@@ -329,12 +519,23 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                             log(f'{feitos} entradas ({time.time()-t0:.0f} s)')
                 if pendentes and not diagnostico:
                     raise Pendencias(pendentes)
-                flags = (FLAG_PARCIAL if pendentes else 0) | (FLAG_TESTE if teste else 0)
+                modificada = cat is not None and (forcar_modificada or hibrido['igual_base'] != len(registros))
+                flags = (FLAG_PARCIAL if pendentes else 0) | (FLAG_TESTE if teste else 0) | \
+                    (FLAG_MODIFICADA if modificada else 0)
                 arquivos = cauda_arquivos(blobs, ler, bool(pendentes), extract_bt4, native_tables, tmp,
                                           entradas_teste if teste else None)
-                # No rodapé, as convertidas por teste contam como convertidas.
-                rodape = collections.Counter(contagem)
-                rodape['convertido'] += rodape.pop('teste', 0)
+                if modificada:
+                    manifesto = montar_manifesto(origem.tamanho, origem_sha.digest(), cat.hash, registros)
+                    ler_manifesto(manifesto)  # o mesmo contrato do leitor do 360, antes de gravar
+                    arquivos.append((NOME_MANIFESTO, manifesto))
+                    # No rodapé da modificada: convertidas = LEGADO_BE; cruas = CRU_LE e OPACO com bytes.
+                    vazias = sum(1 for r in registros if not r['tam'])
+                    rodape = collections.Counter(convertido=hibrido[LEGADO_BE],
+                                                 cru=hibrido[CRU_LE]+hibrido[OPACO]-vazias, vazio=vazias)
+                else:
+                    # No rodapé, as convertidas por teste contam como convertidas.
+                    rodape = collections.Counter(contagem)
+                    rodape['convertido'] += rodape.pop('teste', 0)
                 cauda, total = montar_cauda(origem.tamanho, arquivos, flags, rodape, len(pendentes))
                 _pwrite(fd, cauda, origem.tamanho)
                 os.fsync(fd)
@@ -354,9 +555,77 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
         raise
     temp.unlink()
     partes = [p for p in destinos_de(base) if p.exists()]
-    return dict(total=total, partes=[(p.name, p.stat().st_size) for p in partes],
-                arquivos=len(partes), contagem=dict(contagem), pendentes=pendentes, flags=flags,
-                formatos=dict(formatos), segundos=time.time()-t0)
+    resumo = dict(total=total, partes=[(p.name, p.stat().st_size) for p in partes],
+                  arquivos=len(partes), contagem=dict(contagem), pendentes=pendentes, flags=flags,
+                  formatos=dict(formatos), segundos=time.time()-t0)
+    if cat is not None:
+        resumo['hibrido'] = dict(legado_be=hibrido[LEGADO_BE], cru_le=hibrido[CRU_LE], opaco=hibrido[OPACO],
+                                 outra_posicao=hibrido['outra_posicao'], sem_receita=hibrido['sem_receita'],
+                                 iguais_a_base=hibrido['igual_base'], modificada=bool(flags & FLAG_MODIFICADA))
+    return resumo
+
+
+def decidir_modificada(ler, volume, indice, fim_modelos, conversor, cat, volumes):
+    """Decide uma entrada pelo catálogo (conversor global, etapa 2b) e devolve o registro do manifesto com os bytes
+    a gravar por cima da cópia (`dados`, None se a entrada fica como na ISO). `igual_base`: a entrada é a da B14 Rev2
+    na mesma posição (convertida, ou uma das cinco sem leitor com o hash conhecido); `estado_normal` é o estado que a
+    imagem normal registraria (só vale quando todas são iguais à base)."""
+    rel = f'pzs4us{volume}/{indice:05d}.bin'
+    pos, tam = volumes.entrada(rel)
+    bruto = ler(rel)
+    sha = hashlib.sha256(bruto).digest()
+    r = dict(volume=volume, indice=indice, pos=pos, tam=tam, estado=OPACO, receita=None, corpo=0, base=None,
+             extras=0, sha=sha, sha_origem=sha, dados=None, igual_base=False, estado_normal='cru', formato='-')
+    if not bruto:
+        # A B14 Rev2 não tem entrada vazia: nada a converter, e já não é a base.
+        r['estado_normal'] = 'vazio'
+        return r
+    if rel in censo.SEM_LEITOR:
+        # As cinco sem leitor (também cruas na imagem normal): OPACO; iguais à base só com o hash conhecido.
+        r['igual_base'] = sha.hex() == censo.SEM_LEITOR_SHA256[rel]
+        r['formato'] = 'bt4_cru'
+        return r
+    # O formato da posição (o papel), como no catálogo: a receita da posição pela ISO modificada (o fim dos modelos
+    # é o dela) ou, sem receita de posição, o que o conteúdo diz (vazio ou ADX), como no censo.
+    formato = censo.receita(volume, indice, fim_modelos) or \
+        ('bt4_vazio' if not any(bruto) else 'bt4_adx' if bruto[:2] == b'\x80\x00' else None)
+    if formato is None:
+        return r
+    r['formato'] = formato
+    estado, ref, _ = cat.decidir(volume, indice, formato, len(bruto), sha)
+    r['estado'] = estado
+    if estado == LEGADO_BE:
+        bv, bi, receita = ref
+        base_rel = f'pzs4us{bv}/{bi:05d}.bin'
+        dados = None
+        if (bv, bi) == (volume, indice):
+            # A mesma conta da imagem normal (1.2.0); o contexto (os metadados dos efeitos) é o desta ISO, e a
+            # receita registrada vale só se a decisão daqui der a mesma.
+            usada, e, _, convertido = censo.decidir_entrada(ler, volume, indice, fim_modelos, conversor)
+            if e == 'convertido' and usada == receita:
+                dados = convertido
+        if dados is None:
+            dados, _ = conversor.converter(bruto, receita, base_rel)
+        dados = trocar_icones(conversor, base_rel, dados)
+        if len(dados) != tam:
+            raise ValueError(f'{rel}: a conversão não preservou o tamanho')
+        r.update(receita=receita, base=(bv, bi), dados=dados, sha=hashlib.sha256(dados).digest(),
+                 igual_base=(bv, bi) == (volume, indice), estado_normal='convertido')
+        return r
+    if estado == CRU_LE:
+        # Fica crua; o PC prova a receita que a carga vai usar (a mesma decisão do censo, com o contexto desta ISO).
+        usada, e, _, convertido = censo.decidir_entrada(ler, volume, indice, fim_modelos, conversor)
+        if e == 'convertido':
+            corpo, _ = conversor.dividir(bruto, usada)
+            r.update(receita=usada, corpo=len(corpo))
+            if rel == ENTRADA_ICONES:
+                try:
+                    trocar_icones(conversor, rel, convertido)
+                    r['extras'] = EXTRA_ICONES
+                except ValueError:
+                    pass
+        return r
+    return r
 
 
 def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp, entradas_teste=None):
@@ -400,14 +669,21 @@ def main():
                    help='liga as receitas de TESTE (bit 1 das flags): nunca é release')
     p.add_argument('--conversor', type=Path,
                    help='biblioteca do conversor já compilada (conv_bt4.dll do conv_windows.sh); sem ela, compila com gcc')
+    p.add_argument('--catalogo', type=Path,
+                   help='o catálogo do BT4 (catalogo-bt4.bin): decide cada entrada pelo hash; ISO modificada vira '
+                        'imagem modificada, a B14 Rev2 continua saindo como a normal')
+    p.add_argument('--forcar-modificada', action='store_true',
+                   help='(só provas) grava a imagem modificada, com o manifesto, mesmo sobre a B14 Rev2')
     a = p.parse_args()
     try:
         origem = Origem(a.iso)
+        blob = carregar_catalogo(a.catalogo) if a.catalogo else None
     except OSError as e:
         p.exit(1, f'RECUSADO: {e}\n')
     try:
         r = construir_imagem(origem, a.saida, a.diagnostico, teste=a.teste,
-                             conversor=a.conversor.resolve(strict=True) if a.conversor else None)
+                             conversor=a.conversor.resolve(strict=True) if a.conversor else None,
+                             catalogo=blob, forcar_modificada=a.forcar_modificada)
     except Pendencias as e:
         sys.stderr.write(f'RECUSADO: {e}; use --diagnostico só para inspeção\n')
         for rel, formato, estado, motivo in e.pendentes:
@@ -419,12 +695,17 @@ def main():
     finally:
         origem.fechar()
     print(f"imagem lógica: {r['total']} bytes{' (PARCIAL, diagnóstico)' if r['flags'] & FLAG_PARCIAL else ''}"
-          f"{' (TESTE, nunca release)' if r['flags'] & FLAG_TESTE else ''}")
+          f"{' (TESTE, nunca release)' if r['flags'] & FLAG_TESTE else ''}"
+          f"{' (MODIFICADA, com manifesto)' if r['flags'] & FLAG_MODIFICADA else ''}")
     print(f"partes: {len(r['partes'])-1}")
     for nome, tam in r['partes']:
         print(f'  {nome}: {tam} bytes')
     print(f"arquivos na pasta de destino: {r['arquivos']} (FATX: nome até 42 caracteres, poucas centenas por pasta)")
     print('entradas: ' + ', '.join(f'{k}={v}' for k, v in sorted(r['contagem'].items())))
+    if 'hibrido' in r:
+        h = r['hibrido']
+        print(f"catálogo: LEGADO_BE={h['legado_be']} (de outra posição {h['outra_posicao']}), CRU_LE={h['cru_le']} "
+              f"(sem receita provada {h['sem_receita']}), OPACO={h['opaco']}; iguais à base {h['iguais_a_base']}")
     print(f"tempo: {r['segundos']:.0f} s")
     if a.saida.name != 'bt4-x360':
         print(f"aviso: o leitor do 360 só acha a imagem sozinho se a base se chamar bt4-x360 (aqui: {a.saida.name}); com este "

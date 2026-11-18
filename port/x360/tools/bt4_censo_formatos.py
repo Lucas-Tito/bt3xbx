@@ -160,7 +160,10 @@ class Conversor:
                             ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
         self.fn.restype = ctypes.c_int
 
-    def converter(self, bruto, formato, rel):
+    @staticmethod
+    def dividir(bruto, formato):
+        """(corpo, cauda): o corpo é o que a receita converte; a cauda (zeros do último setor) fica como está. O
+        manifesto do BT4 modificado guarda o tamanho do corpo para a conversão na carga (imagem_bt4.py)."""
         bruto = bytes(bruto)
         if not bruto or len(bruto) % 2048:
             raise ValueError('recurso sem tamanho inteiro em setores')
@@ -176,6 +179,10 @@ class Conversor:
             if tabela == 'bt4_cenario_reparo_diag':
                 tabela = 'bt4_cenario'
             corpo, cauda = sem_cauda(bruto, tabela)
+        return corpo, cauda
+
+    def converter(self, bruto, formato, rel):
+        corpo, cauda = self.dividir(bruto, formato)
         buf = ctypes.create_string_buffer(corpo)
         marcas = ctypes.create_string_buffer(len(corpo))
         msg = ctypes.create_string_buffer(512)

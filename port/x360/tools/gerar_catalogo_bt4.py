@@ -3,11 +3,13 @@
 
 Uma linha por entrada que a imagem normal converte (estado `convertido` do imagem_bt4.py): volume, índice, tamanho,
 o formato da posição (bt4_censo_formatos.receita), a receita que a imagem usou nesses bytes e o SHA256 dos bytes da
-ISO. Só identidades: nenhum byte do jogo. A saída não vai para o repositório (cerca de 6 MB); como o catálogo chega
-ao conversor de PC do usuário é decisão da etapa 2b.
+ISO. Só identidades: nenhum byte do jogo. A saída não vai para o repositório (cerca de 6 MB). Etapa 2b: o pacote do
+conversor de PC leva o blob como tools/port/build/catalogo-bt4.cat (pacote_pc.catalogo_bt4, a partir de
+port/build/catalogo-bt4.cat de quem monta); o imagem_bt4.py só aceita o do SHA256 fixado nele (CATALOGO_SHA256), e
+esta ferramenta diz se o gerado é ele.
 
-Uso: gerar_catalogo_bt4.py ISO SAIDA.bin [--conversor conv.so]
-     gerar_catalogo_bt4.py ISO BLOB.bin --conferir   (relê a ISO, carrega o blob pelo catalogo.c e decide cada entrada)
+Uso: gerar_catalogo_bt4.py ISO SAIDA.cat [--conversor conv.so]
+     gerar_catalogo_bt4.py ISO BLOB.cat --conferir   (relê a ISO, carrega o blob pelo catalogo.c e decide cada entrada)
 """
 import argparse
 import hashlib
@@ -64,8 +66,9 @@ def gerar(iso_caminho, saida, conversor=None):
     cab += bytes(-len(cab) % 4)
     corpo = b''.join(struct.pack('<IIIII', *r[:5]) + r[5] for r in registros)
     Path(saida).write_bytes(cab + corpo)
-    return dict(registros=len(registros), formatos=len(tabela), estados=estados,
-                sha256=hashlib.sha256(cab + corpo).hexdigest())
+    sha = hashlib.sha256(cab + corpo).hexdigest()
+    return dict(registros=len(registros), formatos=len(tabela), estados=estados, sha256=sha,
+                igual_ao_fixado=sha == imagem_bt4.CATALOGO_SHA256)
 
 
 def conferir(iso_caminho, blob_caminho):

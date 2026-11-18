@@ -83,12 +83,12 @@ Little-endian. Offsets em bytes dentro do setor.
 |---|---|---|
 | 0 | 16 bytes | `BT4X360-IMAGEM` e dois zeros |
 | 16 | u32 | versão 1 |
-| 20 | u32 | flags: bit 0 = parcial (diagnóstico), bit 1 = teste; os outros zero |
+| 20 | u32 | flags: bit 0 = parcial (diagnóstico), bit 1 = teste, bit 2 = modificada (com manifesto); os outros zero |
 | 24 | u64 | tamanho da ISO original |
 | 32 | u64 | tamanho lógico total (inclui o rodapé) |
-| 40 | u32 | quantidade de arquivos N = 4 |
-| 44 | u32 | entradas convertidas (inclui as de teste) |
-| 48 | u32 | entradas cruas (copiadas sem leitor provado) |
+| 40 | u32 | quantidade de arquivos N = 4 (5 na modificada) |
+| 44 | u32 | entradas convertidas (inclui as de teste; na modificada, as LEGADO_BE) |
+| 48 | u32 | entradas cruas (copiadas sem leitor provado; na modificada, CRU_LE e OPACO com bytes) |
 | 52 | u32 | entradas vazias |
 | 56 | u32 | pendentes (recusadas + sem receita) |
 | 60 | u32 | CRC32 (zlib) do setor inteiro com este campo zerado |
@@ -99,6 +99,56 @@ Little-endian. Offsets em bytes dentro do setor.
 | 112 + 80 * i | 32 bytes | SHA-256 do conteúdo |
 
 O resto do setor é zero.
+
+## Imagem de uma ISO modificada (bit 2, conversor global etapa 2b)
+
+O BT4 modificado só se converte no PC (o console não lê origem em partes). `imagem_bt4.py --catalogo
+catalogo-bt4.bin` (o conversor de PC passa o catálogo que o pacote leva) decide cada entrada pelo catálogo do BT4
+(`gerar_catalogo_bt4.py`, blob `BT3CAT` com tamanho, SHA256, formato da posição e receita de cada uma das 116.673
+convertidas da B14 Rev2; nenhum byte do jogo), pelo `catalogo.c` da própria biblioteca do conversor:
+
+- **LEGADO_BE**: SHA256 igual ao da mesma posição, ou ao de outra posição com o mesmo formato. Sai convertida como na
+  imagem normal (a receita registrada, sobre o nome da entrada da base, e os ícones do Xbox se a base é a 00004).
+- **CRU_LE**: o formato da posição existe (a `receita()` do censo com o fim dos modelos desta ISO; sem receita de
+  posição, vazio ou ADX pelo conteúdo) e nenhuma entrada do catálogo serve. Fica crua; o PC prova a receita com a mesma
+  decisão do censo (o contexto dos efeitos é o desta ISO) e grava a receita e o tamanho do corpo. Se nenhuma receita
+  converte, o registro fica sem receita e o jogo para ao abrir a entrada (o diário diz qual).
+- **OPACO**: sem formato, as cinco sem leitor (`SEM_LEITOR`) e as vazias. Crua, como na normal.
+
+Se toda entrada é a da base (LEGADO_BE na mesma posição e as cinco sem leitor com o hash conhecido), sai a imagem
+normal: a mesma conta da 1.2.0, byte a byte (sem manifesto, flags 0). Senão: o aviso "Unsupported" aprovado
+(`hibrido.h`, `HB_AVISO`), o bit 2 das flags, N = 5 e o manifesto como quinto arquivo da cauda, `bt4-manifesto.bin`
+(até 16 MiB, com o SHA-256 no rodapé como os outros). O json do perfil não muda. O leitor da 1.2.0 recusa a imagem
+(flag desconhecida). Modificada com receitas de teste (bits 1 e 2): recusa. `--forcar-modificada` (só provas) grava a
+modificada mesmo sobre a base.
+
+Manifesto, little-endian:
+
+| Offset | Tipo | Significado |
+|---|---|---|
+| 0 | 16 bytes | `BT4X360-HIBRIDO` e um zero |
+| 16 | u32 | versão 1 |
+| 20 | u32 | tamanho do registro, 112 |
+| 24 | u32 | registros, 116.678 (todas as entradas, na ordem dos volumes) |
+| 28 | u32 | K, nomes de receita (menos de 256) |
+| 32 | u64 | tamanho da ISO de origem |
+| 40 | 32 bytes | SHA-256 da ISO de origem |
+| 72 | 32 bytes | hash canônico do catálogo (`Cat_Hash`; o leitor exige o do BT4 B14 Rev2) |
+| 104 | 4 x u32 | LEGADO_BE, CRU_LE, OPACO, CRU_LE sem receita |
+| 120 | 8 bytes | zero |
+| 128 | K x 32 bytes | nomes das receitas, ASCII com zeros, em ordem crescente |
+
+Cada registro (112 bytes): volume (u32), índice (u32), posição (u64) e tamanho (u32) iguais aos do índice do DBZ4,
+estado (u32: 1 LEGADO_BE, 2 CRU_LE, 3 OPACO), receita (u32, 1..K, 0 nenhuma), corpo (u32, bytes que a carga
+converte; a cauda de zeros fica), volume e índice da base (u32 cada; `0xFFFFFFFF` fora de LEGADO_BE), extras (u32,
+bit 0: trocar os ícones do Xbox, só na 00004 crua com receita), zero (u32), SHA-256 dos bytes na imagem e SHA-256
+dos bytes da origem (iguais fora de LEGADO_BE). LEGADO_BE exige receita e base, sem corpo nem extras; OPACO, nada.
+
+Leitor do 360 (`iso_bt4.h`, `bt4_manifesto`): depois dos volumes, confere cabeçalho, catálogo, tabela de receitas,
+cada registro (ordem, posição e tamanho contra o DBZ4, coerência do estado) e as contagens contra o cabeçalho e o
+rodapé; guarda só os CRU_LE. Na abertura de uma entrada CRU_LE (`bt4_cru_abrir`): lê inteira (da pré-carga, se veio),
+confere o SHA-256, converte o corpo pela receita (`Conv_Formato`, a mesma do PC) e, com o bit 0, troca os ícones.
+LEGADO_BE e OPACO abrem como na normal. Não relê a origem: o SHA-256 dela fica com o conversor de PC.
 
 ## Conferência do leitor do 360
 
