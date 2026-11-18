@@ -44,7 +44,8 @@ class Conjunto:
             except ValueError as e:
                 raise ValueError(f'índice físico inválido: {e}') from None
             exigir(versao == 2, 'índice físico sem o SHA256 lógico (v1)')
-            caminhos = [self.caminho.with_name(f'bt3-x360.{i:03}') for i in range(len(tamanhos))]
+            # As partes têm o nome do índice (latino.idx -> latino.000, latino.001), como o partes_nome do iso360.c.
+            caminhos = [self.caminho.with_name(f'{self.caminho.stem}.{i:03}') for i in range(len(tamanhos))]
         else:
             self.total = self.caminho.stat().st_size
             self.limite = self.total
