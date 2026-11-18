@@ -86,25 +86,46 @@ def main():
         r = bytearray(rodape)
         r[48:80] = hashlib.sha256(copia).digest()
         exigir(abrir(copia, r) == 0, 'LEGADO_BE transformado em CRU_LE aceito')
-        # Leitor completo sobre as partes reais. O callback sabota um byte numa
-        # cópia em memória da leitura, sem escrever nos arquivos da instalação.
+        # Leitor completo sobre as partes reais (conferência curta da abertura: rodapé, tamanho, hash do manifesto,
+        # enchimento e inventário; o SHA256 do payload inteiro é só do conversor). O callback troca bytes numa cópia
+        # em memória da leitura, sem escrever nos arquivos da instalação.
         leitor_tipo = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_int, C.c_ulonglong, C.c_void_p, C.c_uint)
-        estrago = [None]
+        trocas = [{}]
         @leitor_tipo
         def ler(ctx, qual, pos, dst, n):
             try:
                 dados = bytearray(c.ler(pos, n))
-                alvo = estrago[0]
-                if alvo is not None and pos <= alvo < pos+n:
-                    dados[alvo-pos] ^= 1
+                for alvo, valor in trocas[0].items():
+                    if pos <= alvo < pos+n:
+                        dados[alvo-pos] = valor
                 C.memmove(dst, bytes(dados), n)
                 return 1
             except Exception:
                 return 0
         lib.Hb_Carregar.argtypes = [C.c_void_p, leitor_tipo, C.c_ulonglong, C.c_void_p]
         lib.Hb_Carregar.restype = C.c_int
-        for nome, pos, esperado in [('positivo', None, 1), ('parte-misturada', entradas[500]['pos'], -1)]:
-            estrago[0] = pos
+        origem_m = int.from_bytes(rodape[32:40], 'little')
+        fim_r = c.total-512
+        # Entrada com tamanho trocado no manifesto, com o hash do manifesto refeito: uma OPACO (sem estado decidido
+        # pelo tamanho), para que só o inventário possa acusar.
+        k_opaco = next(i for i, e in enumerate(entradas) if e['estado'] == 3 and e['tam'] > 64)
+        reg = CAB+k_opaco*REG
+        copia = bytearray(b)
+        copia[reg+16] ^= 4
+        r_novo = bytearray(rodape)
+        r_novo[48:80] = hashlib.sha256(copia).digest()
+        tamanho_trocado = {origem_m+reg+16: copia[reg+16]}
+        tamanho_trocado.update({fim_r+48+k: r_novo[48+k] for k in range(32)})
+        dado = entradas[500]['pos']
+        casos = [('positivo', {}, 1),
+                 ('manifesto com um byte trocado', {origem_m+CAB+48: b[CAB+48] ^ 1}, -1),
+                 ('rodapé com o tamanho errado', {fim_r+24: rodape[24] ^ 8}, -1),
+                 ('entrada com tamanho trocado no manifesto', tamanho_trocado, -1),
+                 # Fora do manifesto, um byte de dados não é conferido na abertura (o arquivo tipado tem o hash
+                 # conferido no Iso_Abrir): a conferência curta aceita.
+                 ('byte de dados fora do manifesto', {dado: c.ler(dado, 1)[0] ^ 1}, 1)]
+        for nome, troca, esperado in casos:
+            trocas[0] = troca
             descritor = C.create_string_buffer(64)
             exigir(lib.Hb_Carregar(None, ler, c.total, descritor) == esperado, f'{nome}: leitor completo incorreto')
             if esperado == 1:

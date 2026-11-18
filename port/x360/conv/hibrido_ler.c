@@ -1,12 +1,13 @@
-/* Abertura do conjunto sem confiar em nomes, em idx isolado ou no rodapé. */
+/* Abertura do conjunto sem confiar em nomes, em idx isolado ou no rodapé. Conferência curta, como a da USA: o
+   rodapé, o tamanho, o hash do manifesto (r+48, conferido por Hb_Abrir), o enchimento zerado entre o manifesto e o
+   rodapé (menos de um setor) e o inventário contra cada registro. O SHA256 do payload inteiro fica com o conversor,
+   na gravação e na releitura; cada arquivo tipado tem o hash conferido ao abrir (Hb_ConferirEntrada). */
 #include "hibrido.h"
 #include <stdlib.h>
 #include <string.h>
 int Hb_Carregar(void *ctx,ImagemLer ler,conv_u64 total,HbManifesto *m) {
-    conv_u8 r[HB_RODAPE],*b=NULL,*dados=NULL,h[32];
-    conv_u64 pos;
+    conv_u8 r[HB_RODAPE],*b=NULL,enchimento[2048];
     unsigned n,i;
-    IsoSha sha;
     IsoImagem im;
     char erro[240];
     int ok=0;
@@ -18,17 +19,9 @@ int Hb_Carregar(void *ctx,ImagemLer ler,conv_u64 total,HbManifesto *m) {
        n>total-Hb_Ler64(r+32))return -1;
     b=(conv_u8 *)malloc(n);if(!b)return -1;
     if(!ler(ctx,0,Hb_Ler64(r+32),b,n) || !Hb_Abrir(m,b,n,r,total))goto fim;
-    dados=(conv_u8 *)malloc(1024U*1024U);if(!dados)goto fim;
-    IsoSha_Iniciar(&sha);
-    for(pos=0;pos<m->origem;) {
-        unsigned z=m->origem-pos>1024U*1024U?1024U*1024U:(unsigned)(m->origem-pos);
-        if(!ler(ctx,0,pos,dados,z))goto fim;
-        IsoSha_Atualizar(&sha,dados,z);pos+=z;
-    }
-    IsoSha_Final(&sha,h);if(memcmp(h,b+72,32))goto fim;
     n=(unsigned)(total-HB_RODAPE-m->origem-Hb_Ler32(r+40));
-    if(n && !ler(ctx,0,m->origem+Hb_Ler32(r+40),dados,n))goto fim;
-    for(i=0;i<n;i++)if(dados[i])goto fim;
+    if(n>sizeof(enchimento) || (n && !ler(ctx,0,m->origem+Hb_Ler32(r+40),enchimento,n)))goto fim;
+    for(i=0;i<n;i++)if(enchimento[i])goto fim;
     im.ctx=ctx;im.ler=ler;im.tamanho=m->origem;im.convertida=1;im.todos=1;
     im.entradas=(ImEntrada *)malloc(HB_MAX*sizeof(ImEntrada));
     if(!im.entradas || !IsoImagem_Inventariar(&im,erro,sizeof(erro)) || im.n!=m->n)goto fim;
@@ -39,7 +32,7 @@ int Hb_Carregar(void *ctx,ImagemLer ler,conv_u64 total,HbManifesto *m) {
     }
     ok=1;
 fim:
-    free(dados);free(im.entradas);
+    free(im.entradas);
     if(!ok) {free(b);memset(m,0,sizeof(*m));}
     return ok?1:-1;
 }
