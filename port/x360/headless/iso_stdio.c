@@ -87,7 +87,15 @@ FILE *__wrap_fopen(const char *caminho, const char *modo) {
     funcoes.seek = iso_cookie_seek;
     funcoes.close = iso_cookie_fechar;
     f = fopencookie(v, "rb", funcoes);
-    if (f == NULL) Iso_Fechar(v);
+    if (f == NULL) {
+        Iso_Fechar(v);
+        return NULL;
+    }
+    /* Sem o buffer da glibc: no 360, o fread do shim (posix360.c, Port_X360Fread) chega ao Iso_Ler com o pedido
+       inteiro do Port_FileReadAt (o arquivo tipado sai numa leitura só, do começo). Com o buffer de 4096, a glibc
+       partia o pedido em blocos, e o Iso_Ler recusava a carga parcial de um arquivo da imagem híbrida ("carga
+       parcial fora do piloto"), o que no 360 não acontece. */
+    setvbuf(f, NULL, _IONBF, 0);
     return f;
 }
 
