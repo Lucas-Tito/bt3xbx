@@ -57,7 +57,10 @@ typedef struct IsoArq {
     unsigned char *dados;   /* convertido (lido inteiro), ou NULL: lido da ISO a cada fread */
     Blocos *blocos;         /* (F6, etapa 6) um filme com BT3_FILME=1: lido em blocos, o seguinte adiantado (f2/blocos.c) */
     int filme;              /* 1: um .PSS com BT3_FILME=1 (os blocos se abrem na primeira leitura; 2: não abriram) */
-    char nome[16];
+    /* o nome lógico ("pzs3us1/00004.bin", 17 caracteres): o Port_HbCarga tira dele o formato (Conv_FormatoDe). Com 16
+       bytes ele saía "pzs3us1/00004.b", sem formato, e a carga parava em "arquivo cru sem contrato" no primeiro
+       arquivo CRU_LE (achado pela Latino pelo .idx no harness; o 360 passa pelo mesmo Iso_Ler) */
+    char nome[32];
 } IsoArq;
 
 typedef struct Afs { volatile int lido; __int64 ini; unsigned n; unsigned *tab; } Afs; /* tab: deslocamento e tamanho */
