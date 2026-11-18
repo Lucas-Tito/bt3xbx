@@ -309,6 +309,9 @@ int Conv_Formato(const char *a, const char *b, conv_u8 *c, conv_ofs d, conv_u8 *
     (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; abort();
 }
 int Conv_Icones360Padrao(conv_u8 *a, conv_ofs b, char *c) { (void)a; (void)b; (void)c; abort(); }
+/* O save extra do BT4 (BT4CUST1) no 360 passa pelo cartão (save360); esta prova não salva nada. */
+int PortMc_GravaArquivo(const char *p, const void *d, long n) { (void)p; (void)d; (void)n; abort(); }
+void PortMc_RecuperaArquivo(const char *p) { (void)p; }
 #endif
 int main(int argc, char **argv) {
     char rel[128], ref[1600], caminho[1800], a[4096], b[4096];
