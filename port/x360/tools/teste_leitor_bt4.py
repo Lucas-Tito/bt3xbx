@@ -25,6 +25,15 @@ import bt4_censo_formatos as censo
 RAIZ = Path(__file__).resolve().parents[3]
 
 
+def apoio(raiz):
+    """Os fontes que o iso360.c pede desde o piloto híbrido (a mesma lista do teste_iso_partes.py), só os que existem
+    na árvore (a 1.2.0 só tinha o iso_sha.c)."""
+    conv = [raiz/'port/x360/conv'/f for f in ('iso_sha.c', 'iso_imagem.c', 'catalogo.c', 'hibrido.c', 'hibrido_ler.c',
+                                              'mods.c', 'iso_partes.c', 'iso_conjunto.c')]
+    extras = conv + [raiz/'port/x360/src/teste_iso/mods_ausentes.c']
+    return [str(f) for f in extras if f.exists() and (f.name == 'iso_sha.c' or (raiz/'port/x360/conv/hibrido.c').exists())]
+
+
 def compilar(saida, ppc, fonte=None, raiz=RAIZ):
     saida.mkdir(parents=True, exist_ok=True)
     src = saida/'prova.c'
@@ -83,7 +92,7 @@ int main(int argc, char **argv) {
     subprocess.run(cc+['-D_FILE_OFFSET_BITS=64', '-std=gnu89', '-O2', '-Wall', '-Wextra', '-Werror',
                       '-Wdeclaration-after-statement', '-Wno-stringop-truncation',
                       '-I'+str(raiz/'port/x360/src/som/teste/xtl'), '-I'+str(raiz/'port/x360/src'),
-                      '-I'+str(raiz/'port/x360/conv'), str(src), str(raiz/'port/x360/conv/iso_sha.c'),
+                      '-I'+str(raiz/'port/x360/conv'), str(src), *apoio(raiz),
                       '-lpthread', '-o', str(exe)], check=True)
     return exe
 
