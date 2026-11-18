@@ -6748,3 +6748,18 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   (`TeamSel_Draw`, `mc_custom_text_off/on`) que a receita marca como byte; restos de leituras anteriores depois do
   retrato vivo nos buffers 0x16800 da TeamSel que as referências antecipadas não acham; e o contexto vivo da luta
   (`memoria_luta.py`, "pool nativo com nó sem dono") no ponto do resultado.
+
+### Conversor global, etapa 4: a BR BETA2 pela conversão na carga (18/11/2026)
+
+- **A boca de uma luta da História é a da história, não a do primeiro episódio.** O primeiro episódio usa a boca 00710
+  (voz do New Game), igual à da USA na BR; as bocas que a BR modifica são as das histórias 19 a 30, 34, 45 e 47, a saga 4
+  (`ModeMenu_GetLine`: 3 + 4 + 7 + 5 episódios antes dela). Achar o episódio pela x86 nos dados crus, com o `gdb` e um
+  `dprintf Port_FileReadAt` (a x86 normal não tem o `BT3_LEU`), e só então fixar o roteiro.
+- **O episódio também escolhe os lutadores.** O primeiro item da saga 4 carrega o 02013 (lutador 59, traje 0), que a
+  receita recusa: a PPC parou na carga, depois de converter a boca. Cruzar os arquivos de lutador lidos na x86 com a
+  lista das recusas antes de escolher o caso (`sonda_ep.sh`, fora do repositório, fazia isso por episódio).
+- **Carrossel da História sem condição de cursor.** Com o guia falando na primeira visita, o `HistSel_Input` não roda;
+  no foco 0, a DIREITA não anda. Quatro DIREITA e um X por volta levam à saga 4 na primeira volta com o carrossel aberto.
+- **O `.idx` da instalação híbrida mudou com o merge do BT4** (o índice `BT3X360-PARTES` com versão, d243f486): o
+  `.000` da BR é o mesmo da 2a e a auditoria dá os mesmos números; comparar instalação de antes e depois desse commit
+  pelo `.000` e pela auditoria, não pelo `.idx`.
