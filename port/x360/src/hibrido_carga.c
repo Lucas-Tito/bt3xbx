@@ -15,6 +15,7 @@ void Port_Abortar(void);
 typedef struct HbBuffer {
     conv_u8 *b;
     unsigned n,geracao,estado,nativo,relocado;
+    unsigned bpeLegado; /* BPE de dentro já nativos pela receita do arquivo (luta_bt3) */
 } HbBuffer;
 static HbBuffer sBuf[HB_DESCRITORES];
 typedef struct HbCabBpe {
@@ -120,6 +121,27 @@ static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
     b->nativo=1;
     conta(tipo,medir()?medidas.u16+medidas.u32+medidas.u64:0,inicio);
 }
+/* Etapa 3 (Latino): as famílias da luta do BT3 que a Latino traz modificadas, materializadas inteiras na carga
+   pela mesma receita da conversão antecipada (o buffer sai igual ao da LEGADO_BE). Nenhuma delas é lida em partes
+   (Iso_Ler recusa carga parcial); fora o cenário, nenhuma receita delas aloca memória no BT3 além do mapa de bits
+   do piloto, reservado uma vez.
+   - personagem_anim (file[1], BtlObjAnim_Load): a receita converte a tabela e os cabeçalhos BPE; o fluxo fica em
+     bytes. Cada animação segue depois pelo caminho da USA: Bpe_Decode lê o cabeçalho já nativo e Port_ConvertAnim
+     converte a saída. O Port_HbBpeValidar deixa esses BPE passar (bpeLegado) em vez de recusar o recurso já
+     materializado; um BPE cru de outra família continua recusado ali.
+   - personagem_efeitos (file[2]), roteiro_luta (Gsc_LoadFile) e cenario (BtlStage_*): tudo na receita, sem BPE.
+     O cenario no modo de bits confere os aliases por uma tabela própria (cenario.c, ja), criada e liberada a cada
+     conversão: o único extra de memória desta etapa (teste_cenario_bits.py mede o pico).
+   A receita que recusa os bytes (recusas do conversor) para o jogo na carga, com o arquivo e a mensagem. */
+static int luta_bt3(HbBuffer *b,const char *tipo,const char *nome) {
+    if(!strcmp(tipo,"personagem_anim")) {
+        materializar(b,tipo,nome);b->bpeLegado=1;return 1;
+    }
+    if(!strcmp(tipo,"personagem_efeitos") || !strcmp(tipo,"roteiro_luta") || !strcmp(tipo,"cenario")) {
+        materializar(b,tipo,nome);return 1;
+    }
+    return 0;
+}
 void Port_HbCarga(const char *nome,void *buf,unsigned n,unsigned estado) {
     HbBuffer *b;
     const char *tipo;
@@ -151,6 +173,7 @@ void Port_HbCarga(const char *nome,void *buf,unsigned n,unsigned estado) {
        !strcmp(tipo,"rosto") || !strcmp(tipo,"textos_luta") || !strcmp(tipo,"personagem")) {
         materializar(b,tipo,nome);return;
     }
+    if(luta_bt3(b,tipo,nome))return;
     erro("família crua fora do piloto");
 }
 int Port_HbBpeValidar(void *src) {
@@ -167,6 +190,7 @@ int Port_HbBpeValidar(void *src) {
         return 0;
     }
     if(b->estado!=HB_CRU_LE)return 0;
+    if(b->nativo && b->bpeLegado)return 0; /* luta_bt3: cabeçalho nativo pela receita, caminho da USA */
     if(b->nativo)erro("BPE sobre recurso já materializado");
     for(i=0;i<HB_DESCRITORES;i++) {
         HbCabBpe *c=sCab+i;
