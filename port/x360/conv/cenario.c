@@ -25,6 +25,64 @@ static void vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n) {
     }
 }
 
+/* Modo de bits (a carga híbrida: hibrido_carga.c, Conv_FormatoMedido). O mapa de bits só diz "marcado", sem a
+   largura que ja() confere nos aliases; sem isto, a receita recusava até os cenários da USA. Cada lugar que ja()
+   acha livre fica anotado com a marca pedida (o chamador o converte em seguida com essa largura). Um alias depois só
+   vale com a mesma marca; um lugar marcado sem anotação (convertido por outro caminho) é "outra coisa". A conversão
+   em si não muda: só a conferência. Tabela de espalhamento aberta, criada e liberada por Conv_Cenario só no modo de
+   bits do BT3 (o do B14 troca o mapa por larguras e roda no modo de bytes). */
+typedef struct CenarioVisto {
+    conv_ofs p;
+    conv_u8 marca, usado;
+} CenarioVisto;
+static CenarioVisto *sVistos;
+static conv_u32 sVistosCap, sVistosN, sVistosPico;
+
+static CenarioVisto *visto_achar(conv_ofs p) {
+    conv_u32 i = (conv_u32)(p * 2654435761UL) & (sVistosCap - 1);
+    while (sVistos[i].usado && sVistos[i].p != p) {
+        i = (i + 1) & (sVistosCap - 1);
+    }
+    return &sVistos[i];
+}
+
+static int visto_anotar(ConvCtx *c, conv_ofs p, conv_u8 marca) {
+    CenarioVisto *e;
+    if ((sVistosN + 1) * 2 > sVistosCap) {
+        CenarioVisto *velho = sVistos;
+        conv_u32 cap = sVistosCap, i;
+        sVistos = (CenarioVisto *)calloc((size_t)cap * 2, sizeof(CenarioVisto));
+        if (sVistos == NULL) {
+            sVistos = velho;
+            Conv_Erro(c, "cenário: sem memória para os aliases do modo de bits (%lu lugares)", (unsigned long)sVistosN);
+            return 0;
+        }
+        sVistosCap = cap * 2;
+        for (i = 0; i < cap; i++) {
+            if (velho[i].usado) {
+                *visto_achar(velho[i].p) = velho[i];
+            }
+        }
+        free(velho);
+    }
+    if (sVistosCap > sVistosPico) {
+        sVistosPico = sVistosCap;
+    }
+    e = visto_achar(p);
+    if (!e->usado) {
+        e->usado = 1;
+        e->p = p;
+        sVistosN++;
+    }
+    e->marca = marca;
+    return 1;
+}
+
+/* o maior número de lugares da tabela desde o início do programa (a medida da memória, teste_hibrido_luta) */
+unsigned long Conv_CenarioAliasesPico(void) {
+    return (unsigned long)sVistosPico * (unsigned long)sizeof(CenarioVisto);
+}
+
 /* 1 se a estrutura em p já foi convertida por outro caminho (o primeiro byte tem a marca de começo esperada);
    se p cai no meio de outra coisa, é erro (devolve 1 para o chamador não converter) */
 static int ja(ConvCtx *c, conv_ofs p, conv_u8 marca, const char *oque) {
@@ -33,7 +91,15 @@ static int ja(ConvCtx *c, conv_ofs p, conv_u8 marca, const char *oque) {
         return 1;
     }
     if (m == CONV_LIVRE) {
-        return 0;
+        return c->bits && sVistos != NULL && !visto_anotar(c, p, marca);
+    }
+    if (c->bits && sVistos != NULL) {
+        CenarioVisto *e = visto_achar(p);
+        if (!e->usado || e->marca != marca) {
+            Conv_Erro(c, "%s em 0x%lX: o lugar já foi convertido como outra coisa (modo de bits, marca %u)", oque,
+                      (unsigned long)p, e->usado ? (unsigned)e->marca : 0U);
+        }
+        return 1;
     }
     if (m != marca) {
         Conv_Erro(c, "%s em 0x%lX: o lugar já foi convertido como outra coisa (marca %u)", oque, (unsigned long)p,
@@ -1181,7 +1247,24 @@ static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
 }
 
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    if (!c->bits) {
+        cenario_versao(c, base, tam, 0);
+        return;
+    }
+    /* a carga híbrida (modo de bits): a tabela dos aliases no lugar das larguras, só durante esta conversão */
+    sVistosCap = 4096;
+    sVistosN = 0;
+    sVistos = (CenarioVisto *)calloc(sVistosCap, sizeof(CenarioVisto));
+    if (sVistos == NULL) {
+        Conv_Erro(c, "cenário: sem memória para os aliases do modo de bits");
+        return;
+    }
+    if (sVistosCap > sVistosPico) {
+        sVistosPico = sVistosCap;
+    }
     cenario_versao(c, base, tam, 0);
+    free(sVistos);
+    sVistos = NULL;
 }
 
 void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {

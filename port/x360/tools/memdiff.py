@@ -52,6 +52,8 @@ está vivo nesse quadro (ou que mora num buffer de tamanho fixo), e só sai a co
 de um bloco do tamanho, não se decide: uma linha "marcas ambíguas" para cada caso e a saída 2 no fim. A menos que os
 arquivos que reclamam o bloco tenham o mesmo conteúdo (.orig) e as mesmas marcas (F4, etapa 9a: o diálogo do save da
 História é o da tela do cartão): então as marcas são as mesmas, e uma linha "marcas iguais: heap#N = a, b" diz quais.
+Senão (conversor global, etapa 3: os dois diálogos diferem na Latino), vale o único arquivo cujo tamanho é o pedido do
+bloco (a expansão aloca o rawSize exato): uma linha "marcas pelo tamanho pedido: heap#N = a (de K que reclamam)".
 
 Cauda de buffer reaproveitado (F7, piloto da transformação): num bloco com o arquivo achado pelo --marcas-vivas que
 seja um dos três buffers fixos dos recursos do lutador (BUFFERS_FIXOS: modelo, anim0 e anim1, src/battle/btl_obj.c,
@@ -614,7 +616,7 @@ def main():
     referencias_bpe = []
     for arq in vivas:
         base = arq[:-len('.marcas')]
-        if '@' in base or not os.path.exists(base + '.convertido'):
+        if '@' in os.path.basename(base) or not os.path.exists(base + '.convertido'):
             continue
         referencias_bpe.append((os.path.basename(base), open(base + '.orig', 'rb').read(),
                                 open(base + '.convertido', 'rb').read()))
@@ -671,11 +673,27 @@ def main():
                 return False
             conteudos.add((open(a, "rb").read(), open(orig, "rb").read()))
         return len(conteudos) == 1
+    def exato(b, arq):
+        """o tamanho do .orig de arq é o pedido do bloco b (a expansão que aloca a saída pede exatamente o rawSize)"""
+        orig = arq[:-len(".marcas")] + ".orig"
+        if not os.path.exists(orig):
+            return False
+        ax, dx = dados_x86[b]
+        return os.path.getsize(orig) == struct.unpack_from("<i", dx, 0x18)[0]
     for b, arqs in sorted(reclamados.items()):
         if len(arqs) > 1 and iguais_em_tudo(arqs):
             print(f"marcas iguais: {b} = " + ", ".join(a.rsplit('/', 1)[-1] for a in arqs) +
                   " (o mesmo conteúdo e as mesmas marcas)")
             reclamados[b] = arqs = arqs[:1]
+        if len(arqs) > 1:
+            # (conversor global, etapa 3) Numa ISO modificada, dois conteúdos parecidos e de tamanhos diferentes (o
+            # diálogo do save da História, 460 s4, e o da tela do cartão, 473 s2, na Latino) reclamam o mesmo bloco
+            # pela amostra. Vale o único cujo tamanho é o pedido do bloco (o Sprite_Unpack sem destino aloca o
+            # rawSize exato); com zero ou mais de um, continua ambíguo. O conteúdo segue conferido pelas marcas dele.
+            exatos = [a for a in arqs if exato(b, a)]
+            if len(exatos) == 1:
+                print(f"marcas pelo tamanho pedido: {b} = {exatos[0].rsplit('/', 1)[-1]} (de {len(arqs)} que reclamam)")
+                reclamados[b] = arqs = exatos
         if len(arqs) > 1:
             print(f"marcas ambíguas: {b} com o tamanho de {len(arqs)} arquivos: " +
                   ", ".join(a.rsplit('/', 1)[-1] for a in arqs))
@@ -880,7 +898,7 @@ def main():
                 print(f"marcas {nx} resto [{ultimo:#x}, {pedido_c:#x}): conforme {cr['conforme']}, "
                       f"fora-do-formato {cr['fora-do-formato']}")
                 fmt_fim = fmt_ini + pedido_c
-            if antecipado and '@' not in referencia:
+            if antecipado and '@' not in os.path.basename(referencia):
                 dados_restos = fmt_ini
                 inicio_restos = (len(marcas[nx]) + 0x7ff) & ~0x7ff
         # faceFile das seleções e do Sim Dragon (0x16800): sem arquivo vivo,

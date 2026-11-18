@@ -6714,3 +6714,37 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   família, no consumo).
 - **O catálogo não pode ter extensão `.bin`.** O `pacote_confere.py` recusa `.bin` (a extensão dos dados do jogo); o
   blob vai no pacote como `catalogo-bt4.cat`, conferido pelo SHA256 fixado no `imagem_bt4.py`.
+
+### Conversor global, etapa 3: a Latino pela conversão na carga (18/11/2026)
+
+- **O roteiro escolhido pode não passar pelo gancho novo.** O `duelo_latino` e a `historia` não carregam nenhum
+  file[1] nem file[2] modificado: os lutadores deles só mudam o file[0], que o piloto já cobria. Antes de rodar,
+  cruzar o `lidos.txt` da x86 com a lista das entradas CRU_LE por formato; para alcançar o que falta, gerar um caso
+  pelo `roteiro()` do `f7_elenco.py` com a grade da TeamSel tirada dos dados da própria ISO (`f7_elenco.py sonda`
+  com `BT3_DATA` neles; a grade da Latino não é a da USA). Assim saiu o `latino_elenco`.
+- **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
+  (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
+  conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
+  carga (`hibrido_custo.py`, o `Conv_FormatoMedido`), não pelo `Conv_Arquivo`, e comparar os dois modos em todos os arquivos do
+  formato (`teste_cenario_bits.py`) antes de ligar um formato novo na carga.
+- **Buffer fixo que recebe ora cru, ora convertido.** O retrato da CharSel se expande no mesmo buffer a partir de um
+  arquivo CRU_LE (saída registrada como descritor) ou LEGADO_BE (caminho normal, sem registro). Sem invalidar o que
+  havia sobre a saída na expansão normal, o descritor do retrato cru anterior continuava valendo e o gancho de
+  conteúdo parava o Duelo. Todo caminho que escreve num buffer sem passar pelo híbrido tem de apagar os descritores
+  dele.
+- **Pasta com "@" no nome.** O `memdiff.py` excluía as referências antecipadas por um `@` no caminho inteiro; a pasta
+  de um `marca memoria ARQUIVO` se chama `mem_pzs3us1_00923.bin@0x0#bpe`, e nenhum resto de arquivo anterior era
+  conferido ali (a memória da Latino falhou pelo fim do 00813, convertido pela receita da ISO na PPC e cru na x86).
+  Teste de nome se faz no `basename`.
+- **Gerar caso de luta em time pelo `f7_elenco.py`**: o `confere voz` executa como `confere dividido` (as duas usam a
+  condição 6 no `roteiro.c`, e o ramo do dividido vem antes): a x86 para logo depois do boot. E o `termina luta perde
+  apos N` recusa N zero: o lado 1 precisa de dois membros. Cada um custou uma rodada.
+- **Dois conteúdos reclamando o mesmo bloco numa ISO modificada.** O diálogo do save da História (460 s4) e o da tela
+  do cartão (473 s2) são iguais na USA e diferentes na Latino; o `memdiff.py` passou a decidir pelo único cujo tamanho
+  é o pedido do bloco (o `Sprite_Unpack` sem destino aloca o rawSize exato).
+- **O que ficou aberto nos casos em time da Latino** (fora dos ganchos desta etapa, sem efeito visto no rastro, nas
+  imagens, no hash da luta nem no save): o `LARGURA_CONHECIDA` do `roteiros.py` é por deslocamento, e o `00005` da
+  Latino tem os dois casos conhecidos da USA 0x20 bytes antes; dois u32 do 448 s2 lidos pelo `Flash_ClipSetUv`
+  (`TeamSel_Draw`, `mc_custom_text_off/on`) que a receita marca como byte; restos de leituras anteriores depois do
+  retrato vivo nos buffers 0x16800 da TeamSel que as referências antecipadas não acham; e o contexto vivo da luta
+  (`memoria_luta.py`, "pool nativo com nó sem dono") no ponto do resultado.

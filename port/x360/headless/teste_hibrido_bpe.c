@@ -24,6 +24,18 @@ int main(int argc,char **argv) {
     if(((conv_u32 *)b)[0]!=2 || ((conv_u32 *)b)[1]!=7)return 5;
     Port_HbInvalidar(out,(unsigned)n);free(out);out=NULL;
     if(!Port_HbBpe(b,NULL,NULL,&out) || memcmp(out,"AB",2))return 6;
-    Port_HbInvalidar(out,2);free(out);
+    Port_HbInvalidar(out,2);free(out);out=NULL;
+    /* Etapa 3: uma expansão normal (cabeçalho nativo, fonte fora de qualquer descritor) no buffer onde antes saiu
+       um BPE cru apaga o descritor antigo; senão o gancho de conteúdo seguinte o acharia (o retrato da CharSel). */
+    {
+        unsigned char nativo[sizeof(entrada)];
+        void *r=NULL;
+        memcpy(nativo,entrada,sizeof(entrada));
+        ((conv_u32 *)nativo)[0]=2;((conv_u32 *)nativo)[1]=7;
+        if(!Port_HbBpe(b,NULL,NULL,&out) || !Port_HbConteudo(out,2,NULL))return 7;
+        if(Port_HbBpe(nativo,out,NULL,&r))return 8;
+        if(Port_HbConteudo(out,2,NULL))return 9;
+        free(out);
+    }
     puts("BPE cru, tamanho opcional, cabeçalho único e gerações: tudo certo");return 0;
 }
