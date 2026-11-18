@@ -6693,3 +6693,25 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **Dois formatos com a mesma assinatura `BT3X360-PARTES`.** O índice das partes da 1.2.0 (40 + 8 N bytes, nomes
   `<base>.000`) e o manifesto do conjunto do piloto (512 bytes, `bt3-x360.idx` e `bt3-x360.000`) convivem no leitor,
   separados pelo tamanho do `.idx` (`idx_conjunto` no iso360.c). Unificar é decisão pendente.
+
+### Conversor global, etapa 3: a Latino pela conversão na carga (18/11/2026)
+
+- **O roteiro escolhido pode não passar pelo gancho novo.** O `duelo_latino` e a `historia` não carregam nenhum
+  file[1] nem file[2] modificado: os lutadores deles só mudam o file[0], que o piloto já cobria. Antes de rodar,
+  cruzar o `lidos.txt` da x86 com a lista das entradas CRU_LE por formato; para alcançar o que falta, gerar um caso
+  pelo `roteiro()` do `f7_elenco.py` com a grade da TeamSel tirada dos dados da própria ISO (`f7_elenco.py sonda`
+  com `BT3_DATA` neles; a grade da Latino não é a da USA). Assim saiu o `latino_elenco`.
+- **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
+  (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
+  conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
+  carga (`custo.py`/`Conv_FormatoMedido`), não pelo `Conv_Arquivo`, e comparar os dois modos em todos os arquivos do
+  formato (`teste_cenario_bits.py`) antes de ligar um formato novo na carga.
+- **Buffer fixo que recebe ora cru, ora convertido.** O retrato da CharSel se expande no mesmo buffer a partir de um
+  arquivo CRU_LE (saída registrada como descritor) ou LEGADO_BE (caminho normal, sem registro). Sem invalidar o que
+  havia sobre a saída na expansão normal, o descritor do retrato cru anterior continuava valendo e o gancho de
+  conteúdo parava o Duelo. Todo caminho que escreve num buffer sem passar pelo híbrido tem de apagar os descritores
+  dele.
+- **Pasta com "@" no nome.** O `memdiff.py` excluía as referências antecipadas por um `@` no caminho inteiro; a pasta
+  de um `marca memoria ARQUIVO` se chama `mem_pzs3us1_00923.bin@0x0#bpe`, e nenhum resto de arquivo anterior era
+  conferido ali (a memória da Latino falhou pelo fim do 00813, convertido pela receita da ISO na PPC e cru na x86).
+  Teste de nome se faz no `basename`.
