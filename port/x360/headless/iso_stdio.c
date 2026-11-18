@@ -32,6 +32,11 @@ long Blocos_Ler(Blocos *b, long pos, void *dst, long n) {
 }
 void Blocos_Conta(Blocos *b, BlocosConta *c) { (void)b; memset(c, 0, sizeof(*c)); }
 void Blocos_Fechar(Blocos *b) { (void)b; }
+/* As provas sem janela não instalam pacote de mods (f2/mods360.c é do console): o leitor segue para a pasta, como na
+   1.2.0, que mandava todo mods/ ao arquivo de verdade. */
+const conv_u8 *Mods360_Achar(const char *rel) { (void)rel; return NULL; }
+int Mods360_Ler(conv_u64 pos, void *b, unsigned n) { (void)pos; (void)b; (void)n; return 0; }
+int Mods360_Conferir(const conv_u8 *e) { (void)e; return 0; }
 #ifndef PORT_BIG_ENDIAN
 /* A referência LE não liga os conversores do jogo. O leitor nunca os
    chama nas entradas B14. Os arquivos soltos continuam na libc. */
