@@ -897,6 +897,17 @@ static void *abrir_interno(const char *rel, long *ptam) {
     if (r == NULL) {
         return NULL;
     }
+    /* (conversor global, etapa 2b) BT4 modificado: a entrada crua se lê inteira e se converte aqui, uma vez por
+       abertura, da pré-carga ou do disco (iso_bt4.h). As outras seguem como na imagem normal. */
+    if (sBT4 && sBT4NCru && part >= 0) {
+        const unsigned char *e = bt4_cru_achar(part, ent);
+        if (e != NULL) {
+            int pre = sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
+                      sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam;
+            bt4_cru_abrir(r, rel, e, pre ? sPre[ent - sPrePrimeiro] : NULL);
+            return r;
+        }
+    }
     /* (pendência 34, BT4) a entrada que está na pré-carga da seleção vem da memória, inteira; as outras seguem lidas da
        ISO a cada fread */
     if (sBT4 && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
