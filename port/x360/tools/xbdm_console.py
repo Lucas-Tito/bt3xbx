@@ -148,19 +148,19 @@ def espera(ip, limite_min=60.0, intervalo=30.0, porta=PORTA, saida_inicial=20.0)
     while time.time() - t0 < limite_min * 60:
         try:
             if na_freestyle(ip, porta):
-                print("espera: voltou à dashboard em %.1f min" % ((time.time() - t0) / 60))
+                print("espera: voltou à dashboard em %.1f min" % ((time.time() - t0) / 60), flush=True)
                 return 0
             falhas = 0
         except (OSError, RuntimeError) as e:
             falhas += 1
             if falhas in (1, 10):
-                print("espera: xbdm sem resposta (%s); sigo tentando" % e, file=sys.stderr)
+                print("espera: xbdm sem resposta (%s); sigo tentando" % e, file=sys.stderr, flush=True)
         time.sleep(intervalo)
     try:
         atual = rodando(ip, porta)
     except (OSError, RuntimeError) as e:
         atual = "sem resposta (%s)" % e
-    print("espera: LIMITE de %.0f min esgotado; rodando: %s" % (limite_min, atual))
+    print("espera: LIMITE de %.0f min esgotado; rodando: %s" % (limite_min, atual), flush=True)
     return 2
 
 
