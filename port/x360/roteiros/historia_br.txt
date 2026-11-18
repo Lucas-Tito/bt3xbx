@@ -1,0 +1,28 @@
+# Conversor global, etapa 4 (BR BETA2): uma luta da História que carrega boca e cenário modificados da BR. Saga 4,
+# primeiro episódio (a história 19: ModeMenu_GetLine dá 3 + 4 + 7 + 5 = 19 episódios antes da saga 4,
+# formatos/historia-luta.md 1), cujas bocas (00729 com a voz do New Game) a BR modifica. A luta vai até o fim pelo
+# "termina luta vence" e o roteiro termina no resultado (HistResult). Só vale com os dados da BR BETA2.
+inclui boot.txt
+quadros 90
+aperta X ate tela 6               # História (o primeiro item)
+quadros 300
+# Na primeira visita o guia fala (o HistSel_Input não roda, e o X passa as falas); depois o foco 0 (o X abre o
+# carrossel, foco 1) e o carrossel (a DIREITA anda, o X escolhe). Cada volta: quatro DIREITA (ignoradas até o
+# carrossel) e um X; a primeira volta com o carrossel aberto leva o cursor à saga 4 e a escolhe.
+ritmo 4 60                        # (o carrossel anima: um toque por vez)
+repete ate tela 7 max 12000
+    aperta DIREITA 4
+    aperta X
+    quadros 60
+volta
+ritmo 4 8
+quadros 300
+repete ate luta max 6000          # o primeiro episódio e a apresentação dele
+    aperta X
+    quadros 150
+volta
+quadros 600                       # as falas do começo da luta (as bocas)
+termina luta vence max 20000
+espera tela 8 max 6000            # HistResult
+quadros 150
+fim
