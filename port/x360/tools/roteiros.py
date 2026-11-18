@@ -151,6 +151,21 @@ LARGURA_CONHECIDA = {
     ("pzs3us1/00510.bin", 0x236C, 2, 4): (
         "id de item s32 do GSDT (comando 12, item 2) lido pela metade baixa",
         {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+    # (conversor global, etapa 4) o mesmo comando 12 no roteiro de evento do segundo episódio da saga 4 da BR BETA2
+    # (historia_br, 00531 modificado pela BR, a história 21): quatro constantes de id de item, lidas pelos
+    # mesmos dois leitores no rastreio da x86r (as PCs resolvidas no .map da x86r da rodada)
+    ("pzs3us1/00531.bin", 0x167C, 2, 4): (
+        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
+        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+    ("pzs3us1/00531.bin", 0x1680, 2, 4): (
+        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
+        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+    ("pzs3us1/00531.bin", 0x1684, 2, 4): (
+        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
+        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+    ("pzs3us1/00531.bin", 0x1688, 2, 4): (
+        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
+        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
 
 }
 # A instrumentação lê a cópia inteira de ShenWish como oito bytes (__asan_loadN_noabort); a atribuição da struct
