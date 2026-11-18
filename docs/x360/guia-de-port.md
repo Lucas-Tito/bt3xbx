@@ -246,7 +246,9 @@ O que o xbdm abre e ainda não foi testado aqui (cada item pede a sua prova ante
 - **O tempo de GPU por passada** (`d3d9i.lib`, que importa funções do xbdm; seção 6, "Tempo de GPU por passada") e uma
   build de depuração (`d3d9d.lib`) passam a ser possíveis no console.
 - **Reiniciar ou voltar à dashboard daqui** (`reboot`, `magicboot` sem título): tirar o console de uma abertura
-  travada sem ir até ele.
+  travada sem ir até ele. **O `magicboot` sem título não serve** (14/11/2026): mandado com o FTP da dashboard travado e o
+  xbdm vivo, não respondeu e o xbdm sumiu até o console ser desligado e ligado (o FTP voltou sozinho uns 5 minutos
+  depois). Não tentar de novo sem o mantenedor ao lado do console; o `reboot` segue não testado.
 - **Custo do xbdm em memória e em tempo:** ele roda junto com tudo. Uma abertura de referência com e sem ele
   (comparando com uma de antes do xbdm) diz se as medidas antigas continuam comparáveis.
 
