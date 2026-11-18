@@ -110,7 +110,12 @@ fonte_ppc() {
 # Com ISO, o log da PPC tem de ter a linha do leitor e nenhuma recusa da imagem
 confere_iso() {
     local log=$1 linha
-    linha=$(grep -a -m1 '^iso: .*; os arquivos com conversor já vêm convertidos' "$log" 2>/dev/null)
+    # (com HIBRIDO, a imagem híbrida: o leitor diz que a carga segue o manifesto)
+    if [ -n "${HIBRIDO:-}" ]; then
+        linha=$(grep -a -m1 '^iso: .*; carga pelo manifesto híbrido' "$log" 2>/dev/null)
+    else
+        linha=$(grep -a -m1 '^iso: .*; os arquivos com conversor já vêm convertidos' "$log" 2>/dev/null)
+    fi
     if [ -z "$linha" ] || grep -aq 'imagem: recusada' "$log"; then
         falhou "PPC não leu pela ISO ($log)"
     elif [ -n "${ISO_BUSCA:-}" ] && ! grep -aq '^iso: game:.bt3-x360\.iso; os arquivos com conversor' "$log"; then
@@ -190,15 +195,18 @@ fi
 # Só a PPC recebe os dados híbridos. A x86, o rastreio e as marcas conservam
 # os arquivos crus como referência independente da conversão.
 if [ -n "${HIBRIDO:-}" ]; then
-    [ "${SEMMAPA:-}" = 1 ] && [ -z "${PPC:-}" ] && [ -s "$HIBRIDO" ] && [ -d "${DADOS_HIBRIDO:-}" ] || {
-        echo "híbrido: exige SEMMAPA=1, manifesto e pasta conferida"; exit 1;
+    # sem ISO, a PPC lê a pasta extraída (DADOS_HIBRIDO) pelo adaptador do inverter.c; com ISO (a imagem em partes,
+    # pelo .idx), o próprio leitor do produto faz a carga híbrida, e o manifesto serve só às referências de memória
+    [ "${SEMMAPA:-}" = 1 ] && [ -z "${PPC:-}" ] && [ -s "$HIBRIDO" ] && { [ -n "${ISO:-}" ] || [ -d "${DADOS_HIBRIDO:-}" ]; } || {
+        echo "híbrido: exige SEMMAPA=1, manifesto e pasta conferida (ou ISO=)"; exit 1;
     }
 fi
 # timeout/time executam um programa, portanto a variável só entra no processo PPC
 # por um invólucro de shell gerado na própria saída da rodada.
 cat > "$O/ppc-hibrido.sh" <<'HB'
 #!/usr/bin/env bash
-if [ -n "${HIBRIDO:-}" ]; then export BT3_HIBRIDO_LISTA="$HIBRIDO"; fi
+# com ISO o leitor do produto faz a carga híbrida: o adaptador da pasta (BT3_HIBRIDO_LISTA) converteria de novo
+if [ -n "${HIBRIDO:-}" ] && [ -z "${BT3_ISO:-}${BT3_ISO_BUSCA:-}" ]; then export BT3_HIBRIDO_LISTA="$HIBRIDO"; fi
 exec qemu-ppc "$@"
 HB
 chmod +x "$O/ppc-hibrido.sh"
