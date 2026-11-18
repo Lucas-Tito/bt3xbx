@@ -448,7 +448,8 @@ int main(int argc, char **argv) {{
             raise ValueError(f'diagnóstico ausente: {texto}: {log}')
 
     def conferir_log(esperado, texto):
-        r = subprocess.run([str(exe), str(p), str(esperado)], capture_output=True, text=True, timeout=10)
+        r = subprocess.run((["qemu-ppc"] if PPC else []) + [str(exe), str(p), str(esperado)], capture_output=True,
+                           text=True, timeout=30)
         validar_log(r.returncode, r.stdout, texto)
         # O mesmo comparador tem de recusar a linha ausente numa cópia.
         try:
