@@ -6696,3 +6696,21 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   da 1.2.0 sem mudar um byte (a imagem normal do BT4 continua igual) e a v2 é a v1 com o SHA256 lógico no fim, gravada
   pelos conversores em C. Um transporte só no iso360.c (`partes_abrir`), decidido pela versão: dois campos com a
   mesma assinatura e significados diferentes no mesmo offset são uma armadilha para o próximo leitor.
+
+### Conversor global, etapa 2b: o BT4 modificado no conversor de PC (18/11/2026)
+
+- **Prova que ninguém roda apodrece em silêncio.** O `teste_leitor_bt4.py` não compilava desde o merge do piloto (o
+  iso360.c passou a pedir inventário, manifesto e mods) nem desde o complemento do BT4 (o `plat_game.c` chama a caixa
+  do `main360.cpp`), e o `achar()` em unsigned da 2a deixou comparações de sinal misto que só o `gcc -m32 -Werror`
+  dessa prova acusa. Custou três idas ao WSL. Ao mudar o leitor do 360, rodar também as provas do leitor do outro
+  jogo (BT3 ou BT4), mesmo que a mudança pareça de um só.
+- **A identidade do BT4 inclui o índice dos volumes.** O BT4 guarda o tamanho de cada entrada no `DBZ4.BIN`, um dos três
+  programas que identificam a B14 Rev2: um mod que muda o tamanho de qualquer entrada muda o DBZ4 e cai como revisão não
+  suportada. O sintético das provas troca bytes só dentro das entradas, sem mudar tamanho (decisão pendente do
+  mantenedor, relatório da 2b).
+- **Conversão na carga no BT4 = a receita do PC sobre o arquivo inteiro.** Toda receita do BT4 preserva o tamanho, então
+  a entrada crua se converte na abertura com a mesma `Conv_Formato` e o corpo que o PC provou, e o que o jogo recebe é
+  byte a byte o da imagem normal; nenhum gancho por família é preciso, ao contrário do BT3 (cujo piloto converte por
+  família, no consumo).
+- **O catálogo não pode ter extensão `.bin`.** O `pacote_confere.py` recusa `.bin` (a extensão dos dados do jogo); o
+  blob vai no pacote como `catalogo-bt4.cat`, conferido pelo SHA256 fixado no `imagem_bt4.py`.

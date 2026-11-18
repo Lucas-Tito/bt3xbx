@@ -33,7 +33,10 @@ import imagem_bt4 as im  # noqa: E402
 
 # Entradas que os roteiros do BT4 da 1.2.0 (menu, duelo, equipe) abrem; a seleção e o retrato do Goku (personagem 0,
 # 0x71C) aparecem no duelo. O comum 1 e o hud abrem no boot e na luta.
-BYTE_MUDADO = ('pzs4us1/00005.bin', 'pzs4us1/00448.bin', 'pzs4us1/00001.bin', 'pzs4us1/01820.bin')
+# Os menus com BPE (o 00448 do duelo) não servem: um byte no fluxo comprimido muda o conteúdo inteiro; ficam de fora
+# as que não têm um byte trocável (só aviso), mas pelo menos três têm de ter.
+BYTE_MUDADO = ('pzs4us1/00005.bin', 'pzs4us1/00001.bin', 'pzs4us1/00002.bin', 'pzs4us1/01820.bin',
+               'pzs4us1/00448.bin')
 SEM_LEITOR = 'pzs4us1/00478.bin'
 FRACOES = (0.9, 0.8, 0.7, 0.6, 0.5, 0.95, 0.4, 0.3)
 
@@ -104,8 +107,11 @@ def main():
                     feito = pos
                     break
             if feito is None:
-                raise SystemExit(f'{rel}: nenhum byte trocável achado')
+                print(f'{rel}: nenhum byte trocável achado; fica como na base', flush=True)
+                continue
             trocas.append(dict(caminho=rel, tipo='byte', deslocamento=feito, formato=formato, esperado='CRU_LE'))
+        if sum(t['tipo'] == 'byte' for t in trocas) < 3:
+            raise SystemExit('menos de três entradas com um byte trocável')
         trocas.append(dict(caminho=SEM_LEITOR, tipo='byte', deslocamento=0, formato=None, esperado='OPACO'))
     a.saida.parent.mkdir(parents=True, exist_ok=True)
     temp = Path(str(a.saida)+'.tmp')
