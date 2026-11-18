@@ -10,7 +10,6 @@
 inclui boot.txt
 rastreia elenco
 quadros 90
-confere voz 1
 aperta BAIXO 3                    # Duelo
 aperta X ate tela 38 max 120       # DuelMenu
 quadros 120
