@@ -6676,10 +6676,11 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 
 ### Conversor global, etapa 2a: merge do piloto sobre a 1.2.0 (17/11/2026)
 
-- **Selo da USA.** O selo da 1.2.0 carrega o SHA256 das fontes dos conversores e do conv_tool: qualquer mudança em
-  `port/x360/conv` mudava 64 bytes da USA convertida, e "byte a byte igual à release" ficava impossível. A USA grava o
-  selo fixo da receita v4 da 1.2.0 (`iso_receita_usa.h`, tirado da ISO de referência das provas da release) no PC e no
-  console; a prova é `cmp` inteiro contra essa referência, sem máscara.
+- **Selo da USA.** O selo carrega o SHA256 das fontes dos conversores e do conv_tool: qualquer mudança em
+  `port/x360/conv` muda 64 bytes da USA convertida. Na 2a a USA chegou a gravar o selo fixo da 1.2.0 para sair igual
+  em todos os bytes; o mantenedor preferiu o selo variável, como na 1.2.0. A prova é o `compara_usa.py`: todos os bytes
+  iguais à referência fora do selo e o selo com o formato e os campos dela (os 64 bytes dos hashes livres, ou os deste
+  commit com `--conv-tool`).
 - **Pré-conferência só onde precisa.** O piloto lia a ISO inteira antes de decidir USA ou modificada e fazia um SHA256
   por entrada na passagem. A USA já se autentica pelos marcos de 64 MiB da passagem única: o tamanho escolhe o caminho,
   e só a falha dos marcos (uma modificada do mesmo tamanho) recomeça pelo híbrido. O `teste_iso_console.py` acusa a

@@ -163,7 +163,7 @@ def nativa(a):
     with arquivo.open('r+b') as f:
         f.seek(2048); f.write(byte)
     print('comparador integral: cópia estragada recusada', flush=True)
-    # ISO USA inteira contra a receita da 1.2.0 (def28c86), inclusive o selo dela.
+    # ISO USA inteira contra a receita da 1.2.0 (def28c86).
     legado = d / 'base'
     legado.mkdir()
     arquivo = subprocess.check_output(['git', 'archive', 'def28c86', 'port/x360/conv', 'port/x360/tools/convert_iso.py'])
@@ -176,13 +176,16 @@ def nativa(a):
     spec = importlib.util.spec_from_file_location('receita_antiga', legado / 'port/x360/tools/convert_iso.py')
     receita = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(receita)
-    exigir(receita.marca(antigo) == pc.marca(tool), 'selo histórico não reproduzido com o compilador deste host')
     game = d / 'usa'
     game.mkdir()
     rodar([exe, a.usa], d / 'usa-console.log', env=dict(os.environ, TESTE_GAME=str(game)))
-    args = argparse.Namespace(origem=a.usa, saida=game / 'bt3-x360.iso', conv_tool=antigo,
-                             conferir=True, dados=pc.RAIZ / 'gamedata')
-    receita.executar(args)
+    # O selo leva o hash das fontes e do conv_tool (variável, como na 1.2.0): a USA do console é igual à da receita
+    # da 1.2.0 fora do selo, e o selo tem o formato e os campos dela (compara_usa.py).
+    referencia = d / 'usa-120.iso'
+    receita.executar(argparse.Namespace(origem=a.usa, saida=referencia, conv_tool=antigo, conferir=False,
+                                        dados=None, sem_icones360=False))
+    import compara_usa
+    compara_usa.comparar(game / 'bt3-x360.iso', referencia)
     partes = d / 'usa-partes'
     partes.mkdir()
     rodar([d / 'pc/conversor-bt3', a.usa, partes, '--parte-mib', '128'], d / 'usa-partes.log')

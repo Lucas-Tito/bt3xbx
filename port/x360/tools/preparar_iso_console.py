@@ -17,7 +17,7 @@ def preparar(pasta):
     fontes = sorted((convert_iso.RAIZ / "port/x360/conv").glob("*.c"))
     subprocess.run([os.environ.get("HOST_CC", "gcc"), "-std=c89", "-O2", "-Wall", "-o", str(tool),
                     *(str(p) for p in fontes if p.name != "conv_jogo.c")], check=True)
-    selo = convert_iso.marca(tool, receita=False)
+    selo = convert_iso.marca(tool)
     (pasta / "iso_selo.h").write_text(
         "/* Gerado no host, sem dados do jogo. Mesmo selo do convert_iso.py. */\n"
         "static const unsigned char sIsoSelo[512] = {\n" +

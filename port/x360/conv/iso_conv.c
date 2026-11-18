@@ -139,11 +139,6 @@ static int autenticar(IsoSha *s, const conv_u8 *b, conv_u32 pos, conv_u32 n, uns
 /* A USA exata: a receita v4 da 1.2.0, numa passagem única que autentica a origem pelos marcos de 64 MiB, sem
    pré-conferência, manifesto ou estado híbrido. *outra = 1 quando uma origem do tamanho da USA não é a USA (uma
    modificada do mesmo tamanho): o temporário já foi descartado e o chamador segue pelo caminho híbrido. */
-/* O selo gravado na USA é o da receita v4 da 1.2.0, fixo: a USA convertida no console e no PC sai byte a byte igual
-   à da 1.2.0 enquanto a receita dos bytes não mudar. O selo da build (sIsoSelo) ainda é conferido, como antes. */
-static const conv_u8 receita_usa[IC_MARCA_TAM] = {
-#include "iso_receita_usa.h"
-};
 static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned nmsg, int *outra) {
     static const conv_u8 esperado[32] = {0x93, 0xf1, 0xf9, 0x11, 0xe9, 0xa2, 0xbb, 0xdf, 0x92, 0xe5, 0x79,
                                          0x4f, 0xc3, 0x07, 0x5d, 0xdf, 0x3f, 0x87, 0xdb, 0x3d, 0xf4, 0xb1,
@@ -272,7 +267,7 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
                             msg = "região da marca original não está livre";
                             goto fim;
                         }
-                    memcpy(trecho, receita_usa, IC_MARCA_TAM);
+                    memcpy(trecho, selo, IC_MARCA_TAM);
                 }
             }
             io->conversao_ms += io->relogio() - inicio;
@@ -351,7 +346,7 @@ static int usa(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsi
     if (!io->conferir_indices(io->ctx, &io->relidos))
         goto fim;
     msg = "selo gravado difere do esperado";
-    if (!io->ler(io->ctx, 1, IC_MARCA_POS, buf[0], IC_MARCA_TAM) || memcmp(buf[0], receita_usa, IC_MARCA_TAM))
+    if (!io->ler(io->ctx, 1, IC_MARCA_POS, buf[0], IC_MARCA_TAM) || memcmp(buf[0], selo, IC_MARCA_TAM))
         goto fim;
     io->relidos += IC_MARCA_TAM;
     progresso(io, IC_PUBLICAR, total, total);

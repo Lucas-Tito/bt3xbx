@@ -200,10 +200,7 @@ def converter(tool, dados, saida, nomes, icones=True):
     print(f"converted {len(nomes)} files, full coverage", flush=True)
 
 
-def marca(tool, tamanho=TAMANHO, sha256=SHA256, receita=True):
-    if receita and tamanho == TAMANHO and sha256 == SHA256:
-        texto = (RAIZ / "port/x360/conv/iso_receita_usa.h").read_text()
-        return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", texto))
+def marca(tool, tamanho=TAMANHO, sha256=SHA256):
     # Identifica o programa efetivamente usado e seu código, sem depender do git do usuário.
     h = hashlib.sha256()
     fontes = sorted((RAIZ / "port/x360/conv").glob("*.[ch]")) + [Path(__file__)]

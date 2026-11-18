@@ -8,8 +8,9 @@ Não constitui aprovação integral das dublagens nem das famílias seguintes.
 
 A USA integral sai pelo corpo legado de IsoConv_Executar antes de construir estado híbrido.
 Desde a etapa 2a do conversor global, só o tamanho escolhe esse corpo, sem pré-conferência: ele se
-autentica pelos marcos e pelo hash final, como na 1.2.0, e grava o selo da receita da 1.2.0
-(iso_receita_usa.h). Uma origem do tamanho da USA que não confere recomeça pelo híbrido.
+autentica pelos marcos e pelo hash final, como na 1.2.0, e grava o selo da build, como na 1.2.0
+(hash das fontes e do conv_tool; decisão do mantenedor na revisão da 2a). Uma origem do tamanho da USA que
+não confere recomeça pelo híbrido.
 Receita v4, bytes de saída e índice físico de partes permanecem iguais. Executável BT3 e
 índices são autenticados antes do aviso experimental. Executável desconhecido continua recusado.
 O conversor C e convert_iso.py escolhem o caminho automaticamente.
