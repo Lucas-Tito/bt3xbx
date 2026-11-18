@@ -6763,3 +6763,18 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **O `.idx` da instalação híbrida mudou com o merge do BT4** (o índice `BT3X360-PARTES` com versão, d243f486): o
   `.000` da BR é o mesmo da 2a e a auditoria dá os mesmos números; comparar instalação de antes e depois desse commit
   pelo `.000` e pela auditoria, não pelo `.idx`.
+
+### A Latino pelo .idx: o harness tem de ler como o 360 (18/11/2026)
+
+- **As provas híbridas das etapas 3 e 4 liam a pasta extraída** (o adaptador `Port_HbTesteCarga` do `inverter.c`), sem
+  passar pelo `IsoArq` do `iso360.c`. O primeiro caminho de ponta a ponta pela imagem em partes achou um defeito do
+  produto que nenhuma delas via: o `IsoArq` guardava o nome em 16 bytes, o "pzs3us1/00004.bin" virava
+  "pzs3us1/00004.b", o `Conv_FormatoDe` não achava formato e a carga parava em "arquivo cru sem contrato" no primeiro
+  CRU_LE do boot (c71397b3). Prova híbrida que vale para o console passa pelo leitor do produto (`roteiros.sh` com
+  `ISO=` e `HIBRIDO=`, a5d2e40e).
+- **O `fopencookie` da glibc não lê como o shim do 360.** O FILE do cookie passa o `fread` pelo `_IO_default_xsgetn`,
+  que chama o leitor em pedaços (o buffer de 4096, ou um byte por vez com `_IONBF`); o `Iso_Ler` recusa carga parcial
+  de arquivo da imagem híbrida. O `_IONBF` sozinho não bastou (26acccc0): o harness embrulha `fread`, `fseek`, `ftell`
+  e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
+  harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
+  estava logo atrás do falso.
