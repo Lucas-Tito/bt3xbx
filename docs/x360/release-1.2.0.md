@@ -41,10 +41,10 @@ ISO de entrada: a B14 Rev2 inglesa do próprio usuário. Builds x86, x86r, ppc, 
 |---|---|---|---|
 | A1 | `imagem_bt4.py` sem `--teste` | sem pendências; `convertido=116673, cru=5` (as cinco da lista convertidas); rodapé com flags 0; JSON da cauda sem `test` nem `test_entries`; 2 partes | 89 s |
 | A1b | `imagem_bt4.py --teste` | `convertido=116668, cru=5, teste=5`; flags 2; `test_entries` com as cinco | 78 s |
-| A2 | comparador novo normal contra teste | OK: tamanho lógico igual (5917523968); parte `.000` idêntica; na `.001` só 2 setores de 2048 diferem, ambos na cauda (a partir de 5914853376): o `native-disc.json` e o rodapé (flag e CRC); roster e tabelas 0 e 1 iguais | |
+| A2 | comparador novo normal contra teste | OK: tamanho lógico igual (5917523968); parte `.000` idêntica; na `.001` só 2 setores de 2048 diferem, ambos na cauda (a partir de 5914853376): o `native-disc.json` e o rodapé (flag e CRC); roster e tabelas 0 e 1 iguais | 6 s |
 | A3 | `teste_imagem_bt4.py` | `TESTE OK`; negativos recusados (SLUS estragado, ISO truncada, tamanho fora de setores, saída existente, temporário existente, modo normal com pendências com a lista vazia) e 4 mutantes vistos falhando | 252 s |
 | A3b | `teste_liberadas_bt4.py` | `TESTE OK`; 3 mutantes vistos falhando (lista aceita qualquer caminho, modo normal sem a lista, passa sem conferir a receita) | <1 s |
-| A4a | ensaio do `duelo` com a imagem normal, sem `BT3_IMAGEM_TESTE`, x86 e PPC (sem mapa) | rc=0 nas duas até a luta e o fim do roteiro; rastro igual (39 linhas); 2 de 2 imagens idênticas | |
+| A4a | ensaio do `duelo` com a imagem normal, sem `BT3_IMAGEM_TESTE`, x86 e PPC (sem mapa) | rc=0 nas duas até a luta e o fim do roteiro; rastro igual (39 linhas); 2 de 2 imagens idênticas | 480 s |
 | A4b | idem, modo `menu` | rc=0; rastro igual (31 linhas); 2/2 imagens idênticas | 604 s |
 | A4c | idem, modo `equipe` (Tag Team, `f9_equipe2`) até a saída limpa | rc=0; rastro igual (11 linhas); 2/2 imagens idênticas | 1030 s |
 | A4d | a imagem de **teste** sem `BT3_IMAGEM_TESTE` (modo `menu`) | recusada nas duas (rc=2): `B14 Rev2 recusada: imagem de teste exige BT3_IMAGEM_TESTE=1 no environment.txt` | 506 s |
@@ -70,9 +70,9 @@ tinha sido aprovada no console).
 |---|---|---|---|
 | B1 | `convert_iso.py` direto com o `conv_tool` do gcc | referência: sha256 `19519bde0282579b09adf05444797b3800036fb190086921b7fd815d94dd0ae2` | 59 s |
 | B2 | `converter_pc.py` sobre a árvore (BT3) | `bt3-x360.iso` com o mesmo sha256 do B1 (idêntico byte a byte); `all done`; manda copiar `bt3-x360.iso` | 62 s |
-| B3 | `converter_pc.py` sobre a árvore (BT4; `conv_bt4.so` ainda não existia, a biblioteca saiu do gcc) | `.000`, `.001` e `.idx` com os mesmos sha256 da imagem normal de A; nenhum `environment.txt`; mensagem final manda copiar os 3 arquivos | |
+| B3 | `converter_pc.py` sobre a árvore (BT4; `conv_bt4.so` ainda não existia, a biblioteca saiu do gcc) | `.000`, `.001` e `.idx` com os mesmos sha256 da imagem normal de A; nenhum `environment.txt`; mensagem final manda copiar os 3 arquivos | 77 s |
 | B4 | `pacote_pc.py --sistema linux` (zig 0.17.1 pelo pip, venv em `local/pc-cache`) | 54 arquivos, 1426150 bytes; zip de 468105 bytes, sha256 `d32b24614d6121394460ecd7349244f37d97bc45012900340f3a4b94c363a734`; `conv_tool` do zig `985c5634...b193`, `conv_bt4.so` `fd81d8a0...6256219` | 29 s |
-| B5 | de dentro do pacote, `sh converter.sh` com a ISO do BT3 | `all done`; `bt3-x360.iso` sha256 `beb738b5711046a03f92eba7b71a9d95f16b97d9b670c75376f80d436842f1ee`, que **difere do B1 em exatamente 32 bytes**: os do SHA-256 do `conv_tool` gravado na marca (offsets 4060273 a 4060304). Na ISO do B1 está o do gcc (`ffa6b38c...`), na do pacote o do zig (`985c5634...`). `cmp -l` conta 32 | |
+| B5 | de dentro do pacote, `sh converter.sh` com a ISO do BT3 | `all done`; `bt3-x360.iso` sha256 `beb738b5711046a03f92eba7b71a9d95f16b97d9b670c75376f80d436842f1ee`, que **difere do B1 em exatamente 32 bytes**: os do SHA-256 do `conv_tool` gravado na marca (offsets 4060273 a 4060304). Na ISO do B1 está o do gcc (`ffa6b38c...`), na do pacote o do zig (`985c5634...`). `cmp -l` conta 32 | 62 s |
 | B6 | de dentro do pacote, `sh converter.sh` com a ISO do BT4 | `.000`, `.001` e `.idx` com os mesmos sha256 da imagem normal de A (o `conv_bt4.so` do zig dá o mesmo resultado que o do gcc); sem `environment.txt`; mesma mensagem de 3 arquivos | 61 s |
 
 Leitura: a diferença de 32 bytes do B5 é esperada (a marca guarda a identidade do `conv_tool` que converteu,
@@ -94,7 +94,7 @@ compartilhadas. A x86 mudou (BT4, Tag Team, merge da v0.1.37), então a rodada f
 | `opcoes` | `tudo certo`: 63 linhas iguais à referência, 11/11 imagens x86=PPC, memória, som (rede 2 e 4) | 1580 s |
 | `historia` | `tudo certo`: 66 linhas, 14/14 imagens, memória, som | 4073 s |
 | `f7_dividido` (`BT3_DOIS=1`) | `tudo certo`: 193 linhas, 16/16 imagens, memória, som | 4321 s |
-| `f5_duelo` | 1a tentativa: FALHA da PPC sem mapa (`timeout` 124 aos 3371 s, a 13 linhas do `fim`; o `journald` do WSL registra "Time jumped backwards" nessa hora, então o corte veio antes dos 3600 s de TP). Rodada localizada, `REUSA=x86 TP=7200`, só a PPC refeita sobre as saídas da x86: `tudo certo`, 69 linhas, 13/13 imagens, `f5` alcançado (KO no vblank 11478, volta à tela 4), memória | |
+| `f5_duelo` | 1a tentativa: FALHA da PPC sem mapa (`timeout` 124 aos 3371 s, a 13 linhas do `fim`; o `journald` do WSL registra "Time jumped backwards" nessa hora, então o corte veio antes dos 3600 s de TP). Rodada localizada, `REUSA=x86 TP=7200`, só a PPC refeita sobre as saídas da x86: `tudo certo`, 69 linhas, 13/13 imagens, `f5` alcançado (KO no vblank 11478, volta à tela 4), memória em 7 pontos, som (16935 linhas) | PPC 3352 s; rodada localizada 5248 s |
 | `save_mc.sh` e `confere_save_mc.py` | `RC_SAVE_MC=0`, o `_new` recuperado é o save de A byte a byte, `tudo certo` | 630 s |
 | variante PPC `BT3_TESTE_VU0_NATIVO=1` (build nativa, mesmo commit; x86 da mesma origem, `.text` com o mesmo sha1) no `f5_duelo`, `REUSA=x86 TP=7200` | `tudo certo`: 69 linhas, 13/13 imagens x86=PPC, memória igual nos 7 pontos | 4052 s |
 
