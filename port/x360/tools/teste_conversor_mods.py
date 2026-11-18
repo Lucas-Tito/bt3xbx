@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import convert_iso as pc
+import dividir_imagem
 from teste_iso_console import compilar
 
 RUINS = ['00453', '03358', '03359', '03368', '03369', '03370', '03377', '03383']
@@ -40,9 +41,9 @@ def rodar(cmd, log, codigo=0, env=None, contem=None):
 
 
 def partes_iguais(pasta, ref):
-    m = (pasta / 'bt3-x360.idx').read_bytes()
-    exigir(m[:16] == b'BT3X360-PARTES\0\0' and len(m) == 512, 'manifesto inválido')
-    total, limite, n = struct.unpack_from('<QII', m, 24)
+    versao, total, limite, tamanhos, digest = dividir_imagem.abrir_indice((pasta / 'bt3-x360.idx').read_bytes())
+    exigir(versao == 2, 'índice do conjunto sem o SHA256 lógico')
+    n = len(tamanhos)
     h = hashlib.sha256()
     pos = 0
     with ref.open('rb') as f:
@@ -55,7 +56,7 @@ def partes_iguais(pasta, ref):
                     h.update(b)
                     pos += len(b)
         exigir(pos == total == ref.stat().st_size and not f.read(1), 'tamanho lógico não confere')
-    exigir(h.digest() == m[40:72], 'digest do manifesto não confere')
+    exigir(h.digest() == digest, 'digest do manifesto não confere')
     print(f'partes: {n}, {pos} bytes iguais; SHA256 {h.hexdigest()}', flush=True)
 
 

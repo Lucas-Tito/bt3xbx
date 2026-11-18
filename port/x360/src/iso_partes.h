@@ -1,10 +1,14 @@
 /* Transporte de uma imagem lógica em partes FATX. Incluído pelo iso360.c
    depois de le32(). Só usa a API de arquivos do XDK e números little-endian.
    O índice não identifica nem converte o jogo: identificar()/tem_marca()
-   continuam obrigatórios depois de abrir o transporte. */
+   continuam obrigatórios depois de abrir o transporte.
+   Um formato só, com versão (docs/x360/formatos/iso-partes.md, conv/iso_partes.c): v1 = 40 + 8 N bytes (o da 1.2.0,
+   a imagem do BT4); v2 = o mesmo mais o SHA256 do arquivo lógico (o conjunto dos conversores). A versão decide o
+   tamanho esperado; o SHA256 da v2 não se confere no boot (é do conversor, na gravação e na releitura). */
 #define ISO_PARTES_MAX 16
 #define ISO_PARTE_MAX 0xFFFFF800u
 #define ISO_PARTES_CAB 40
+#define ISO_PARTES_SHA 32
 
 static HANDLE sPartes[2][ISO_PARTES_MAX];
 static unsigned sNPartes, sParteTam;
@@ -40,8 +44,8 @@ static void partes_fechar(unsigned via) {
 /* 0: todas abertas; motivo ISO_* na recusa. Nada é publicado antes de
    conferir o índice inteiro e o tamanho de todas as partes. */
 static int partes_abrir(const char *idx) {
-    unsigned char cab[ISO_PARTES_CAB + ISO_PARTES_MAX * 8];
-    unsigned n, i, bytes, crc;
+    unsigned char cab[ISO_PARTES_CAB + ISO_PARTES_MAX * 8 + ISO_PARTES_SHA];
+    unsigned n, i, bytes, crc, versao;
     __int64 total;
     LARGE_INTEGER tam;
     HANDLE h;
@@ -66,8 +70,9 @@ static int partes_abrir(const char *idx) {
     }
     CloseHandle(h);
     n = le32(cab + 20);
-    if (memcmp(cab, "BT3X360-PARTES\0\0\0", 16) || le32(cab + 16) != 1 ||
-        !n || n > ISO_PARTES_MAX || bytes != ISO_PARTES_CAB + n * 8) {
+    versao = le32(cab + 16);
+    if (memcmp(cab, "BT3X360-PARTES\0\0\0", 16) || (versao != 1 && versao != 2) ||
+        !n || n > ISO_PARTES_MAX || bytes != ISO_PARTES_CAB + n * 8 + (versao == 2 ? ISO_PARTES_SHA : 0)) {
         Diario_Escrever("iso: índice %s com assinatura, versão ou contagem inválida", idx);
         return ISO_ILEGIVEL;
     }
@@ -116,7 +121,7 @@ static int partes_abrir(const char *idx) {
     }
     sIsoTam = total;
     sIso = sPartes[0][0];
-    Diario_Escrever("iso: índice %s, %u partes, %.0f bytes lógicos", idx, n, (double)total);
+    Diario_Escrever("iso: índice %s, versão %u, %u partes, %.0f bytes lógicos", idx, versao, n, (double)total);
     return ISO_OK;
 }
 

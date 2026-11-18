@@ -27,20 +27,36 @@ em BT3, partes do BT3, BT4, e o pedido de conversão da USA original das `.iso` 
 índice: tira-se `.idx` e acrescenta-se `.000`, `.001`, etc. O índice não
 pode redirecionar leituras para outro caminho.
 
+O índice `BT3X360-PARTES` é **um formato só, com versão** (etapa 2b do conversor global, decidido pelo mantenedor):
+
+- **v1**: exatamente `40 + 8*N` bytes. É o da 1.2.0, gravado pelo `dividir_imagem.py` (a imagem do BT4, normal ou
+  modificada, e as partes do BT3 da 1.2.0). A imagem normal do BT4 continua byte a byte igual à da 1.2.0.
+- **v2**: exatamente `40 + 8*N + 32` bytes: a v1 seguida do SHA256 do arquivo lógico inteiro. É o que os conversores em
+  C gravam no conjunto `bt3-x360.idx` + `bt3-x360.000`... (`iso_partes.c`, `iso_conjunto.c`: o conversor de PC e o
+  instalador do console quando a imagem passa do limite de uma parte). Substitui o manifesto de 512 bytes do piloto,
+  que nunca saiu em release.
+
+O leitor (o do 360 em `src/iso_partes.h`, o do conversor em `conv/iso_partes.c` e o `dividir_imagem.abrir_indice` do
+Python) lê a versão primeiro e só então exige o tamanho dela; **nunca decide pelo tamanho do `.idx`** (o
+`teste_iso_partes.py` tem um leitor mutante que decide pelo tamanho, e ele é acusado). Versão desconhecida, v2 sem os
+32 bytes, v1 com 32 bytes a mais: recusa. O SHA256 da v2 não se confere no boot (é do conversor, na gravação e na
+releitura integral); o CRC32 cobre o índice inteiro nas duas versões. Um leitor da 1.2.0 recusa a v2 (versão 2).
+
 Todos os inteiros do índice estão em little-endian:
 
 | Offset | Tipo | Significado |
 |---|---|---|
-| 0 | 16 bytes | `BT3X360-PARTES` e três zeros |
-| 16 | u32 | versão 1 |
+| 0 | 16 bytes | `BT3X360-PARTES` e dois zeros |
+| 16 | u32 | versão: 1 ou 2 |
 | 20 | u32 | quantidade N, de 1 a 16 |
 | 24 | u64 | tamanho lógico total |
 | 32 | u32 | tamanho nominal de parte, múltiplo de 2048, até 0xFFFFF800 (o `dividir_imagem.py` usa 0xF0000000: o console trunca acima de 0xFFF00000) |
 | 36 | u32 | CRC32 do índice inteiro, com este campo zerado |
 | 40 + 8 * i | u32 | tamanho exato da parte i |
 | 44 + 8 * i | u32 | reserva obrigatoriamente zero |
+| 40 + 8 * N | 32 bytes | só na v2: SHA256 do arquivo lógico |
 
-O índice tem exatamente `40 + 8*N` bytes. Todas as partes, menos a última,
+O índice tem exatamente `40 + 8*N` bytes na v1 e `40 + 8*N + 32` na v2. Todas as partes, menos a última,
 têm o tamanho nominal. A última tem o restante positivo. Todas são abertas
 e seus tamanhos são conferidos antes da identificação do jogo. Índice
 adulterado, parte ausente, truncada ou aumentada impedem a abertura.

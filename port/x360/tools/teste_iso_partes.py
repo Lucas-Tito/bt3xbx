@@ -115,8 +115,21 @@ def main():
         rodar(exe, prefixo, idx4, t4, auto=True, nome_auto='game:\\bt4-x360.idx')
         rodar(exe, prefixo, idx4, t4)
         print('CONFORME imagem bt4-x360.*: busca automática e explícita, duas vias, fronteira e limites', flush=True)
+        # Um formato só, com versão (iso_partes.h): a v2 é a v1 com o SHA256 lógico no fim; a versão decide o tamanho.
+        v2 = indice(TAMANHO, 1024**3, bytes(range(32)))
+        idx.write_bytes(v2)
+        rodar(exe, prefixo, idx, t, mensagem='versão 2')
+        print('CONFORME índice v2 (o do conjunto dos conversores) pelo mesmo transporte', flush=True)
+        for b, nome in ((corrigir_crc(bytearray(v2[:16]) + b'\1\0\0\0' + v2[20:]), 'v2 com a versão 1'),
+                        (corrigir_crc(bytearray(bom[:16]) + b'\2\0\0\0' + bom[20:] + bytes(31)), 'v2 curta')):
+            idx.write_bytes(b)
+            rodar(exe, prefixo, idx, t, 4, 'versão')
+            recusas += 1
+            print('RECUSOU', nome, flush=True)
+        idx.write_bytes(bom)
         estragos = [('CRC', 28, '<I', 1, False, 'adulterado'),
-                    ('versão', 16, '<I', 2, True, 'versão'),
+                    ('versão 2 sem o SHA256', 16, '<I', 2, True, 'versão'),
+                    ('versão desconhecida', 16, '<I', 3, True, 'versão'),
                     ('contagem', 20, '<I', 17, True, 'contagem'),
                     ('tamanho lógico excessivo', 28, '<I', 0xffffffff, True, 'excessivo'),
                     ('limite FATX', 32, '<I', 0xffffffff, True, 'limites'),
@@ -132,7 +145,8 @@ def main():
             idx.write_bytes(bom)
             rodar(exe, prefixo, idx, t)
             print('RECUSOU e restaurou', nome, flush=True)
-        for b, nome in ((bom[:-1], 'índice truncado'), (bom+b'\0', 'índice com sobra')):
+        for b, nome in ((bom[:-1], 'índice truncado'), (bom+b'\0', 'índice com sobra'),
+                        (corrigir_crc(bytearray(bom) + bytes(32)), 'v1 com 32 bytes a mais e o CRC refeito')):
             idx.write_bytes(b)
             rodar(exe, prefixo, idx, t, 4, 'índice')
             recusas += 1
@@ -157,7 +171,10 @@ def main():
         partes_c = (RAIZ/'port/x360/src/iso_partes.h').read_text()
         for k, (antes, depois, preparar_ruim) in enumerate((
                 ('crc != le32(cab + 36)', 'crc != le32(cab + 36) && le32(cab + 16) == 0', 'crc'),
-                ('tam.QuadPart != le32(cab + ISO_PARTES_CAB + i * 8)', '0', 'truncada'))):
+                ('tam.QuadPart != le32(cab + ISO_PARTES_CAB + i * 8)', '0', 'truncada'),
+                # o leitor que decide pelo tamanho do .idx, e não pela versão, aceita a v1 com 32 bytes a mais
+                ('(versao == 2 ? ISO_PARTES_SHA : 0)', '(bytes > ISO_PARTES_CAB + n * 8 ? ISO_PARTES_SHA : 0)',
+                 'tamanho'))):
             m = t/f'mutante{k}'
             m.mkdir()
             (m/'iso_partes.h').write_text(partes_c.replace(antes, depois))
@@ -165,6 +182,8 @@ def main():
             prog = compilar(m, cc, m/'iso360.c')
             if preparar_ruim == 'crc':
                 b = bytearray(bom); b[36] ^= 1; idx.write_bytes(b)
+            elif preparar_ruim == 'tamanho':
+                idx.write_bytes(corrigir_crc(bytearray(bom) + bytes(32)))
             else:
                 with partes[-1].open('r+b') as f:f.truncate(ultimo-1)
             try:

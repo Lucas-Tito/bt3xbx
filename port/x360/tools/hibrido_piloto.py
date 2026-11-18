@@ -17,6 +17,7 @@ import tempfile
 from types import SimpleNamespace
 
 import convert_iso as iso
+import dividir_imagem
 
 RAIZ = iso.RAIZ
 CAB, REG, RODAPE = 160, 112, 512
@@ -36,13 +37,14 @@ class Conjunto:
         self.pos = 0
         self.arqs = []
         if self.caminho.suffix == '.idx':
-            b = self.caminho.read_bytes()
-            exigir(len(b) == 512 and b[:16] == b'BT3X360-PARTES\0\0', 'índice físico inválido')
-            self.total, self.limite, n = struct.unpack_from('<QII', b, 24)
-            exigir(0 < n <= 32 and self.limite and n == (self.total+self.limite-1)//self.limite,
-                   'divisão física inválida')
-            self.digest = b[40:72]
-            caminhos = [self.caminho.with_name(f'bt3-x360.{i:03}') for i in range(n)]
+            # O conjunto do conversor C grava o índice v2 (com o SHA256 lógico); a v1 não serve aqui.
+            try:
+                versao, self.total, self.limite, tamanhos, self.digest = dividir_imagem.abrir_indice(
+                    self.caminho.read_bytes())
+            except ValueError as e:
+                raise ValueError(f'índice físico inválido: {e}') from None
+            exigir(versao == 2, 'índice físico sem o SHA256 lógico (v1)')
+            caminhos = [self.caminho.with_name(f'bt3-x360.{i:03}') for i in range(len(tamanhos))]
         else:
             self.total = self.caminho.stat().st_size
             self.limite = self.total

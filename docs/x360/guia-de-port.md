@@ -6691,5 +6691,8 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **`#pragma warning(suppress)` atinge a próxima linha do fonte**, e um `#endif` conta como ela: dentro de
   `#ifdef _MSC_VER` não suprime nada (custou uma build do XDK). Usar `push`/`disable`/`pop` em volta da chamada.
 - **Dois formatos com a mesma assinatura `BT3X360-PARTES`.** O índice das partes da 1.2.0 (40 + 8 N bytes, nomes
-  `<base>.000`) e o manifesto do conjunto do piloto (512 bytes, `bt3-x360.idx` e `bt3-x360.000`) convivem no leitor,
-  separados pelo tamanho do `.idx` (`idx_conjunto` no iso360.c). Unificar é decisão pendente.
+  `<base>.000`) e o manifesto do conjunto do piloto (512 bytes, `bt3-x360.idx` e `bt3-x360.000`) conviveram no leitor,
+  separados pelo tamanho do `.idx`. Na etapa 2b viraram um formato só, com versão (`formatos/iso-partes.md`): a v1 é o
+  da 1.2.0 sem mudar um byte (a imagem normal do BT4 continua igual) e a v2 é a v1 com o SHA256 lógico no fim, gravada
+  pelos conversores em C. Um transporte só no iso360.c (`partes_abrir`), decidido pela versão: dois campos com a
+  mesma assinatura e significados diferentes no mesmo offset são uma armadilha para o próximo leitor.

@@ -13,7 +13,7 @@ int IsoConjunto_Fechar(IsoConjunto *c) {
     return ok;
 }
 int IsoConjunto_Abrir(IsoConjunto *c,IsoArquivos *a,const char *s) {
-    conv_u8 b[IP_TAM];
+    conv_u8 b[IP_TAM_MAX];
     conv_u64 tam;
     unsigned i;
     void *h;
@@ -29,9 +29,10 @@ int IsoConjunto_Abrir(IsoConjunto *c,IsoArquivos *a,const char *s) {
     }
     h=a->abrir(a->ctx,s,0);
     if(!h)return 0;
-    i=a->tamanho(h,&tam) && tam==IP_TAM && a->ler(h,0,b,IP_TAM);
+    /* As duas versões do índice (iso_partes.h); o tamanho só limita a leitura. */
+    i=a->tamanho(h,&tam) && tam>=IP_CAB && tam<=IP_TAM_MAX && a->ler(h,0,b,(unsigned)tam);
     if(!a->fechar(h))i=0;
-    if(!i || !IsoPartes_Abrir(&c->partes,b))return 0;
+    if(!i || !IsoPartes_Abrir(&c->partes,b,(unsigned)tam))return 0;
     strcpy(caminho,s);base=caminho;
     for(i=0;caminho[i];i++)if(caminho[i]=='/' || caminho[i]=='\\')base=caminho+i+1;
     if((size_t)(base-caminho)>sizeof(caminho)-32)return 0;
@@ -103,23 +104,24 @@ int IsoConjunto_Reabrir(IsoConjunto *c) {
 int IsoConjunto_Publicar(IsoConjunto *c) {
     unsigned i;
     char s[40],t[40];
-    conv_u8 b[IP_TAM],lido[IP_TAM];
+    conv_u8 b[IP_TAM_MAX],lido[IP_TAM_MAX];
     conv_u64 tamanho;
     void *h;
     int ok;
+    unsigned n=0;
     if(!IsoConjunto_Fechar(c))return 0;
     if(c->dividido) {
-        IsoPartes_Marca(&c->partes,b);
+        n=IsoPartes_Marca(&c->partes,b);
         h=c->arq->abrir(c->arq->ctx,"bt3-x360.itmp",1);
         if(!h)return 0;
         c->manifesto_criado=1;
-        ok=c->arq->gravar(h,0,b,sizeof(b)) && c->arq->sincronizar(h);
+        ok=c->arq->gravar(h,0,b,n) && c->arq->sincronizar(h);
         if(!c->arq->fechar(h))ok=0;
         if(!ok)return 0;
         h=c->arq->abrir(c->arq->ctx,"bt3-x360.itmp",0);
         if(!h)return 0;
-        ok=c->arq->tamanho(h,&tamanho) && tamanho==IP_TAM &&
-            c->arq->ler(h,0,lido,IP_TAM) && !memcmp(b,lido,IP_TAM);
+        ok=c->arq->tamanho(h,&tamanho) && tamanho==n &&
+            c->arq->ler(h,0,lido,n) && !memcmp(b,lido,n);
         if(!c->arq->fechar(h))ok=0;
         if(!ok)return 0;
     }

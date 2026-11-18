@@ -3,6 +3,9 @@
 
 Não identifica nem converte o jogo. O leitor ainda exige a identificação e
 marca da imagem lógica. Nunca altera a origem nem substitui uma saída.
+O índice BT3X360-PARTES é um formato só, com versão (docs/x360/formatos/iso-partes.md): v1 = 40 + 8 N bytes (o que
+este script grava, o da 1.2.0 e da imagem do BT4); v2 = o mesmo mais o SHA256 do arquivo lógico (o conjunto dos
+conversores em C, iso_partes.c). `abrir_indice` lê as duas, pela versão.
 """
 import argparse
 from pathlib import Path
@@ -21,14 +24,41 @@ PADRAO = 0xf0000000
 BLOCO = 4 * 1024 * 1024
 
 
-def indice(total, parte):
+def indice(total, parte, sha=None):
+    """O índice v1 (sha=None, o desta ferramenta) ou v2 (com o SHA256 do arquivo lógico, 32 bytes)."""
     if not 2048 <= parte <= MAX_PARTE or parte % 2048 or not 0 < total <= parte * MAX_PARTES:
         raise ValueError('tamanho da imagem ou da parte fora do limite FATX')
+    if sha is not None and len(sha) != 32:
+        raise ValueError('SHA256 do índice v2 com tamanho errado')
     n = (total + parte - 1) // parte
     registros = b''.join(struct.pack('<II', min(parte, total - i * parte), 0) for i in range(n))
-    b = bytearray(struct.pack('<16sIIQII', MAGIA, 1, n, total, parte, 0) + registros)
+    b = bytearray(struct.pack('<16sIIQII', MAGIA, 1 if sha is None else 2, n, total, parte, 0) + registros +
+                  (sha or b''))
     struct.pack_into('<I', b, 36, zlib.crc32(b))
     return bytes(b)
+
+
+def abrir_indice(b):
+    """Confere um índice das duas versões e devolve (versão, total, parte nominal, [tamanhos], sha ou None).
+    A versão decide o tamanho esperado; nunca o contrário."""
+    if len(b) < 40 or b[:16] != MAGIA:
+        raise ValueError('índice: assinatura')
+    versao, n, total, parte, crc = struct.unpack_from('<IIQII', b, 16)
+    if versao not in (1, 2) or not 1 <= n <= MAX_PARTES or len(b) != 40 + 8 * n + (32 if versao == 2 else 0):
+        raise ValueError('índice: versão, contagem ou tamanho')
+    z = bytearray(b)
+    struct.pack_into('<I', z, 36, 0)
+    if zlib.crc32(bytes(z)) != crc:
+        raise ValueError('índice: CRC32')
+    if not 0 < parte <= MAX_PARTE or parte % 2048 or not (n - 1) * parte < total <= n * parte:
+        raise ValueError('índice: limites das partes')
+    tamanhos = []
+    for i in range(n):
+        tam, zero = struct.unpack_from('<II', b, 40 + 8 * i)
+        if zero or tam != min(parte, total - i * parte):
+            raise ValueError(f'índice: tamanho ou reserva da parte {i}')
+        tamanhos.append(tam)
+    return versao, total, parte, tamanhos, (bytes(b[40 + 8 * n:]) if versao == 2 else None)
 
 
 def dividir(origem, base, parte=PADRAO):

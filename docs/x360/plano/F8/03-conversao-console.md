@@ -392,7 +392,8 @@ variáveis e igualdade C/Python/PPC. A prova positiva de menu e luta da PT-BR in
 `iso_partes.c` define o arquivo lógico com tamanho e posições de 64 bits, até 32 partes de `0xFFF00000` bytes
 (4 GiB menos 1 MiB). Nomes FATX curtos: `bt3-x360.000`, `.001` etc. O manifesto `bt3-x360.idx` tem 512 bytes,
 assinatura `BT3X360-PARTES`, versão 1, tamanho total em 24, limite em 32, quantidade em 36 e SHA256 lógico em 40.
-Campos reservados devem ser zero. Não há caminhos fornecidos pelo manifesto nem índice acrescentado no cabeçalho AFS.
+Campos reservados devem ser zero. (Etapa 2b do conversor global: esse manifesto de 512 bytes virou a v2 do índice
+único `BT3X360-PARTES`, a v1 com o SHA256 lógico no fim; ver `formatos/iso-partes.md`.) Não há caminhos fornecidos pelo manifesto nem índice acrescentado no cabeçalho AFS.
 O inventário de conversão fica em memória separada (`IsoImagem`), com posições de 64 bits. O inventário BT3 ainda
 exige os três pacotes conhecidos; novos pacotes e formatos do BT4 exigirão outra tarefa, sem redesenhar a E/S.
 

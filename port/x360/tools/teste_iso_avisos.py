@@ -12,6 +12,8 @@ import struct
 import subprocess
 import tempfile
 
+from dividir_imagem import indice
+
 RAIZ = Path(__file__).resolve().parents[3]
 # --ppc: o leitor compilado para PowerPC big-endian e rodado no qemu-ppc (chamar dentro de ~/vez.sh).
 PPC = False
@@ -312,8 +314,8 @@ def rodada(exe, pasta, anunciar=True):
     # Só partes na pasta: uma recusa informativa do manifesto não pode
     # desaparecer quando bt3-x360.iso está ausente.
     parte, manifesto = pasta / 'bt3-x360.000', pasta / 'bt3-x360.idx'
-    m = struct.pack('<16sIIQII', b'BT3X360-PARTES', 1, 512, TAMANHO, 0xfff00000, 1).ljust(512, b'\0')
-    manifesto.write_bytes(m)
+    # O índice v2 do conjunto dos conversores (iso_partes.c): o mesmo formato da 1.2.0 com o SHA256 lógico.
+    manifesto.write_bytes(indice(TAMANHO, 0xfff00000, bytes(32)))
     imagem(parte, cnf=CNF.replace(b'SLUS_216.78', b'SLES_549.45'))
     casos.append(('manifesto recusado sem ISO única conserva motivo e caminho',
                   conferir(exe, pasta, 3, 'game:\\bt3-x360.idx')))
@@ -428,13 +430,13 @@ def diagnosticos(raiz, pasta):
 #undef main
 int main(int argc, char **argv) {{
     int r;
+    LARGE_INTEGER t;
     if (argc != 3) return 2;
-    ia_iniciar(&sArquivos, NULL);
-    if (!IsoConjunto_Abrir(&sConjunto, &sArquivos, argv[1])) return 2;
-    sIso = (HANDLE)sConjunto.h[0];
-    sIsoTam = (__int64)sConjunto.partes.total;
+    sIso = CreateFile(argv[1], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (sIso == INVALID_HANDLE_VALUE || !GetFileSizeEx(sIso, &t)) return 2;
+    sIsoTam = t.QuadPart;
     r = tem_marca(argv[1]);
-    IsoConjunto_Fechar(&sConjunto);
+    CloseHandle(sIso);
     return r != atoi(argv[2]);
 }}
 ''')

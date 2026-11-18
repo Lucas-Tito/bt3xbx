@@ -37,8 +37,7 @@
 #include "hibrido.h"
 #include "hibrido_carga.h"
 #include "mods360.h"
-#define ISO_ARQUIVOS_SOMENTE_LEITURA
-#include "iso_arquivos360.h"
+#include "../conv/iso_partes.h" /* IP_MANIFESTO, o nome público do conjunto dos conversores */
 #include "f2/blocos.h"
 
 void Port_Abortar(void);
@@ -63,8 +62,6 @@ typedef struct IsoArq {
 
 typedef struct Afs { volatile int lido; __int64 ini; unsigned n; unsigned *tab; } Afs; /* tab: deslocamento e tamanho */
 
-static IsoArquivos sArquivos;
-static IsoConjunto sConjunto,sConjuntoLeitora;
 static HANDLE sIso = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION sTrava;       /* o handle comum (cada ler()) e a carga das tabelas dos AFS */
 /* (F6) o handle da thread de leitura dos fluxos de som: só ela lê por ele (ler() reconhece a thread), com a trava
@@ -99,11 +96,9 @@ static unsigned le32(const unsigned char *p) {
     return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
 }
 
+/* As partes de qualquer .idx (o índice BT3X360-PARTES v1 da 1.2.0 e do BT4, e a v2 do conjunto dos conversores,
+   bt3-x360.idx e bt3-x360.000...): um transporte só, decidido pela versão do índice. */
 #include "iso_partes.h"
-
-/* 1: o conjunto do piloto híbrido (manifesto bt3-x360.idx de 512 bytes e partes bt3-x360.000..., iso_conjunto.c).
-   A USA, o BT4 e as partes da 1.2.0 (iso_partes.h) continuam pelos handles de sempre. */
-static int sConjuntoAtivo;
 
 static int ler(__int64 pos, void *buf, unsigned long n) {
     LARGE_INTEGER p, t0 = {0}, t1;
@@ -118,9 +113,6 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
     EnterCriticalSection(trava);
     if (sNPartes) {
         ok = partes_ler(propria ? 1 : 0, pos, buf, n);
-        if (ok) lidos = n;
-    } else if (sConjuntoAtivo) {
-        ok = IsoConjunto_Ler(propria ? &sConjuntoLeitora : &sConjunto, (conv_u64)pos, buf, (unsigned)n);
         if (ok) lidos = n;
     } else {
         ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
@@ -278,7 +270,6 @@ static int identificar(void) {
     int r, usa;
     LARGE_INTEGER tamanho;
     if (sNPartes) tamanho.QuadPart = sIsoTam;
-    else if (sConjuntoAtivo) tamanho.QuadPart = (__int64)sConjunto.partes.total;
     else if (!GetFileSizeEx(sIso, &tamanho)) return ISO_ILEGIVEL;
     if (tamanho.QuadPart < 17 * SETOR) {
         return ISO_ILEGIVEL;
@@ -336,35 +327,14 @@ static int identificar(void) {
     return ISO_OK;
 }
 
-/* 1 se o .idx é o manifesto de 512 bytes do conjunto híbrido, e não o índice das partes da 1.2.0. */
-static int idx_conjunto(const char *caminho) {
-    LARGE_INTEGER t;
-    HANDLE h = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    int r;
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    r = GetFileSizeEx(h, &t) && t.QuadPart == IP_TAM;
-    CloseHandle(h);
-    return r;
-}
-
 static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
     size_t nc = strlen(caminho);
     bt4_limpar();
     sNPartes = 0;
-    sConjuntoAtivo = 0;
     free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
-    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0 && idx_conjunto(caminho)) {
-        /* O manifesto de 512 bytes do conjunto híbrido (iso_conjunto.c); o índice da 1.2.0 tem 40 + 8 N bytes. */
-        ia_iniciar(&sArquivos,NULL);
-        if (!IsoConjunto_Abrir(&sConjunto,&sArquivos,caminho)) {
-            Diario_Escrever("iso: conjunto %s com manifesto ou partes inválidos", caminho);
-            return ISO_ILEGIVEL;
-        }
-        sConjuntoAtivo = 1;
-        sIso = (HANDLE)sConjunto.h[0];
-    } else if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
+    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
         motivo = partes_abrir(caminho);
         if (motivo != ISO_OK) return motivo;
     } else {
@@ -385,10 +355,8 @@ static int tentar(const char *caminho) {
     if (motivo != ISO_OK) {
         bt4_limpar();
         if (sNPartes) partes_fechar(0);
-        else if (sConjuntoAtivo) IsoConjunto_Fechar(&sConjunto);
         else CloseHandle(sIso);
         sNPartes = 0;
-        sConjuntoAtivo = 0;
         free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
         sIso = INVALID_HANDLE_VALUE;
     }
@@ -431,7 +399,7 @@ void Iso_Iniciar(void) {
         /* Partes do BT3 preparadas no PC: o índice é a entrada do transporte. */
         m_idx = tentar("game:\\" ISO_NOME ".idx");
         if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME ".idx"); goto carregar; }
-        /* O conjunto do piloto híbrido (manifesto de 512 bytes), depois dos nomes da 1.2.0. */
+        /* O conjunto dos conversores (índice v2, bt3-x360.idx), depois dos nomes da 1.2.0. */
         m_man = tentar("game:\\" IP_MANIFESTO);
         if (m_man == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" IP_MANIFESTO); goto carregar; }
         /* Nenhuma boa: a recusa que já se mostrava. A primeira que não é ausente, na ordem BT3, partes do BT3,
@@ -489,9 +457,7 @@ carregar:
     if (sBT4) Diario_Escrever("iso: as tabelas dos quatro volumes lidas no boot em %.1f ms", ms_desde(t0));
     else Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
     if (sNPartes) partes_leitora(sNomeIso);
-    else if (sConjuntoAtivo) {
-        if (IsoConjunto_Abrir(&sConjuntoLeitora, &sArquivos, sNomeIso)) sIsoLeitora = (HANDLE)sConjuntoLeitora.h[0];
-    } else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (sIsoLeitora == INVALID_HANDLE_VALUE) {
         Diario_Escrever("iso: o segundo handle (o da leitura dos fluxos de som) não abriu (erro %u): ela lê pelo comum",
                         (unsigned)GetLastError());

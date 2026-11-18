@@ -47,18 +47,14 @@ class Partes:
 
     def __init__(self, idx):
         idx = Path(idx)
-        b = idx.read_bytes()
-        exigir(len(b) >= 40 and b[:16] == dividir_imagem.MAGIA, 'índice: magia')
-        _, versao, n, total, nominal, crc = struct.unpack_from('<16sIIQII', b)
-        exigir(versao == 1 and 1 <= n <= 16 and len(b) == 40+8*n, 'índice: versão ou tamanho')
-        z = bytearray(b)
-        struct.pack_into('<I', z, 36, 0)
-        exigir(zlib.crc32(bytes(z)) == crc, 'índice: CRC')
+        # As duas versões do índice (dividir_imagem.abrir_indice); a imagem do BT4 grava a v1.
+        try:
+            _, total, nominal, tamanhos, _ = dividir_imagem.abrir_indice(idx.read_bytes())
+        except ValueError as e:
+            raise Falha(str(e)) from None
         self.total, self.nominal, self.fs = total, nominal, []
         base = str(idx)[:-4]
-        for i in range(n):
-            tam, zero = struct.unpack_from('<II', b, 40+8*i)
-            exigir(zero == 0, 'índice: reserva')
+        for i, tam in enumerate(tamanhos):
             caminho = Path(f'{base}.{i:03}')
             exigir(caminho.stat().st_size == tam, f'parte {i}: tamanho')
             self.fs.append(open(caminho, 'rb'))
