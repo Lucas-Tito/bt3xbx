@@ -295,12 +295,20 @@ class Ensaio:
 const char *Port_FileRoot(void) { const char *r = getenv("BT3_DATA"); return r ? r : "gamedata"; }
 void *Port_LowAlloc(size_t n) { return malloc(n); }
 int MenuLabels_MusicIds(const char *p, int *ids, int n) { (void)p; (void)ids; (void)n; return 0; }
+/* O BT4 não passa pelo manifesto híbrido do BT3 nem pela caixa do complemento corrompido (main360.cpp). */
+void Port_HbCarga(const char *nome, void *b, unsigned n, unsigned e) { (void)nome; (void)b; (void)n; (void)e; abort(); }
+void Port_X360ComplementoBT4Corrompido(void) { abort(); }
 #ifdef PORT_BIG_ENDIAN
 #include "conv.h"
 const char *Conv_FormatoDe(const char *p) { (void)p; return NULL; }
 int Conv_Arquivo(const char *p, conv_u8 *b, conv_ofs n, conv_u8 *f, char *m, int c) {
     (void)p; (void)b; (void)n; (void)f; (void)m; (void)c; return -1;
 }
+/* A imagem desta prova é a normal: nenhuma entrada crua do BT4 modificado chega à conversão. */
+int Conv_Formato(const char *a, const char *b, conv_u8 *c, conv_ofs d, conv_u8 *e, char *f, int g) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; abort();
+}
+int Conv_Icones360Padrao(conv_u8 *a, conv_ofs b, char *c) { (void)a; (void)b; (void)c; abort(); }
 #endif
 int main(int argc, char **argv) {
     char rel[128], ref[1600], caminho[1800], a[4096], b[4096];
@@ -337,7 +345,9 @@ int main(int argc, char **argv) {
         subprocess.run(cc+['-DPORT_TEST_X360','-D_FILE_OFFSET_BITS=64','-std=gnu99','-O2',
                           '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'),'-I'+str(RAIZ/'port/x360/conv'),
                           '-I'+str(RAIZ/'port/include'),str(src),str(RAIZ/'port/x360/headless/iso_stdio.c'),
-                          str(RAIZ/'port/src/plat_game.c')]+([str(RAIZ/'port/x360/conv/iso_sha.c')] if self.ppc else [])+
+                          str(RAIZ/'port/src/plat_game.c')]+
+                       [f for f in apoio(RAIZ) if not f.endswith(('mods_ausentes.c',)) and
+                        (self.ppc or not f.endswith('iso_sha.c'))]+
                        ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-lpthread','-o',str(exe)],check=True)
         def executar(padrao=False):
             env = dict(os.environ,BT3_ISO=str(self.idx),BT3_DATA=str(self.pasta/'raiz-inexistente'))
