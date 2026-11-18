@@ -614,7 +614,7 @@ def main():
     referencias_bpe = []
     for arq in vivas:
         base = arq[:-len('.marcas')]
-        if '@' in base or not os.path.exists(base + '.convertido'):
+        if '@' in os.path.basename(base) or not os.path.exists(base + '.convertido'):
             continue
         referencias_bpe.append((os.path.basename(base), open(base + '.orig', 'rb').read(),
                                 open(base + '.convertido', 'rb').read()))
@@ -880,7 +880,7 @@ def main():
                 print(f"marcas {nx} resto [{ultimo:#x}, {pedido_c:#x}): conforme {cr['conforme']}, "
                       f"fora-do-formato {cr['fora-do-formato']}")
                 fmt_fim = fmt_ini + pedido_c
-            if antecipado and '@' not in referencia:
+            if antecipado and '@' not in os.path.basename(referencia):
                 dados_restos = fmt_ini
                 inicio_restos = (len(marcas[nx]) + 0x7ff) & ~0x7ff
         # faceFile das seleções e do Sim Dragon (0x16800): sem arquivo vivo,
