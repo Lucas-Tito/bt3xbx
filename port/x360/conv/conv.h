@@ -112,6 +112,8 @@ int Conv_FormatoMedido(const char *,const char *,conv_u8 *,conv_ofs,conv_u8 *,ch
 /* Uma animação de personagem descomprimida (BobjAnim), em tempo de jogo: chamada por BtlObjAnim_Load logo depois
    de Bpe_Decode, só em host big-endian. Aloca a marcação. 1: convertida; -1: erro (msg). */
 int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg);
+/* cenario.c: bytes do maior pico da tabela de aliases do modo de bits (a medida de memória da carga híbrida) */
+unsigned long Conv_CenarioAliasesPico(void);
 /* Mesmos leitores de BobjAnim, com limites e complemento próprios do B14. */
 int Conv_AnimacaoBT4(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg);
 
