@@ -13,6 +13,10 @@ import struct
 import subprocess
 import zlib
 
+import hashlib
+import shutil
+
+import imagem_bt4 as im
 from imagem_bt4 import (Origem, Iso9660, Volumes, importar_upstream, cauda_arquivos,
                         montar_cauda, NOMES_CAUDA, SETOR)
 from dividir_imagem import indice, MAX_PARTE
@@ -21,7 +25,7 @@ import bt4_censo_formatos as censo
 RAIZ = Path(__file__).resolve().parents[3]
 
 
-def compilar(saida, ppc, fonte=None):
+def compilar(saida, ppc, fonte=None, raiz=RAIZ):
     saida.mkdir(parents=True, exist_ok=True)
     src = saida/'prova.c'
     src.write_text('''#define main prova_boot
@@ -78,8 +82,8 @@ int main(int argc, char **argv) {
     exe = saida/'prova'
     subprocess.run(cc+['-D_FILE_OFFSET_BITS=64', '-std=gnu89', '-O2', '-Wall', '-Wextra', '-Werror',
                       '-Wdeclaration-after-statement', '-Wno-stringop-truncation',
-                      '-I'+str(RAIZ/'port/x360/src/som/teste/xtl'), '-I'+str(RAIZ/'port/x360/src'),
-                      '-I'+str(RAIZ/'port/x360/conv'), str(src), str(RAIZ/'port/x360/conv/iso_sha.c'),
+                      '-I'+str(raiz/'port/x360/src/som/teste/xtl'), '-I'+str(raiz/'port/x360/src'),
+                      '-I'+str(raiz/'port/x360/conv'), str(src), str(raiz/'port/x360/conv/iso_sha.c'),
                       '-lpthread', '-o', str(exe)], check=True)
     return exe
 
@@ -161,7 +165,8 @@ class Ensaio:
         print(self.rodar().splitlines()[-1], flush=True)
         fim, bom = self.total-SETOR, self.cauda[-SETOR:]
         for nome, off, fmt, valor, msg in [
-            ('versão', 16, '<I', 2, 'versão'), ('flags desconhecidas',20,'<I',4,'flags'),
+            ('versão', 16, '<I', 2, 'versão'), ('flags desconhecidas',20,'<I',8,'flags'),
+            ('modificada sem o manifesto',20,'<I',4,'flags'),
             ('parcial',20,'<I',1,'parcial'), ('teste sem chave',20,'<I',2,'exige BT3_IMAGEM_TESTE=1'),
             ('tamanho ISO',24,'<Q',self.o.tamanho-SETOR,'tamanho da ISO'),
             ('tamanho lógico',32,'<Q',self.total-SETOR,'total lógico'),
@@ -245,6 +250,7 @@ class Ensaio:
             else:raise ValueError('verificador aceitou leitor mutante')
             self.gravar(fim,bom); self.rodar()
             print('ACUSOU leitor mutante:',msg,flush=True)
+        mutantes += self.modificada()
         resumo = dict(entradas=116678,recusas=self.negativos,mutantes=mutantes,ppc=self.ppc)
         self.stdio()
         resumo['stdio'] = 'conforme, negativo e restauração'
@@ -341,6 +347,136 @@ int main(int argc, char **argv) {
         ref.write_bytes(meta)
         if executar().returncode:raise ValueError('restauração stdio falhou')
         print('ACUSOU e restaurou: referência dos metadados stdio',flush=True)
+
+    def modificada(self):
+        """A imagem modificada (bit 2, conversor global etapa 2b) com um manifesto inventado sobre os mesmos volumes
+        esparsos: todas LEGADO_BE na mesma posição, menos uma CRU_LE por volume (a entrada inventada, lida crua na
+        x86 e sem conversão nesta prova, que não liga o conversor) e as vazias OPACO. Recusas do manifesto com o
+        hash da cauda e o CRC refeitos (só a conferência do manifesto pode acusar), o leitor da 1.2.0 recusando a
+        modificada e um leitor mutante que não confere a posição dos registros. Devolve os mutantes acusados."""
+        cruas = {(v, int(rel[8:13])) for v, (rel, _) in enumerate(self.refs[4:8])}
+        regs = []
+        for v, n in enumerate(censo.CONTAGENS):
+            for i in range(n):
+                pos, tam = self.volumes.desloc[v][i]
+                r = dict(volume=v, indice=i, pos=pos, tam=tam, estado=im.LEGADO_BE, receita='bt4_vazio', corpo=0,
+                         base=(v, i), extras=0, sha=bytes(32), sha_origem=bytes(32))
+                if not tam or (v, i) in cruas:
+                    sha = hashlib.sha256(self.ler_imagem(pos, tam)).digest()
+                    r.update(estado=im.CRU_LE if tam else im.OPACO, receita='bt4_vazio' if tam else None,
+                             corpo=tam, base=None, sha=sha, sha_origem=sha)
+                regs.append(r)
+        manifesto = im.montar_manifesto(self.o.tamanho, bytes(32), bytes.fromhex(im.CATALOGO_HASH), regs)
+        legado = sum(r['estado'] == im.LEGADO_BE for r in regs)
+        vazias = sum(not r['tam'] for r in regs)
+        contas = {'convertido': legado, 'cru': len(regs)-legado-vazias, 'vazio': vazias}
+
+        def publicar(m):
+            cauda, total = montar_cauda(self.o.tamanho, self.arquivos+[(im.NOME_MANIFESTO, m)], im.FLAG_MODIFICADA,
+                                        contas, 0)
+            self.idx.write_bytes(indice(total, MAX_PARTE))
+            with self.partes[1].open('r+b') as f:
+                f.truncate(total-MAX_PARTE)
+            self.gravar(self.o.tamanho, cauda)
+            return cauda
+
+        cauda = publicar(manifesto)
+        print(self.rodar().splitlines()[-1], '(imagem modificada)', flush=True)
+        cab = 128+32*1  # uma receita só (bt4_vazio)
+        k = next(j for j, r in enumerate(regs) if r['estado'] == im.CRU_LE)
+        estragos = [('catálogo de outra base', 72, 'catálogo'), ('versão do manifesto', 16, 'cabeçalho'),
+                    ('contagem do cabeçalho', 104, 'contagens'),
+                    ('posição de um registro', cab+112*k+8, 'registro'),
+                    ('estado de um registro', cab+112*k+20, 'registro'),
+                    ('CRU_LE com base', cab+112*k+32, 'registro'),
+                    ('enchimento do nome de receita', 128+20, 'receitas')]
+        for nome, off, msg in estragos:
+            m = bytearray(manifesto)
+            m[off] ^= 1
+            publicar(bytes(m))
+            self.rodar(4, msg)
+            self.negativos.append('modificada: '+nome)
+            print('RECUSOU (modificada):', nome, flush=True)
+        # Rodapé com as contagens trocadas (o manifesto bom): só o cruzamento com o rodapé acusa.
+        contas_boas = dict(contas)
+        contas.update(convertido=legado-1, cru=contas['cru']+1)
+        publicar(manifesto)
+        self.rodar(4, 'contagens')
+        contas.update(contas_boas)
+        self.negativos.append('modificada: contagens do rodapé')
+        print('RECUSOU (modificada): contagens do rodapé', flush=True)
+        # Modificada com o bit de teste: recusada mesmo com a chave.
+        c2, _ = montar_cauda(self.o.tamanho, self.arquivos+[(im.NOME_MANIFESTO, manifesto)],
+                             im.FLAG_MODIFICADA | 2, contas, 0)
+        publicar(manifesto)
+        self.gravar(self.o.tamanho, c2)
+        self.rodar(4, 'teste', teste=True)
+        self.negativos.append('modificada com teste')
+        # Entrada crua com um byte trocado: o hash na abertura derruba (Port_Abortar).
+        publicar(manifesto)
+        pos, tam = regs[k]['pos'], regs[k]['tam']
+        bom = self.ler_imagem(pos, 1)
+        self.gravar(pos, bytes([bom[0] ^ 1]))
+        try:
+            self.rodar()
+        except ValueError as e:
+            if 'hash da entrada crua mudou' not in str(e):
+                raise
+        else:
+            raise ValueError('entrada crua estragada aceita')
+        self.gravar(pos, bom)
+        self.negativos.append('modificada: entrada crua estragada')
+        print('RECUSOU (modificada): entrada crua com um byte trocado', flush=True)
+        # O leitor da 1.2.0 recusa a modificada (flag desconhecida).
+        acusados = 0
+        velho = self.pasta/'rel120'
+        velho.mkdir(exist_ok=True)
+        arq = subprocess.run(['git', 'archive', 'rel-1.2.0', 'port/x360/src', 'port/x360/conv'], cwd=RAIZ,
+                             check=True, capture_output=True).stdout
+        subprocess.run(['tar', '-x', '-C', str(velho)], input=arq, check=True)
+        exe_velho = compilar(velho/'build', self.ppc, velho/'port/x360/src/iso360.c', raiz=velho)
+        self.rodar(4, 'flags', exe=exe_velho)
+        print('RECUSOU: o leitor da 1.2.0 recusa a imagem modificada', flush=True)
+        self.negativos.append('modificada no leitor da 1.2.0')
+        shutil.rmtree(velho)
+        # Leitor mutante: não confere a posição dos registros contra o DBZ4.
+        fonte = (RAIZ/'port/x360/src/iso360.c').read_text()
+        cab_h = (RAIZ/'port/x360/src/iso_bt4.h').read_text()
+        antes = 'pos != sAfs[v].ini + sAfs[v].tab[i * 2] ||'
+        if antes not in cab_h:
+            raise ValueError('mutante sem alteração')
+        m = self.pasta/'mutante-manifesto'; m.mkdir(exist_ok=True)
+        (m/'iso360.c').write_text(fonte)
+        (m/'iso_bt4.h').write_text(cab_h.replace(antes, '(pos != sAfs[v].ini + sAfs[v].tab[i * 2] && !pos) ||'))
+        exe = compilar(m, self.ppc, m/'iso360.c')
+        ruim = bytearray(manifesto); ruim[cab+112*k+8] ^= 8
+        publicar(bytes(ruim))
+        try:
+            self.rodar(4, 'registro', exe=exe)
+        except ValueError:
+            acusados += 1
+            print('ACUSOU leitor mutante: posição do registro do manifesto', flush=True)
+        else:
+            raise ValueError('verificador aceitou leitor mutante do manifesto')
+        # A normal de volta, como estava.
+        self.idx.write_bytes(indice(self.total, MAX_PARTE))
+        with self.partes[1].open('r+b') as f:
+            f.truncate(self.total-MAX_PARTE)
+        self.gravar(self.o.tamanho, self.cauda)
+        self.rodar()
+        return acusados
+
+    def ler_imagem(self, pos, n):
+        saida = b''
+        while n:
+            v, off = divmod(pos, MAX_PARTE)
+            with self.partes[v].open('rb') as f:
+                f.seek(off)
+                b = f.read(min(n, MAX_PARTE-off))
+            saida += b
+            pos += len(b)
+            n -= len(b)
+        return saida
 
     def perfil_cauda(self, perfil, flags):
         conteudo = (json.dumps(perfil,indent=2)+'\n').encode()

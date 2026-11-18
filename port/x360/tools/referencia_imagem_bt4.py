@@ -141,8 +141,16 @@ def construir(iso, idx, saida):
     try:
         rodape = imagem.ler(imagem.total-2048, 2048)
         versao, flags = struct.unpack_from('<II', rodape, 16)
-        if rodape[:16] != im.MAGIA or versao != 1 or flags not in (0, 2):
-            raise ValueError('referência exige imagem inteira v1, release ou teste')
+        if rodape[:16] != im.MAGIA or versao != 1 or flags not in (0, 2, im.FLAG_MODIFICADA):
+            raise ValueError('referência exige imagem inteira v1, release, teste ou modificada')
+        manifesto = None
+        if flags & im.FLAG_MODIFICADA:
+            # A modificada (conversor global, etapa 2b): o manifesto, quinto arquivo da cauda, diz o estado de cada
+            # entrada. LEGADO_BE confere com a receita registrada sobre o nome da base; CRU_LE e OPACO ficam crus e a
+            # x86 os lê sem troca (a PPC converte o CRU_LE na abertura).
+            desloc, tam = struct.unpack_from('<QI', rodape, 64+80*4+32)
+            _, _, regs = im.ler_manifesto(imagem.ler(desloc, tam))
+            manifesto = {(r['volume'], r['indice']): r for r in regs}
         disco = im.Iso9660(origem)
         im.identificar_revisao(disco)
         volumes = im.Volumes(disco, disco.ler_arquivo('/BIN/DBZ4.BIN'))
@@ -169,19 +177,32 @@ def construir(iso, idx, saida):
                     for i in range(count):
                         rel = f'pzs4us{v}/{i:05d}.bin'
                         cv.ultima = None
-                        _formato, estado, motivo, convertido = censo.decidir_entrada(ler, v, i, fim, cv, teste=bool(flags & 2))
+                        reg = manifesto[(v, i)] if manifesto is not None else None
+                        if reg is not None and reg['estado'] != im.LEGADO_BE:
+                            _formato, estado, convertido = None, 'cru', ler(rel)
+                        elif reg is not None:
+                            bv, bi = reg['base']
+                            base_rel = f'pzs4us{bv}/{bi:05d}.bin'
+                            _formato, estado = reg['receita'], 'convertido'
+                            convertido, _ = cv.converter(ler(rel), reg['receita'], base_rel)
+                            if cv.ultima is None or cv.ultima[1] != convertido:
+                                raise ValueError(f'{rel}: marcas não são da conversão registrada')
+                            rel_icones = base_rel
+                        else:
+                            _formato, estado, motivo, convertido = censo.decidir_entrada(ler, v, i, fim, cv, teste=bool(flags & 2))
+                            rel_icones = rel
                         if estado not in ('convertido', 'teste', 'cru', 'vazio'):
                             raise ValueError(f'{rel}: {estado}: {motivo}')
                         p, n = volumes.entrada(rel)
                         if estado in ('cru', 'vazio'):
                             marcas = b'\x01'*n
                         else:
-                            if cv.ultima is None or cv.ultima[:2] != (rel, convertido):
+                            if cv.ultima is None or cv.ultima[2] is None or (reg is None and cv.ultima[:2] != (rel, convertido)):
                                 raise ValueError(f'{rel}: marcas não são da decisão final')
                             marcas = cv.ultima[2]
                             # a mesma troca dos ícones do Xbox que a imagem faz (imagem_bt4.trocar_icones): pixels e
                             # paleta são bytes, então a projeção LE os leva iguais e a x86 vê os mesmos ícones da PPC
-                            convertido = im.trocar_icones(cv, rel, convertido)
+                            convertido = im.trocar_icones(cv, rel_icones, convertido)
                         if imagem.ler(p, n) != convertido:
                             raise ValueError(f'{rel}: bytes da imagem diferem da decisão no PC')
                         if _formato in conjunto and estado in ('convertido', 'teste'):

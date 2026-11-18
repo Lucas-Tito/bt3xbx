@@ -27,7 +27,7 @@ void Port_HbCarga(const char *nome,void *b,unsigned n,unsigned e) {
     (void)nome;(void)b;(void)n;(void)e;abort(); /* este teste só oferece v4 sintética */
 }
 int Filme360_BlocoKb(void) { return 0; }
-void Port_Abortar(void) { abort(); }
+void Port_Abortar(void) { fflush(stdout); abort(); } /* o diário antes da queda: as provas leem o motivo */
 Blocos *Blocos_Abrir(BlocosLer ler, void *ctx, long tam, long bloco, int hw) {
     (void)ler; (void)ctx; (void)tam; (void)bloco; (void)hw; return NULL;
 }
