@@ -6715,3 +6715,15 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   de um `marca memoria ARQUIVO` se chama `mem_pzs3us1_00923.bin@0x0#bpe`, e nenhum resto de arquivo anterior era
   conferido ali (a memória da Latino falhou pelo fim do 00813, convertido pela receita da ISO na PPC e cru na x86).
   Teste de nome se faz no `basename`.
+- **Gerar caso de luta em time pelo `f7_elenco.py`**: o `confere voz` executa como `confere dividido` (as duas usam a
+  condição 6 no `roteiro.c`, e o ramo do dividido vem antes): a x86 para logo depois do boot. E o `termina luta perde
+  apos N` recusa N zero: o lado 1 precisa de dois membros. Cada um custou uma rodada.
+- **Dois conteúdos reclamando o mesmo bloco numa ISO modificada.** O diálogo do save da História (460 s4) e o da tela
+  do cartão (473 s2) são iguais na USA e diferentes na Latino; o `memdiff.py` passou a decidir pelo único cujo tamanho
+  é o pedido do bloco (o `Sprite_Unpack` sem destino aloca o rawSize exato).
+- **O que ficou aberto nos casos em time da Latino** (fora dos ganchos desta etapa, sem efeito visto no rastro, nas
+  imagens, no hash da luta nem no save): o `LARGURA_CONHECIDA` do `roteiros.py` é por deslocamento, e o `00005` da
+  Latino tem os dois casos conhecidos da USA 0x20 bytes antes; dois u32 do 448 s2 lidos pelo `Flash_ClipSetUv`
+  (`TeamSel_Draw`, `mc_custom_text_off/on`) que a receita marca como byte; restos de leituras anteriores depois do
+  retrato vivo nos buffers 0x16800 da TeamSel que as referências antecipadas não acham; e o contexto vivo da luta
+  (`memoria_luta.py`, "pool nativo com nó sem dono") no ponto do resultado.
