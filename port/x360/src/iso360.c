@@ -903,7 +903,7 @@ static void *abrir_interno(const char *rel, long *ptam) {
         const unsigned char *e = bt4_cru_achar(part, ent);
         if (e != NULL) {
             int pre = sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
-                      sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam;
+                      sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam;
             bt4_cru_abrir(r, rel, e, pre ? sPre[ent - sPrePrimeiro] : NULL);
             return r;
         }
@@ -911,7 +911,7 @@ static void *abrir_interno(const char *rel, long *ptam) {
     /* (pendência 34, BT4) a entrada que está na pré-carga da seleção vem da memória, inteira; as outras seguem lidas da
        ISO a cada fread */
     if (sBT4 && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
-        sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam) {
+        sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam) {
         r->dados = (unsigned char *)malloc((size_t)tam + 1);
         if (r->dados != NULL) {
             memcpy(r->dados, sPre[ent - sPrePrimeiro], (size_t)tam);
@@ -931,7 +931,7 @@ static void *abrir_interno(const char *rel, long *ptam) {
         QueryPerformanceCounter(&t0);
         r->dados = (unsigned char *)malloc((size_t)tam + 1);
         if (r->dados != NULL && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
-            sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam) {
+            sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam) {
             memcpy(r->dados, sPre[ent - sPrePrimeiro], (size_t)tam); /* (pendência 34: sem disco) */
             Diario_Escrever("iso: %s, %ld bytes: da pré-carga", rel, tam);
             return r;
