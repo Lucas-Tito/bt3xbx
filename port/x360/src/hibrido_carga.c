@@ -132,12 +132,15 @@ static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
    - personagem_efeitos (file[2]), roteiro_luta (Gsc_LoadFile) e cenario (BtlStage_*): tudo na receita, sem BPE.
      O cenario no modo de bits confere os aliases por uma tabela própria (cenario.c, ja), criada e liberada a cada
      conversão: o único extra de memória desta etapa (teste_cenario_bits.py mede o pico).
+   - labio_luta (etapa 4, BR BETA2): as bocas das falas da História (BtlScript_RequestFile8, File_Request do arquivo
+     inteiro; BtlScript_GetFile8Entry), como os textos_luta do piloto: tudo na receita, sem BPE.
    A receita que recusa os bytes (recusas do conversor) para o jogo na carga, com o arquivo e a mensagem. */
 static int luta_bt3(HbBuffer *b,const char *tipo,const char *nome) {
     if(!strcmp(tipo,"personagem_anim")) {
         materializar(b,tipo,nome);b->bpeLegado=1;return 1;
     }
-    if(!strcmp(tipo,"personagem_efeitos") || !strcmp(tipo,"roteiro_luta") || !strcmp(tipo,"cenario")) {
+    if(!strcmp(tipo,"personagem_efeitos") || !strcmp(tipo,"roteiro_luta") || !strcmp(tipo,"cenario") ||
+       !strcmp(tipo,"labio_luta")) {
         materializar(b,tipo,nome);return 1;
     }
     return 0;

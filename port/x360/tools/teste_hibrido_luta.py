@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Etapa 3 (Latino): as famílias da luta do BT3 que a carga híbrida materializa (hibrido_carga.c, luta_bt3).
+"""Etapas 3 e 4 (Latino, BR BETA2): as famílias da luta do BT3 que a carga híbrida materializa (hibrido_carga.c, luta_bt3).
 
 Para cada arquivo cru da lista (rel, tam, formato, rc da receita no modo de bits, o da carga), a PPC (qemu) carrega os bytes crus pelo
 Port_HbCarga e compara com a receita antecipada (Conv_Formato) byte a byte; no personagem_anim, também cada animação
@@ -21,12 +21,13 @@ import headless
 from hibrido_piloto import exigir
 
 RAIZ = headless.ROOT
-FAMILIAS = ('personagem_anim', 'personagem_efeitos', 'roteiro_luta', 'cenario')
+FAMILIAS = ('personagem_anim', 'personagem_efeitos', 'roteiro_luta', 'cenario', 'labio_luta')
 MUTANTES = {
     'sem_luta_bt3': ('    if(luta_bt3(b,tipo,nome))return;\n', ''),
     'sem_bpe_legado': ('    if(b->nativo && b->bpeLegado)return 0;', ''),
     'anim_sem_receita': ('        materializar(b,tipo,nome);b->bpeLegado=1;return 1;',
                          '        b->nativo=1;b->bpeLegado=1;return 1;'),
+    'sem_labio': (' ||\n       !strcmp(tipo,"labio_luta")', ''),
 }
 
 
@@ -86,7 +87,10 @@ def main():
         rel, _, fmt, rc = linha.split('\t')[:4]
         if fmt in FAMILIAS:
             casos.append((rel, fmt, int(rc)))
-    exigir(casos and {f for _, f, _ in casos} == set(FAMILIAS), 'lista sem as quatro famílias')
+    # cada ISO traz um subconjunto (a Latino não tem labio_luta); a lista tem de trazer ao menos o file[1], que os
+    # mutantes do bpeLegado pedem, e a contagem por família vai para o resumo
+    exigir(any(f == 'personagem_anim' and rc == 1 for _, f, rc in casos), 'lista sem file[1] aceito')
+    print('famílias: ' + ', '.join(f'{f} {sum(c[1] == f for c in casos)}' for f in FAMILIAS), flush=True)
     fonte = RAIZ/'port/x360/src/hibrido_carga.c'
     exe = compilar(a.trabalho, 'luta', fonte)
     resumo = a.trabalho/'resumo.tsv'
@@ -102,10 +106,14 @@ def main():
             out.write(f'{rel}\t{fmt}\t{rc}\t{ns}\t{saida}\n')
             print(f'{rel} {fmt}: {saida}', flush=True)
     # Os mutantes: cada um tem de fazer o teste falhar em algum caso positivo da família que ele afeta.
-    alvo = {'sem_luta_bt3': None, 'sem_bpe_legado': 'personagem_anim', 'anim_sem_receita': 'personagem_anim'}
+    alvo = {'sem_luta_bt3': None, 'sem_bpe_legado': 'personagem_anim', 'anim_sem_receita': 'personagem_anim',
+            'sem_labio': 'labio_luta'}
     texto = fonte.read_text()
     for nome, (de, para) in MUTANTES.items():
         exigir(texto.count(de) == 1, f'mutante {nome} sem alvo único')
+        if not any(c[2] == 1 and (alvo[nome] is None or c[1] == alvo[nome]) for c in casos):
+            print(f'mutante {nome}: sem caso de {alvo[nome]} nesta lista', flush=True)
+            continue
         m = a.trabalho/f'hibrido_carga_{nome}.c'
         m.write_text(texto.replace(de, para))
         mexe = compilar(a.trabalho, nome, m)
