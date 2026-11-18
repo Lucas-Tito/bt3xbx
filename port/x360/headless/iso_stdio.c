@@ -50,6 +50,45 @@ int Conv_Arquivo(const char *rel, conv_u8 *buf, conv_ofs n, conv_u8 *feito, char
 
 #include "iso_referencia.h"
 
+/* Os arquivos da imagem abertos pelo fopen embrulhado. O 360 lê pelo shim (posix360.c): fread, fseek e ftell vão
+   direto ao Iso_Ler, ao Iso_Posicionar e ao Iso_Posicao, com o pedido inteiro. O FILE do fopencookie passa as leituras
+   pelo _IO_default_xsgetn da glibc, que chama o leitor em pedaços (o buffer, ou um byte por vez sem buffer); o Iso_Ler
+   recusa carga parcial de arquivo da imagem híbrida, e a Latino pelo .idx parava no 00004 ("carga parcial fora do
+   piloto"), o que o 360 não faz. Por isso fread, fseek, ftell e fclose são embrulhados (headless.py, --wrap) e, nos
+   FILE desta tabela, fazem o que o shim do 360 faz; nos outros, a glibc. */
+#define ISO_FILES 64
+static struct { FILE *f; void *v; } sIsoFiles[ISO_FILES];
+static void *iso_de(FILE *f) {
+    unsigned i;
+    for (i = 0; i < ISO_FILES; i++) {
+        if (f != NULL && sIsoFiles[i].f == f) return sIsoFiles[i].v;
+    }
+    return NULL;
+}
+size_t __real_fread(void *buf, size_t tam, size_t n, FILE *f);
+size_t __wrap_fread(void *buf, size_t tam, size_t n, FILE *f) {
+    void *v = iso_de(f);
+    return v != NULL ? Iso_Ler(buf, tam, n, v) : __real_fread(buf, tam, n, f);
+}
+int __real_fseek(FILE *f, long desl, int origem);
+int __wrap_fseek(FILE *f, long desl, int origem) {
+    void *v = iso_de(f);
+    return v != NULL ? Iso_Posicionar(v, desl, origem) : __real_fseek(f, desl, origem);
+}
+long __real_ftell(FILE *f);
+long __wrap_ftell(FILE *f) {
+    void *v = iso_de(f);
+    return v != NULL ? Iso_Posicao(v) : __real_ftell(f);
+}
+int __real_fclose(FILE *f);
+int __wrap_fclose(FILE *f) {
+    unsigned i;
+    for (i = 0; i < ISO_FILES; i++) {
+        if (f != NULL && sIsoFiles[i].f == f) sIsoFiles[i].f = NULL;
+    }
+    return __real_fclose(f); /* o close do cookie fecha o IsoArq */
+}
+
 static ssize_t iso_cookie_ler(void *ctx, char *buf, size_t n) {
     return (ssize_t)Iso_Ler(buf, 1, n, ctx);
 }
@@ -91,11 +130,19 @@ FILE *__wrap_fopen(const char *caminho, const char *modo) {
         Iso_Fechar(v);
         return NULL;
     }
-    /* Sem o buffer da glibc: no 360, o fread do shim (posix360.c, Port_X360Fread) chega ao Iso_Ler com o pedido
-       inteiro do Port_FileReadAt (o arquivo tipado sai numa leitura só, do começo). Com o buffer de 4096, a glibc
-       partia o pedido em blocos, e o Iso_Ler recusava a carga parcial de um arquivo da imagem híbrida ("carga
-       parcial fora do piloto"), o que no 360 não acontece. */
+    /* fread, fseek e ftell destes FILE vão direto ao leitor, como no shim do 360 (a tabela acima); sem buffer, o
+       que ainda passar pela glibc (fgetc, fgets) não guarda bytes fora da posição do IsoArq */
     setvbuf(f, NULL, _IONBF, 0);
+    {
+        unsigned i;
+        for (i = 0; i < ISO_FILES && sIsoFiles[i].f != NULL; i++) {}
+        if (i == ISO_FILES) {
+            fprintf(stderr, "iso_stdio: mais de %d arquivos da imagem abertos\n", ISO_FILES);
+            exit(2);
+        }
+        sIsoFiles[i].f = f;
+        sIsoFiles[i].v = v;
+    }
     return f;
 }
 

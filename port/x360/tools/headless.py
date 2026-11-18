@@ -407,7 +407,9 @@ def flags_ligacao(alvo):
              # gatilhos do btl_script.c, a ação principal do battle_work.c e a da carga do battle_load.c
              "-Wl,--wrap=Gsc_StartAction", "-Wl,--wrap=Gsc_StartMain", "-Wl,--wrap=Gsc_RunAction"]
     cxxlib = pathlib.Path(os.environ.get("BT3_LIBSTDCXX32", "/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a"))
-    resto += ["-Wl,--wrap=Pad_Update", "-Wl,--wrap=fopen", "-Wl,--wrap=fopen64"]
+    # (iso_stdio.c) os FILE da imagem leem como o shim do 360: fread, fseek, ftell e fclose embrulhados
+    resto += ["-Wl,--wrap=Pad_Update", "-Wl,--wrap=fopen", "-Wl,--wrap=fopen64", "-Wl,--wrap=fread", "-Wl,--wrap=fseek",
+              "-Wl,--wrap=ftell", "-Wl,--wrap=fclose"]
     if not alvo.be:
         resto += ["-Wl,--wrap=BtlTask_CreateChildList", "-Wl,--wrap=File_Request"]
     if alvo.be:
