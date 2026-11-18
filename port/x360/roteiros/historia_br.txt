@@ -1,7 +1,9 @@
 # Conversor global, etapa 4 (BR BETA2): uma luta da História que carrega boca e cenário modificados da BR. Saga 4,
-# primeiro episódio (a história 19: ModeMenu_GetLine dá 3 + 4 + 7 + 5 = 19 episódios antes da saga 4,
-# formatos/historia-luta.md 1), cujas bocas (00729 com a voz do New Game) a BR modifica. A luta vai até o fim pelo
-# "termina luta vence" e o roteiro termina no resultado (HistResult). Só vale com os dados da BR BETA2.
+# segundo item da lista (a história 21: ModeMenu_GetLine dá 3 + 4 + 7 + 5 = 19 episódios antes da saga 4, e a saga 4
+# tem 20..23 permutados, formatos/historia-luta.md 1): o roteiro 00531, os textos 00581, a boca 00731 (voz do New
+# Game) e o cenário 00384, modificados pela BR, com os lutadores 3 e 71, que a receita aceita. O primeiro item (a
+# história 19, boca 00729) não serve: a luta carrega o 02013 (lutador 59, traje 0), que a receita recusa. A luta vai
+# até o fim pelo "termina luta vence" e o roteiro termina no resultado (HistResult). Só vale com os dados da BR BETA2.
 inclui boot.txt
 quadros 90
 aperta X ate tela 6               # História (o primeiro item)
@@ -17,7 +19,11 @@ repete ate tela 7 max 12000
 volta
 ritmo 4 8
 quadros 300
-repete ate luta max 6000          # o primeiro episódio e a apresentação dele
+ritmo 4 60
+aperta DIREITA                     # o segundo item da lista (ModeMenu_Input: DIREITA anda na lista)
+quadros 60
+ritmo 4 8
+repete ate luta max 6000          # o episódio e a apresentação dele
     aperta X
     quadros 150
 volta
