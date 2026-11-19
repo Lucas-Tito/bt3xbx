@@ -6813,3 +6813,17 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   pela referência (`fragmentos_antecipados`), mas só acha trecho com âncora de 128 bytes e 64 não nulos; os cabeçalhos
   `TBHS` de blocos antigos da luta cortam o resto em pedaços de 0x8 a 0x28 bytes, sem âncora, e a comparação por
   palavra os acusa.
+- **Worktree novo para rodada com PPC pede `gen_data.py`.** As builds x86/x86r/ppc de um worktree novo não trazem
+  `port/build/gen/data`, e o `roteiros.sh` sai em 7 segundos com "campos.py --globais falhou: tabelas das globais
+  ausentes ou incompletas". `python3 port/tools/gen_data.py --asm asm` (um minuto, dentro de `port/build`, ignorado
+  pelo git) resolve antes de lançar.
+- **Experimento com os roteiros da Latino sobre dados da USA.** A grade da TeamSel não é a da USA: regerar com o
+  `f7_elenco.py` (`sonda` com os dados da USA, depois o `roteiro()` com os mesmos ids e estágio). O gerador antigo
+  deixa `confere voz 1`, que no `roteiro.c` tem o mesmo `cond` 6 do `confere dividido` (`roteiro.c` 1110 e 1615): o
+  roteiro para com "confere dividido: tela, regra ou controles trocados" ainda no menu principal. Tirar a linha na cópia
+  (o defeito é do `roteiro.c`, frente B).
+- **As leituras u32 do 448 s2 pelo `Flash_ClipSetUv` não são só da Latino.** Com dados da USA e o roteiro em time que passa
+  pela TeamSel (o `latino_elenco` regerado), o rastreio mostra o mesmo `Flash_ClipSetUv` lendo 4 bytes onde a receita marca
+  byte, nas duas posições do 448 s2 (`@0xDC080#bpe`, 0x49BC e 0x8F58) que a USA registrava por posição como `EftOColor`
+  (856 e 177 leituras). O registro por posição escondia isso; por leitor a USA também acusa neste roteiro (os cinco roteiros
+  da prova da USA não passam por ali). Decidir uma vez para as duas ISOs: corrigir a receita do menu ou aceitar a classe.
