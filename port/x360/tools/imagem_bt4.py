@@ -16,10 +16,15 @@ Com `--catalogo` (conversor global, etapa 2b), cada entrada se decide pelo catá
 gerar_catalogo_bt4.py: só tamanhos, hashes e nomes de formato): idêntica pelo hash a uma da B14 Rev2 (na mesma posição,
 ou em outra do mesmo formato) sai convertida como na imagem normal (LEGADO_BE); com formato e fora do catálogo fica crua
 e se converte na carga (CRU_LE, o manifesto guarda a receita que o PC provou e o tamanho do corpo); sem formato fica
-crua (OPACO). Se toda entrada é a da base, sai a imagem normal, byte a byte a da 1.2.0. Senão sai a imagem modificada:
+crua (OPACO). Se toda entrada é a da base (e o DBZ4 e o tamanho do volume são os da B14 Rev2), sai a imagem normal,
+byte a byte a da 1.2.0. Senão sai a imagem modificada:
 a mesma cauda mais o manifesto (`bt4-manifesto.bin`, quinto arquivo) e o bit 2 das flags do rodapé, que o leitor da
 1.2.0 recusa. `--forcar-modificada` (só provas) grava a modificada mesmo sobre a base. Contrato do manifesto:
 docs/x360/formatos/imagem-bt4.md.
+
+Com o catálogo, a ISO pode mudar o tamanho das entradas (frente D do conversor global): o DBZ4 é só a tabela de
+tamanhos dos quatro volumes e vale pela identidade com as quatro tabelas zeradas (`DBZ4_MASCARADO_SHA256`); a imagem
+leva o DBZ4 e a geometria da própria ISO, e o manifesto confere cada posição e tamanho contra ele.
 """
 import argparse
 import collections
@@ -70,6 +75,13 @@ AVISO = ('Unsupported ISO detected. This ISO contains modified files that are no
          'They will be loaded through the experimental compatibility path.')
 # Arquivos da ISO que identificam a revisão (mesmos hashes do perfil inglês de extract_bt4.py).
 ARQUIVOS_REVISAO = {'SLUS_219.78': '/SLUS_219.78', 'BIN/DBZ4.BIN': '/BIN/DBZ4.BIN', 'BIN/DBZP.BIN': '/BIN/DBZP.BIN'}
+# (frente D) O DBZ4.BIN da B14 é só as quatro estruturas de partição do ADXF: cabeçalho de 282 bytes e um u16 por
+# entrada (o tamanho em setores), em deslocamentos fixos, e zeros entre elas. Uma ISO que muda tamanhos muda só os
+# u16: com as quatro tabelas zeradas, o arquivo tem de dar este SHA256 (o mesmo do leitor do 360, iso_bt4.h).
+DBZ4_TABELAS = ((0x0, 50503), (0x18BB0, 3400), (0x1A760, 32775), (0x2A890, 30000))
+DBZ4_TAMANHO = 234512
+DBZ4_MASCARADO_SHA256 = 'd4f860434db88a650124f8fce85ef77f064fad2fd0e4a8e921fa58f1a64e5026'
+SETORES_B14 = 2888112  # o volume ISO 9660 da B14 Rev2, o único que a imagem normal aceita
 
 
 class Pendencias(ValueError):
@@ -140,6 +152,7 @@ class Iso9660:
         pvd = origem.ler(16*SETOR, SETOR)
         if pvd[0] != 1 or pvd[1:6] != b'CD001':
             raise ValueError('descritor primário do ISO 9660 ausente')
+        self.setores = duplo(pvd, 80, 4)
         self.raiz = self._registro(pvd[156:190])
 
     def _registro(self, r):
@@ -258,15 +271,36 @@ def conferir_saida(base):
         raise ValueError('nome da saída excede os 42 caracteres do FATX')
 
 
-def identificar_revisao(iso):
+def dbz4_mascarado(dbz4):
+    """SHA256 do DBZ4 com as quatro tabelas de tamanhos zeradas (as posições fixas da B14 Rev2)."""
+    if len(dbz4) != DBZ4_TAMANHO:
+        return None
+    b = bytearray(dbz4)
+    for base, n in DBZ4_TABELAS:
+        b[base+282:base+282+2*n] = bytes(2*n)
+    return hashlib.sha256(b).hexdigest()
+
+
+def identificar_revisao(iso, tamanhos_livres=False):
+    """Os três programas da B14 Rev2 inglesa. Com `tamanhos_livres` (só com o catálogo: a ISO modificada), o DBZ4
+    pode ter outras tabelas de tamanhos e vale pela identidade mascarada; SLUS e DBZP continuam exatos."""
     conhecidos = censo.IDENTIDADE
     blobs = {}
     for chave, caminho in ARQUIVOS_REVISAO.items():
         blobs[chave] = iso.ler_arquivo(caminho)
-        if hashlib.sha256(blobs[chave]).hexdigest() != conhecidos['disc/'+chave]:
-            raise ValueError(f'revisão não suportada: {caminho} difere da B14 Rev2 inglesa '
-                             '(a espanhola e as demais ainda não têm conversão)')
+        if hashlib.sha256(blobs[chave]).hexdigest() == conhecidos['disc/'+chave]:
+            continue
+        if tamanhos_livres and chave == 'BIN/DBZ4.BIN' and dbz4_mascarado(blobs[chave]) == DBZ4_MASCARADO_SHA256:
+            continue
+        raise ValueError(f'revisão não suportada: {caminho} difere da B14 Rev2 inglesa '
+                         '(a espanhola e as demais ainda não têm conversão)')
     return blobs
+
+
+def geometria_da_base(iso, blobs):
+    """O DBZ4 exato e o volume de 2.888.112 setores: o que o leitor da imagem normal exige."""
+    return (iso.setores == SETORES_B14 and
+            hashlib.sha256(blobs['BIN/DBZ4.BIN']).hexdigest() == censo.IDENTIDADE['disc/BIN/DBZ4.BIN'])
 
 
 ENTRADA_ICONES = 'pzs4us1/00004.bin'
@@ -434,8 +468,13 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
         raise ValueError('--forcar-modificada exige o catálogo')
     conferir_saida(base)
     iso = Iso9660(origem)
-    blobs = identificar_revisao(iso)
+    blobs = identificar_revisao(iso, tamanhos_livres=catalogo is not None)
     volumes = Volumes(iso, blobs['BIN/DBZ4.BIN'])
+    if origem.tamanho != iso.setores*SETOR:
+        # O rodapé grava o tamanho do arquivo e o leitor do 360 o compara com o do PVD.
+        raise ValueError(f'a ISO tem {origem.tamanho} bytes e o volume declarado {iso.setores*SETOR}: '
+                         'truncada ou com bytes depois do fim')
+    base_geo = geometria_da_base(iso, blobs)
     extract_bt4, native_tables = importar_upstream()
 
     def ler(rel):
@@ -519,7 +558,9 @@ def construir_imagem(origem, base, diagnostico=False, log=lambda m: print(m, flu
                             log(f'{feitos} entradas ({time.time()-t0:.0f} s)')
                 if pendentes and not diagnostico:
                     raise Pendencias(pendentes)
-                modificada = cat is not None and (forcar_modificada or hibrido['igual_base'] != len(registros))
+                # A normal só com a geometria da B14 Rev2: é a única que o leitor da imagem normal aceita.
+                modificada = cat is not None and (forcar_modificada or not base_geo or
+                                                  hibrido['igual_base'] != len(registros))
                 flags = (FLAG_PARCIAL if pendentes else 0) | (FLAG_TESTE if teste else 0) | \
                     (FLAG_MODIFICADA if modificada else 0)
                 arquivos = cauda_arquivos(blobs, ler, bool(pendentes), extract_bt4, native_tables, tmp,
@@ -634,10 +675,12 @@ def cauda_arquivos(blobs, ler, parcial, extract_bt4, native_tables, tmp, entrada
     if entradas_teste is not None:
         imagem['test'] = True
         imagem['test_entries'] = list(entradas_teste)
+    # O perfil identifica a B14 Rev2 e é o mesmo em toda imagem: na modificada que muda tamanhos o DBZ4 da imagem é
+    # outro, mas o addon_sha256 fica o da Rev2 (a geometria é do manifesto; identificar_revisao já conferiu o resto).
     perfil = json.dumps(dict(
         schema=1, game='bt4', revision='b14-rev2', language='en',
         executable='SLUS_219.78', executable_sha256=hashlib.sha256(slus).hexdigest(),
-        menu_sha256=hashlib.sha256(dbzp).hexdigest(), addon_sha256=hashlib.sha256(dbz4).hexdigest(),
+        menu_sha256=hashlib.sha256(dbzp).hexdigest(), addon_sha256=censo.IDENTIDADE['disc/BIN/DBZ4.BIN'],
         volumes=list(censo.CONTAGENS),
         image=imagem), indent=2)+'\n'
     # O catálogo sai da entrada 450 ORIGINAL (extract_bt4.write_catalog), antes de qualquer conversão.

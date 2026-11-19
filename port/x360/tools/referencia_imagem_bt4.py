@@ -152,7 +152,8 @@ def construir(iso, idx, saida):
             _, _, regs = im.ler_manifesto(imagem.ler(desloc, tam))
             manifesto = {(r['volume'], r['indice']): r for r in regs}
         disco = im.Iso9660(origem)
-        im.identificar_revisao(disco)
+        # A modificada pode ter outras tabelas de tamanhos no DBZ4 (frente D): as posições são as da ISO de origem.
+        im.identificar_revisao(disco, tamanhos_livres=bool(flags & im.FLAG_MODIFICADA))
         volumes = im.Volumes(disco, disco.ler_arquivo('/BIN/DBZ4.BIN'))
 
         def ler(rel):
