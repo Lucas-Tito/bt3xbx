@@ -260,6 +260,7 @@ class Ensaio:
             self.gravar(fim,bom); self.rodar()
             print('ACUSOU leitor mutante:',msg,flush=True)
         mutantes += self.modificada()
+        mutantes += self.geometria()
         resumo = dict(entradas=116678,recusas=self.negativos,mutantes=mutantes,ppc=self.ppc)
         self.stdio()
         resumo['stdio'] = 'conforme, negativo e restauração'
@@ -481,6 +482,123 @@ int main(int argc, char **argv) {
         else:
             raise ValueError('verificador aceitou leitor mutante do manifesto')
         # A normal de volta, como estava.
+        self.idx.write_bytes(indice(self.total, MAX_PARTE))
+        with self.partes[1].open('r+b') as f:
+            f.truncate(self.total-MAX_PARTE)
+        self.gravar(self.o.tamanho, self.cauda)
+        self.rodar()
+        return acusados
+
+    def geometria(self):
+        """(frente D) A modificada de um mod que muda tamanhos: no volume 3, uma entrada perde um setor e a seguinte o
+        ganha (o DBZ4 da imagem muda só na tabela), e a ISO ganha 16 setores no fim (o PVD diz outro tamanho). Aceita
+        com o bit 2 e o manifesto na geometria nova; recusa a normal com outro volume, o DBZ4 com um byte fora das
+        tabelas e o manifesto na geometria antiga; acusa um leitor sem a máscara do DBZ4 e outro que aceita outro
+        volume sem o bit 2. Devolve os mutantes acusados."""
+        refs = {rel for rel, _ in self.refs}
+        v = 3
+        desloc = self.volumes.desloc[v]
+        a = next(i for i in range(len(desloc)-2, 0, -1) if desloc[i][1] >= 2*SETOR and
+                 f'pzs4us{v}/{i:05d}.bin' not in refs and f'pzs4us{v}/{i+1:05d}.bin' not in refs)
+        lba_dbz4, tam_dbz4, _ = self.iso.achar('BIN/DBZ4.BIN')
+        dbz4 = self.o.ler(lba_dbz4*SETOR, tam_dbz4)
+        novo = bytearray(dbz4)
+        base, n = im.DBZ4_TABELAS[v]
+        x, y = struct.unpack_from('<HH', novo, base+282+2*a)
+        struct.pack_into('<HH', novo, base+282+2*a, x-1, y+1)
+        if im.dbz4_mascarado(bytes(novo)) != im.DBZ4_MASCARADO_SHA256:
+            raise ValueError('DBZ4 de prova fora da identidade mascarada')
+        pvd = self.o.ler(16*SETOR, SETOR)
+        iso_tam = self.o.tamanho+16*SETOR
+        pvd_novo = bytearray(pvd)
+        struct.pack_into('<I', pvd_novo, 80, iso_tam//SETOR)
+        struct.pack_into('>I', pvd_novo, 84, iso_tam//SETOR)
+        geo = [list(d) for d in self.volumes.desloc]
+        geo[v][a+1] = (desloc[a+1][0]-SETOR, desloc[a+1][1]+SETOR)
+        geo[v][a] = (desloc[a][0], desloc[a][1]-SETOR)
+        cruas = {(w, int(rel[8:13])) for w, (rel, _) in enumerate(self.refs[4:8])}
+
+        def registros(d):
+            regs = []
+            for w, k in enumerate(censo.CONTAGENS):
+                for i in range(k):
+                    pos, tam = d[w][i]
+                    r = dict(volume=w, indice=i, pos=pos, tam=tam, estado=im.LEGADO_BE, receita='bt4_vazio', corpo=0,
+                             base=(w, i), extras=0, sha=bytes(32), sha_origem=bytes(32))
+                    if not tam or (w, i) in cruas:
+                        sha = hashlib.sha256(self.ler_imagem(pos, tam)).digest()
+                        r.update(estado=im.CRU_LE if tam else im.OPACO, receita='bt4_vazio' if tam else None,
+                                 corpo=tam, base=None, sha=sha, sha_origem=sha)
+                    regs.append(r)
+            return regs
+        regs_novos, regs_velhos = registros(geo), registros(self.volumes.desloc)
+        legado = sum(r['estado'] == im.LEGADO_BE for r in regs_novos)
+        vazias = sum(not r['tam'] for r in regs_novos)
+        contas = {'convertido': legado, 'cru': len(regs_novos)-legado-vazias, 'vazio': vazias}
+        cauda_velha_tam = len(self.cauda)
+
+        def publicar(regs, modificada=True, dbz4_img=bytes(novo)):
+            arquivos = list(self.arquivos)
+            if modificada:
+                arquivos.append((im.NOME_MANIFESTO, im.montar_manifesto(iso_tam, bytes(32),
+                                                                       bytes.fromhex(im.CATALOGO_HASH), regs)))
+            cauda, total = montar_cauda(iso_tam, arquivos, im.FLAG_MODIFICADA if modificada else 0,
+                                        contas if modificada else {'convertido': 116678, 'cru': 0, 'vazio': 0}, 0)
+            self.gravar(lba_dbz4*SETOR, dbz4_img)
+            self.gravar(16*SETOR, bytes(pvd_novo))
+            self.gravar(self.o.tamanho, bytes(cauda_velha_tam))
+            self.idx.write_bytes(indice(total, MAX_PARTE))
+            with self.partes[1].open('r+b') as f:
+                f.truncate(total-MAX_PARTE)
+            self.gravar(iso_tam, cauda)
+
+        publicar(regs_novos)
+        print(self.rodar().splitlines()[-1], '(modificada com outros tamanhos e outro volume)', flush=True)
+        # A normal (flags 0) com o DBZ4 da Rev2 e o volume maior: recusada pelo tamanho do volume.
+        publicar(None, modificada=False, dbz4_img=dbz4)
+        self.rodar(3, 'não é a modificada')
+        self.negativos.append('geometria: normal com outro volume')
+        print('RECUSOU (geometria): imagem normal com o volume de outro tamanho', flush=True)
+        # DBZ4 com um byte fora das tabelas (o primeiro byte do cabeçalho do volume 0).
+        ruim = bytearray(novo); ruim[0] ^= 1
+        publicar(regs_novos, dbz4_img=bytes(ruim))
+        self.rodar(3, 'revisão B14 não suportada')
+        self.negativos.append('geometria: DBZ4 com um byte fora das tabelas')
+        print('RECUSOU (geometria): DBZ4 com um byte fora das tabelas', flush=True)
+        # O manifesto da geometria antiga sobre o DBZ4 novo.
+        publicar(regs_velhos)
+        self.rodar(4, 'registro')
+        self.negativos.append('geometria: manifesto com as posições antigas')
+        print('RECUSOU (geometria): manifesto com as posições antigas', flush=True)
+        # Leitores mutantes: sem a máscara do DBZ4; aceitando outro volume sem o bit 2.
+        fonte = (RAIZ/'port/x360/src/iso360.c').read_text()
+        cab_h = (RAIZ/'port/x360/src/iso_bt4.h').read_text()
+        acusados = 0
+        for i, (antes, depois, caso, motivo, msg) in enumerate([
+                ('return !memcmp(hash, sBT4Dbz4Mascarado, 32);',
+                 'return !memcmp(hash, sBT4Dbz4Mascarado, 32) || tam == BT4_DBZ4_TAM;',
+                 lambda: publicar(regs_novos, dbz4_img=bytes(ruim)), 3, 'revisão B14 não suportada'),
+                ('if (outra && !(sBT4Flags & BT4_FLAG_MODIFICADA)) {',
+                 'if (outra && !(sBT4Flags & BT4_FLAG_MODIFICADA) && sBT4Flags == 0xffffffffu) {',
+                 lambda: publicar(None, modificada=False, dbz4_img=dbz4), 3, 'não é a modificada')]):
+            if antes not in cab_h:
+                raise ValueError('mutante sem alteração')
+            m = self.pasta/f'mutante-geometria{i}'; m.mkdir(exist_ok=True)
+            (m/'iso360.c').write_text(fonte)
+            (m/'iso_bt4.h').write_text(cab_h.replace(antes, depois))
+            exe = compilar(m, self.ppc, m/'iso360.c')
+            caso()
+            self.rodar(motivo, msg)  # o leitor de verdade recusa o mesmo caso
+            try:
+                self.rodar(motivo, msg, exe=exe)
+            except ValueError:
+                acusados += 1
+                print('ACUSOU leitor mutante (geometria):', msg, flush=True)
+            else:
+                raise ValueError('verificador aceitou leitor mutante da geometria')
+        # A normal de volta, como estava.
+        self.gravar(lba_dbz4*SETOR, dbz4)
+        self.gravar(16*SETOR, pvd)
         self.idx.write_bytes(indice(self.total, MAX_PARTE))
         with self.partes[1].open('r+b') as f:
             f.truncate(self.total-MAX_PARTE)

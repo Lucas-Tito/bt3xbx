@@ -13,7 +13,9 @@ Confere, byte a byte, por um caminho independente do imagem_bt4.py (só o índic
 - tudo fora das entradas LEGADO_BE igual à ISO modificada (diretórios, programas, filmes);
 - com --forcada (a modificada forçada sobre a própria B14 Rev2): todas as tipadas LEGADO_BE na mesma posição e o
   volume inteiro igual ao da imagem normal;
-- com --trocas: o estado de cada entrada trocada pelo sintetico_bt4.py é o esperado.
+- com --trocas: o estado de cada entrada trocada pelo sintetico_bt4.py (ou sintetico_bt4_tam.py) é o esperado.
+A ISO modificada pode mudar o tamanho das entradas (frente D): as posições da modificada vêm do DBZ4 dela, e as da base
+(para comparar cada LEGADO_BE com a imagem normal) do DBZ4 e do diretório que a própria imagem normal leva.
 Sai com 0 e "tudo certo", ou com 1 e a primeira FALHA.
 """
 import argparse
@@ -35,6 +37,18 @@ from teste_imagem_bt4 import Partes  # noqa: E402
 
 BLOCO = 8*1024*1024
 NOMES_ESTADO = {im.LEGADO_BE: 'LEGADO_BE', im.CRU_LE: 'CRU_LE', im.OPACO: 'OPACO'}
+
+
+class _NaImagem:
+    """A ISO de dentro de uma imagem (os primeiros `tamanho` bytes), para o Iso9660 ler o DBZ4 e o diretório dela."""
+
+    def __init__(self, partes, tamanho):
+        self.partes, self.tamanho = partes, tamanho
+
+    def ler(self, pos, n):
+        if pos+n > self.tamanho:
+            raise ValueError('leitura além da ISO da imagem')
+        return self.partes.ler(pos, n)
 
 
 class Falha(Exception):
@@ -62,13 +76,19 @@ def conferir(iso_mod, normal_idx, mod_idx, forcada=False, trocas=None):
     normal, mod = Partes(normal_idx), Partes(mod_idx)
     try:
         disco = im.Iso9660(origem)
-        blobs = im.identificar_revisao(disco)
+        blobs = im.identificar_revisao(disco, tamanhos_livres=True)
         volumes = im.Volumes(disco, blobs['BIN/DBZ4.BIN'])
         rn, fn, isn, _, an = cauda(normal)
         rm, fm, ism, totm, am = cauda(mod)
         exigir(fn == 0 and len(an) == 4, 'a imagem normal não é a normal (flags ou cauda)')
         exigir(fm == im.FLAG_MODIFICADA and len(am) == 5 and am[4][0] == im.NOME_MANIFESTO, 'rodapé da modificada')
-        exigir(ism == origem.tamanho == isn and totm == mod.total, 'tamanho da ISO ou total')
+        exigir(ism == origem.tamanho == disco.setores*2048 and totm == mod.total, 'tamanho da ISO ou total')
+        # A geometria da base: o DBZ4 exato da Rev2 que a imagem normal leva.
+        disco_base = im.Iso9660(_NaImagem(normal, isn))
+        dbz4_base = disco_base.ler_arquivo('/BIN/DBZ4.BIN')
+        exigir(hashlib.sha256(dbz4_base).hexdigest() == censo.IDENTIDADE['disc/BIN/DBZ4.BIN'] and
+               disco_base.setores == im.SETORES_B14, 'a imagem normal não tem a geometria da B14 Rev2')
+        volumes_base = im.Volumes(disco_base, dbz4_base)
         for (nn, dn, tn), (nm, dm, tm) in zip(an, am[:4]):
             exigir(nn == nm and tn == tm and normal.ler(dn, tn) == mod.ler(dm, tm), f'cauda: {nm} difere da normal')
         manifesto = mod.ler(am[4][1], am[4][2])
@@ -87,7 +107,7 @@ def conferir(iso_mod, normal_idx, mod_idx, forcada=False, trocas=None):
             contas[r['estado']] += 1
             if r['estado'] == im.LEGADO_BE:
                 bv, bi = r['base']
-                bpos, btam = volumes.entrada(f'pzs4us{bv}/{bi:05d}.bin')
+                bpos, btam = volumes_base.entrada(f'pzs4us{bv}/{bi:05d}.bin')
                 exigir(btam == tam and normal.ler(bpos, btam) == dados,
                        f'{rel}: LEGADO_BE diferente da entrada {bv}/{bi} da imagem normal')
                 contas['outra_posicao'] += (bv, bi) != (r['volume'], r['indice'])
@@ -143,8 +163,14 @@ def mutantes(a, trabalho):
     legado = next(r for r in regs if r['estado'] == im.LEGADO_BE and r['tam'])
     cru = next((r for r in regs if r['estado'] == im.CRU_LE), None) or \
         next(r for r in regs if r['estado'] == im.OPACO and r['tam'])
+    o = im.Origem(a.iso)
+    try:
+        lba_dbz4 = im.Iso9660(o).achar('/BIN/DBZ4.BIN')[0]
+    finally:
+        o.fechar()
     casos = [('um byte numa LEGADO_BE', legado['pos']), ('um byte numa crua', cru['pos']),
-             ('um byte fora das entradas', 16*2048+100)]
+             ('um byte fora das entradas', 16*2048+100),
+             ('um tamanho da tabela do DBZ4', lba_dbz4*2048+0x18BB0+282+2*5)]
     falhou = 0
     for nome, pos in casos:
         d = trabalho/nome.replace(' ', '_')
