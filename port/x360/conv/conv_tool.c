@@ -5,7 +5,8 @@
  *   conv_tool [--formato F] [--mapa MAPA.tsv] [--icones360] [--saida DIR] [--marcas DIR] [--detalhe N] [--tolerante]
  *             DADOS ARQUIVO...
  *                                  (--tolerante: rodada híbrida; o arquivo que a receita recusa sai pelo modo
- *                                  tolerante da carga, Conv_FormatoTolerante, com uma linha "parcial" por tipo)
+ *                                  tolerante da carga, Conv_FormatoTolerante, com uma linha "parcial" por tipo no
+ *                                  stderr)
  *   conv_tool --disco DADOS        todos os arquivos que algum conversor conhece (pzs3us0..2), sem gravar: a
  *                                  validação estrutural (contagens, deslocamentos, enchimento) no disco inteiro;
  *                                  depois, o conteúdo descomprimido que o jogo converte em tempo de jogo (folhas da
@@ -416,7 +417,8 @@ static int um(const char *dados, const char *rel) {
         r = Conv_FormatoTolerante(f ? f : Conv_FormatoDe(rel), rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg),
                                   crus, &ncrus);
         for (i = 0; r == 1 && i < ncrus; i++) {
-            printf("%s: parcial: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n", rel,
+            /* no stderr: o conv.txt (stdout) é lido linha a linha pelo roteiros.py confere e larguras */
+            fprintf(stderr, "%s: parcial: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n", rel,
                    crus[i].tipo, (unsigned long)crus[i].cru, (unsigned long)crus[i].primeiro,
                    (unsigned long)crus[i].pedacos, (unsigned long)crus[i].fora);
         }

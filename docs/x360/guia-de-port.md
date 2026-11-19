@@ -6809,5 +6809,6 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   linha 2. Quebrar os comentários gerados em linhas curtas (custou os dois roteiros de luta de uma rodada).
 - **Os verificadores da rodada híbrida convertem como a carga.** O `conv_tool --mapa` e o `--marcas` usavam só a
   receita estrita e saíam com 1 no arquivo que a carga agora converte em parte (02013 da BR na História); com
-  `--tolerante` (o `roteiros.sh` passa quando há `HIBRIDO`) o arquivo recusado sai pelo mesmo modo tolerante e a
-  linha "parcial" aparece no `conv.txt`.
+  `--tolerante` (o `roteiros.sh` passa quando há `HIBRIDO`) o arquivo recusado sai pelo mesmo modo tolerante, e a
+  linha "parcial" vai ao stderr (`conv-parcial.txt`): no `conv.txt` o `roteiros.py confere` e o `larguras` a tomavam
+  por diferença (custou a rejulgada das três rodadas).

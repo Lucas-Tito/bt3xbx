@@ -323,10 +323,11 @@ for n in "${NOMES[@]}"; do
     # (os convertidos de agora: o conv_tool --saida acrescenta à lista, e um REUSA a duplicaria)
     mede conversao
     rm -rf $D/dados/mods; mkdir -p $D/dados/mods; for d in "$DADOS"/*; do [ -e $D/dados/$(basename $d) ] || ln -s "$(realpath "$d")" $D/dados/; done
-    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt
+    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt 2> $D/conv-parcial.txt
     r=$?
     touch $D/dados/mods/convertidos.txt
     echo "   conv_tool --mapa saiu com $r ($(wc -l < $D/lidos.txt) arquivos e conteúdos lidos)"
+    sed 's/^/   /' $D/conv-parcial.txt
     # (a saída 1 só por posições "com outra largura" que estão certas, uma a uma em LARGURA_CONHECIDA do roteiros.py:
     # um s32 que o jogo lê pela metade baixa, e só pelas funções da entrada no rastreio desta rodada; F4, etapa 9a)
     [ $r = 0 ] || { [ $r = 1 ] && python3 port/x360/tools/roteiros.py larguras $D/conv.txt $D/rastreio.tsv \
