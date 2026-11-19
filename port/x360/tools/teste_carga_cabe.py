@@ -89,7 +89,8 @@ int main(int argc, char **argv) {
 
 def compilar(pasta, ppc, file_c):
     cc = (['powerpc-linux-gnu-gcc', '-static', '-fsigned-char'] if ppc else
-          ['gcc', '-m32', '-I/usr/include/x86_64-linux-gnu'])
+          # (os headers de 32 bits do sistema só depois dos do jogo: senão "sys/file.h" vira o do sistema)
+          ['gcc', '-m32', '-idirafter', '/usr/include/x86_64-linux-gnu'])
     base = cc + ['-std=gnu89', '-O1', '-w', '-fno-builtin', '-fcommon', '-DPORT', '-DPORT_BIG_ENDIAN',
                  '-include', str(RAIZ/'port/include/port_libm.h'), '-I'+str(RAIZ/'include'),
                  '-I'+str(RAIZ/'port/include'), '-include', 'port_compat.h', '-I'+str(RAIZ/'src/sys')]

@@ -352,7 +352,10 @@ int main(int argc, char **argv) {
                           str(RAIZ/'port/src/plat_game.c')]+
                        [f for f in apoio(RAIZ) if not f.endswith(('mods_ausentes.c',)) and
                         (self.ppc or not f.endswith('iso_sha.c'))]+
-                       ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-lpthread','-o',str(exe)],check=True)
+                       # (os mesmos embrulhos da build sem janela: o iso_stdio.c lê fread, fseek, ftell e fclose da
+                       # imagem direto do leitor desde o 89934b1d)
+                       ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-Wl,--wrap=fread','-Wl,--wrap=fseek',
+                        '-Wl,--wrap=ftell','-Wl,--wrap=fclose','-lpthread','-o',str(exe)],check=True)
         def executar(padrao=False):
             env = dict(os.environ,BT3_ISO=str(self.idx),BT3_DATA=str(self.pasta/'raiz-inexistente'))
             env.pop('BT3_IMAGEM_TESTE',None)
