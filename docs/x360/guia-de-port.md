@@ -6778,3 +6778,29 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
   harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
   estava logo atrás do falso.
+
+### Conversor global, frente A: a conversão tolerante na carga (19/11/2026)
+
+- **A forma dos defeitos das dublagens, olhando os bytes.** Os 33 lábios recusados são de duas formas: o arquivo
+  truncado no fim (os últimos lábios sem cabeçalho, às vezes metade de um) e índices que caem 6 bytes (ou 1) antes
+  do `LIPS`: o count lido é o "PS" da assinatura, 21328, e as chaves de todos os lábios se atravessam até o fim da
+  área. Como os leitores só leem u16, cada campo u16 presente se troca uma vez (a união) e o resto o leitor lê do
+  buffer, como no PS2. Antes de desenhar a tolerância de um tipo, abrir os bytes de cada arquivo: a mensagem da
+  receita não diz qual é a forma.
+- **Mutante que não morde num arquivo não é verificador quebrado.** O mutante "sem a contagem do lábio parcial"
+  passou nos cinco arquivos da BR: lá a contagem de cada lábio parcial cai sobre as chaves do lábio anterior, já
+  trocadas. Mutante de tolerância se julga sobre todos os arquivos do tipo (tem de ser recusado em algum) e tem de
+  estragar o que só a tolerância faz (o lábio parcial inteiro cru, a câmera fora convertida).
+- **A sonda dos lábios não linkava desde a junção do BT4** (`BObjFile_GetEntry` pede `PortGame_IsBT4`): o
+  `teste_dublagens_labios_crus.py` também estava quebrado sem ninguém ver. Sonda nova sobre leitor do jogo: compilar
+  na própria branch antes de armar a rodada (custou uma rodada da PPC).
+- **Worktree nova no WSL precisa do `gen_data.py`** (`python3 port/tools/gen_data.py --asm asm`) antes do
+  `roteiros.sh`: sem as tabelas das globais o `campos.py --globais` falha em segundos e os quatro roteiros saem
+  com 1 (custou uma rodada).
+- **Nem todo arquivo recusado é selecionável.** Pelo número no AFS (chara x 10 + 1423 + k: k 0..3 trajes, 4..7 os
+  danificados, 8 o file[1], 9 o file[2]) e a contagem de trajes do ChrTbl, 23 dos 48 só aparecem pelo traje
+  danificado ou por um traje além da contagem (79/2 da BR): roteiro de luta não os alcança; a prova deles é o teste
+  da carga e o leitor real.
+- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL e entra na worktree da rodada
+  como link em `port/x360/roteiros/`, com o padrão no `info/exclude` do clone (a árvore continua limpa para o
+  `roteiros.sh`); o link sai no fim da rodada.
