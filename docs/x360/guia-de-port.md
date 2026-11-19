@@ -6781,3 +6781,19 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
   harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
   estava logo atrás do falso.
+
+### Conversor global, frente B: nada de mod específico no repositório (19/11/2026)
+
+- **Regra do mantenedor:** o repositório só leva o que vale para qualquer ISO modificada. As bases suportadas (BT3 USA,
+  BT4 B14 Rev2) podem ter hash e contagem próprios, porque são o catálogo; uma modificada específica (Latino, BR BETA2,
+  PT-BR) não pode virar regra, nem de contagem, nem de tamanho, nem de roteiro.
+- **Entradas extras do AFS** (`iso_imagem.c` e `convert_iso.py`): em qualquer volume, entradas além da contagem da USA
+  (1, 3399, 65201) ficam cruas, com os limites validados e sem deslocar os ids. O executável da USA não as alcança por id
+  global: `File_OpenById` e `File_StartAdxById` mandam ids <= 0 ao AFS0 (índice <= 0), 1..0xD47 ao AFS1 e 0xD48 em diante
+  ao AFS2 (índice id-0xD48). O AFS2 não passa de 70000 entradas, onde começam as fases do port (`PORT_ADDED_STAGE_FILE`).
+  `teste_afs_extras.py` monta cópias sintéticas esparsas da USA (extra em cada volume, 70000 entradas no AFS2) e as
+  recusadas (contagem abaixo da USA, 70001, limite estourado, sobreposição, tabela de nomes errada); C e Python têm de
+  concordar. Para esticar a tabela de um AFS real sem relocar, a cópia desloca todos os dados (a imagem é esparsa).
+- **Duas condições internas iguais passam como uma só.** `confere dividido` e `confere voz` do `roteiro.c` usavam a
+  condição 6; a avaliação do 6 vinha primeiro e tratava a voz como dividido, então os `f7_elenco_*` da USA paravam depois
+  do boot. Ao dar número a uma condição nova, procurar `p->cond = N` e `p->cond == N` por colisão.
