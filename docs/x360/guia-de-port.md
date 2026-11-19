@@ -6778,3 +6778,19 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
   harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
   estava logo atrás do falso.
+
+### Conversor global, frente C: os verificadores reconhecem os casos conhecidos pelo leitor (19/11/2026)
+
+- **Caso conhecido se registra pela função do jogo que lê os bytes, não pela posição no arquivo.** Uma ISO modificada
+  desloca as posições (o `00005` da Latino tem o count do sprite 0x20 bytes antes; o comando 12 do `00531` da BR pôs
+  quatro constantes de id de item noutro lugar do GSDT) e o `LARGURA_CONHECIDA` por posição acusava casos já provados.
+  Ele virou `CLASSES_LARGURA` (`roteiros.py`): (largura lida, marca do conversor, leitores). Uma posição "com outra
+  largura" do `conv_tool --mapa` passa se o rastreio da rodada mostrar que TODO leitor dela está na classe (e a lista de
+  4 pcs não encheu); `leitores()` lê as cópias de vetor (coluna 11) quando a posição não tem leitura direta. Classes:
+  count do sprite (2 lidos, meio de número, `Font_ReadChar`), id de item do comando 12 (2, 4, `BattleSetup_SetMemberByItemIds`
+  e `BtlFacade_SetMemberItems`), cópia de `EftOColor` (4, 1, `EftRays_SetKey`) e de `ShenWish` (8, 4, `ShenList_Fill`).
+  `teste_larguras.py` vê falhar: leitor trocado, leitor a mais, lista cheia, posição sem leitor, largura sem classe,
+  detalhe truncado e a lista vazia (a USA acusa).
+- **O resolvedor de nomes tem de ser o da build que gravou o rastreio.** O `addr2line` de um x86r de outro commit deu
+  `BattleSetup_InitCharaBits` e `BtlFacade_SetCtrl100` para duas das quatro constantes da BR que a build certa
+  (`529a1235`) dava como os dois leitores da classe; rejulgar rodada antiga pede o x86r dela.
