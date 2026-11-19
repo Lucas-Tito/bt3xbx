@@ -191,6 +191,27 @@ void *ADXF_Open(char *fname, void *atr) {
     return open_rel(rel);
 }
 
+#ifdef PORT_BIG_ENDIAN
+/* (conversor global, frente D; src/sys/file.c) Um arquivo que não cabe no buffer que o jogo reservou para ele: no
+   original a leitura passava do fim do buffer em silêncio. Com o disco suportado nunca acontece (o maior arquivo de cada
+   família enche o buffer, sem passar); um mod maior para o jogo aqui, com o diário dizendo qual. */
+void Port_CargaNaoCabe(int32_t id, const char *name, int32_t size, int32_t capacity) {
+    extern void Diario_Escrever(const char *formato, ...);
+    extern void Port_Abortar(void);
+    char rel[256];
+
+    if (name != NULL) {
+        snprintf(rel, sizeof(rel), "disc/DATA/%s", name);
+    } else {
+        snprintf(rel, sizeof(rel), "%s/%05d.bin", partition_dir(PortGame_Partition(id)), PortGame_FileIndex(id));
+    }
+    fprintf(stderr, "native disc: %s (%d bytes) does not fit the game's %d-byte buffer\n", rel, (int)size, (int)capacity);
+    Diario_Escrever("carga: %s tem %d bytes e o buffer do jogo para ele tem %d: não cabe (arquivo maior que o original); "
+                    "o jogo para aqui", rel, (int)size, (int)capacity);
+    Port_Abortar();
+}
+#endif
+
 void ADXF_Close(void *h) {
     PortFile *f = h;
 
