@@ -332,7 +332,9 @@ int main(int argc, char **argv) {
             n = fread(a,1,sizeof(a),f); m = fread(b,1,sizeof(b),r);
             if (n != m || memcmp(a,b,n)) return 3;
         } while (n);
-        if (!feof(f) || fseek(f,0,SEEK_SET) || !fgets(a,sizeof(a),f)) return 4;
+        /* (o fread da imagem vai direto ao leitor, como no 360, sem passar pelo FILE: o fim se confere por outra
+           leitura vazia, não pelo feof) */
+        if (fread(a,1,1,f) != 0 || fseek(f,0,SEEK_SET) || !fgets(a,sizeof(a),f)) return 4;
         fclose(f); fclose(r);
     }
     meta = PortGame_Metadata(0,0); if (!meta || meta != PortGame_Metadata(0,0)) return 5;
