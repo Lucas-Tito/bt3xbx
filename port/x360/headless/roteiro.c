@@ -1107,7 +1107,7 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
             erro_linha(onde, "confere som N | confere saga N | confere voz N", n > 1 ? pal[1] : NULL);
         }
         p = novo(onde, P_CONFERE);
-        p->cond = igual(pal[1], "voz") ? 6 : igual(pal[1], "saga"); /* 0: som, 1: saga, 6: voz */
+        p->cond = igual(pal[1], "voz") ? 8 : igual(pal[1], "saga"); /* 0: som, 1: saga, 8: voz (6 é o dividido, 7 a equipe) */
         p->valor = numero(onde, n > 2 ? pal[2] : NULL);
         if (p->cond && (p->valor < 0 || p->valor >= 8)) {
             erro_linha(onde, "confere saga N: N de 0 a 7", pal[2]);
@@ -1680,7 +1680,7 @@ static unsigned quadro(void) {
                 sprintf(s, "%s: confere sem save na memória", p->onde);
                 falha(s);
             }
-            if (p->cond == 6) {
+            if (p->cond == 8) {
                 if ((gSaveData->flags & 1) != p->valor) {
                     sprintf(s, "%s: voz %d (gSaveData->flags 0x%x, bit 0), esperado %d", p->onde, (int)(gSaveData->flags & 1),
                             (unsigned)gSaveData->flags, p->valor);
