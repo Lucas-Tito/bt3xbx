@@ -323,7 +323,7 @@ for n in "${NOMES[@]}"; do
     # (os convertidos de agora: o conv_tool --saida acrescenta à lista, e um REUSA a duplicaria)
     mede conversao
     rm -rf $D/dados/mods; mkdir -p $D/dados/mods; for d in "$DADOS"/*; do [ -e $D/dados/$(basename $d) ] || ln -s "$(realpath "$d")" $D/dados/; done
-    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt
+    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt
     r=$?
     touch $D/dados/mods/convertidos.txt
     echo "   conv_tool --mapa saiu com $r ($(wc -l < $D/lidos.txt) arquivos e conteúdos lidos)"
@@ -425,8 +425,9 @@ for n in "${NOMES[@]}"; do
         # bloco achado pelo conteúdo, o .orig ao lado das marcas); sem os bytes: o sed corta o hexa das linhas de
         # trecho e deixa a região e o deslocamento. O semmapa julga (roteiros.py memoria)
         rm -rf $D/marcas $D/memdiff.txt; mkdir -p $D/marcas
-        # As telas intermediárias também precisam das marcas se o dump final faltar.
-        $O/conv_tool --marcas $D/marcas "$DADOS" $(cat $D/lidos.txt) > /dev/null ||
+        # As telas intermediárias também precisam das marcas se o dump final faltar. Na rodada híbrida, o arquivo que a
+        # receita recusa leva as marcas do modo tolerante da carga (conv_tool --tolerante), como o jogo o recebe.
+        $O/conv_tool --marcas $D/marcas ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > /dev/null ||
             falhou "conversão das marcas de memória"
         if [ -s $D/hq.txt.dump ] && [ -s $D/hm.txt.dump ]; then
             MARCAS=$D/marcas

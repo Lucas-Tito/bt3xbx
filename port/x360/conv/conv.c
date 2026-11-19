@@ -742,6 +742,12 @@ int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_
     return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, medidas, crus, ncrus);
 }
 
+int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus) {
+    *ncrus = 0;
+    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL, crus, ncrus);
+}
+
 int Conv_Arquivo(const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg, int nmsg) {
     const char *f = formato_de(nome);
     int r = f != NULL ? Conv_Formato(f, nome, buf, tam, feito, msg, nmsg) : 0;

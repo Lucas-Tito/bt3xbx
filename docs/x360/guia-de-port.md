@@ -6804,3 +6804,10 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL e entra na worktree da rodada
   como link em `port/x360/roteiros/`, com o padrão no `info/exclude` do clone (a árvore continua limpa para o
   `roteiros.sh`); o link sai no fim da rodada.
+- **O `roteiro.c` lê cada linha num buffer de 300 bytes** (em UTF-8, os acentos contam dois): um comentário longo
+  no cabeçalho de um roteiro gerado vira um passo com o resto da linha ("passo desconhecido: pacote") e a x86 para na
+  linha 2. Quebrar os comentários gerados em linhas curtas (custou os dois roteiros de luta de uma rodada).
+- **Os verificadores da rodada híbrida convertem como a carga.** O `conv_tool --mapa` e o `--marcas` usavam só a
+  receita estrita e saíam com 1 no arquivo que a carga agora converte em parte (02013 da BR na História); com
+  `--tolerante` (o `roteiros.sh` passa quando há `HIBRIDO`) o arquivo recusado sai pelo mesmo modo tolerante e a
+  linha "parcial" aparece no `conv.txt`.

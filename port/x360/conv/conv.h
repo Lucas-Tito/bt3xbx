@@ -117,6 +117,9 @@ int Conv_FormatoMedido(const char *,const char *,conv_u8 *,conv_ofs,conv_u8 *,ch
    Conv_FormatoMedido. */
 int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
                       int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus);
+/* O mesmo no mapa de bytes (as larguras): o conv_tool --tolerante dos verificadores das rodadas híbridas */
+int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus);
 
 /* O maior conteúdo descomprimido que o jogo converte em tempo de jogo (as seções dos menus, as folhas, os retratos,
    estágios e páginas do Treino): o mapa de bits da conversão em jogo se reserva uma vez com este tamanho
