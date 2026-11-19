@@ -52,6 +52,26 @@ conv_u32 Conv_TabelaMpack(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent
     return tabela(c, base, tam, ent, max, 1);
 }
 
+/* Modo tolerante: os textos da lista de golpes (entradas 44..52, u16, §5.13) com índices fora de ordem. Alguns mods
+   reaproveitam o texto de uma língua noutra e deixam um índice antes do anterior (o tamanho de uma entrada fica
+   negativo). BObjFile_GetEntry só entrega o início e o leitor do texto não usa o índice seguinte para delimitar.
+   Se todos os inícios ficam dentro da área [44, 53) e no mesmo alinhamento de u16, a área inteira é texto u16 e
+   se converte uma vez, para todas as línguas: nada fica cru. Devolve quantos índices estão fora de ordem (0 se
+   nenhum), ou -1 se a forma não é essa. */
+static int textos_fora_de_ordem(const conv_u32 *ent) {
+    conv_u32 i;
+    int fora = 0;
+    for (i = 45; i <= 53; i++) {
+        if (ent[i] < ent[i - 1]) fora++;
+    }
+    if (!fora) return 0;
+    if (ent[44] < ent[43] || ent[53] < ent[44] || (ent[53] - ent[44]) % 2) return -1;
+    for (i = 45; i <= 52; i++) {
+        if (ent[i] < ent[44] || ent[i] > ent[53] || (ent[i] - ent[44]) % 2) return -1;
+    }
+    return fora;
+}
+
 /* Tabela externa dos arquivos de slot. BObjFile_GetEntry compara o par de
    índices, sem incluir os bytes AFS após o sentinela em nenhuma entrada.
    As tabelas internas continuam estritas: seus consumidores são diferentes. */
@@ -85,9 +105,14 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
            o par de índices para reconhecer NULL. Um índice pode voltar
            a uma faixa já usada. Só os recursos anteriores precisam ficar
            em ordem; todos os lábios continuam dentro da própria área. */
+        int textos = 0;
+        if (c->tolerante) {
+            for (i = 1; i <= n + 1 && !c->erro; i++) ent[i] = Conv_Ler32(c, base + i * 4);
+            textos = !c->erro && textos_fora_de_ordem(ent) > 0;
+        }
         for (i = 1; i <= n + 1 && !c->erro; i++) {
             ent[i] = Conv_Ler32(c, base + i * 4);
-            if (ent[i] > fim || (i <= 53 && i > 1 && ent[i] < ent[i - 1]) ||
+            if (ent[i] > fim || (i <= 53 && i > 1 && ent[i] < ent[i - 1] && !(textos && i >= 45)) ||
                 (i > 53 && ent[i] < ent[53])) {
                 Conv_Erro(c, "Conv_Tabela: entrada %lu em 0x%lX fora de ordem ou do arquivo",
                           (unsigned long)i, (unsigned long)ent[i]);
@@ -100,7 +125,9 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
     } else {
         n = Conv_Tabela(c, base, fim, ent, max);
     }
-    if (!c->erro && ent[n] > tam) {
+    /* No modelo completo a entrada n é o último lábio: no modo tolerante, labios_modelo deixa cru cada lábio que
+       começa fora do arquivo, como os outros cabeçalhos ausentes. */
+    if (!c->erro && ent[n] > tam && !(c->tolerante && max == 0xFC && n == 0xFC)) {
         Conv_Erro(c, "slot: início fora do arquivo");
     }
     /* No file[2], o último limite pode ser antigo. Todos os inícios
@@ -718,6 +745,38 @@ void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_RestoBytes(c, a, b); /* só count e as chaves têm leitor; o resto pode não ser zero */
 }
 
+/* Modo tolerante (carga híbrida): um lábio cujo cabeçalho ou chaves passam do fim da área (o arquivo truncado, ou
+   índices que não apontam para um LIPS e leem uma contagem absurda) fica parcial. Os únicos leitores são
+   BtlObj_SetSubState (count e keys[count-1].frame) e BObjFace_StepLipData (as chaves), todos u16: cada campo u16
+   que cabe inteiro na área é trocado como nos outros lábios, e o que falta o leitor lê depois do fim, no resto do
+   buffer, como no PS2. No arquivo só ficam crus os bytes que o lábio declara depois do sentinela (a cauda que
+   tabela_slot preserva), e só se forem nulos (iguais nas duas ordens); senão a receita estrita recusa. */
+typedef struct LabiosCrus { conv_ofs primeiro, baixo, alto; conv_u32 n; int impar; } LabiosCrus;
+
+static int labio_parcial(ConvCtx *c, LabiosCrus *r, conv_ofs a, conv_ofs e, conv_ofs fim, conv_ofs fimarq) {
+    conv_ofs p, x = a > fim ? a : fim;
+    if (!c->tolerante) return 0;
+    for (p = x; p < e && p < fimarq; p++) {
+        if (c->buf[p] != 0) return 0;
+    }
+    if (!r->n || a < r->primeiro) r->primeiro = a;
+    if (!r->n || x < r->baixo) r->baixo = x;
+    if (!r->n || e > r->alto) r->alto = e;
+    if (fim > a + 8 && fim < e && (fim - a) % 2) r->impar = 1;
+    r->n++;
+    return 1;
+}
+
+static void labios_crus(ConvCtx *c, const char *tipo, const LabiosCrus *r, conv_ofs fimarq) {
+    conv_ofs cru, fora;
+    if (!r->n) return;
+    cru = (r->alto < fimarq ? r->alto : fimarq) > r->baixo ? (r->alto < fimarq ? r->alto : fimarq) - r->baixo : 0;
+    fora = r->alto > fimarq ? r->alto - (r->baixo > fimarq ? r->baixo : fimarq) : 0;
+    if (!Conv_Cru(c, tipo, r->primeiro, cru + (conv_ofs)r->impar, fora, r->n)) {
+        Conv_Erro(c, "%s: tipos de pedaço cru demais", tipo);
+    }
+}
+
 /* BObjFile_GetEntry usa o índice seguinte só para reconhecer NULL. As chaves
    podem atravessar outro início de lábio no mesmo arquivo. Guardar todas as
    contagens cruas antes de trocar campos compartilhados, todos u16 alinhados.
@@ -725,6 +784,8 @@ void Conv_Labio(ConvCtx *c, conv_ofs a, conv_ofs b) {
    Nenhum campo pode sair da área de lábios delimitada pelo arquivo. */
 static void labios_modelo(ConvCtx *c, conv_ofs base, conv_ofs tam, const conv_u32 *ent) {
     conv_u16 contagens[200];
+    conv_u8 parcial[200]; /* modo tolerante: o lábio passa do fim da área (labio_parcial) */
+    LabiosCrus semcab, chaves;
     conv_u32 i, j;
     conv_ofs inicio = base + ent[53], fim = base + ent[253], p;
     if (ent[253] > tam) fim = base + tam;
@@ -733,25 +794,50 @@ static void labios_modelo(ConvCtx *c, conv_ofs base, conv_ofs tam, const conv_u3
             Conv_Erro(c, "lábios sobrepostos a outro recurso em 0x%lX", (unsigned long)p);
         }
     }
+    memset(parcial, 0, sizeof(parcial));
+    memset(&semcab, 0, sizeof(semcab));
+    memset(&chaves, 0, sizeof(chaves));
     for (i = 53; i <= 252 && !c->erro; i++) {
         conv_ofs a = base + (ent[i] & ~3u);
         if (ent[i] == ent[i + 1]) continue;
         if (a > fim || fim - a < 16) {
+            contagens[i - 53] = a <= fim && fim - a >= 10 ? Conv_Ler16(c, a + 8) : 0;
+            if (labio_parcial(c, &semcab, a, a + 16 + (conv_ofs)contagens[i - 53] * 4, fim, base + tam)) {
+                parcial[i - 53] = 1;
+                continue;
+            }
             Conv_Erro(c, "lábio em 0x%lX: cabeçalho curto", (unsigned long)a);
             break;
         }
         contagens[i - 53] = Conv_Ler16(c, a + 8);
         if (!c->erro && contagens[i - 53] > (fim - a - 16) / 4) {
-            Conv_Erro(c, "lábio em 0x%lX: %lu chaves fora da área de lábios", (unsigned long)a,
-                      (unsigned long)contagens[i - 53]);
+            if (labio_parcial(c, &chaves, a, a + 16 + (conv_ofs)contagens[i - 53] * 4, fim, base + tam)) {
+                parcial[i - 53] = 1;
+            } else {
+                Conv_Erro(c, "lábio em 0x%lX: %lu chaves fora da área de lábios", (unsigned long)a,
+                          (unsigned long)contagens[i - 53]);
+            }
         }
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+    if (!c->erro) labios_crus(c, "lábio sem o cabeçalho inteiro", &semcab, base + tam);
+    if (!c->erro) labios_crus(c, "lábio com chaves fora da área", &chaves, base + tam);
     for (i = 53; i <= 252 && !c->erro; i++) {
         conv_ofs a = base + (ent[i] & ~3u);
         conv_u32 n;
         if (ent[i] == ent[i + 1]) continue;
         n = contagens[i - 53];
+        if (parcial[i - 53]) {
+            /* só os campos u16 inteiros dentro da área; o resto fica onde está */
+            if (a > fim || fim - a < 10) continue;
+            if (Conv_Marca(c, a + 8) == CONV_LIVRE) Conv_U16(c, a + 8);
+            if (!n && fim - a >= 14 && Conv_Marca(c, a + 12) == CONV_LIVRE) Conv_U16(c, a + 12);
+            for (j = 0; j < n * 2 && !c->erro && a + 16 + j * 2 + 2 <= fim; j++) {
+                p = a + 16 + j * 2;
+                if (Conv_Marca(c, p) == CONV_LIVRE) Conv_U16(c, p);
+            }
+            continue;
+        }
         if (Conv_Marca(c, a + 8) == CONV_LIVRE) Conv_U16(c, a + 8);
         if (!n && Conv_Marca(c, a + 12) == CONV_LIVRE) Conv_U16(c, a + 12);
         for (j = 0; j < n * 2 && !c->erro; j++) {
@@ -1091,7 +1177,7 @@ static conv_u32 tabela_modelo_sem_cauda(ConvCtx *c, conv_ofs base, conv_ofs tam,
 static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i, anim_nula = 0;
     conv_ofs limite = tam;
-    int com26;
+    int com26, textos = 0;
     if (bt4) {
         n = Conv_Ler32(c, base);
         if (n == 0 || n > 0xFC || tam < (n + 2) * 4) {
@@ -1131,9 +1217,22 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
        registro 1 da boca 14..17, mesmo além de count: por isso a boca só
        dispensa o zero fora dos registros quando a 26 falta. */
     com26 = bt4 && !c->erro && n >= 27 && ent[26] != ent[27];
+    /* Modo tolerante: textos fora de ordem (textos_fora_de_ordem, só aceitos assim por tabela_slot) */
+    if (!bt4 && !c->erro && n == 0xFC && c->tolerante && (textos = textos_fora_de_ordem(ent)) > 0) {
+        for (i = 45; i <= 53 && ent[i] >= ent[i - 1]; i++) {
+        }
+        if (!Conv_Cru(c, "índice de texto fora de ordem", base + ent[i], 0, 0, (conv_u32)textos)) {
+            Conv_Erro(c, "índice de texto fora de ordem: tipos de pedaço cru demais");
+        }
+    }
     /* BT3: os lábios (53 em diante) seguem labios_modelo, pelos índices reais. */
     for (i = 1; i <= n && (bt4 || i < 53) && !c->erro; i++) {
         ConvFn f;
+        if (textos > 0 && i >= 44 && i <= 52) {
+            if (i == 44 && ent[53] != ent[44]) Conv_Texto(c, base + ent[44], base + ent[53]);
+            Conv_Onde(c, "textos %lu", (unsigned long)i);
+            continue;
+        }
         if (ent[i] == ent[i + 1]) {
             continue;
         }
@@ -1736,11 +1835,34 @@ static void modelo_compartilhado_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §7.4: pacote de técnica (entradas 1..5 do topo) */
+/* Modo tolerante, pacote de técnica do BT3 com o sentinela compartilhado: as subentradas 1 e 2 vazias e a 3
+   (posicionamento, palavras u32, §7.10) começando na última palavra da tabela, o fim do pacote. BtlScene_GetPackEntry
+   só lê os inícios vizinhos; a palavra é u32 nos dois papéis: a tabela converte a contagem e os inícios, e a
+   subentrada 3 converte a palavra junto com as dela. Nada fica cru. Devolve 1 com ent e n preenchidos, ou 0 se o
+   pacote não tem essa forma (a receita estrita decide). */
+static int tecnica_tolerante(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent, conv_u32 *n) {
+    conv_u32 i, m;
+    if (!c->tolerante || b < a || b - a < 8) return 0;
+    m = Conv_Ler32(c, a);
+    if (c->erro || m < 3 || m > 0x100 || b - a < (m + 2) * 4) return 0;
+    for (i = 1; i <= m + 1; i++) {
+        ent[i] = Conv_Ler32(c, a + i * 4);
+        if (ent[i] > b - a || (i > 1 && ent[i] < ent[i - 1])) return 0;
+    }
+    if (c->erro || ent[1] != (m + 1) * 4 || ent[2] != ent[1] || ent[3] != ent[1] || ent[4] <= ent[3] ||
+        ent[m + 1] != b - a || !Conv_Cru(c, "sentinela da tabela na subentrada 3", a + ent[1], 0, 0, 1)) return 0;
+    Conv_U32s(c, a, m + 1); /* a contagem e os inícios; o sentinela vai com a subentrada 3 */
+    *n = m;
+    return 1;
+}
+
 static void pacote_tecnica_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 ent[0x100 + 2], n, k;
-    int compartilha = 0;
-    n = Conv_Ler32(c, a);
-    if (bt4 && b >= a && b - a >= 8 && n >= 4 && n <= 0x100 &&
+    int compartilha = 0, tolerante = bt4 ? 0 : tecnica_tolerante(c, a, b, ent, &n);
+    if (!tolerante) n = Conv_Ler32(c, a);
+    if (tolerante) {
+        /* ent e n já vêm de tecnica_tolerante */
+    } else if (bt4 && b >= a && b - a >= 8 && n >= 4 && n <= 0x100 &&
         Conv_Ler32(c, a + 4) == (n + 1) * 4) {
         n = tabela_tecnica_compartilhada_bt4(c, a, b, ent, n);
         compartilha = 1;
@@ -1911,11 +2033,27 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
             /* Conferir todos os inícios antes de trocar a tabela. O quarto
                índice só distingue a terceira câmera de NULL; o quinto não
                é consultado. Nenhum campo da câmera pode sair da origem. */
+            /* Modo tolerante: a câmera ativa cujo início passa do fim do pacote (depois
+               do fim do arquivo, ou numa soma de 32 bits que volta para antes do
+               pacote) não tem bytes próprios no pacote. Um início fora de ordem dentro
+               do pacote continua recusado: os bytes dele ficariam crus. Fica sem conversão: o leitor
+               do jogo segue o mesmo ponteiro que no PS2 e lê o que estiver lá (os
+               bytes de outro recurso, convertidos pela receita dele, ou o resto do
+               buffer). As outras câmeras seguem a receita, com o limite na próxima
+               câmera que ficou. */
+            conv_u8 fora[4] = {0, 0, 0, 0};
             ini = 0x40;
             for (j = 1; j <= 3; j++) {
                 if (sub[j] == sub[j + 1]) continue;
                 inicio[j] = sub[j] & ~3U;
                 if (inicio[j] < ini || inicio[j] >= fim - x) {
+                    /* o ponteiro do jogo é de 32 bits: a soma pode voltar para antes do pacote */
+                    conv_u32 alvo = (conv_u32)(x + inicio[j]);
+                    if (inicio[j] >= fim - x &&
+                        Conv_Cru(c, "câmera com início fora do pacote", alvo, 0, alvo >= fim ? 0x24 : 0, 1)) {
+                        fora[j] = 1;
+                        continue;
+                    }
                     Conv_Erro(c, "câmeras do personagem: início ativo fora do pacote");
                     return;
                 }
@@ -1926,9 +2064,9 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
                 conv_ofs limite = fim;
                 /* A igualdade usa os índices originais, inclusive seus bits
                    baixos. O arredondamento é só do ponteiro devolvido. */
-                if (sub[j] == sub[j + 1]) continue;
+                if (sub[j] == sub[j + 1] || fora[j]) continue;
                 for (k = j + 1; k <= 3; k++) {
-                    if (sub[k] != sub[k + 1]) {
+                    if (sub[k] != sub[k + 1] && !fora[k]) {
                         limite = x + inicio[k];
                         break;
                     }
