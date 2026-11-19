@@ -6794,3 +6794,22 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 - **O resolvedor de nomes tem de ser o da build que gravou o rastreio.** O `addr2line` de um x86r de outro commit deu
   `BattleSetup_InitCharaBits` e `BtlFacade_SetCtrl100` para duas das quatro constantes da BR que a build certa
   (`529a1235`) dava como os dois leitores da classe; rejulgar rodada antiga pede o x86r dela.
+
+### Conversor global, frente C: a prova da USA e a origem dos restos de 6 bytes (19/11/2026)
+
+- **A referência do `f7_dividido` tem as linhas do observador.** O `f7_dividido.sh` roda com `BT3_DOIS=1`, e então o
+  `roteiro.c` escreve `roteiro: pads ...` e `roteiro: selecao ...` (os quatro controles). A referência guardada
+  (`~/referencias/f7_dividido.telas`, vinda da gravação de 07/11) tem essas linhas; o `roteiros.sh f7_dividido` solto,
+  sem `BT3_DOIS=1`, não as escreve e sai com 1 por "rastro diferente da referência" sem diferença nenhuma (o rastro sem
+  as linhas `roteiro: pads` e `roteiro: selecao` da referência é igual linha a linha). Rodar com `BT3_DOIS=1` ou
+  filtrar os observadores (como o `release110_confere.py`) antes de acusar regressão.
+- **O deslocamento de 6 bytes entre x86 e PPC nos buffers 0x16800 da TeamSel não é cópia nem troca de bytes.** São restos
+  de um arquivo de menu (00865, 00911) lido num bloco do heap da luta e depois reaproveitado como buffer do retrato: a
+  x86 guarda o fluxo BPE do disco (`.orig`) e a PPC o fluxo que a conversão recomprimiu (`.convertido`, `comprimir` em
+  `conv/menus_iso.c`, outro codificador do que o do PS2), no mesmo deslocamento do bloco; o `.convertido` tem os
+  mesmos bytes do `.orig` movidos de 6 a 10 bytes e o tamanho final igual. Conferido byte a byte: nas quatro lacunas
+  (heap#532 +0xff28, +0xff70, +0x10038, +0x10074) a x86 é `.orig` e a PPC é `.convertido` no mesmo deslocamento de arquivo
+  (0xfed0, 0xff18, 0xffe0, 0x1001c), e o mesmo no heap#533 (00911, 0xe43c). O `memdiff.py` já sabe julgar esse resto
+  pela referência (`fragmentos_antecipados`), mas só acha trecho com âncora de 128 bytes e 64 não nulos; os cabeçalhos
+  `TBHS` de blocos antigos da luta cortam o resto em pedaços de 0x8 a 0x28 bytes, sem âncora, e a comparação por
+  palavra os acusa.
