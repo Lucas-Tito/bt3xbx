@@ -10,6 +10,8 @@
 /* A queda diz onde foi, relativa ao começo do arquivo: a x86 nos dados crus e a PPC na conversão tolerante
    (teste_hibrido_tolerante.py) têm de cair no mesmo endereço. As linhas anteriores saem antes (fflush por lábio). */
 static unsigned char *sOrigem;
+/* BObjFile_GetEntry consulta o jogo desde a junção do BT4: a sonda é do BT3 */
+int PortGame_IsBT4(void) { return 0; }
 static void falha(int sinal, siginfo_t *info, void *contexto) {
     char msg[] = "falha relativo 00000000\n";
     const char digitos[] = "0123456789abcdef";
