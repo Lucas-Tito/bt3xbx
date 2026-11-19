@@ -159,8 +159,10 @@ def inventario(f):
         cab = ler(f, ini, 8)
         exigir(cab[:4] == b"AFS\0", f"{nome}: invalid signature")
         n = struct.unpack_from("<I", cab, 4)[0]
-        # A entrada extra AFS1/03399 da BR BETA2 não tem id global no executável USA.
-        exigir(n == (1, 3399, 65201)[p] or (p == 1 and n == 3400),
+        # Entradas além da contagem da USA (1, 3399, 65201) ficam cruas: o executável USA não as alcança por id
+        # global (AFS0 só tem o índice 0, AFS1 vai até o id 0xD47, o AFS2 começa no 0xD48). O AFS2 não passa de
+        # 70000 entradas: de 0xD48+70000 em diante são as fases adicionadas pelo port.
+        exigir(n >= (1, 3399, 65201)[p] and (p != 2 or n <= 70000),
                f"{nome}: unexpected file count")
         tabela = ler(f, ini + 8, n * 8 + 8)
         meta, meta_tam = struct.unpack_from("<II", tabela, n * 8)
