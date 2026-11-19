@@ -6722,6 +6722,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   cruzar o `lidos.txt` da x86 com a lista das entradas CRU_LE por formato; para alcançar o que falta, gerar um caso
   pelo `roteiro()` do `f7_elenco.py` com a grade da TeamSel tirada dos dados da própria ISO (`f7_elenco.py sonda`
   com `BT3_DATA` neles; a grade da Latino não é a da USA). Assim saiu o `latino_elenco`.
+  (Desde 19/11 os roteiros de mod, `duelo_latino`, `duelo_br_beta2`, `missao_br_beta2`, `historia_br`,
+  `latino_cenario` e `latino_elenco`, não moram no repositório: nada específico de uma ISO modificada entra nele. O que
+  vale para qualquer ISO é o gerador: `roteiro(caso, grade, tab)` do `f7_elenco.py`, com a grade tirada dos dados da ISO.)
 - **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
   (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
   conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
