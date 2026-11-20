@@ -152,10 +152,11 @@ As worktrees auxiliares foram removidas. Livre depois da limpeza: 661 GB.
 
 ## Pendente no console
 
-Nada desta seção foi feito; tudo depende do console ou do mantenedor.
+Tudo depende do console ou do mantenedor. Em 20/11 o mantenedor informou que um tester jogou o pacote final da 1.2.0
+(o conversor sem `--teste` e sem `environment.txt`) e que estava tudo certo.
 
 - [ ] **(a) Tag Team no BT3** com a ISO convertida da release (a conversão pelo conversor de PC desta versão).
-- [ ] **(b) BT4 sem `environment.txt`**: abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
+- [x] **(b) BT4 sem `environment.txt`** (feito pelo tester, com o pacote final): abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
   o Dragon History e a primeira saga. É a prova da pendência 40 (correção em `src/menu/menu_b_d.c`, commit `5ca4b0f0`),
   que no WSL só tem o teste no host.
 - [ ] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
