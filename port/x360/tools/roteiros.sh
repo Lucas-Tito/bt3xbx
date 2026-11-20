@@ -327,7 +327,7 @@ for n in "${NOMES[@]}"; do
     r=$?
     touch $D/dados/mods/convertidos.txt
     echo "   conv_tool --mapa saiu com $r ($(wc -l < $D/lidos.txt) arquivos e conteúdos lidos)"
-    # (a saída 1 só por posições "com outra largura" que estão certas, uma a uma em LARGURA_CONHECIDA do roteiros.py:
+    # (a saída 1 só por posições "com outra largura" que estão certas, por classe de leitor em CLASSES_LARGURA do roteiros.py:
     # um s32 que o jogo lê pela metade baixa, e só pelas funções da entrada no rastreio desta rodada; F4, etapa 9a)
     [ $r = 0 ] || { [ $r = 1 ] && python3 port/x360/tools/roteiros.py larguras $D/conv.txt $D/rastreio.tsv \
         --prog $B/x86r/bt3_x86r | sed 's/^/   /' &&

@@ -44,10 +44,10 @@ das chamadas de Sprite_Unpack (docs/x360/formatos/menus-modos.md).
                                             gravado, não só em memória
     roteiros.py larguras CONV RASTREIO --prog X86R
                                             (F4, etapa 9a) a saída do conv_tool --mapa que saiu com 1 só pelas posições
-                                            de LARGURA_CONHECIDA: 0 se nenhum arquivo deu erro, todo "com outra
-                                            largura" está na lista e cada uma foi lida no rastreio da x86r (RASTREIO,
-                                            pelo programa X86R) só pelas funções da entrada (o roteiros.sh aceita então
-                                            a saída 1 do conv_tool)
+                                            de CLASSES_LARGURA: 0 se nenhum arquivo deu erro, todo "com outra
+                                            largura" tem classe pela largura e cada uma foi lida no rastreio da x86r
+                                            (RASTREIO, pelo programa X86R) só pelas funções da classe, qualquer que
+                                            seja a posição (o roteiros.sh aceita então a saída 1 do conv_tool)
     roteiros.py f5 NOME LOG [--carimbo C]   (F5, etapa 3) um roteiro da F5 (f5_duelo, f5_treino) numa rodada (a saída da
                                             x86 ou da PPC, ou o bt3xbx.log do 360): o log da build C, o fim alcançado,
                                             a luta montada, cada ação exigida confirmada no estado do jogo e na matriz,
@@ -121,62 +121,44 @@ CONHECIDOS = {
     # os textos e as bocas da luta, formatos/historia-luta.md)
 }
 
-# Posições que o --mapa dá "com outra largura" e que estão certas, uma a uma (arquivo, deslocamento, largura lida pelo
-# rastreio, largura trocada pelo conversor): valores s32 que o jogo só lê pela metade baixa, para os quais o conv_tool
-# não tem classe. O valor é (porquê, leitores): a posição só está certa se TODO leitor estreito dela no big-endian
-# lê a metade certa (PS2_LOW ou uma struct permutada), e isso depende de quem lê, não da posição (o GSDT de um roteiro
-# é um pool de constantes deduplicadas: a mesma posição pode ser operando de vários comandos). Por isso a entrada
-# guarda as funções que a leram no rastreio da x86r (as do mapa.tsv.conflitos e as do "rastreio.py resumo"), e o
-# "larguras" falha se o rastreio da rodada mostrar outra, ou se a lista de leitores do rastreio estiver cheia (4 pcs:
-# pode haver um leitor que ele não anotou). O "confere" aceita a linha "contra o mapa" de um arquivo só se cada
-# posição com outra largura dele estiver aqui (o conv_tool lista as 10 primeiras: --detalhe); qualquer outra é erro.
-LARGURA_CONHECIDA = {
-    # O menu mede o count do sprite como duas metades de 16 bits; o ramo big-endian de
-    # BtlMenu_GetWidth reconstitui a cadeia temporária pelas metades do u32 nativo.
-    ("pzs3us1/00005.bin", 0x7AC42, 2, 128): (
-        "metade alta do count do sprite, recomposta por BtlMenu_GetWidth", {"Font_ReadChar"}),
-    ("pzs3us1/00005.bin", 0x8CF02, 2, 128): (
-        "metade alta do count do sprite, recomposta por BtlMenu_GetWidth", {"Font_ReadChar"}),
-    # EftOColor tem quatro u8; a atribuição da struct copia quatro bytes, sem inverter.
-    ("pzs3us1/01432.bin", 0x18954, 4, 1): (
-        "cópia de EftOColor (quatro bytes) em EftRays_SetKey", {"EftRays_SetKey"}),
-    # o roteiro de evento da luta do primeiro episódio da História (formatos/historia-luta.md 2.6): no GSDT, 301 e 125
-    # são só operandos do comando 12 (SetMember, BtlScriptCmd_SetMember), os itens id[1] e id[2] de um membro (os
-    # operandos 8 e 9), lidos pela metade baixa pelo PS2_LOW do BattleSetup_SetMemberByItemIds (battle_load.c:1579, a
-    # cópia items) e, pela cópia em work->items, pelo BtlFacadeItem do BtlFacade_SetMemberItems (btl_facade.c:218,
-    # permutada em PORT_BIG_ENDIAN); trocados como u32, os dois leem a metade certa no big-endian
-    ("pzs3us1/00510.bin", 0x2368, 2, 4): (
-        "id de item s32 do GSDT (comando 12, item 1) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    ("pzs3us1/00510.bin", 0x236C, 2, 4): (
-        "id de item s32 do GSDT (comando 12, item 2) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    # (conversor global, etapa 4) o mesmo comando 12 no roteiro de evento do segundo episódio da saga 4 da BR BETA2
-    # (historia_br, 00531 modificado pela BR, a história 21): quatro constantes de id de item, lidas pelos
-    # mesmos dois leitores no rastreio da x86r (as PCs resolvidas no .map da x86r da rodada)
-    ("pzs3us1/00531.bin", 0x167C, 2, 4): (
-        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    ("pzs3us1/00531.bin", 0x1680, 2, 4): (
-        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    ("pzs3us1/00531.bin", 0x1684, 2, 4): (
-        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    ("pzs3us1/00531.bin", 0x1688, 2, 4): (
-        "id de item s32 do GSDT (comando 12) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+# Casos do --mapa "com outra largura" (ou "não trocadas") que estão certos, reconhecidos pelo LEITOR e não pela posição
+# (conversor global, frente C): cada classe é uma largura lida pelo rastreio, a largura que o conversor marcou e as
+# funções do jogo que leem os bytes. Uma posição só é aceita se o rastreio da rodada mostrar que TODO leitor dela está
+# na classe (e a lista de leitores do rastreio não encheu: 4 pcs, pode haver um leitor não anotado). Assim o veredito
+# vale para qualquer ISO, a USA ou uma modificada que desloque os arquivos, sem uma posição na lista. Cada classe foi
+# provada pelo rastreio como o caso da USA: o mesmo leitor, o mesmo campo, a mesma largura.
+#   (nome, lidos, trocados, leitores, porquê)
+# "trocados" é a marca do conversor naquela posição (2, 4 ou 8: a largura de outro número; CONV_CONT = 128: o meio de
+# um número; 1: byte). Os leitores são as funções que leram a posição (coluna 6 do rastreio) ou, se ela só foi copiada
+# como vetor (tamanhos 0), as que copiaram (coluna 11).
+CLASSES_LARGURA = [
+    ("count do sprite do menu", 2, 128, {"Font_ReadChar"},
+     "metade alta do count do sprite, recomposta por BtlMenu_GetWidth (src/battle/hud_0_b.c): o ramo big-endian "
+     "reconstitui a cadeia temporária pelas metades do u32 nativo"),
+    ("EftOColor", 4, 1, {"EftRays_SetKey"},
+     "cópia de EftOColor (quatro bytes) em EftRays_SetKey: a atribuição da struct copia quatro bytes, sem inverter"),
+    # o roteiro de evento da luta (formatos/historia-luta.md 2.6): no GSDT, os ids de item do comando 12 (SetMember,
+    # BtlScriptCmd_SetMember) são s32 lidos pela metade baixa pelo PS2_LOW do BattleSetup_SetMemberByItemIds
+    # (battle_load.c, a cópia items) e, pela cópia em work->items, pelo BtlFacadeItem do BtlFacade_SetMemberItems
+    # (btl_facade.c, permutada em PORT_BIG_ENDIAN); trocados como u32, os dois leem a metade certa no big-endian. O GSDT
+    # é um pool de constantes deduplicadas: a mesma posição pode ser operando de vários comandos, e por isso o leitor
+    # decide, não a posição
+    ("id de item do comando 12", 2, 4, {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"},
+     "id de item s32 do GSDT (comando 12) lido pela metade baixa"),
+    # A instrumentação lê a cópia inteira de ShenWish como oito bytes (__asan_loadN_noabort); a atribuição da struct
+    # em ShenList_Fill copia dois s32 independentes. x86r: dois mov de 32 bits; PPC: dois lwz e dois stw, sem trocar
+    # as metades
+    ("ShenWish", 8, 4, {"ShenList_Fill"},
+     "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct"),
+]
 
-}
-# A instrumentação lê a cópia inteira de ShenWish como oito bytes (__asan_loadN_noabort); a atribuição da struct
-# em ShenList_Fill copia dois s32 independentes. x86r: dois mov de 32 bits; PPC: dois lwz e dois stw, sem trocar
-# as metades. Só as sete posições do grupo do dragão 1, lidas por essa função, foram alcançadas e provadas.
-for _i in range(7):
-    LARGURA_CONHECIDA[("pzs3us1/00472.bin@0x1DE80#bpe", 0x6a0 + _i * 8, 8, 4)] = (
-        "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct",
-        {"ShenList_Fill"})
 
-NOTAS_CONV = []  # (conv(): as posições de LARGURA_CONHECIDA achadas, para o confere dizer)
+def classe_largura(lidos, trocados):
+    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor"""
+    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados]
+
+
+NOTAS_CONV = []  # (conv(): as posições de CLASSES_LARGURA achadas pela largura, para o confere dizer)
 
 # O caminho essencial da decisão 22 (menus-modos.md 4: 16 pendentes, 5 com gancho)
 ESSENCIAL = {"menu_a.c:MainMenu_Init:1", "menu_c_e.c:CharSel_UpdateFaceLoad:1", "menu_c_e.c:CharSel_UpdateStageLoad:1", "menu_c_e.c:CharSel_Init:1", "menu_c_e.c:CharSel_Init:2", "menu_c_e.c:CharSel_Init:3",
@@ -317,8 +299,8 @@ def leitores(rastreio, prog, chaves):
         k = (c[0], int(c[1])) if len(c) > 5 and c[1].isdigit() else None
         if k in chaves:
             col = 5
-            if k == ("pzs3us1/01432.bin", 0x18954) and int(c[2]) == 0 and len(c) > 10 and int(c[6]) == 4:
-                col = 10  # atribuição de struct, comprovada pela PC da cópia desta rodada
+            if int(c[2]) == 0 and len(c) > 10 and int(c[6]) > 0:
+                col = 10  # só copiada como vetor (atribuição de struct): as funções que copiaram
             pcs_de[k] = pcs_de.get(k, []) + [[int(p, 16) for p in c[col].split(",") if int(p, 16)]]
     todos = sorted({pc for ls in pcs_de.values() for pcs in ls for pc in pcs})
     # (o nome pelo addr2line, como em chamadas(); o rastreio.py não se importa: ele roda o main() ao carregar)
@@ -329,21 +311,21 @@ def leitores(rastreio, prog, chaves):
 
 
 def confere_leitores(rastreio, prog):
-    """As posições de LARGURA_CONHECIDA achadas (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se
-    cada uma foi lida só pelas funções da entrada, e a lista do rastreio não encheu."""
+    """As posições achadas pela largura (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se cada uma
+    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio não encheu."""
     chaves = {(k[0], k[1]) for k in NOTAS_CONV}
     vistos = leitores(rastreio, prog, chaves)
     ok = True
     for k in NOTAS_CONV:
-        _, previstos = LARGURA_CONHECIDA[k]
+        classes = classe_largura(k[2], k[3])
         fs, cheia = vistos.get((k[0], k[1]), (set(), False))
         erros = []
         if not fs:
             erros.append("o rastreio não tem a posição (leitores não conferidos)")
-        if fs - previstos:
-            erros.append(f"lida também por {', '.join(sorted(fs - previstos))} (a entrada de LARGURA_CONHECIDA só "
-                         f"aceita {', '.join(sorted(previstos))}): confira se o novo leitor usa a largura e a posição certas no "
-                         "big-endian")
+        elif not any(not (fs - c[3]) for c in classes):
+            previstos = sorted(set().union(*[c[3] for c in classes]))
+            erros.append(f"lida por {', '.join(sorted(fs))}, e a classe da largura ({k[2]} lidos, {k[3]} trocados) só aceita "
+                         f"{', '.join(previstos)}: confira se o leitor usa a largura e a posição certas no big-endian")
         if cheia:
             erros.append("a lista de leitores do rastreio encheu (4 pcs): pode haver um leitor não anotado")
         for e in erros:
@@ -370,11 +352,11 @@ def conv(caminho):
         m = re.match(r"  contra o mapa: (\d+) posições; (\d+) iguais, (\d+) com outra largura, (\d+) não trocadas", l)
         if m:
             outra, nao = int(m.group(3)), int(m.group(4))
-            conhecidas = [(ultimo, *x) for x in largura if (ultimo, *x) in LARGURA_CONHECIDA]
+            conhecidas = [(ultimo, *x) for x in largura if classe_largura(x[1], x[2])]
             if ultimo is None:
                 out["?"] = f"ERRO: linha \"contra o mapa\" sem arquivo antes: {l.strip()}"
             elif (outra or nao) and len(largura) == outra + nao and len(conhecidas) == outra + nao:
-                NOTAS_CONV.extend(conhecidas)  # (todas as divergentes estão em LARGURA_CONHECIDA: certo)
+                NOTAS_CONV.extend(conhecidas)  # (todas têm classe pela largura: os leitores se conferem depois)
             elif (outra or nao) and not out[ultimo].startswith("ERRO"):
                 out[ultimo] = f"ERRO: {l.strip()}"
             largura = []
@@ -1472,9 +1454,9 @@ def main():
         for n, r in sorted(erros.items()):
             print(f"  {n}: {r}")
         for k in NOTAS_CONV:
-            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {LARGURA_CONHECIDA[k][0]}")
+            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {classe_largura(k[2], k[3])[0][4]}")
         ok = not erros and NOTAS_CONV and confere_leitores(a.arqs[1], a.prog)
-        print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de LARGURA_CONHECIDA")
+        print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de CLASSES_LARGURA")
         return 0 if ok else 1
     if a.acao == "memoria":
         ok = memoria(a.arqs[0], tela=a.tela, dados=a.dados, roteiro=a.roteiro, lidos=a.lidos)
@@ -1576,7 +1558,7 @@ def main():
             erros += 1
     for k in NOTAS_CONV:
         print(f"  NOTA: {k[0]} 0x{k[1]:X} contra o mapa com outra largura ({k[2]} lidos, {k[3]} trocados), conhecida: "
-              f"{LARGURA_CONHECIDA[k][0]}")
+              f"{classe_largura(k[2], k[3])[0][4]}")
     # o que não é de menu e saiu sem conversor (fora do disc/, que o jogo lê por outro caminho): só as exceções
     # conhecidas, uma a uma
     for nome, r in sorted(resultado.items()):

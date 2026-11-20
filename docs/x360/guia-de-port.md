@@ -6778,3 +6778,52 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
   harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
   estava logo atrás do falso.
+
+### Conversor global, frente C: os verificadores reconhecem os casos conhecidos pelo leitor (19/11/2026)
+
+- **Caso conhecido se registra pela função do jogo que lê os bytes, não pela posição no arquivo.** Uma ISO modificada
+  desloca as posições (o `00005` da Latino tem o count do sprite 0x20 bytes antes; o comando 12 do `00531` da BR pôs
+  quatro constantes de id de item noutro lugar do GSDT) e o `LARGURA_CONHECIDA` por posição acusava casos já provados.
+  Ele virou `CLASSES_LARGURA` (`roteiros.py`): (largura lida, marca do conversor, leitores). Uma posição "com outra
+  largura" do `conv_tool --mapa` passa se o rastreio da rodada mostrar que TODO leitor dela está na classe (e a lista de
+  4 pcs não encheu); `leitores()` lê as cópias de vetor (coluna 11) quando a posição não tem leitura direta. Classes:
+  count do sprite (2 lidos, meio de número, `Font_ReadChar`), id de item do comando 12 (2, 4, `BattleSetup_SetMemberByItemIds`
+  e `BtlFacade_SetMemberItems`), cópia de `EftOColor` (4, 1, `EftRays_SetKey`) e de `ShenWish` (8, 4, `ShenList_Fill`).
+  `teste_larguras.py` vê falhar: leitor trocado, leitor a mais, lista cheia, posição sem leitor, largura sem classe,
+  detalhe truncado e a lista vazia (a USA acusa).
+- **O resolvedor de nomes tem de ser o da build que gravou o rastreio.** O `addr2line` de um x86r de outro commit deu
+  `BattleSetup_InitCharaBits` e `BtlFacade_SetCtrl100` para duas das quatro constantes da BR que a build certa
+  (`529a1235`) dava como os dois leitores da classe; rejulgar rodada antiga pede o x86r dela.
+
+### Conversor global, frente C: a prova da USA e a origem dos restos de 6 bytes (19/11/2026)
+
+- **A referência do `f7_dividido` tem as linhas do observador.** O `f7_dividido.sh` roda com `BT3_DOIS=1`, e então o
+  `roteiro.c` escreve `roteiro: pads ...` e `roteiro: selecao ...` (os quatro controles). A referência guardada
+  (`~/referencias/f7_dividido.telas`, vinda da gravação de 07/11) tem essas linhas; o `roteiros.sh f7_dividido` solto,
+  sem `BT3_DOIS=1`, não as escreve e sai com 1 por "rastro diferente da referência" sem diferença nenhuma (o rastro sem
+  as linhas `roteiro: pads` e `roteiro: selecao` da referência é igual linha a linha). Rodar com `BT3_DOIS=1` ou
+  filtrar os observadores (como o `release110_confere.py`) antes de acusar regressão.
+- **O deslocamento de 6 bytes entre x86 e PPC nos buffers 0x16800 da TeamSel não é cópia nem troca de bytes.** São restos
+  de um arquivo de menu (00865, 00911) lido num bloco do heap da luta e depois reaproveitado como buffer do retrato: a
+  x86 guarda o fluxo BPE do disco (`.orig`) e a PPC o fluxo que a conversão recomprimiu (`.convertido`, `comprimir` em
+  `conv/menus_iso.c`, outro codificador do que o do PS2), no mesmo deslocamento do bloco; o `.convertido` tem os
+  mesmos bytes do `.orig` movidos de 6 a 10 bytes e o tamanho final igual. Conferido byte a byte: nas quatro lacunas
+  (heap#532 +0xff28, +0xff70, +0x10038, +0x10074) a x86 é `.orig` e a PPC é `.convertido` no mesmo deslocamento de arquivo
+  (0xfed0, 0xff18, 0xffe0, 0x1001c), e o mesmo no heap#533 (00911, 0xe43c). O `memdiff.py` já sabe julgar esse resto
+  pela referência (`fragmentos_antecipados`), mas só acha trecho com âncora de 128 bytes e 64 não nulos; os cabeçalhos
+  `TBHS` de blocos antigos da luta cortam o resto em pedaços de 0x8 a 0x28 bytes, sem âncora, e a comparação por
+  palavra os acusa.
+- **Worktree novo para rodada com PPC pede `gen_data.py`.** As builds x86/x86r/ppc de um worktree novo não trazem
+  `port/build/gen/data`, e o `roteiros.sh` sai em 7 segundos com "campos.py --globais falhou: tabelas das globais
+  ausentes ou incompletas". `python3 port/tools/gen_data.py --asm asm` (um minuto, dentro de `port/build`, ignorado
+  pelo git) resolve antes de lançar.
+- **Experimento com os roteiros da Latino sobre dados da USA.** A grade da TeamSel não é a da USA: regerar com o
+  `f7_elenco.py` (`sonda` com os dados da USA, depois o `roteiro()` com os mesmos ids e estágio). O gerador antigo
+  deixa `confere voz 1`, que no `roteiro.c` tem o mesmo `cond` 6 do `confere dividido` (`roteiro.c` 1110 e 1615): o
+  roteiro para com "confere dividido: tela, regra ou controles trocados" ainda no menu principal. Tirar a linha na cópia
+  (o defeito é do `roteiro.c`, frente B).
+- **As leituras u32 do 448 s2 pelo `Flash_ClipSetUv` não são só da Latino.** Com dados da USA e o roteiro em time que passa
+  pela TeamSel (o `latino_elenco` regerado), o rastreio mostra o mesmo `Flash_ClipSetUv` lendo 4 bytes onde a receita marca
+  byte, nas duas posições do 448 s2 (`@0xDC080#bpe`, 0x49BC e 0x8F58) que a USA registrava por posição como `EftOColor`
+  (856 e 177 leituras). O registro por posição escondia isso; por leitor a USA também acusa neste roteiro (os cinco roteiros
+  da prova da USA não passam por ali). Decidir uma vez para as duas ISOs: corrigir a receita do menu ou aceitar a classe.
