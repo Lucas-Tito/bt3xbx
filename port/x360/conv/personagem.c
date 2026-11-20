@@ -170,6 +170,23 @@ static conv_ofs pacote_vif(ConvCtx *c, conv_ofs ofs, conv_ofs fim, int malha) {
             if (!achou) end = 0;
         }
     }
+    if (!end && malha && c->tolerante && !c->erro) {
+        /* Modo tolerante (carga híbrida): o fluxo continua depois do QWC da etiqueta ret e o END vem adiante, num
+           quadword alinhado (END e três palavras nulas). MdlTex_RebaseChain lê palavra a palavra até a primeira palavra
+           END, e o DMA devolve o controle no QWC: tudo até o rodapé é u32, como no PS2. Quem chama confere que o rodapé
+           fecha com o próximo registro (a malha do modelo), então o desvio não aceita um END qualquer. */
+        conv_ofs q;
+        for (q = fimpac; q + 16 <= fim; q += 16) {
+            if (Conv_Ler32(c, q) == 0x70000000u && Conv_Ler32(c, q + 4) == 0 && Conv_Ler32(c, q + 8) == 0 &&
+                Conv_Ler32(c, q + 12) == 0) {
+                if (Conv_Cru(c, "pacote VIF sem a etiqueta end", ofs, 0, 0, 1)) {
+                    Conv_U32s(c, ofs, (q + 16 - ofs) / 4);
+                    return c->erro ? ofs : q + 16;
+                }
+                break;
+            }
+        }
+    }
     if (!end) {
         Conv_Erro(c, "pacote VIF em 0x%lX: sem a etiqueta end em 0x%lX", (unsigned long)ofs, (unsigned long)fimpac);
         return ofs;
@@ -1599,6 +1616,7 @@ static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx, in
         n = pacote_versao(c, a, b, ent, 0x100, 1);
     } else {
         conv_u32 fim, grupos, partes, g, total = 0, entradas = 1, ultimo = 0, mascara = 0, recursos = 0;
+        int emprestado = 0;
         conv_ofs h;
         /* LoadSet usa GetPackEntry, sem consultar N. Na variante vazia, o
            índice 1 é zero: o próprio pacote é o cabeçalho, sem grupos ou
@@ -1618,10 +1636,18 @@ static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx, in
            bytes das chaves dentro do conjunto, sem invadir o recurso seguinte. */
         if (!c->erro && idx == 1 && n > 1 && n <= 0x100 && b - a >= (n + 2) * 4) {
             fim = Conv_Ler32(c, a + (n + 1) * 4);
-            if (fim > b - a && fim - (b - a) < 0x40) {
+            /* Modo tolerante: o último recurso (as chaves tipo 18) começa exatamente no fim do pacote e o sentinela
+               passa do pacote por mais de 0x40 (o resto é de outro recurso, o vizinho): emprestado do vizinho. O leitor
+               (EftEmit_LoadSet, BtlScene_GetPackEntry) só usa o início e lê os 0x114 bytes como f32 a partir do início da
+               entrada; o PS2 lê, no lugar, os bytes do vizinho com essa largura. */
+            if (c->tolerante && fim > b - a && fim - (b - a) >= 0x40 && Conv_Ler32(c, a + n * 4) == b - a) {
+                emprestado = 1;
+            }
+            if (fim > b - a && (fim - (b - a) < 0x40 || emprestado)) {
                 for (k = 1; k <= n + 1; k++) ent[k] = Conv_Ler32(c, a + k * 4);
                 for (k = 1; k <= n; k++) {
-                    if ((ent[k] & 3) || ent[k] < (n + 2) * 4 || ent[k] >= b - a ||
+                    if ((ent[k] & 3) || ent[k] < (n + (emprestado ? 1 : 2)) * 4 || ent[k] > b - a ||
+                        (ent[k] == b - a && !(emprestado && k == n)) ||
                         (k > 1 && ent[k] < ent[k - 1])) {
                         Conv_Erro(c, "conjunto: início fora dos bytes presentes");
                         return;
@@ -1654,12 +1680,28 @@ static void pacote_conjunto(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 idx, in
                 }
                 if (total != partes || total > 40 || recursos > 32 || mascara != Conv_Ler32(c, h) ||
                     entradas != n || ultimo != 18 ||
-                    !grupos || !c->buf[h + 0x40 + (grupos - 1) * 0x20 + 1] || b - a - ent[n] < 0x114) {
+                    !grupos || !c->buf[h + 0x40 + (grupos - 1) * 0x20 + 1] ||
+                    (emprestado ? fim - (b - a) < 0x114 : b - a - ent[n] < 0x114)) {
                     Conv_Erro(c, "conjunto: últimas chaves ausentes ou variante não determinada");
                     return;
                 }
-                n = Conv_Tabela(c, a, fim, ent, 0x100);
-                ent[n + 1] = (conv_u32)(b - a);
+                if (emprestado && ent[1] == (n + 1) * 4) {
+                    /* sem sentinela próprio: a palavra depois do último início é a primeira da entrada 1 (a máscara
+                       dos grupos), u32 nos dois papéis; a entrada 1 a converte */
+                    Conv_U32s(c, a, n + 1);
+                    ent[n + 1] = (conv_u32)(b - a);
+                } else {
+                    n = Conv_Tabela(c, a, fim, ent, 0x100);
+                    ent[n + 1] = (conv_u32)(b - a);
+                }
+                if (emprestado && !c->erro) {
+                    /* a cópia crua do pedaço do vizinho, antes de ele ser convertido: o alias da entrada n */
+                    if (!Conv_Alias(c, a, n, b, 0x114) ||
+                        !Conv_Cru(c, "recurso que começa no fim do pacote", b, 0, 0, 1)) {
+                        Conv_Erro(c, "conjunto: últimas chaves ausentes ou variante não determinada");
+                        return;
+                    }
+                }
             } else n = pacote(c, a, b, ent, 0x100);
         } else n = pacote(c, a, b, ent, 0x100);
     }
@@ -2041,7 +2083,7 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
                bytes de outro recurso, convertidos pela receita dele, ou o resto do
                buffer). As outras câmeras seguem a receita, com o limite na próxima
                câmera que ficou. */
-            conv_u8 fora[4] = {0, 0, 0, 0};
+            conv_u8 fora[4] = {0, 0, 0, 0}, sobre[4] = {0, 0, 0, 0};
             ini = 0x40;
             for (j = 1; j <= 3; j++) {
                 if (sub[j] == sub[j + 1]) continue;
@@ -2064,11 +2106,35 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
                 conv_ofs limite = fim;
                 /* A igualdade usa os índices originais, inclusive seus bits
                    baixos. O arredondamento é só do ponteiro devolvido. */
-                if (sub[j] == sub[j + 1] || fora[j]) continue;
+                if (sub[j] == sub[j + 1] || fora[j] || sobre[j]) continue;
                 for (k = j + 1; k <= 3; k++) {
                     if (sub[k] != sub[k + 1] && !fora[k]) {
                         limite = x + inicio[k];
                         break;
+                    }
+                }
+                if (c->tolerante && limite > x + inicio[j] && limite - (x + inicio[j]) < 0x24) {
+                    /* Modo tolerante: o início da câmera seguinte cai dentro do cabeçalho (0x24) desta (câmeras
+                       sobrepostas). O leitor segue o ponteiro desta câmera e lê o cabeçalho, os canais e a pose pelos
+                       deslocamentos dela, por cima dos bytes que a tabela dá à seguinte; as câmeras que começam dentro
+                       do cabeçalho são o mesmo trecho, lido por outro ponteiro (as mesmas palavras u32). Esta câmera
+                       cobre até a próxima que começa depois do cabeçalho (ou até o fim) e só vale se cabe inteira nele. */
+                    conv_ofs lim2 = fim;
+                    conv_u8 marca[4];
+                    memcpy(marca, sobre, sizeof(marca));
+                    for (k = j + 1; k <= 3; k++) {
+                        if (sub[k] == sub[k + 1] || fora[k]) continue;
+                        if (inicio[k] >= inicio[j] + 0x24) {
+                            lim2 = x + inicio[k];
+                            break;
+                        }
+                        sobre[k] = 1;
+                    }
+                    if (camera_cabe(c, x + inicio[j], lim2) &&
+                        Conv_Cru(c, "câmera sobreposta à seguinte", x + inicio[j], 0, 0, 1)) {
+                        limite = lim2;
+                    } else {
+                        memcpy(sobre, marca, sizeof(marca));
                     }
                 }
                 /* O limite original tem precedência quando já contém os
@@ -2084,7 +2150,30 @@ static void cameras_personagem(ConvCtx *c, conv_ofs x, conv_ofs y, conv_ofs fim,
     }
     n = pacote(c, x, y, sub, 8);
     for (j = 1; j <= n && !c->erro; j++) {
-        if (sub[j] != sub[j + 1]) Conv_Camera(c, x + sub[j], x + sub[j + 1]);
+        if (sub[j] == sub[j + 1]) continue;
+        if (c->tolerante && sub[j + 1] > sub[j] && sub[j + 1] - sub[j] < 0x24) {
+            /* Modo tolerante: o espaço da câmera j é menor que o cabeçalho (0x24), porque o início da seguinte cai dentro
+               dele (câmeras sobrepostas). O leitor segue o ponteiro da j e lê o cabeçalho, os canais e a pose pelos
+               deslocamentos dela, por cima dos bytes que a tabela dá à seguinte: a câmera j é a que cobre até a próxima
+               câmera que começa depois do cabeçalho (ou o fim do pacote), e as que começam dentro dele são o mesmo trecho,
+               lido com outro ponteiro (as mesmas palavras u32). Só vale se a câmera cabe inteira nesse limite. */
+            conv_u32 lim = sub[n + 1], k, k2, cab = sub[j] + 0x24;
+            for (k = j + 1; k <= n; k++) {
+                if (sub[k] != sub[k + 1] && sub[k] >= cab) {
+                    lim = sub[k];
+                    break;
+                }
+            }
+            if (lim <= y - x && camera_cabe(c, x + sub[j], x + lim) &&
+                Conv_Cru(c, "câmera sobreposta à seguinte", x + sub[j], 0, 0, 1)) {
+                Conv_Camera(c, x + sub[j], x + lim);
+                for (k2 = j + 1; k2 <= n && sub[k2] < cab; k2++) {
+                    j = k2; /* as que começam dentro do cabeçalho já foram lidas com ele */
+                }
+                continue;
+            }
+        }
+        Conv_Camera(c, x + sub[j], x + sub[j + 1]);
     }
 }
 
@@ -2215,6 +2304,21 @@ static void pacote_personagem_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
     pacote_personagem_versao(c, a, b, b, 1, 0);
 }
 
+/* Modo tolerante: um pacote de técnica todo de zeros (contagem 0, nenhuma entrada; 16 bytes na BR 02652). A receita
+   estrita recusa a contagem 0. Zeros valem o mesmo em qualquer largura, e o leitor (BtlScene_GetPackEntry) só lê palavras
+   do pacote, as dele (zero) e as primeiras do seguinte, que o vizinho converte como u32 (a tabela dele). Nada fica
+   diferente do que o PS2 lê. */
+static int pacote_nulo(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_ofs p;
+    if (!c->tolerante || c->erro || b < a || b - a < 4) return 0;
+    for (p = a; p < b; p++) {
+        if (c->buf[p] != 0) return 0;
+    }
+    if (!Conv_Cru(c, "pacote de técnica nulo", a, 0, 0, 1)) return 0;
+    Conv_Bytes(c, a, b - a);
+    return 1;
+}
+
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[8], n, i;
     n = tabela_slot(c, base, tam, ent, 6);
@@ -2224,7 +2328,7 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
             if (i == 6) pacote_personagem(c, base + ent[i], base + ent[i + 1], base + tam);
-            else pacote_tecnica(c, base + ent[i], base + ent[i + 1]);
+            else if (!pacote_nulo(c, base + ent[i], base + ent[i + 1])) pacote_tecnica(c, base + ent[i], base + ent[i + 1]);
             Conv_Onde(c, "entrada %lu", (unsigned long)i);
         }
     }

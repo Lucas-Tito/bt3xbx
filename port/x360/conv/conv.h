@@ -45,6 +45,13 @@ typedef struct ConvMedidas { conv_u32 u16,u32,u64,opacos; } ConvMedidas;
    caem depois do fim do arquivo (o leitor do jogo os lê no resto do buffer, como no PS2). */
 typedef struct ConvCru { const char *tipo; conv_ofs primeiro, cru, fora; conv_u32 pedacos; } ConvCru;
 #define CONV_CRUS 8
+/* Recurso emprestado do vizinho (modo tolerante): um leitor do jogo lê, a partir do ponteiro que BtlScene_GetPackEntry
+   devolve (o pacote em base, entrada idx), bytes que são de outro recurso, e o vizinho os converte com outra largura.
+   O PS2 lê os mesmos bytes crus com a largura de cada leitor. O conversor guarda uma cópia crua do pedaço (tirada antes
+   de o vizinho convertê-lo), converte a cópia com a largura do leitor emprestador e entrega ao jogo (hibrido_carga.c);
+   o jogo lê a cópia em vez do vizinho (o gancho de BtlScene_GetPackEntry, só big-endian). dados: malloc, de quem recebe. */
+typedef struct ConvAlias { conv_ofs base; conv_u32 idx; conv_ofs tam; conv_u8 *dados; } ConvAlias;
+#define CONV_ALIASES 8
 typedef struct ConvCtx {
     ConvMedidas *medidas; /* NULL na receita normal */
     conv_u8 *buf;
@@ -57,6 +64,9 @@ typedef struct ConvCtx {
     int tolerante;  /* 1 só em Conv_FormatoCarga: os defeitos que sabem se delimitar chamam Conv_Cru */
     unsigned ncrus;
     ConvCru crus[CONV_CRUS];
+    int alias_ok;   /* 1 se quem chamou recebe os aliases (Conv_FormatoCarga): sem isso o recurso emprestado para o arquivo */
+    unsigned nalias;
+    ConvAlias alias[CONV_ALIASES];
 } ConvCtx;
 
 void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito);
@@ -70,6 +80,10 @@ void Conv_Onde(ConvCtx *c, const char *fmt, unsigned long n);
    além do fim, quantos) e devolve 1, e quem chamou pula só aqueles pedaços; fora dele devolve 0 e quem chamou dá o
    erro da receita estrita, como sempre. */
 int Conv_Cru(ConvCtx *c, const char *tipo, conv_ofs ofs, conv_ofs cru, conv_ofs fora, conv_u32 pedacos);
+/* Recurso emprestado: copia [ofs, ofs+tam) (múltiplo de 4, dentro do arquivo, ainda sem marca de nenhum conversor, ou
+   seja, o vizinho ainda não o converteu), troca cada palavra u32 da cópia e a registra para a entrada idx do pacote em
+   base. Devolve 1; fora do modo tolerante ou sem lugar para o alias devolve 0 e quem chamou dá o erro da receita. */
+int Conv_Alias(ConvCtx *c, conv_ofs base, conv_u32 idx, conv_ofs ofs, conv_ofs tam);
 
 /* lê sem trocar (little-endian, como está no disco) */
 conv_u32 Conv_Ler32(ConvCtx *c, conv_ofs ofs);
@@ -116,10 +130,11 @@ int Conv_FormatoMedido(const char *,const char *,conv_u8 *,conv_ofs,conv_u8 *,ch
    (CONV_CRUS no máximo) dizem o que ficou cru. Sem defeito delimitado, os bytes saem iguais aos do
    Conv_FormatoMedido. */
 int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
-                      int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus);
+                      int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus, ConvAlias *alias,
+                      unsigned *nalias);
 /* O mesmo no mapa de bytes (as larguras): o conv_tool --tolerante dos verificadores das rodadas híbridas */
 int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
-                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus);
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus, ConvAlias *alias, unsigned *nalias);
 
 /* O maior conteúdo descomprimido que o jogo converte em tempo de jogo (as seções dos menus, as folhas, os retratos,
    estágios e páginas do Treino): o mapa de bits da conversão em jogo se reserva uma vez com este tamanho
