@@ -159,5 +159,5 @@ Tudo depende do console ou do mantenedor. Em 20/11 o mantenedor informou que um 
 - [x] **(b) BT4 sem `environment.txt`** (feito pelo tester, com o pacote final): abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
   o Dragon History e a primeira saga. É a prova da pendência 40 (correção em `src/menu/menu_b_d.c`, commit `5ca4b0f0`),
   que no WSL só tem o teste no host.
-- [ ] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
-  `Port_GsMarker(PORT_2D_LOADING)`) e aguarda a aprovação do mantenedor.
+- [x] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
+  `Port_GsMarker(PORT_2D_LOADING)`): aprovada pelo mantenedor em 20/11.
