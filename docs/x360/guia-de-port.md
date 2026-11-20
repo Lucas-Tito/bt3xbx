@@ -6933,3 +6933,27 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   principal voltar, o serviço terminou e o systemd matou, junto, o `roteiros.sh` do `f5_duelo` que seguia órfão (horas
   de rodada perdidas). Para rebalancear as vagas, lançar a parte adiantada como outro serviço (`systemd-run --user`) e
   parar o serviço inteiro só quando a corrente que sobra estiver entre dois itens, ou reduzir o script antes.
+
+### Conversor global: os 10 arquivos que ainda paravam (20/11/2026)
+
+- **Um recurso lido por outro leitor sobre os bytes do vizinho não tem conversão única.** O PS2 lê os mesmos bytes crus
+  com a largura de cada leitor; no 360 o vizinho já os converteu com a dele. Duas saídas: a cópia crua do pedaço,
+  convertida com a largura do emprestador, entregue ao jogo por um gancho no ponteiro (`ConvAlias`,
+  `BtlScene_GetPackEntry` em `#ifdef PORT_BIG_ENDIAN`), ou parar. Antes de escolher, conferir se há um leitor que também
+  grava no vizinho (o `BtlObjMdl_CopyTexAlpha` grava 16 bytes de alfa na lista de golpes no PS2): cópia nenhuma
+  reproduz isso, e o pacote de imagem com DIRECT incoerente fica parado por esse motivo.
+- **O alias é tirado antes de o vizinho converter.** `Conv_Alias` exige os bytes ainda sem marca (o emprestador vem
+  antes do vizinho na ordem de conversão) e recusa o arquivo se não estiverem. A cópia só nasce no modo tolerante; sem
+  alias registrado o ponteiro de função do gancho é NULL e a USA e o BT4 não mudam.
+- **O gancho big-endian não pode exigir símbolo de outro arquivo.** Os harnesses das dublagens compilam o
+  `btl_scene.c` com `-DPORT_BIG_ENDIAN` e sem o `hibrido_carga.c`: o ponteiro de função é definido no `btl_scene.c` e
+  o `hibrido_carga.c` (que só o referencia sob `PORT_BIG_ENDIAN`) o liga ao registrar o primeiro alias.
+- **Um defeito pode esconder outro na mesma tabela.** O 02132 parecia só "recurso no fim do pacote", mas a tabela do
+  conjunto não tinha sentinela próprio (o primeiro início, 0xA0, caía em cima da palavra n+1): a primeira tentativa
+  parou em "início fora dos bytes presentes". A palavra é a máscara da entrada 1, u32 nos dois papéis; a receita
+  tolerante a deixa para a entrada 1 converter.
+- **Um pacote de técnica todo de zeros e uma câmera 2 de 16 bytes sob uma câmera 3 que começa dentro do cabeçalho dela**
+  (BR 02652) eram dois defeitos em fila: o segundo só apareceu depois de tolerar o primeiro. A câmera 3 é o mesmo trecho
+  lido por outro ponteiro, e o leitor real dá a mesma pose na câmera 2 e a mesma falha na 3 (x86 crua contra PPC).
+- **`systemd-run ... > log` redireciona o `systemd-run`, não o serviço.** O log do serviço fica no `journalctl --user -u`.
+  Para ter arquivo, o redirecionamento vai dentro do `bash -c` do serviço.
