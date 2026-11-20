@@ -31,7 +31,7 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1);
 void BtlRes_Reload(s32 number, s32 model, s32 anim0, s32 anim1);
 void BtlRes_LoadSingle(s32 fromHeap, S *slot, s32 model);
 int gBt4;
-unsigned char gBloco[0x200000];
+unsigned char gBloco[0x1000000]; /* o BtlObjWork do port é bem maior que os 0x6B740 do original */
 void *gBtlObjWork = gBloco;
 int PortGame_IsBT4(void) { return gBt4; }
 int TagTeam_Active(void) { return 0; }
