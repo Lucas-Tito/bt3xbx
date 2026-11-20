@@ -106,10 +106,10 @@ static conv_u32 tabela_slot(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *e
            a uma faixa já usada. Só os recursos anteriores precisam ficar
            em ordem; todos os lábios continuam dentro da própria área. */
         int textos = 0;
-        if (c->tolerante) {
-            for (i = 1; i <= n + 1 && !c->erro; i++) ent[i] = Conv_Ler32(c, base + i * 4);
-            textos = !c->erro && textos_fora_de_ordem(ent) > 0;
-        }
+        /* Os textos fora de ordem não deixam nada cru (a área inteira é u16), então valem na receita estrita também:
+           a USA e o BT4 normal não têm essa forma e saem como antes. */
+        for (i = 1; i <= n + 1 && !c->erro; i++) ent[i] = Conv_Ler32(c, base + i * 4);
+        textos = !c->erro && textos_fora_de_ordem(ent) > 0;
         for (i = 1; i <= n + 1 && !c->erro; i++) {
             ent[i] = Conv_Ler32(c, base + i * 4);
             if (ent[i] > fim || (i <= 53 && i > 1 && ent[i] < ent[i - 1] && !(textos && i >= 45)) ||
@@ -1217,11 +1217,11 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
        registro 1 da boca 14..17, mesmo além de count: por isso a boca só
        dispensa o zero fora dos registros quando a 26 falta. */
     com26 = bt4 && !c->erro && n >= 27 && ent[26] != ent[27];
-    /* Modo tolerante: textos fora de ordem (textos_fora_de_ordem, só aceitos assim por tabela_slot) */
-    if (!bt4 && !c->erro && n == 0xFC && c->tolerante && (textos = textos_fora_de_ordem(ent)) > 0) {
+    /* Textos fora de ordem (textos_fora_de_ordem, aceitos assim por tabela_slot); só a carga híbrida anota o tipo */
+    if (!bt4 && !c->erro && n == 0xFC && (textos = textos_fora_de_ordem(ent)) > 0) {
         for (i = 45; i <= 53 && ent[i] >= ent[i - 1]; i++) {
         }
-        if (!Conv_Cru(c, "índice de texto fora de ordem", base + ent[i], 0, 0, (conv_u32)textos)) {
+        if (c->tolerante && !Conv_Cru(c, "índice de texto fora de ordem", base + ent[i], 0, 0, (conv_u32)textos)) {
             Conv_Erro(c, "índice de texto fora de ordem: tipos de pedaço cru demais");
         }
     }
@@ -1835,14 +1835,15 @@ static void modelo_compartilhado_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §7.4: pacote de técnica (entradas 1..5 do topo) */
-/* Modo tolerante, pacote de técnica do BT3 com o sentinela compartilhado: as subentradas 1 e 2 vazias e a 3
+/* Pacote de técnica do BT3 com o sentinela compartilhado (nada fica cru, vale na receita estrita também; só a carga
+   híbrida anota o tipo; a USA e o BT4 normal não têm essa forma): as subentradas 1 e 2 vazias e a 3
    (posicionamento, palavras u32, §7.10) começando na última palavra da tabela, o fim do pacote. BtlScene_GetPackEntry
    só lê os inícios vizinhos; a palavra é u32 nos dois papéis: a tabela converte a contagem e os inícios, e a
    subentrada 3 converte a palavra junto com as dela. Nada fica cru. Devolve 1 com ent e n preenchidos, ou 0 se o
    pacote não tem essa forma (a receita estrita decide). */
 static int tecnica_tolerante(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent, conv_u32 *n) {
     conv_u32 i, m;
-    if (!c->tolerante || b < a || b - a < 8) return 0;
+    if (b < a || b - a < 8) return 0;
     m = Conv_Ler32(c, a);
     if (c->erro || m < 3 || m > 0x100 || b - a < (m + 2) * 4) return 0;
     for (i = 1; i <= m + 1; i++) {
@@ -1850,7 +1851,8 @@ static int tecnica_tolerante(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *ent, 
         if (ent[i] > b - a || (i > 1 && ent[i] < ent[i - 1])) return 0;
     }
     if (c->erro || ent[1] != (m + 1) * 4 || ent[2] != ent[1] || ent[3] != ent[1] || ent[4] <= ent[3] ||
-        ent[m + 1] != b - a || !Conv_Cru(c, "sentinela da tabela na subentrada 3", a + ent[1], 0, 0, 1)) return 0;
+        ent[m + 1] != b - a ||
+        (c->tolerante && !Conv_Cru(c, "sentinela da tabela na subentrada 3", a + ent[1], 0, 0, 1))) return 0;
     Conv_U32s(c, a, m + 1); /* a contagem e os inícios; o sentinela vai com a subentrada 3 */
     *n = m;
     return 1;
