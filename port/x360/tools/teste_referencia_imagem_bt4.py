@@ -85,7 +85,9 @@ int main(int argc, char **argv) {
             n = fread(x,1,sizeof(x),f); m = fread(y,1,sizeof(y),r);
             if (n != m || memcmp(x,y,n)) return 5;
         } while (n);
-        if (!feof(f)) return 6;
+        /* (o fread da imagem vai direto ao leitor, como no 360, sem passar pelo FILE: o fim se confere por outra
+           leitura vazia, não pelo feof) */
+        if (fread(x,1,1,f) != 0) return 6;
         for (pos = 0; pos < tam; pos += 4093) {
             if (fseek(f,pos,SEEK_SET) || fseek(r,pos,SEEK_SET)) return 7;
             n = fread(x,1,23,f); m = fread(y,1,23,r);
@@ -107,12 +109,13 @@ int main(int argc, char **argv) {
 }
 ''')
     exe = a.saida/'prova'
+    # (o iso_stdio.c já inclui o iso_sha.c: ligá-lo de novo dá definição repetida)
     subprocess.run(['gcc','-m32','-std=gnu99','-O2','-DPORT_TEST_X360','-D_FILE_OFFSET_BITS=64',
                     '-Wall','-Wextra','-Werror','-Wno-stringop-truncation',
                     '-I/usr/include/x86_64-linux-gnu','-Iport/x360/src/som/teste/xtl',
                     '-Iport/x360/conv','-Iport/include',str(fonte),
                     'port/x360/headless/iso_stdio.c','port/src/plat_game.c']+
-                   [f for f in apoio(RAIZ) if not f.endswith('mods_ausentes.c')]+
+                   [f for f in apoio(RAIZ) if not f.endswith(('mods_ausentes.c', 'iso_sha.c'))]+
                    ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-Wl,--wrap=fread','-Wl,--wrap=fseek',
                     '-Wl,--wrap=ftell','-Wl,--wrap=fclose','-lpthread','-o',str(exe)], cwd=RAIZ, check=True)
     p = Partes(a.imagem)
