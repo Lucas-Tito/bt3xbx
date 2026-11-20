@@ -30,6 +30,7 @@ a = argparse.ArgumentParser(description=__doc__)
 a.add_argument('--trabalho', type=Path, required=True)
 a.add_argument('--iso', type=Path, default=Path('/srv/bt3/dados/iso/bt3.iso'))
 a.add_argument('--conversor', type=Path, help='o conversor de PC: junta a instalação híbrida às imagens aceitas')
+a.add_argument('--so', action='append', default=[], help='só este caso (repetível; para diagnóstico)')
 args = a.parse_args()
 p = args.trabalho.resolve()
 pc.exigir(not p.is_relative_to(pc.RAIZ), 'o trabalho precisa ficar fora do repositório')
@@ -144,6 +145,8 @@ def instala(nome, im):
 
 
 def aceita(nome, **kw):
+    if args.so and nome not in args.so:
+        return
     im = p / (nome + '.iso')
     sintetica(im, **kw)
     rc, saida = c(im)
@@ -157,6 +160,8 @@ def aceita(nome, **kw):
 
 
 def recusa(nome, **kw):
+    if args.so and nome not in args.so:
+        return
     im = p / (nome + '.iso')
     sintetica(im, **kw)
     rc, saida = c(im)
