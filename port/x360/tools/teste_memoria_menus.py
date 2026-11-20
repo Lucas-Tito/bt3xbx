@@ -138,6 +138,37 @@ def main():
         'sobreposição conflitante aceita'
     assert any(a.startswith('ambíguo:') for a in avisos), avisos
     print('estrago sobreposição com saídas diferentes: recusada e registrada')
+
+    # Resto curto (C2): os cabeçalhos de blocos antigos cortam o arquivo em pedaços de poucas palavras, sem âncora
+    # de 128 bytes. Vale pelo deslocamento de um fragmento ancorado do mesmo bloco, dentro do trecho dele.
+    vivo = b'\x33' * 0x1000
+    pedaco = antigo[0x1108:0x1118]
+    dados = (vivo + antigo[0x100:0x1100] + b'\x55' * 8 + pedaco + b'\x66' * 8 + antigo[0x1120:0x2120])
+    trechos = fragmentos_antecipados(dados, 0x1000, refs)
+    assert [(a, bytes(b)) for a, b, _ in trechos] == [
+        (0x1000, convertido[0x100:0x1100]), (0x2008, convertido[0x1108:0x1118]),
+        (0x2020, convertido[0x1120:0x2120])], 'resto curto fora das referências'
+    ppc = bytearray(dados)
+    for a, b, _ in trechos:
+        ppc[a:a + len(b)] = b
+    assert aceita(ppc, trechos)
+    assert not aceita(dados, trechos), 'resto curto cru aceito'
+    ruim = bytearray(ppc); ruim[0x2010] ^= 1
+    assert not aceita(ruim, trechos), 'byte alterado do resto curto aceito'
+    print('estrago resto curto, cru e byte: reprovados; convertido aceito')
+    # noutro deslocamento: não é do arquivo naquele lugar
+    outro = (vivo + antigo[0x100:0x1100] + b'\x55' * 8 + antigo[0x1110:0x1120] + b'\x66' * 8 + antigo[0x1120:0x2120])
+    trechos = fragmentos_antecipados(outro, 0x1000, refs)
+    assert [a for a, _, _ in trechos] == [0x1000, 0x2020], 'resto curto noutro deslocamento aceito'
+    # fora do trecho dos fragmentos ancorados do bloco (depois do último)
+    fora = vivo + antigo[0x100:0x1100] + b'\x55' * 8 + antigo[0x1108:0x1118]
+    trechos = fragmentos_antecipados(fora, 0x1000, refs)
+    assert [a for a, _, _ in trechos] == [0x1000], 'resto curto depois do último fragmento aceito'
+    # uma palavra só não basta (duas ao menos)
+    uma = (vivo + antigo[0x100:0x1100] + b'\x55' * 8 + antigo[0x1108:0x110c] + b'\x66' * 20 + antigo[0x1120:0x2120])
+    trechos = fragmentos_antecipados(uma, 0x1000, refs)
+    assert [a for a, _, _ in trechos] == [0x1000, 0x2020], 'resto de uma palavra aceito'
+    print('estrago resto curto noutro deslocamento, fora do trecho e de uma palavra: recusados')
     print('teste_memoria_menus: tudo certo')
 
 
