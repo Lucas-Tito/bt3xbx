@@ -3,7 +3,10 @@
    Imagem modificada (bit 2 das flags, conversor global etapa 2b; docs/x360/formatos/imagem-bt4.md): a cauda leva
    um quinto arquivo, o manifesto, conferido no boot (conferência curta: hash da cauda, estrutura, posições contra o
    DBZ4 e o catálogo do BT4 pelo hash canônico). Só as entradas CRU_LE mudam a abertura: lidas inteiras, conferidas
-   pelo SHA256 e convertidas pela receita que o PC provou (bt4_cru_abrir). LEGADO_BE e OPACO seguem como na normal. */
+   pelo SHA256 e convertidas pela receita que o PC provou (bt4_cru_abrir). LEGADO_BE e OPACO seguem como na normal.
+   Tamanhos de entrada diferentes (conversor global, frente D): o DBZ4 é só a tabela de tamanhos dos quatro volumes; na
+   modificada ele vale pelo SHA256 com as quatro tabelas zeradas e o volume ISO pode ter outro tamanho. A tabela da
+   imagem é a do DBZ4 dela, e o manifesto confere cada posição e tamanho contra ela. A normal segue como na 1.2.0. */
 #include "iso_conv.h"
 
 #define BT4_ARQ_MAX 5
@@ -26,6 +29,16 @@ static const char *sBT4Hashes[3] = {
     "6c38c69f17e852ce9146b0576afbcd45ebe13208921c06e088b712c01dd84d3a",
     "80471637383e6c6a00a222a5808b5ee241e286b60bcce5b47cdddb8ebf4e5bd6",
     "0562c337d27adbb141030ddd616326118b181cee381a512351bc4421b8a35707"
+};
+/* O DBZ4 da B14 Rev2: 234.512 bytes, as quatro estruturas de partição do ADXF nestes deslocamentos (cabeçalho de 282
+   bytes e um u16 por entrada) e zeros entre elas. SHA256 do arquivo com as quatro tabelas de u16 zeradas
+   (imagem_bt4.DBZ4_MASCARADO_SHA256): a identidade do DBZ4 na imagem modificada. */
+#define BT4_DBZ4_TAM 234512u
+#define BT4_SETORES 2888112
+static const unsigned sBT4Dbz4Tabelas[4] = {0x0u, 0x18BB0u, 0x1A760u, 0x2A890u};
+static const unsigned char sBT4Dbz4Mascarado[32] = {
+    0xd4,0xf8,0x60,0x43,0x4d,0xb8,0x8a,0x65,0x01,0x24,0xf8,0xfc,0xe8,0x5e,0xf7,0x7f,
+    0x06,0x4f,0xad,0x2f,0xd0,0xe4,0xa8,0xe9,0x21,0xfa,0x58,0xf1,0xa6,0x4e,0x50,0x26
 };
 static __int64 sBT4Cauda[BT4_ARQ_MAX];
 static unsigned sBT4CaudaTam[BT4_ARQ_MAX];
@@ -372,23 +385,51 @@ static void bt4_cru_abrir(IsoArq *r, const char *rel, const unsigned char *e, co
 #endif
 }
 
+/* (frente D) O DBZ4 com as quatro tabelas de tamanhos zeradas tem o SHA256 da B14 Rev2. */
+static int bt4_dbz4_mascarado(__int64 ini, unsigned tam) {
+    unsigned char *b, hash[32];
+    unsigned v;
+    IsoSha s;
+    if (tam != BT4_DBZ4_TAM || (b = (unsigned char *)malloc(BT4_DBZ4_TAM)) == NULL) return 0;
+    if (!ler(ini, b, BT4_DBZ4_TAM)) { free(b); return 0; }
+    for (v = 0; v < 4; v++) memset(b + sBT4Dbz4Tabelas[v] + 282, 0, 2 * sBT4Contagens[v]);
+    IsoSha_Iniciar(&s);
+    IsoSha_Atualizar(&s, b, BT4_DBZ4_TAM);
+    IsoSha_Final(&s, hash);
+    free(b);
+    return !memcmp(hash, sBT4Dbz4Mascarado, 32);
+}
+
 static int bt4_identificar(void) {
     unsigned i;
     unsigned char hash[32];
     char hex[65];
     __int64 ini;
     unsigned tam;
-    int r;
+    int r, outra;
     /* A imagem B14 é maior que 4 GiB. O tamanho do PVD é só o da ISO,
-       enquanto o transporte inclui também a cauda e seu rodapé. */
-    if (sVolumeTam != ((__int64)2888112 * SETOR)) return ISO_NAO_SUPORTADA;
+       enquanto o transporte inclui também a cauda e seu rodapé. Outro tamanho de volume só na imagem modificada
+       (frente D: um mod que muda tamanhos refaz a ISO); sem rodapé de imagem, como antes, não suportada. */
+    outra = sVolumeTam != ((__int64)BT4_SETORES * SETOR);
+    if (outra) {
+        unsigned char m[16];
+        if (sIsoTam <= sVolumeTam || !ler(sIsoTam - SETOR, m, 16) || memcmp(m, "BT4X360-IMAGEM\0\0", 16))
+            return ISO_NAO_SUPORTADA;
+    }
     r = bt4_rodape();
     if (r != ISO_OK) return r;
+    if (outra && !(sBT4Flags & BT4_FLAG_MODIFICADA)) {
+        Diario_Escrever("iso: B14 com volume de %u setores (a Rev2 tem %u) numa imagem que não é a modificada",
+                        (unsigned)(sVolumeTam / SETOR), (unsigned)BT4_SETORES);
+        return ISO_NAO_SUPORTADA;
+    }
     for (i = 0; i < 3; i++) {
         if (achar(sBT4Programas[i], &ini, &tam) <= 0 || tam == 0 || tam > 16 * 1024 * 1024 ||
             !bt4_hash(ini, (unsigned)tam, hash)) return bt4_erro("programa de identidade ausente ou ilegível");
         hexa(hash, 32, hex);
-        if (strcmp(hex, sBT4Hashes[i])) {
+        if (strcmp(hex, sBT4Hashes[i]) && i == 1 && (sBT4Flags & BT4_FLAG_MODIFICADA) && bt4_dbz4_mascarado(ini, tam)) {
+            Diario_Escrever("iso: B14 modificada: DBZ4 com outras tabelas de tamanhos (o resto igual ao da Rev2)");
+        } else if (strcmp(hex, sBT4Hashes[i])) {
             Diario_Escrever("iso: revisão B14 não suportada: SHA-256 de %s diferente da inglesa Rev2", sBT4Programas[i]);
             return ISO_NAO_SUPORTADA;
         }

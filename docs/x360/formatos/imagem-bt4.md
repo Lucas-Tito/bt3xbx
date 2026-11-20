@@ -150,6 +150,36 @@ rodapé; guarda só os CRU_LE. Na abertura de uma entrada CRU_LE (`bt4_cru_abrir
 confere o SHA-256, converte o corpo pela receita (`Conv_Formato`, a mesma do PC) e, com o bit 0, troca os ícones.
 LEGADO_BE e OPACO abrem como na normal. Não relê a origem: o SHA-256 dela fica com o conversor de PC.
 
+### Mods que mudam o tamanho das entradas (frente D do conversor global)
+
+O `BIN/DBZ4.BIN` da B14 Rev2 é só o índice dos volumes: 234.512 bytes com as quatro estruturas de partição do ADXF nos
+deslocamentos 0x0, 0x18BB0, 0x1A760 e 0x2A890 (16 bytes de cabeçalho com o tamanho `282 + 2n` e `n` duas vezes, o
+nome `pzs4usN.afs` num campo de 266 bytes, e `n` u16 com o tamanho de cada entrada em setores), com zeros entre elas.
+A posição de uma entrada é a soma dos tamanhos anteriores do volume: um mod que muda um tamanho muda só esses u16,
+desloca as entradas seguintes do volume e, se passar da folga do fim do volume (1381, 94, 898 e 822 setores na Rev2),
+refaz a ISO (os volumes são contíguos; filmes e IRX vêm depois e andam). O port não lê o DBZ4 fora do índice.
+
+- **PC** (`imagem_bt4.py --catalogo`): o DBZ4 vale pelo SHA256 com as quatro tabelas de u16 zeradas
+  (`DBZ4_MASCARADO_SHA256`, `d4f86043…5026`); SLUS e DBZP continuam exatos. A imagem leva o DBZ4 e a geometria da
+  própria ISO, e o manifesto grava a posição e o tamanho de cada entrada por ela. A imagem normal só sai com o DBZ4
+  exato, o volume de 2.888.112 setores e todas as entradas da base. A ISO cujo arquivo tem tamanho diferente do volume
+  declarado no PVD é recusada (o rodapé grava o tamanho do arquivo e o 360 o compara com o PVD). O json do perfil é o
+  mesmo em toda imagem, com o `addon_sha256` da Rev2. Sem o catálogo, o caminho da 1.2.0 recusa qualquer outro DBZ4.
+- **360** (`iso_bt4.h`): com o volume diferente de 2.888.112 setores, o leitor só segue se a imagem tem o rodapé e o bit
+  2; a normal com outro volume continua não suportada. Com o bit 2, o DBZ4 confere pela mesma máscara. A tabela de cada
+  volume vem do DBZ4 da imagem (como sempre) e o manifesto confere cada registro contra ela, então os tamanhos ficam
+  autenticados pelo manifesto (com o SHA256 no rodapé).
+- **Receitas**: o fim da estrutura pode cair antes do último setor da entrada quando tudo depois dele é zero
+  (`bt4_sonda_formatos.sem_cauda`); na Rev2 o fim cai sempre no último setor, então o corte é o mesmo.
+- **Buffers fixos do jogo**: cerca de 46 cargas (retratos 0x16800, fundos de estágio 0x3B800, torneio 0xF000, treino
+  0xE000, ...) leem num buffer do chamador cuja capacidade é o último argumento de `File_LoadSync` e `File_Request`; na
+  Rev2 o maior arquivo de cada família enche o buffer exatamente. No 360 (`PORT_BIG_ENDIAN`) um arquivo maior para o jogo
+  com o diário dizendo qual (`Port_CargaNaoCabe`, `port/src/plat_file.c`; prova de host: `teste_carga_cabe.py`). O
+  `BtlRes_LoadFile` do `btl_obj.c` passa o tamanho do arquivo, não a capacidade: ali a guarda não muda nada.
+- Fora do alcance: contagens diferentes (entradas novas), SLUS ou DBZP diferentes, volume acima de 4 GiB.
+- Provas: `sintetico_bt4_tam.py` (variantes `folga` e `cresce`), `confere_imagem_bt4_mod.py --trocas` (a base comparada
+  pela geometria da Rev2 que a imagem normal leva) e os casos de geometria do `teste_leitor_bt4.py`.
+
 ## Conferência do leitor do 360
 
 - o índice de partes (`iso-partes.md`) e que o tamanho lógico é múltiplo de 2048;

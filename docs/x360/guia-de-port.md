@@ -6767,6 +6767,36 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   `.000` da BR é o mesmo da 2a e a auditoria dá os mesmos números; comparar instalação de antes e depois desse commit
   pelo `.000` e pela auditoria, não pelo `.idx`.
 
+### Conversor global, frente D: o BT4 que muda o tamanho das entradas (19/11/2026)
+
+- **Antes de propor a saída, abrir o arquivo que "guarda os tamanhos".** O `DBZ4.BIN` parecia um programa da identidade
+  da B14; aberto, é só as quatro estruturas de partição do ADXF (cabeçalho e um u16 de setores por entrada) e zeros.
+  Com isso a saída ficou pequena: a imagem já leva o DBZ4 da própria ISO, o leitor já montava a tabela por ele, e
+  bastou trocar a identidade do DBZ4 pelo SHA256 com as quatro tabelas zeradas e aceitar outro tamanho de volume na
+  modificada. A posição de uma entrada é a soma dos tamanhos anteriores: mudar um tamanho desloca todo o resto do
+  volume, então o sintético tem de refazer volume, DBZ4, diretório e PVD como uma ferramenta de mod.
+- **O último argumento de `File_LoadSync` e `File_Request` é a capacidade do buffer do chamador, e era ignorado.** Na B14
+  Rev2 o maior retrato, fundo de estágio, imagem do torneio e página do treino enchem o buffer exatamente (92.160,
+  243.712, 61.440 e 57.344 bytes): qualquer mod maior estoura em silêncio. O `File_Request` era declarado com dois
+  parâmetros e todos os chamadores passam três (casts de ponteiro, redeclarações e um `__asm__` de apelido); a guarda
+  (`PORT_BIG_ENDIAN`) deu a ele o terceiro. O `BtlRes_LoadFile` do `btl_obj.c` passa o tamanho do arquivo, não a
+  capacidade: auditar chamada por chamada antes de confiar no argumento.
+- **25 das 45 receitas do BT4 exigiam o fim da estrutura no último setor** (`sem_cauda`): um mod alinhado a mais de um
+  setor ficava sem receita. Medido com uma sonda (setores de zeros a mais numa entrada de cada receita) antes de mudar.
+- **O conferidor comparava a LEGADO_BE com a imagem normal pela geometria da ISO modificada.** Com tamanhos iguais dava
+  no mesmo; com outros tamanhos a base está em outro lugar. A geometria da base sai do DBZ4 e do diretório que a própria
+  imagem normal leva.
+- **No WSL de 32 bits, `-I/usr/include/x86_64-linux-gnu` antes dos headers do jogo troca o `sys/file.h` do jogo pelo do
+  sistema** (o `file.c` não compila com tipos do ADXF "desconhecidos"); os headers do sistema vão com `-idirafter`. E a
+  prova do stdio do `teste_leitor_bt4.py` não ligava desde o 89934b1d: quem embrulha funções da libc no harness tem de
+  levar os mesmos `--wrap` a toda prova que liga o `iso_stdio.c`. Com o `fread` indo direto ao leitor, o FILE da glibc
+  nunca vê o fim: o `feof` da prova passou a falhar com os bytes iguais; o fim se confere por uma leitura que devolve 0.
+- **O `converter_pc.py` exige o `conv_tool` também para o BT4** (confere antes de saber o jogo): numa árvore sem ele, a
+  conversão do BT4 sai em 0,05 s com "the converter is missing". No pacote ele sempre vai; na rodada, compilar o
+  `conv_tool` antes de qualquer `converter_pc.py`.
+- **Para o `troca`, só push que avança** (sem `-f`): a configuração recusa o forçado. Commit novo em cima, nunca
+  reescrever o que já foi.
+
 ### A Latino pelo .idx: o harness tem de ler como o 360 (18/11/2026)
 
 - **As provas híbridas das etapas 3 e 4 liam a pasta extraída** (o adaptador `Port_HbTesteCarga` do `inverter.c`), sem

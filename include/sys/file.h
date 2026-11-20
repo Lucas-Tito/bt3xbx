@@ -111,7 +111,13 @@ void File_InitRequests(void);
 s32 File_IsBusy(void);
 s32 File_GetPendingCount(void);
 void File_CancelRequests(void);
+#ifdef PORT_BIG_ENDIAN
+/* (conversor global, frente D) todo chamador já passa um terceiro argumento: com buffer próprio, a capacidade dele;
+   File_Request para o jogo quando o arquivo não cabe (Port_CargaNaoCabe, plat_file.c) */
+void *File_Request(s32 id, void *buf, s32 capacity);
+#else
 void *File_Request(s32 id, void *buf);
+#endif
 s32 File_UpdateRequests(void);
 FileReqQueue *File_GetRequestQueue(void);
 

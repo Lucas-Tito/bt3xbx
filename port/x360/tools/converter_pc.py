@@ -53,10 +53,11 @@ def pedir_iso():
     return Path(texto)
 
 
-def identificar(iso, tool):
+def identificar(iso, tool, catalogo=False):
     """('bt3', bytes necessários) ou ('bt4', bytes necessários); Recusa se não é nenhum dos dois. A família vem do
     conteúdo (os executáveis do BT3 USA ou os três programas da B14 Rev2), não do tamanho: uma BT3 modificada de outro
-    tamanho é BT3 (convert_iso.py a manda ao caminho híbrido)."""
+    tamanho é BT3 (convert_iso.py a manda ao caminho híbrido). Com o catálogo do BT4, uma B14 Rev2 que muda o tamanho
+    das entradas também é BT4 (o DBZ4 pela identidade mascarada, imagem_bt4.identificar_revisao)."""
     tamanho = iso.stat().st_size
     if tamanho != convert_iso.TAMANHO:
         try:
@@ -84,7 +85,7 @@ def identificar(iso, tool):
     except OSError as e:
         raise Recusa(f"cannot read the ISO: {e}") from None
     try:
-        imagem_bt4.identificar_revisao(imagem_bt4.Iso9660(origem))
+        imagem_bt4.identificar_revisao(imagem_bt4.Iso9660(origem), tamanhos_livres=catalogo)
     except ValueError:
         raise Recusa("this ISO is neither the BT3 USA release (SLUS-21678) nor the BT4 Beta 14 Rev2 English; "
                      "other versions are not supported") from None
@@ -161,13 +162,14 @@ def executar(a):
         raise Recusa(f"the converter library is missing: {conversor}")
     print(f"ISO: {iso}")
     print("checking which game this is...", flush=True)
-    jogo, precisa = identificar(iso, tool)
+    jogo, precisa = identificar(iso, tool, catalogo.is_file())
     nome = {"bt3": "Budokai Tenkaichi 3 USA (SLUS-21678)", "bt4": "Budokai Tenkaichi 4 Beta 14 Rev2 English"}[jogo]
     print(f"game: {nome}")
     saida = (a.saida if a.saida is not None else iso.parent / f"x360-{jogo}").absolute()
     alvos = ["bt3-x360.iso"] if jogo == "bt3" else ["bt4-x360.000", "bt4-x360.001", "bt4-x360.idx"]
-    # Uma BT3 modificada que não cabe numa parte sai em partes (bt3-x360.000... e bt3-x360.idx).
-    possiveis = alvos + (["bt3-x360.idx"] + [f"bt3-x360.{i:03}" for i in range(16)] if jogo == "bt3" else [])
+    # Uma BT3 modificada que não cabe numa parte sai em partes (bt3-x360.000... e bt3-x360.idx); um BT4 modificado que
+    # cresce pode passar de duas partes (bt4-x360.002...).
+    possiveis = alvos + [f"{jogo}-x360.idx"] + [f"{jogo}-x360.{i:03}" for i in range(16)]
     ja = [n for n in possiveis if os.path.lexists(saida / n)]
     if ja:
         raise Recusa(f"{saida / ja[0]} already exists; move or delete it first")
@@ -198,7 +200,9 @@ def executar(a):
             if catalogo.is_file():
                 comando += ["--catalogo", catalogo]
             rc, segundos = rodar(comando)
-            ok = rc == 0 and all((saida / n).is_file() for n in alvos)
+            if rc == 0:
+                alvos = sorted(n.name for n in saida.glob("bt4-x360.[0-9][0-9][0-9]")) + ["bt4-x360.idx"]
+            ok = rc == 0 and len(alvos) >= 3 and all((saida / n).is_file() for n in alvos)
     except BaseException:
         if criou and saida.is_dir() and not any(saida.iterdir()):
             saida.rmdir()
@@ -216,7 +220,11 @@ def executar(a):
         print(f"Copy the {len(alvos)} files in {saida} ({', '.join(alvos)}) into the game folder on the console "
               "(next to default.xex). Nothing else is needed.")
     else:
-        print(f"Copy the 3 files in {saida} (bt4-x360.000, .001 and .idx) into the game folder on the console "
+        # PROPOSTA, pendente da auditoria do Lucas (frente D do conversor global): o número de partes do BT4 vem da
+        # imagem (duas na B14 Rev2, mais num mod que cresce). O texto da 1.2.0 era "Copy the 3 files in {saida}
+        # (bt4-x360.000, .001 and .idx) into the game folder on the console (next to default.xex). Nothing else is
+        # needed."
+        print(f"Copy the {len(alvos)} files in {saida} ({', '.join(alvos)}) into the game folder on the console "
               "(next to default.xex). Nothing else is needed.")
     return 0
 

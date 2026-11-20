@@ -28,6 +28,11 @@ extern s32 ADXF_ReadNw(ADXF adxf, s32 nsct, void *buf);
 extern s32 ADXF_Stop(ADXF adxf);
 extern s32 ADXF_GetFsizeSct(ADXF adxf);
 extern s32 ADXF_GetStat(ADXF adxf);
+#ifdef PORT_BIG_ENDIAN
+/* (conversor global, frente D) plat_file.c: diz no diário qual arquivo não cabe no buffer do chamador e para o jogo.
+   Um mod maior que o original estouraria o buffer em silêncio (a capacidade, último argumento, era ignorada). */
+extern void Port_CargaNaoCabe(s32 id, const char *name, s32 size, s32 capacity);
+#endif
 extern void ADXT_Init(void);
 extern ADXT_HN ADXT_Create(s32 maxnch, void *work, s32 worksize);
 extern void ADXT_SetReloadSct(ADXT_HN adxt, s32 nsct);
@@ -293,6 +298,11 @@ void *File_LoadSyncEx(s32 id, char *name, void *buf, s32 unused) {
     } while (adxf == NULL);
 
     sectors = ADXF_GetFsizeSct(adxf);
+#ifdef PORT_BIG_ENDIAN
+    if (buf != NULL && unused > 0 && sectors * FILE_SECTOR_SIZE > unused) {
+        Port_CargaNaoCabe(id, id >= 0 ? NULL : name, sectors * FILE_SECTOR_SIZE, unused);
+    }
+#endif
     dst = buf;
     if (buf == NULL) {
         dst = Heap_Alloc(sectors * FILE_SECTOR_SIZE, 0x40, 0, HEAP_ANY);
@@ -340,7 +350,11 @@ void File_CancelRequests(void) {
 }
 
 /* Queues an asynchronous read of file `id`; allocates the buffer when buf is NULL. Returns the buffer. */
+#ifdef PORT_BIG_ENDIAN
+void *File_Request(s32 id, void *buf, s32 capacity) {
+#else
 void *File_Request(s32 id, void *buf) {
+#endif
     FileReqQueue *queue = &gFileReq;
     s32 flags = 0;
     ADXF adxf;
@@ -353,6 +367,11 @@ void *File_Request(s32 id, void *buf) {
     } while (adxf == NULL);
 
     sectors = ADXF_GetFsizeSct(adxf);
+#ifdef PORT_BIG_ENDIAN
+    if (buf != NULL && capacity > 0 && sectors * FILE_SECTOR_SIZE > capacity) {
+        Port_CargaNaoCabe(id, NULL, sectors * FILE_SECTOR_SIZE, capacity);
+    }
+#endif
     dst = buf;
     if (buf == NULL) {
         dst = Heap_Alloc(sectors * FILE_SECTOR_SIZE, 0x40, 0, HEAP_ANY);

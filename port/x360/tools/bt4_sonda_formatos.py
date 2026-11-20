@@ -45,8 +45,10 @@ def sem_cauda(dados, formato=None):
         if offsets[0] < (n+2)*4 or any(a > b for a, b in zip(offsets, offsets[1:])):
             raise ValueError('tabela fora de ordem ou dentro do cabeçalho')
         fim = offsets[-1]
-    if not 0 < fim <= len(dados) or (fim+2047)//2048*2048 != len(dados):
-        raise ValueError('fim fora do último setor')
+    # O fim pode cair antes do último setor quando tudo depois dele é zero (conversor global, frente D: um mod que
+    # alinha a entrada a mais de um setor). Na B14 Rev2 o fim cai sempre no último setor, então o corte é o mesmo.
+    if not 0 < fim <= len(dados):
+        raise ValueError('fim fora da entrada')
     if any(dados[fim:]):
         raise ValueError('cauda de setor não nula')
     return dados[:fim], dados[fim:]
