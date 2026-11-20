@@ -5,14 +5,21 @@ Regra: entradas além da contagem da USA (1, 3399, 65201), em qualquer volume, f
 sem deslocar os ids; o AFS2 não passa de 70000 entradas. A imagem sintética guarda só o necessário para o inventário
 (descritor, diretórios, SLUS, DBZP, CNF e as tabelas dos AFS, esparsa): não é uma ISO utilizável.
 
-  teste_afs_extras.py --trabalho PASTA [--iso bt3.iso]
+  teste_afs_extras.py --trabalho PASTA [--iso bt3.iso] [--conversor conversor-bt3]
 
 Aceitas: a USA sem extras; a USA com uma entrada extra no fim de cada volume; só no AFS0; só no AFS2 (69999 e 70000
 entradas). Recusadas: contagem abaixo da USA, AFS2 com 70001, extra com limite estourado, extra sobreposta a outra,
 tabela de nomes com tamanho errado. Cada recusa tem de ser acusada pelo C e pelo Python.
+
+Com --conversor (o programa C de PC, construir_conversor_pc.sh), cada imagem aceita também passa pela instalação híbrida
+inteira: o conversor tem de sair com 0 e a imagem que ele grava tem de ser aberta pela validação do manifesto
+(Hb_Abrir roda no fim da instalação), com as entradas extras de cada volume no manifesto. A imagem sintética é de zeros
+(esparsa), então todo arquivo de formato conhecido sai CRU_LE e os demais OPACO: o que se prova é a regra de posição
+das extras no manifesto, não a conversão.
 """
 from pathlib import Path
 import argparse
+import shutil
 import struct
 import subprocess
 import convert_iso as pc
@@ -22,6 +29,7 @@ USA = (1, 3399, 65201)
 a = argparse.ArgumentParser(description=__doc__)
 a.add_argument('--trabalho', type=Path, required=True)
 a.add_argument('--iso', type=Path, default=Path('/srv/bt3/dados/iso/bt3.iso'))
+a.add_argument('--conversor', type=Path, help='o conversor de PC: junta a instalação híbrida às imagens aceitas')
 args = a.parse_args()
 p = args.trabalho.resolve()
 pc.exigir(not p.is_relative_to(pc.RAIZ), 'o trabalho precisa ficar fora do repositório')
@@ -124,6 +132,17 @@ def sintetica(destino, extras=(0, 0, 0), total=None, defeito=None):
         g.write(struct.pack('<I', fim // SETOR) + struct.pack('>I', fim // SETOR))
 
 
+def instala(nome, im):
+    """A instalação híbrida inteira sobre a imagem sintética: o manifesto que ela grava tem de passar no Hb_Abrir."""
+    saida = p / ('saida-' + nome)
+    saida.mkdir()
+    r = subprocess.run([str(args.conversor.resolve()), str(im), str(saida)], capture_output=True, encoding='utf-8',
+                       input='', timeout=3600)
+    pc.exigir(r.returncode == 0, f'{nome}: o conversor saiu com {r.returncode}: {(r.stdout + r.stderr)[-400:]}')
+    print(f'{nome}: instalação híbrida ok ({sorted(x.name for x in saida.iterdir())})', flush=True)
+    shutil.rmtree(saida)
+
+
 def aceita(nome, **kw):
     im = p / (nome + '.iso')
     sintetica(im, **kw)
@@ -132,6 +151,8 @@ def aceita(nome, **kw):
     pc.exigir(rc == 0 and 'tudo certo' in saida and 'entradas=3366' in saida, f'{nome}: C recusou ({rc}): {saida}')
     pc.exigir(ok, f'{nome}: Python recusou: {r}')
     print(f'{nome}: aceita (C: {saida}; Python: {r} entradas)', flush=True)
+    if args.conversor and nome != 'afs2-70000':
+        instala(nome, im)
     im.unlink()
 
 
