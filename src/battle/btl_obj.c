@@ -1181,6 +1181,43 @@ s32 BtlRes_FreeFile(BtlResFile *file) {
     return freed;
 }
 
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+/* Capacity of the preallocated buffers (BtlRes_Init): the file size (file->size) is not it, so a file bigger than the
+   buffer was never stopped by File_Request. 0 = a record this module does not own (no guard). */
+static s32 BtlRes_ModelCapacity(void) {
+    return PortGame_IsBT4() ? 0xE6800 : BTL_RES_MODEL_SIZE;
+}
+static s32 BtlRes_Capacity(const BtlResFile *file) {
+    BtlResWork *res = BtlRes_GetWork();
+    s32 i;
+
+    for (i = 0; i < BTL_RES_FIXED_MAX; i++) {
+        if (file == &res->fixed[i].file[0]) {
+            return BtlRes_ModelCapacity();
+        }
+        if (file == &res->fixed[i].file[1]) {
+            return BTL_RES_ANIM0_SIZE;
+        }
+        if (file == &res->fixed[i].file[2]) {
+            return PortGame_IsBT4() ? 0xD3800 : BTL_RES_ANIM1_SIZE;
+        }
+    }
+    for (i = 0; i < BTL_RES_FIXED_MAX + 1; i++) {
+        if (file == &res->spare[i]) {
+            return BtlRes_ModelCapacity();
+        }
+    }
+    return 0;
+}
+
+/* The read into the record's own buffer, with the capacity of that buffer. */
+static void BtlRes_LoadFileCap(BtlResFile *file, s32 capacity) {
+    if (file->id >= 0) {
+        file->buf = File_Request3(file->id, file->buf, capacity);
+    }
+}
+#endif
+
 /* Queues the read of a file: into a new heap buffer (fromHeap == 1) or into the record's own buffer. */
 void BtlRes_LoadFile(BtlResFile *file, s32 fromHeap) {
     if (fromHeap == 1) {
@@ -1189,9 +1226,13 @@ void BtlRes_LoadFile(BtlResFile *file, s32 fromHeap) {
             file->buf = File_Request3(file->id, NULL, 0);
         }
     } else {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        BtlRes_LoadFileCap(file, BtlRes_Capacity(file));
+#else
         if (file->id >= 0) {
             file->buf = File_Request3(file->id, file->buf, file->size);
         }
+#endif
     }
 }
 
@@ -1403,7 +1444,16 @@ void BtlRes_LoadSingle(s32 fromHeap, BtlResSlot *slot, s32 model) {
             slot->file[2].buf = NULL;
         }
         BtlRes_SetIds(slot, model, -1, -1);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if (fromHeap != 0) {
+            BtlRes_LoadFile(&slot->file[0], fromHeap);
+        } else {
+            /* the viewer's model buffer (ChrView_Init) has the model capacity */
+            BtlRes_LoadFileCap(&slot->file[0], BtlRes_ModelCapacity());
+        }
+#else
         BtlRes_LoadFile(&slot->file[0], fromHeap);
+#endif
     }
 }
 
