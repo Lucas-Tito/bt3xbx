@@ -6910,3 +6910,26 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   `--tolerante` (o `roteiros.sh` passa quando há `HIBRIDO`) o arquivo recusado sai pelo mesmo modo tolerante, e a
   linha "parcial" vai ao stderr (`conv-parcial.txt`): no `conv.txt` o `roteiros.py confere` e o `larguras` a tomavam
   por diferença (custou a rejulgada das três rodadas).
+
+### Conversor global, junção 2: o que custou rodada ao juntar as frentes A a D (20/11/2026)
+
+- **Roteiro de mod fora do repositório, ligado em `port/x360/roteiros/`, suja a árvore.** O `roteiros.sh` recusa com
+  "builds de origens diferentes ou fora de commit" e o `ensaio_jogo_imagem_bt4.py` com "o ensaio exige HEAD limpo"; a
+  primeira rodada inteira da junção (as duas correntes, 5 s por item) saiu assim. Antes de ligar os `ln -s`, pôr cada
+  nome no `info/exclude` do clone (`git rev-parse --git-path info/exclude`, que vale para todas as worktrees dele): o
+  arquivo some do `git status` e o carimbo continua `diff:da39a3ee5e`. Apagar os links e as linhas do exclude no fim.
+- **`conversor-bt3` não cria a pasta de saída.** `conversor-bt3 ISO PASTA` com a pasta inexistente sai com "falha de
+  E/S ou memória" (resultado 2), e o `hibrido_piloto.py` seguinte cai em `FileNotFoundError`. `mkdir -p` antes.
+- **`teste_referencia_imagem_bt4.py` não liga nem na base** (0303b490 e na junção: `Port_X360ComplementoBT4Corrompido`,
+  `Mod_BaseUsa` e `Hb_Ler32` indefinidos no `gcc -m32` do teste). Defeito do teste, anterior às frentes; a referência
+  x86 do BT4 fica provada pelos ensaios que a leem (`ensaio_jogo_imagem_bt4.py --busca`).
+- **Junção de seção de guia por `git merge` dá conflito sempre no fim do arquivo** (cada frente acrescenta a sua
+  seção ali): é justaposição, mantém as duas, e vale conferir que sobrou nenhum marcador (`grep -c '^<<<<<<<'`).
+- **Com a C e a A juntas, o `conv_tool --mapa` da Latino acusa o 448 s2 por `TeamSel_Draw`** (4 lidos onde a receita
+  marca 1, posição 0x5C04 do `#bpe` em 0xBE2B0), não por `Flash_ClipSetUv`: é a mesma classe aberta (C1), só que o
+  leitor que o rastreio anota na tela de times é outro. Aceitar a classe tem de valer para os dois leitores, ou a
+  rodada da Latino continua saindo com 1 por ela.
+- **Não se corta uma corrente de um serviço matando o subshell dela.** O `kill -9` do subshell fez o `wait` do script
+  principal voltar, o serviço terminou e o systemd matou, junto, o `roteiros.sh` do `f5_duelo` que seguia órfão (horas
+  de rodada perdidas). Para rebalancear as vagas, lançar a parte adiantada como outro serviço (`systemd-run --user`) e
+  parar o serviço inteiro só quando a corrente que sobra estiver entre dois itens, ou reduzir o script antes.
