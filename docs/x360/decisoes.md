@@ -1123,3 +1123,40 @@ junto com o log e os diagnósticos desligados na versão pública:
 3. Falha no início do renderer conserva o dispositivo da main para o aviso e sai pelo caminho comum. Sem
    dispositivo, não há Present para a caixa ou Guide: volta diretamente ao dashboard. Também sai diretamente se
    a UI recusar o aviso ou se produtores pendentes impedirem a recuperação segura do dispositivo.
+
+## 45. Conversor global: a junção das frentes A a D e o que vai na release 1.2.0 (19/11/2026)
+
+Respostas do mantenedor às entregas das frentes A (conversão tolerante), B (nada de mod específico), C (verificadores)
+e D (BT4 que muda de tamanho). O `dev` já tem a 44; o conv-global para na 43, e esta entra só para registrar.
+
+1. **Junção.** Aprovado juntar conv-verificador, conv-generico, conv-tolerante e conv-bt4tam no conv-global, refazer as
+   provas da junção e gerar o `.xex` para a sessão de console convglobal1. Conflito previsto no `roteiros.sh`: a
+   frente A pôs `--tolerante` e a C trocou `LARGURA_CONHECIDA` por `CLASSES_LARGURA`; valem as duas.
+2. **Frente B, nada de específico de mod.** Entrada extra no AFS2: aceitar, crua, com teto de 70000. Em
+   `conv/hibrido.c:86` generalizar (`id >= 3398` no AFS1, qualquer id no AFS0), como a regra do inventário. As regras R2
+   a R7 passam a critério estrutural. Testes e ferramentas com ISO de mod (R10 a R13) recebem a ISO por argumento. O
+   gerador genérico de roteiro de duelo, missão e História fica para depois. Os documentos históricos com ids da Latino
+   e da BR ficam como registro.
+3. **Frente C, verificadores.** O 448 s2 (`Flash_ClipSetUv`, u32 onde a receita marca byte, valor sempre 0xFFFFFFFF,
+   que existe também na USA) entra como classe aceita, mas só vale se o valor lido for igual nas duas larguras. O
+   memdiff aceita resto curto pelo deslocamento de um fragmento ancorado do mesmo bloco. Consertar a testemunha do gdb
+   (`EftBubble_Init`) e o validador (`EftPropShotMgr`, `BtlTaskList_Create` heap#412, `BtlMgrChr+0x28f4`).
+4. **Frente A, conversão tolerante.** Os 10 casos que ainda param levam AVISO com lutador e traje (a tela vermelha é só
+   dos testes, como na decisão 43). Antes de implementar, responder por que quebra, se dá para não quebrar e se quebra
+   também no PC: no PC e no PS2 os bytes são lidos crus; a parada é só do 360, porque o pedaço ruim pega bytes de um
+   vizinho já convertido com outra largura ou não tem fim pela estrutura (VIF). Pedido seguinte: lutar na x86 com os
+   dados crus em cada caso (Latino 52/3, 81/1, 70; BR 79/0, 70, 122, 133), converter o pedaço emprestado a partir de
+   uma cópia crua do vizinho e, no VIF sem fim, tomar o END adiante, provando x86 crua e PPC iguais; o aviso fica só
+   para o que sobrar. A cauda do lábio crua só vale se for nula. As duas regras sem pedaço cru (textos fora de ordem,
+   sentinela compartilhado) entram também na receita estrita, e provar que a USA e o BT4 normal não mudam é muito
+   importante. O 02183 da BR (u16 lido onde a receita marca byte) se investiga junto da C3.
+5. **Frente D, BT4 que muda de tamanho.** Corrigir a guarda em `btl_obj.c:1193` (passa o tamanho do arquivo em vez da
+   capacidade). Texto aceito: "Copy the {N} files in {pasta} ({lista}) into the game folder on the console (next to
+   default.xex). Nothing else is needed." O mantenedor não tem mod real de BT4.
+6. **Release 1.2.0.** Vai sem o conversor global; a correção do `confere voz` vai numa release seguinte, com o
+   conversor. O trabalho anterior ao conversor global (rel-1.2.0) vai para a main e vira release; a configuração da
+   máquina recusa push na main pelo orquestrador, e os textos públicos passam pela leitura dele antes.
+7. **Otimizações de roteiros do dwnhl.** Trazer para cá as que foram feitas em `~/Documentos/dwnhl`, investigando antes o
+   que são, sem propor às cegas.
+
+Pendentes das frentes (B2, B3, B4, C1 a C3, A1 a A4, D1) são outra tarefa, que espera o aceite do mantenedor.
