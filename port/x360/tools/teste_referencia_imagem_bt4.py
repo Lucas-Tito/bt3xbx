@@ -62,6 +62,7 @@ def ensaiar(a):
 /* o iso360.c e o plat_game.c pedem, de fora, o gancho do 360 para o complemento corrompido e as receitas do
    conversor (as mesmas que o teste_leitor_bt4.py liga); aqui o gancho nunca é chamado */
 void Port_X360ComplementoBT4Corrompido(void) { abort(); }
+void Port_HbCarga(const char *nome, void *b, unsigned n, unsigned e) { (void)nome; (void)b; (void)n; (void)e; abort(); }
 const char *Port_FileRoot(void) { return getenv("BT3_DATA"); }
 void *Port_LowAlloc(size_t n) { return malloc(n); }
 int MenuLabels_MusicIds(const char *p, int *ids, int n) { (void)p; (void)ids; (void)n; return 0; }

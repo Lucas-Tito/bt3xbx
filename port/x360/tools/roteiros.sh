@@ -49,7 +49,7 @@
 #      BT3_SOUND=1): o rastro de telas e o de som da x86a iguais aos da x86 (abrir o dispositivo não muda o jogo) e, com
 #      SEMMAPA=1, a gravação da ppca igual à da x86a (som.py mixer: o PCM do ADX exato, a mistura dos efeitos dentro de
 #      1 LSB, as vozes ativas por bloco). As gravações são grandes: apagadas depois de comparadas, menos com GUARDA_SOM=1
-#   ROTEIROS_DIR=pasta  onde achar NOME.txt (padrão port/x360/roteiros): os roteiros de ISO modificada ficam fora do
+#   ROTEIROS_DIR=pasta  onde achar NOME.txt além de port/x360/roteiros: os roteiros de ISO modificada ficam fora do
 #               repositório, e ligá-los dentro dele suja a árvore e o carimbo recusa a rodada
 #   TP=3600     segundos da PPC no qemu
 #   MEM=menu    a memória no menu principal em vez do fim (SEMMAPA=1)
@@ -233,7 +233,13 @@ timeout() {
 for n in "${NOMES[@]}"; do
     JUNTA=0
     D=$O/$n; roda_x86 && { rm -rf $D; mkdir -p $D; }
-    R=${ROTEIROS_DIR:-port/x360/roteiros}/$n.txt  # ROTEIROS_DIR: roteiros de ISO modificada, fora do repositório
+    R=port/x360/roteiros/$n.txt
+    if [ -n "${ROTEIROS_DIR:-}" ] && [ -f "$ROTEIROS_DIR/$n.txt" ]; then
+        # roteiro de ISO modificada, fora do repositório: o `inclui boot.txt` procura ao lado do roteiro, então a rodada
+        # monta uma pasta com os roteiros do repositório (links) e o dele
+        roda_x86 && { mkdir -p $D/roteiros; ln -sf $PWD/port/x360/roteiros/*.txt $D/roteiros/; ln -sf $ROTEIROS_DIR/$n.txt $D/roteiros/$n.txt; }
+        R=$D/roteiros/$n.txt
+    fi
     echo "== $n"
     mede x86
     for v in a b; do
