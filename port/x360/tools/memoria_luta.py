@@ -541,7 +541,10 @@ class Contexto:
                         else:
                             exigir(tipo is not None, f'trabalho vivo sem tipo em {fx}')
                             grupos = {'EftBlastMgr_Init':4, 'EftShotTechMgr_Init':0,
-                                      'EftRushShotMgr_Init':0, 'EftRingShotMgr_Init':4, 'EftMultiMgr_Init':0x210}
+                                      'EftRushShotMgr_Init':0, 'EftRingShotMgr_Init':4, 'EftMultiMgr_Init':0x210,
+                                      # (C3) o gerente do tiro de objeto (0x328 bytes, o EftJSet em +4 como o do
+                                      # EftBlastMgr) também mora no trabalho de 0x2000 do EftShotChar_Init
+                                      'EftPropShotMgr_Init':4}
                             if fx in grupos:
                                 # EftShotChar_Init reserva 0x2000 para qualquer variante da classe do slot.
                                 # EftEmit_LoadSet usa a vista completa, maior que a vista parcial desses headers.
