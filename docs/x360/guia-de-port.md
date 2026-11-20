@@ -6899,9 +6899,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   danificados, 8 o file[1], 9 o file[2]) e a contagem de trajes do ChrTbl, 23 dos 48 só aparecem pelo traje
   danificado ou por um traje além da contagem (79/2 da BR): roteiro de luta não os alcança; a prova deles é o teste
   da carga e o leitor real.
-- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL e entra na worktree da rodada
-  como link em `port/x360/roteiros/`, com o padrão no `info/exclude` do clone (a árvore continua limpa para o
-  `roteiros.sh`); o link sai no fim da rodada.
+- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL. Desde a pós-junção o
+  `roteiros.sh` lê `ROTEIROS_DIR` (`ROTEIROS_DIR=$HOME/roteiros-mods`) e nada se liga em `port/x360/roteiros/`; antes
+  era um link ali com o padrão no `info/exclude` do clone (que é compartilhado entre as worktrees do clone).
 - **O `roteiro.c` lê cada linha num buffer de 300 bytes** (em UTF-8, os acentos contam dois): um comentário longo
   no cabeçalho de um roteiro gerado vira um passo com o resto da linha ("passo desconhecido: pacote") e a x86 para na
   linha 2. Quebrar os comentários gerados em linhas curtas (custou os dois roteiros de luta de uma rodada).
@@ -6933,3 +6933,38 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   principal voltar, o serviço terminou e o systemd matou, junto, o `roteiros.sh` do `f5_duelo` que seguia órfão (horas
   de rodada perdidas). Para rebalancear as vagas, lançar a parte adiantada como outro serviço (`systemd-run --user`) e
   parar o serviço inteiro só quando a corrente que sobra estiver entre dois itens, ou reduzir o script antes.
+
+### Conversor global, pós-junção: B, C, D e A2 a A4 (20/11/2026)
+
+- **A guarda dos buffers fixos do `btl_obj.c` passou a valer e mostrou dois arquivos que não cabem.** A capacidade do
+  modelo (0xCE000, 0xE6800 no BT4), da anim0 (0x160800) e da anim1 (0xCE800, 0xD3800 no BT4) vai agora ao
+  `File_Request`, no lugar do `File_GetSize` (que devolve o tamanho em setores, o mesmo que a guarda mede: ela nunca
+  disparava). Numa varredura da AFS1 (chara x 10 + 1423 + k, k 0..7 modelo, 8 anim0, 9 anim1) a USA, a Latino e a
+  PT-BR enchem a capacidade exatamente e não passam; a BR BETA2 tem dois modelos (trajes danificados, k 5) de 0xCF800 e
+  0xD0000, acima dos 0xCE000. No PS2 eles passavam por cima do buffer vizinho; no 360 a carga agora para com a
+  mensagem da guarda. Decisão do mantenedor (ampliar o buffer do spare ou aceitar a parada).
+- **`PORT_TEST_X360` vale também na x86 sem janela.** Mudança de produto só no 360 e na PPC vai em `PORT_BIG_ENDIAN`
+  (onde o `File_Request` tem o terceiro parâmetro); com `PORT_TEST_X360` a `.text` da x86 muda.
+- **Teste de um `.c` do jogo no host** (`teste_btl_res_cabe.py`): compila o arquivo real com as flags do
+  `teste_carga_cabe.py`, liga um `main` com stubs e `-Wl,--unresolved-symbols=ignore-all` (o que não é chamado não
+  precisa existir); o bloco de trabalho do `BtlObjWork` do port é bem maior que os 0x6B740 do original (16 MB de
+  sobra). `gcc -m32` só funciona no WSL (o Linux daqui não tem a libc de 32 bits).
+- **O manifesto híbrido recusava extra no AFS0 e mais de uma no AFS1.** A prova é a instalação inteira sobre a imagem
+  sintética do `teste_afs_extras.py --conversor` (de zeros, esparsa: cada arquivo conhecido sai CRU_LE e o resto
+  OPACO; uns 4 minutos por caso): o `Hb_Abrir` do fim da instalação dava "contrato interno inválido".
+- **`conv_tool --mapa` aceita 4 bytes sobre byte pelo valor, não pelo leitor ou pela posição.** Quatro bytes
+  palíndromos (b0 igual a b3, b1 igual a b2) dão o mesmo u32 nas duas ordens: o 0xFFFFFFFF do `Flash_ClipSetUv` e do
+  `TeamSel_Draw` (USA também) deixa de ser divergência, e a posição em outro arquivo ou ISO entra pelos mesmos bytes.
+  Valor assimétrico continua erro (`teste_mapa_simetrica.py`).
+- **O `memdiff` aceita o resto curto pelo deslocamento de um fragmento ancorado.** Pedaços de poucas palavras entre os
+  cabeçalhos de blocos antigos não têm âncora de 128 bytes; valem pelo deslocamento de arquivo de um fragmento
+  ancorado da mesma referência, dentro do trecho dele e com duas palavras ao menos.
+- **O teste do conversor tolerante prova a cauda nula e a receita estrita.** Um byte não nulo logo depois do sentinela
+  de um arquivo de lábios com chaves fora da área faz a carga parar; os tipos sem pedaço cru são aceitos também pela
+  receita estrita (mutantes que restauram o `c->tolerante` são acusados).
+- **`git stash pop` no clone compartilhado aplica o stash de OUTRA frente** (a lista de stashes é do clone): uma
+  worktree limpa ficou com oito arquivos em conflito. Nunca usar stash aqui; commitar. E `git commit -a` leva junto
+  uma mudança que ainda não era para aquele commit: adicionar por caminho.
+- **Serviço de rodada parado no meio deixa saída parcial que a ferramenta recusa** (`imagem_bt4.py`: "a saída já
+  existe: ....imagem.tmp"): ao reiniciar, apagar a pasta de saída do serviço parado.
+

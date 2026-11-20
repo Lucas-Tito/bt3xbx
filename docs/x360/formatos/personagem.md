@@ -2062,6 +2062,12 @@ sempre. A regra é pela forma, nunca pelo arquivo.
 | índice de texto fora de ordem | um índice de 45..53 menor que o anterior, com todos os inícios dos textos 44..52 dentro de [44, 53) e alinhados a u16 | nada: a área [44, 53) inteira é u16 (5.13) e se converte uma vez, para todas as línguas | o texto de qualquer índice sai igual ao do PS2; o leitor não delimita pelo índice seguinte |
 | sentinela da tabela na subentrada 3 | pacote de técnica (7.4) com as subentradas 1 e 2 vazias e a 3 (posicionamento, u32, 7.10) começando na palavra do sentinela, que é o fim do pacote | nada: a palavra é u32 nos dois papéis; a tabela converte contagem e inícios, a subentrada 3 converte o sentinela | `BtlScene_GetPackEntry` e o posicionamento leem a palavra como no PS2 |
 
+Os dois últimos tipos (texto fora de ordem e sentinela compartilhado) não deixam nada cru, então valem também na
+receita estrita (o conversor de PC e o do console, 20/11/2026): quem converte a ISO modificada produz os mesmos bytes
+da carga, e só a carga híbrida anota o tipo no diário. A USA e o BT4 normal não têm essas formas e saem como antes
+(`compara_usa.py` e `imagem_bt4.py` iguais à 1.2.0). Os bytes crus da cauda do lábio só ficam assim se forem nulos
+(`teste_hibrido_tolerante.py` prova: um byte não nulo logo depois do sentinela faz a carga parar).
+
 Um início fora de ordem dentro do pacote de câmeras, a câmera sobreposta à seguinte e os outros defeitos continuam
 recusados: o pedaço ficaria cru com bytes que outro leitor lê com outra largura, e o dado errado passaria calado.
 
