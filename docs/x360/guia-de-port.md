@@ -6722,6 +6722,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   cruzar o `lidos.txt` da x86 com a lista das entradas CRU_LE por formato; para alcançar o que falta, gerar um caso
   pelo `roteiro()` do `f7_elenco.py` com a grade da TeamSel tirada dos dados da própria ISO (`f7_elenco.py sonda`
   com `BT3_DATA` neles; a grade da Latino não é a da USA). Assim saiu o `latino_elenco`.
+  (Desde 19/11 os roteiros de mod, `duelo_latino`, `duelo_br_beta2`, `missao_br_beta2`, `historia_br`,
+  `latino_cenario` e `latino_elenco`, não moram no repositório: nada específico de uma ISO modificada entra nele. O que
+  vale para qualquer ISO é o gerador: `roteiro(caso, grade, tab)` do `f7_elenco.py`, com a grade tirada dos dados da ISO.)
 - **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
   (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
   conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
@@ -6827,3 +6830,19 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   byte, nas duas posições do 448 s2 (`@0xDC080#bpe`, 0x49BC e 0x8F58) que a USA registrava por posição como `EftOColor`
   (856 e 177 leituras). O registro por posição escondia isso; por leitor a USA também acusa neste roteiro (os cinco roteiros
   da prova da USA não passam por ali). Decidir uma vez para as duas ISOs: corrigir a receita do menu ou aceitar a classe.
+
+### Conversor global, frente B: nada de mod específico no repositório (19/11/2026)
+
+- **Regra do mantenedor:** o repositório só leva o que vale para qualquer ISO modificada. As bases suportadas (BT3 USA,
+  BT4 B14 Rev2) podem ter hash e contagem próprios, porque são o catálogo; uma modificada específica (Latino, BR BETA2,
+  PT-BR) não pode virar regra, nem de contagem, nem de tamanho, nem de roteiro.
+- **Entradas extras do AFS** (`iso_imagem.c` e `convert_iso.py`): em qualquer volume, entradas além da contagem da USA
+  (1, 3399, 65201) ficam cruas, com os limites validados e sem deslocar os ids. O executável da USA não as alcança por id
+  global: `File_OpenById` e `File_StartAdxById` mandam ids <= 0 ao AFS0 (índice <= 0), 1..0xD47 ao AFS1 e 0xD48 em diante
+  ao AFS2 (índice id-0xD48). O AFS2 não passa de 70000 entradas, onde começam as fases do port (`PORT_ADDED_STAGE_FILE`).
+  `teste_afs_extras.py` monta cópias sintéticas esparsas da USA (extra em cada volume, 70000 entradas no AFS2) e as
+  recusadas (contagem abaixo da USA, 70001, limite estourado, sobreposição, tabela de nomes errada); C e Python têm de
+  concordar. Para esticar a tabela de um AFS real sem relocar, a cópia desloca todos os dados (a imagem é esparsa).
+- **Duas condições internas iguais passam como uma só.** `confere dividido` e `confere voz` do `roteiro.c` usavam a
+  condição 6; a avaliação do 6 vinha primeiro e tratava a voz como dividido, então os `f7_elenco_*` da USA paravam depois
+  do boot. Ao dar número a uma condição nova, procurar `p->cond = N` e `p->cond == N` por colisão.

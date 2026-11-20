@@ -122,10 +122,13 @@ int IsoImagem_Inventariar(IsoImagem *im, char *erro, unsigned nmsg) {
             !im->ler(im->ctx,0,ini,b,8) || memcmp(b,"AFS\0",4)) goto fim;
         pa[p]=ini; pt[p]=tam;
         n=u32(b+4);
-        /* A BR BETA2 acrescenta AFS1/03399. File_OpenById e File_StartAdxById
-           mudam para AFS2 no id 0xD48: essa entrada não tem id global.
-           Preservar seus bytes e validar seus limites, sem deslocar os ids. */
-        if ((n!=quantos[p] && !(p==1 && n==3400)) || 16+n*8>tam) goto fim;
+        /* Entradas além da contagem da USA, em qualquer volume, ficam cruas: o executável da USA não as alcança por
+           id global (File_OpenById e File_StartAdxById: ids <= 0 são do AFS0 com índice <= 0, 1..0xD47 do AFS1,
+           0xD48 em diante do AFS2 com índice id-0xD48). Logo, AFS0 acima do índice 0 e AFS1 acima do 3398 não têm id
+           global; no AFS2 o USA só pede os 65201 ids que o disco dele tem. As ids 0xD48+70000 em diante são das
+           fases adicionadas pelo port (PORT_ADDED_STAGE_FILE): o AFS2 não passa de 70000 entradas. Os bytes são
+           preservados e os limites validados, sem deslocar os ids. */
+        if (n<quantos[p] || (p==2 && n>70000U) || 16+n*8>tam) goto fim;
         tab=(conv_u8 *)malloc(n*8+8); v=(Intervalo *)malloc((n+2)*sizeof(*v));
         if (!tab || !v || !im->ler(im->ctx,0,ini+8,tab,n*8+8)) goto fim;
         v[0].pos=0; v[0].tam=16+n*8;
