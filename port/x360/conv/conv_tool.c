@@ -261,13 +261,31 @@ static int cadeia_lida(const conv_u8 *buf, const conv_u8 *feito, unsigned long t
     return 1;
 }
 
+/* Uma leitura de 4 bytes sobre quatro bytes que o conversor deixou em byte, com o mesmo valor nas duas ordens: os quatro
+   bytes são palíndromos (b0 == b3 e b1 == b2), então o u32 que o PS2 lê (little-endian) e o que o 360 lê (big-endian)
+   é o mesmo número, tenha o conversor trocado ou não. É o caso do Flash_ClipSetUv e do TeamSel_Draw lendo 0xFFFFFFFF
+   num campo que a receita marca como byte (existe também na USA). Contado à parte na linha "contra o mapa", e só pelo
+   valor: um campo com valor assimétrico lido assim continua sendo erro. */
+static int mesmo_valor_nas_duas_ordens(const conv_u8 *buf, const conv_u8 *feito, unsigned long tam, unsigned long a) {
+    int k;
+    if (a + 4 > tam) {
+        return 0;
+    }
+    for (k = 0; k < 4; k++) {
+        if (feito[a + k] != CONV_BYTE) {
+            return 0;
+        }
+    }
+    return buf[a] == buf[a + 3] && buf[a + 1] == buf[a + 2];
+}
+
 /* confere a marcação contra o rastreio (--mapa): cada posição que o jogo leu como número de largura w, dentro de
    [ini, fim), tem de ter sido trocada com largura w (ou ser uma cadeia lida por inteiro, cadeia_lida). Imprime a linha
    "contra o mapa" e devolve 1 se discordou */
 static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito, unsigned long tam, unsigned long ini,
                        unsigned long fim) {
     unsigned n, t;
-    unsigned long certo = 0, outra = 0, sem = 0, vistos = 0, fora = 0, cadeias = 0, impares = 0;
+    unsigned long certo = 0, outra = 0, sem = 0, vistos = 0, fora = 0, cadeias = 0, impares = 0, simetricas = 0;
     int mostrados = 0;
     Trecho *tr = ler_mapa(mapa, rel, &n);
     for (t = 0; t < n; t++) {
@@ -298,6 +316,10 @@ static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito
                 cadeias++;
                 continue;
             }
+            if (tr[t].w == 4 && mesmo_valor_nas_duas_ordens(buf, feito, tam, a)) {
+                simetricas++;
+                continue;
+            }
             if (feito[a] == 2 || feito[a] == 4 || feito[a] == 8) {
                 outra++;
                 oque = "trocou com outra largura";
@@ -318,6 +340,9 @@ static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito
     }
     if (impares) {
         printf("; %lu leituras de 4 bytes em deslocamento ímpar sobre byte (rastreio)", impares);
+    }
+    if (simetricas) {
+        printf("; %lu leituras de 4 bytes sobre byte com o mesmo valor nas duas ordens", simetricas);
     }
     printf("\n");
     free(tr);
