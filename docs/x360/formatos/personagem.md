@@ -2044,6 +2044,41 @@ O que esse teste não prova: nenhuma posição das partes novas (costura, tipos 
 modelos do pacote do personagem, malha) foi lida pela luta de demonstração; a largura vem só do código e da
 forma dos dados.
 
+## Conversão tolerante na carga híbrida (19/11/2026, conversor global, frente A)
+
+Decisão do mantenedor: numa ISO modificada, o arquivo cru (CRU_LE) que a receita recusa não para mais o jogo na
+carga quando o defeito tem um limite pela estrutura. A carga (`hibrido_carga.c`, `materializar`) chama
+`Conv_FormatoCarga`, o mesmo `Conv_FormatoMedido` com o modo tolerante: a receita que reconhece a forma do defeito
+chama `Conv_Cru`, deixa só aquele pedaço sem conversão e segue; o diário ganha uma linha por tipo,
+`híbrido: parcial ARQ: TIPO, N bytes crus em 0xINÍCIO (K pedaços, M bytes além do arquivo)`. Fora desse modo (o
+conversor antecipado da USA e do BT4, o `conv_tool`) nada muda: `Conv_Cru` devolve 0 e a receita dá o erro de
+sempre. A regra é pela forma, nunca pelo arquivo.
+
+| Tipo (diário) | Forma | Pedaço cru | O leitor ao lê-lo |
+|---|---|---|---|
+| lábio sem o cabeçalho inteiro | lábio (53..252, 6.6) com o cabeçalho de 16 bytes além do fim da área (arquivo truncado); inclui o último lábio começando depois do arquivo, que `tabela_slot` deixa de recusar | nada no arquivo: cada campo u16 (count, +0x0C com count 0, chaves) que cabe inteiro na área é trocado | `BtlObj_SetSubState` lê count ou a última chave depois do fim, no resto do buffer do slot, como no PS2 |
+| lábio com chaves fora da área | count maior que as chaves que cabem até o fim da área (índices que caem antes do `LIPS` e leem uma contagem absurda, ou o arquivo truncado) | os bytes que o lábio declara depois do sentinela, dentro do arquivo (a cauda que `tabela_slot` preserva), só se forem todos nulos; com um byte não nulo, a receita recusa | o mesmo: as chaves presentes saem iguais às do PS2, as ausentes vêm do resto do buffer |
+| câmera com início fora do pacote | câmera ativa do pacote 8 do personagem (7.12.1, variante 9..11 desativadas) cujo início passa do fim do pacote: depois do arquivo, ou numa soma de 32 bits que volta para antes do pacote | a câmera inteira (nenhum byte próprio no pacote); as outras seguem a receita com o limite na próxima câmera que ficou | o ponteiro do jogo é o mesmo do PS2; lê o resto do buffer ou os bytes de outro recurso, convertidos pela receita deles (7.12.2) |
+| índice de texto fora de ordem | um índice de 45..53 menor que o anterior, com todos os inícios dos textos 44..52 dentro de [44, 53) e alinhados a u16 | nada: a área [44, 53) inteira é u16 (5.13) e se converte uma vez, para todas as línguas | o texto de qualquer índice sai igual ao do PS2; o leitor não delimita pelo índice seguinte |
+| sentinela da tabela na subentrada 3 | pacote de técnica (7.4) com as subentradas 1 e 2 vazias e a 3 (posicionamento, u32, 7.10) começando na palavra do sentinela, que é o fim do pacote | nada: a palavra é u32 nos dois papéis; a tabela converte contagem e inícios, a subentrada 3 converte o sentinela | `BtlScene_GetPackEntry` e o posicionamento leem a palavra como no PS2 |
+
+Um início fora de ordem dentro do pacote de câmeras, a câmera sobreposta à seguinte e os outros defeitos continuam
+recusados: o pedaço ficaria cru com bytes que outro leitor lê com outra largura, e o dado errado passaria calado.
+
+Continuam parando (sem limite seguro):
+- pacote de imagem com DIRECT incoerente (entrada 13 do file[0], olhos; e técnica de efeito): o registro aponta
+  para fora da própria entrada, sobre os bytes de outra; `Res_RelocateOffsets` reloca, o upload manda à GS por
+  DMA o que estiver lá como códigos VIF, e `BtlObjMdl_CopyTexAlpha` grava o alfa por byte em +0x60 + j x 4 + 3 da
+  paleta, dentro do recurso vizinho, que no 360 já está convertido com outras larguras;
+- pacote VIF de malha sem a etiqueta end no fim do QWC (a malha continua noutro pacote, e o rebase procura a
+  palavra END adiante): sem fim pela estrutura, e a malha é desenhada a cada quadro;
+- recurso do conjunto de emissores que começa exatamente no fim do pacote (o sentinela do conjunto aponta muito
+  além): o leitor das chaves tipo 18 leria o começo do pacote seguinte, com outras larguras;
+- câmera cujo cabeçalho de 0x24 bytes atravessa o início da seguinte (depois de um pacote de técnica nulo).
+
+Provas: `port/x360/tools/teste_hibrido_tolerante.py` (cópia normalizada contra a receita estrita, oráculo dos
+lábios, x86 e PPC, leitores reais dos lábios e das câmeras na x86 crua e na PPC tolerante, mutantes).
+
 ## Objetos extras de golpe (ISO versão 4)
 
 `BtlLoad_StepObject` usa `BTL_FILE_OBJECT` para ids de objeto >= 256: os arquivos

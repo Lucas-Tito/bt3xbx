@@ -15,6 +15,32 @@ void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv
     c->bits = 0;
     c->erro = 0;
     c->msg[0] = '\0';
+    c->tolerante = 0;
+    c->ncrus = 0;
+}
+
+int Conv_Cru(ConvCtx *c, const char *tipo, conv_ofs ofs, conv_ofs cru, conv_ofs fora, conv_u32 pedacos) {
+    unsigned i;
+    if (!c->tolerante || c->erro) {
+        return 0;
+    }
+    for (i = 0; i < c->ncrus && strcmp(c->crus[i].tipo, tipo) != 0; i++) {
+    }
+    if (i == c->ncrus) {
+        if (i == CONV_CRUS) {
+            return 0; /* tipos demais: a receita estrita decide */
+        }
+        c->crus[i].tipo = tipo;
+        c->crus[i].primeiro = ofs;
+        c->crus[i].cru = c->crus[i].fora = 0;
+        c->crus[i].pedacos = 0;
+        c->ncrus++;
+    }
+    if (ofs < c->crus[i].primeiro) c->crus[i].primeiro = ofs;
+    c->crus[i].cru += cru;
+    c->crus[i].fora += fora;
+    c->crus[i].pedacos += pedacos;
+    return 1;
 }
 
 void Conv_Erro(ConvCtx *c, const char *fmt, ...) {
@@ -662,11 +688,16 @@ const char *Conv_FormatoSecao(const char *nome, int secao) {
 }
 
 static int converter(ConvFn fn, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, int bits, char *msg,
-                     int nmsg, ConvMedidas *medidas) {
+                     int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus) {
     ConvCtx c;
     Conv_Iniciar(&c, nome, buf, tam, feito);
     c.bits = bits;c.medidas=medidas;
+    c.tolerante = crus != NULL;
     fn(&c, 0, tam);
+    if (crus != NULL) {
+        *ncrus = c.erro ? 0 : c.ncrus;
+        memcpy(crus, c.crus, sizeof(c.crus));
+    }
     if (c.erro) {
         if (msg != NULL && nmsg > 0) {
             strncpy(msg, c.msg, (size_t)nmsg - 1);
@@ -678,11 +709,11 @@ static int converter(ConvFn fn, const char *nome, conv_u8 *buf, conv_ofs tam, co
 }
 
 static int com_formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, int bits,
-                       char *msg, int nmsg, ConvMedidas *medidas) {
+                       char *msg, int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus) {
     unsigned i;
     for (i = 0; i < sizeof(sFormatos) / sizeof(sFormatos[0]); i++) {
         if (strcmp(sFormatos[i].nome, formato) == 0) {
-            return converter(sFormatos[i].fn, nome, buf, tam, feito, bits, msg, nmsg, medidas);
+            return converter(sFormatos[i].fn, nome, buf, tam, feito, bits, msg, nmsg, medidas, crus, ncrus);
         }
     }
     return 0;
@@ -690,18 +721,31 @@ static int com_formato(const char *formato, const char *nome, conv_u8 *buf, conv
 
 int Conv_Formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg,
                  int nmsg) {
-    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL);
+    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL, NULL, NULL);
 }
 
 int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
                      int nmsg) {
-    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, NULL);
+    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, NULL, NULL, NULL);
 }
 
 int Conv_FormatoMedido(const char *tipo,const char *nome,conv_u8 *buf,conv_ofs tam,
                        conv_u8 *bits,char *msg,int nmsg,ConvMedidas *medidas) {
     if(medidas)memset(medidas,0,sizeof(*medidas));
-    return com_formato(tipo,nome,buf,tam,bits,1,msg,nmsg,medidas);
+    return com_formato(tipo,nome,buf,tam,bits,1,msg,nmsg,medidas,NULL,NULL);
+}
+
+int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
+                      int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus) {
+    *ncrus = 0;
+    if (medidas) memset(medidas, 0, sizeof(*medidas));
+    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, medidas, crus, ncrus);
+}
+
+int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus) {
+    *ncrus = 0;
+    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL, crus, ncrus);
 }
 
 int Conv_Arquivo(const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg, int nmsg) {

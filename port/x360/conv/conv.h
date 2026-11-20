@@ -39,6 +39,12 @@ typedef unsigned long conv_ofs;
 /* 2, 4, 8: começo de um número trocado com essa largura */
 
 typedef struct ConvMedidas { conv_u32 u16,u32,u64,opacos; } ConvMedidas;
+/* Conversão tolerante (só a carga híbrida de ISO modificada, Conv_FormatoCarga): um defeito de forma conhecida
+   deixa cru só o pedaço que a estrutura delimita, e o resto segue a receita. Um registro por tipo de defeito:
+   quantos pedaços, o início do primeiro, os bytes do arquivo que ficaram sem conversão e os bytes declarados que
+   caem depois do fim do arquivo (o leitor do jogo os lê no resto do buffer, como no PS2). */
+typedef struct ConvCru { const char *tipo; conv_ofs primeiro, cru, fora; conv_u32 pedacos; } ConvCru;
+#define CONV_CRUS 8
 typedef struct ConvCtx {
     ConvMedidas *medidas; /* NULL na receita normal */
     conv_u8 *buf;
@@ -48,6 +54,9 @@ typedef struct ConvCtx {
     int bits;       /* 1: feito é um mapa de bits (Conv_FormatoBits): só "marcado" ou não, sem a largura */
     int erro;
     char msg[240];
+    int tolerante;  /* 1 só em Conv_FormatoCarga: os defeitos que sabem se delimitar chamam Conv_Cru */
+    unsigned ncrus;
+    ConvCru crus[CONV_CRUS];
 } ConvCtx;
 
 void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito);
@@ -57,6 +66,10 @@ int Conv_Cabe(ConvCtx *c, conv_ofs ofs, conv_ofs n, const char *oque);
 void Conv_Erro(ConvCtx *c, const char *fmt, ...);
 /* acrescenta onde o erro (se houve) aconteceu: "... [entrada 3]" */
 void Conv_Onde(ConvCtx *c, const char *fmt, unsigned long n);
+/* Defeito delimitado: no modo tolerante anota os pedaços (início, bytes do arquivo sem conversão, bytes declarados
+   além do fim, quantos) e devolve 1, e quem chamou pula só aqueles pedaços; fora dele devolve 0 e quem chamou dá o
+   erro da receita estrita, como sempre. */
+int Conv_Cru(ConvCtx *c, const char *tipo, conv_ofs ofs, conv_ofs cru, conv_ofs fora, conv_u32 pedacos);
 
 /* lê sem trocar (little-endian, como está no disco) */
 conv_u32 Conv_Ler32(ConvCtx *c, conv_ofs ofs);
@@ -99,6 +112,14 @@ int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_o
                      int nmsg);
 
 int Conv_FormatoMedido(const char *,const char *,conv_u8 *,conv_ofs,conv_u8 *,char *,int,ConvMedidas *);
+/* O Conv_FormatoMedido no modo tolerante (a carga de um CRU_LE): mesmos retornos; com 1, *ncrus registros em crus
+   (CONV_CRUS no máximo) dizem o que ficou cru. Sem defeito delimitado, os bytes saem iguais aos do
+   Conv_FormatoMedido. */
+int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
+                      int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus);
+/* O mesmo no mapa de bytes (as larguras): o conv_tool --tolerante dos verificadores das rodadas híbridas */
+int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus);
 
 /* O maior conteúdo descomprimido que o jogo converte em tempo de jogo (as seções dos menus, as folhas, os retratos,
    estágios e páginas do Treino): o mapa de bits da conversão em jogo se reserva uma vez com este tamanho

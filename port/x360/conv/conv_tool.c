@@ -2,7 +2,11 @@
 /*
  * Ferramenta de PC da conversão (e o teste dos conversores na F1).
  *
- *   conv_tool [--formato F] [--mapa MAPA.tsv] [--icones360] [--saida DIR] [--marcas DIR] [--detalhe N] DADOS ARQUIVO...
+ *   conv_tool [--formato F] [--mapa MAPA.tsv] [--icones360] [--saida DIR] [--marcas DIR] [--detalhe N] [--tolerante]
+ *             DADOS ARQUIVO...
+ *                                  (--tolerante: rodada híbrida; o arquivo que a receita recusa sai pelo modo
+ *                                  tolerante da carga, Conv_FormatoTolerante, com uma linha "parcial" por tipo no
+ *                                  stderr)
  *   conv_tool --disco DADOS        todos os arquivos que algum conversor conhece (pzs3us0..2), sem gravar: a
  *                                  validação estrutural (contagens, deslocamentos, enchimento) no disco inteiro;
  *                                  depois, o conteúdo descomprimido que o jogo converte em tempo de jogo (folhas da
@@ -87,6 +91,7 @@ static void criar_pastas(char *caminho) {
 static const char *formato, *mapa, *saida, *marcas;
 static int icones;
 static int detalhe = 10;
+static int tolerante; /* --tolerante: a rodada híbrida; o arquivo que a receita recusa é convertido como a carga o faz */
 static long sMaiorJogo; /* o maior conteúdo descomprimido convertido (o que o jogo converte em tempo de jogo) */
 static char sMaiorJogoNome[96];
 
@@ -392,8 +397,36 @@ static int um(const char *dados, const char *rel) {
         }
         memcpy(copia, buf, (size_t)tam);
     }
+    if (tolerante && !bpe) {
+        copia = (conv_u8 *)malloc((size_t)tam + 1);
+        if (copia == NULL) {
+            printf("%s: sem memória para a cópia tolerante\n", rel);
+            return 1;
+        }
+        memcpy(copia, buf, (size_t)tam);
+    }
     r = f ? Conv_Formato(f, rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg))
           : Conv_Arquivo(rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg));
+    if (r < 0 && tolerante && !bpe && (f != NULL || Conv_FormatoDe(rel) != NULL)) {
+        /* --tolerante (rodada híbrida): a carga do CRU_LE que a receita recusa usa o modo tolerante
+           (hibrido_carga.c, materializar); o mapa, as marcas e a saída seguem o que o jogo de fato recebe */
+        ConvCru crus[CONV_CRUS];
+        unsigned ncrus, i;
+        memcpy(buf, copia, (size_t)tam);
+        memset(feito, 0, (size_t)tam + 1);
+        r = Conv_FormatoTolerante(f ? f : Conv_FormatoDe(rel), rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg),
+                                  crus, &ncrus);
+        for (i = 0; r == 1 && i < ncrus; i++) {
+            /* no stderr: o conv.txt (stdout) é lido linha a linha pelo roteiros.py confere e larguras */
+            fprintf(stderr, "%s: parcial: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n", rel,
+                   crus[i].tipo, (unsigned long)crus[i].cru, (unsigned long)crus[i].primeiro,
+                   (unsigned long)crus[i].pedacos, (unsigned long)crus[i].fora);
+        }
+    }
+    if (tolerante && !bpe) {
+        free(copia);
+        copia = NULL;
+    }
     if (r == 0) {
         printf("%s: sem conversor\n", rel);
         free(buf);
@@ -810,6 +843,8 @@ int main(int argc, char **argv) {
             saida = argv[++i];
         } else if (strcmp(argv[i], "--marcas") == 0 && i + 1 < argc) {
             marcas = argv[++i];
+        } else if (strcmp(argv[i], "--tolerante") == 0) {
+            tolerante = 1;
         } else if (strcmp(argv[i], "--detalhe") == 0 && i + 1 < argc) {
             detalhe = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--disco") == 0) {

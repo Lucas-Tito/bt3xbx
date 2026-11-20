@@ -111,13 +111,30 @@ static HbBuffer *registrar(void *buf,unsigned n,unsigned estado) {
 unsigned Port_HbGeracao(void *buf) {HbBuffer *b=achar(buf,0);return b?b->geracao:0;}
 int Port_HbExigirGeracao(void *buf,unsigned g) {return g && Port_HbGeracao(buf)==g;}
 
+/* Conversão tolerante (decisão do mantenedor, 19/11): um CRU_LE com defeito de forma conhecida (conv.h, Conv_Cru)
+   converte tudo o que a estrutura permite e deixa cru só o pedaço delimitado; o diário diz qual foi, uma linha por
+   tipo de defeito. Defeito sem limite seguro continua parando o jogo com a mensagem da receita. */
+static void parcial(const char *nome,const ConvCru *crus,unsigned n) {
+    unsigned i;
+    for(i=0;i<n;i++) {
+#ifdef _XBOX
+        Diario_Escrever("híbrido: parcial %s: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)",
+#else
+        fprintf(stderr,"híbrido: parcial %s: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n",
+#endif
+            nome,crus[i].tipo,(unsigned long)crus[i].cru,(unsigned long)crus[i].primeiro,
+            (unsigned long)crus[i].pedacos,(unsigned long)crus[i].fora);
+    }
+}
 static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
     char msg[240];ConvMedidas medidas;conv_u64 inicio=medir()?agora():0;
+    ConvCru crus[CONV_CRUS];unsigned ncrus;
     if(b->nativo) {if(medir())sAcertos++;return;}
     if(b->n>CONV_JOGO_MAX)erro("recurso acima da reserva de conversão");
     if(!sBits) {sBits=(conv_u8 *)malloc(CONV_JOGO_MAX/8);if(!sBits)erro("sem mapa da conversão");}
     memset(sBits,0,(b->n+7)/8);
-    if(Conv_FormatoMedido(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),medir()?&medidas:NULL)!=1)erro(msg);
+    if(Conv_FormatoCarga(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),medir()?&medidas:NULL,crus,&ncrus)!=1)erro(msg);
+    if(ncrus)parcial(nome,crus,ncrus);
     b->nativo=1;
     conta(tipo,medir()?medidas.u16+medidas.u32+medidas.u64:0,inicio);
 }
@@ -134,7 +151,8 @@ static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
      conversão: o único extra de memória desta etapa (teste_cenario_bits.py mede o pico).
    - labio_luta (etapa 4, BR BETA2): as bocas das falas da História (BtlScript_RequestFile8, File_Request do arquivo
      inteiro; BtlScript_GetFile8Entry), como os textos_luta do piloto: tudo na receita, sem BPE.
-   A receita que recusa os bytes (recusas do conversor) para o jogo na carga, com o arquivo e a mensagem. */
+   A receita que recusa os bytes (recusas do conversor) para o jogo na carga, com o arquivo e a mensagem, salvo o
+   defeito que a receita tolerante delimita (materializar, parcial). */
 static int luta_bt3(HbBuffer *b,const char *tipo,const char *nome) {
     if(!strcmp(tipo,"personagem_anim")) {
         materializar(b,tipo,nome);b->bpeLegado=1;return 1;

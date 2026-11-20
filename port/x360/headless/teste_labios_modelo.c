@@ -3,8 +3,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+/* A queda diz onde foi, relativa ao começo do arquivo: a x86 nos dados crus e a PPC na conversão tolerante
+   (teste_hibrido_tolerante.py) têm de cair no mesmo endereço. As linhas anteriores saem antes (fflush por lábio). */
+static unsigned char *sOrigem;
+/* BObjFile_GetEntry consulta o jogo desde a junção do BT4: a sonda é do BT3 */
+int PortGame_IsBT4(void) { return 0; }
+static void falha(int sinal, siginfo_t *info, void *contexto) {
+    char msg[] = "falha relativo 00000000\n";
+    const char digitos[] = "0123456789abcdef";
+    unsigned long endereco = (unsigned long)info->si_addr - (unsigned long)sOrigem;
+    int i;
+    (void)sinal; (void)contexto;
+    for (i = 0; i < 8; i++)
+        msg[sizeof("falha relativo ") - 1 + i] = digitos[(endereco >> (28 - i * 4)) & 15];
+    write(1, msg, sizeof(msg) - 1);
+    _exit(139);
+}
 
 /* As tabelas de conversa não são alcançadas: só iniciamos o lábio e,
    quando count é zero, avançamos até o repouso. O modelo não tem mandíbula. */
@@ -27,6 +45,7 @@ int main(int argc, char **argv) {
     BObj *obj;
     BObjLipData *lip;
     unsigned char *area = NULL;
+    struct sigaction acao;
     long pagina = sysconf(_SC_PAGESIZE), reserva = 0, arredondado, cauda = 0;
     int guarda = argc == 3 && !strcmp(argv[2], "--guarda");
     if ((argc != 2 && !guarda) || !(f = fopen(argv[1], "rb"))) return 2;
@@ -51,12 +70,16 @@ int main(int argc, char **argv) {
     if (!b || !obj || fread(b, 1, tamanho, f) != (size_t)tamanho || fclose(f)) return 2;
     memset(&file, 0, sizeof(file));
     memset(&model, 0, sizeof(model));
+    sOrigem = b;
+    memset(&acao, 0, sizeof(acao));
+    acao.sa_sigaction = falha; acao.sa_flags = SA_SIGINFO;
+    if (sigemptyset(&acao.sa_mask) || sigaction(SIGSEGV, &acao, NULL)) return 2;
     file.buf = (u32 *)b;
     obj->mdl.model = &model;
     obj->face = &face;
     for (i = 53; i <= 252; i++) {
         p = BObjFile_GetEntry(&file, i);
-        if (!p) { printf("%u nula\n", i); continue; }
+        if (!p) { printf("%u nula\n", i); fflush(stdout); continue; }
         if (!guarda && (p < b + 1024 || p > b + tamanho - 16)) return 3;
         lip = (BObjLipData *)p;
         if (!guarda && lip->count > (b + tamanho - p - 16) / 4) return 3;
@@ -73,6 +96,7 @@ int main(int argc, char **argv) {
             printf(" repouso");
         }
         printf("\n");
+        fflush(stdout);
     }
     free(obj);
     if (guarda) {
