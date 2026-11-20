@@ -28,6 +28,7 @@ typedef struct F { void *buf; s32 size; s32 id; void *orig; } F;
 typedef struct S { F file[3]; unsigned flags; s32 number; } S;
 void BtlRes_Init(s32 prealloc);
 s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1);
+void BtlRes_CommitReload(void);
 void BtlRes_Reload(s32 number, s32 model, s32 anim0, s32 anim1);
 void BtlRes_LoadSingle(s32 fromHeap, S *slot, s32 model);
 int gBt4;
@@ -53,6 +54,7 @@ int main(int argc, char **argv) {
     n = BtlRes_Request(1, 10, 11, 12);
     BtlRes_Reload(n, 20, 21, 22);
     printf("--\n");
+    BtlRes_CommitReload(); /* a recarga seguinte só começa depois que a anterior foi trocada */
     BtlRes_Reload(n, 30, -1, -1);
     printf("--\n");
     solto.file[0].buf = calloc(1, 16);
