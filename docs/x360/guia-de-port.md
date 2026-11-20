@@ -6967,4 +6967,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   uma mudança que ainda não era para aquele commit: adicionar por caminho.
 - **Serviço de rodada parado no meio deixa saída parcial que a ferramenta recusa** (`imagem_bt4.py`: "a saída já
   existe: ....imagem.tmp"): ao reiniciar, apagar a pasta de saída do serviço parado.
+- **Testes e sondas com ids de uma ISO de mod recebem os ids por argumento** (B4). `sonda_conversor_global.py` e o
+  `teste_hibrido_carga.py` já não trazem Latino, BR nem um id no código: `--dados ROTULO=PASTA` (repetível) e, na
+  sonda, `--casos CASOS.json` (fora do repositório, em `~/sondas-mods/` no WSL). A prova do refator é a mesma sonda
+  antes e depois sobre os mesmos dados: `tabela.json` igual byte a byte. Os 21 `teste_dublagens_*.py` seguem como
+  estavam (ver a entrega: cada um é a prova de um defeito achado num arquivo específico).
 

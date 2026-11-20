@@ -498,7 +498,7 @@ uma pasta de save vazia própria, `BT3_GS=none`, `BT3_NOMOVIE=1`, `BT3_SOUND_TIC
 `BT3_MENU_ITEM4=0`, `BT3_DESBLOQUEIO=1` e `BT3_SETTINGS=`. A análise usa
 `conversor_global.py RASTREIO CARGAS --dados PASTA --originais gamedata --programa X86R --saida JSON`,
 `rastreio.py mapa ... --prog X86R` e `conv_tool --mapa` sobre as origens alcançadas.
-`sonda_conversor_global.py --trabalho PASTA --dados-latino PASTA --dados-br PASTA` reproduz
+`sonda_conversor_global.py --trabalho PASTA --dados ROTULO=PASTA --casos CASOS.json` (desde a pós-junção; antes `--dados-latino` e `--dados-br`) reproduz
 as 33 sondas sem alterar os dados. Todas as saídas que contêm dados do jogo ficam fora do git.
 
 A extração de Latino e BR foi feita diretamente dos índices ISO/AFS, somente para `~/convglobal/`,
