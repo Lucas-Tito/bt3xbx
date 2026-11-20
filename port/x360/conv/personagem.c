@@ -693,7 +693,7 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
             continue;
         }
         /* DemoCam_EvalAnim lê flags/time/value, com passo 0x20. Os últimos
-           0x14 bytes da última chave não têm leitor e podem faltar (dublagens BR). */
+           0x14 bytes da última chave não têm leitor e podem faltar (a forma de um arquivo truncado). */
         if (k > 4096 || chaves > b - a || (k != 0 &&
             (b - a - chaves < 12 || k - 1 > (b - a - chaves - 12) / 0x20))) {
             Conv_Erro(c, "câmera em 0x%lX: canal %lu com %lu chaves", (unsigned long)a, (unsigned long)i, (unsigned long)k);
@@ -703,7 +703,7 @@ void Conv_Camera(ConvCtx *c, conv_ofs a, conv_ofs b) {
             if (k <= (b - a - chaves) / 0x20) {
                 camera_chaves(c, a + chaves, k * 8); /* flags, tempo, valor e 0x14 bytes de palavras não lidas */
             } else if (Conv_Marca(c, a + chaves) == CONV_LIVRE) {
-                /* Última chave curta: só as dublagens; a mesma receita do conversor das dublagens. */
+                /* Última chave curta: só de ISO modificada; a mesma receita do conversor das dublagens. */
                 conv_ofs fim = a + chaves + (k - 1) * 0x20 + 12;
                 Conv_U32s(c, a + chaves, (k - 1) * 8 + 3);
                 Conv_Bytes(c, fim, b - fim);

@@ -28,12 +28,14 @@ int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32
     return !c->erro;
 }
 
-/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. A Latino
-   declara 30, mas mantém o fim em 28 e três palavras zero, sem novos recursos.
-   Conferir essa variante inteira, preservando inclusive a contagem original. */
+/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. Uma tabela pode declarar mais seções do que as 27
+   (29 a 31 cabem na tabela de 32 palavras) e mesmo assim manter o fim em 28 e as palavras seguintes zero, sem novos
+   recursos: a declaração maior não muda o que o jogo lê. É uma forma, não uma contagem: vale para qualquer
+   declaração de 29 a 31 com essa estrutura (a de 30 foi a primeira vista). Conferir essa variante inteira,
+   preservando inclusive a contagem original. */
 int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, const char *oque) {
-    conv_u32 i;
-    if (Conv_Ler32(c, base) != 30 || c->erro)
+    conv_u32 i, declaradas = Conv_Ler32(c, base);
+    if (declaradas < 29 || declaradas > 31 || c->erro)
         return Conv_Secoes(c, base, tam, ent, 27, oque);
     for (i = 1; i <= 28 && !c->erro; i++) {
         ent[i] = Conv_Ler32(c, base + i * 4);
@@ -41,7 +43,7 @@ int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, co
             Conv_Erro(c, "menu de 27 seções: deslocamento %lu inválido", (unsigned long)i);
     }
     if (!c->erro && (ent[1] != 0x80 || ent[28] != tam))
-        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem 30 inválidos");
+        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem %lu inválidos", (unsigned long)declaradas);
     for (i = 29; i <= 31 && !c->erro; i++)
         if (Conv_Ler32(c, base + i * 4) != 0)
             Conv_Erro(c, "menu de 27 seções: índice extra %lu não vazio", (unsigned long)i);
