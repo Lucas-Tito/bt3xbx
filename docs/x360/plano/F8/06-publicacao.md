@@ -385,5 +385,12 @@ O `teste_pacote.py` ganhou estragos e mutantes para a árvore nova (+113 linhas)
 14 mutantes do verificador.
 
 [Medido] Na prova de B da `release-1.2.0.md`, o pacote do Linux saiu com 54 arquivos (1426150 bytes; zip de 468105 bytes) e o
-`converter.sh` de dentro dele converteu o BT3 e o BT4. O pacote de Windows e o zip completo da release ainda não foram
-empacotados nem verificados nesta rodada.
+`converter.sh` de dentro dele converteu o BT3 e o BT4. O zip completo e o pacote de Windows foram montados em 15/11
+(`local/rel120/bt3-x360-1.2.0.zip`, 154 arquivos), mas com os textos da 1.1.0.
+
+**Os textos públicos da 1.2.0 (23/11).** O mantenedor aceitou os textos novos: `port/x360/package/README.txt` e
+`THIRD-PARTY.txt` (AGPL, MIT até a 1.1.0, conversor `pc-converter`, Tag Team), `README.md` da raiz, os modelos de issue,
+o `CONTRIBUTING.md` e as respostas do `triagem.js` (que passam a aceitar o BT4). Como o `pacote_confere` exige o README do
+zip igual ao do modelo, o zip de 15/11 não vale: só se remonta depois dos testes no console. Seguem pendentes, e não foram
+decididas, a frase do Tag Team "em BT3 e BT4" (teste do mantenedor no BT3) e as que dependem do BT4 sem `environment.txt`
+no console (`release-1.2.0.md`, "Pendente no console").
