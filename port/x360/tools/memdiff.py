@@ -86,7 +86,7 @@ Para cada região com marcação, uma linha "marcas REGIAO ARQ: conforme N, fora
 """
 import bisect, os, re, struct, subprocess, sys
 from collections import Counter
-from memoria_menus import fragmentos_antecipados
+from memoria_menus import fragmentos_antecipados, palavra_de_resto_curto
 
 BASE = 0x20000000  # -Ttext-segment de headless.py
 MAGIC = 0x53484254
@@ -935,6 +935,7 @@ def main():
                 pula.append((inicio, fim_resto))
                 print(f"restos antecipados: {nx} dados+{inicio - dados_restos:#x} +{len(esperado):#x}: "
                       + ', '.join(sorted(origens)))
+        curtos = []
         for o in range(0, n, 4):
             if fmt_ini <= o < fmt_fim or fmt_ini < o + 4 <= fmt_fim:
                 continue
@@ -962,6 +963,14 @@ def main():
                 c = "float-proximo"
             else:
                 c = "diferente"
+                # resto de arquivo antecipado sem âncora de 128 bytes (os blocos antigos o cortaram em pedaços de uma
+                # a poucas palavras): só uma palavra que seria "diferente" e que a x86 guarda igual ao original de
+                # uma referência na mesma posição do buffer, com a PPC igual ao convertido dela (conversor global, C2b)
+                if inicio_restos is not None and o - dados_restos >= inicio_restos:
+                    quem = palavra_de_resto_curto(dx, dp, dados_restos, o - dados_restos, referencias_bpe)
+                    if quem:
+                        c = "conforme"
+                        curtos.append((o - dados_restos, quem))
             classes[c] += 1
             if c in listar:
                 if ini is not None and o - fim <= 16:
@@ -972,6 +981,9 @@ def main():
                     ini, fim = o, o + 4
         if ini is not None:
             trechos.append((ini, fim))
+        if curtos:
+            print(f"restos curtos antecipados: {nx} {len(curtos)} palavras, de dados+{curtos[0][0]:#x} a "
+                  f"dados+{curtos[-1][0]:#x}: " + ', '.join(sorted(set().union(*(q for _, q in curtos)))))
         trechos.sort()
         tot.update(classes)
         # (a linha da região sai também sem trecho a listar quando a região tem palavra de uma classe que pode ser erro

@@ -123,3 +123,25 @@ def fragmentos_antecipados(dados, inicio_minimo, referencias, avisos=None):
 def restos_antecipados(dados, tamanho_atual, referencias, avisos=None):
     """Protege todos os setores da leitura atual antes de procurar os restos."""
     return fragmentos_antecipados(dados, (tamanho_atual + 0x7ff) & ~0x7ff, referencias, avisos)
+
+
+def palavra_de_resto_curto(x86, ppc, base, q, referencias):
+    """Resto curto sem âncora (conversor global, C2b): a palavra em dados+q de um buffer que a x86 guarda igual ao
+    original de uma referência na MESMA posição (o arquivo foi lido no começo do buffer e o resto sobrou ali) e que a
+    PPC guarda igual ao convertido dessa referência. Devolve os nomes das referências, ou None.
+
+    Só entra quem a comparação por palavra daria "diferente" (quem chama garante), então nada que passava passa a
+    ser exigido. A referência sai só da x86 e só vale se toda referência que coincide com a x86 naquela posição dá a
+    MESMA palavra convertida (mapeamento único, como em fragmentos_antecipados); palavra nula não conta (todo arquivo
+    tem zeros nas mesmas posições). A PPC nunca escolhe a referência: só confirma a saída esperada, byte a byte."""
+    palavra = bytes(x86[base + q:base + q + 4])
+    if len(palavra) < 4 or palavra == bytes(4):
+        return None
+    saidas, nomes = set(), set()
+    for nome, original, convertido in referencias:
+        if len(original) == len(convertido) and q + 4 <= len(original) and original[q:q + 4] == palavra:
+            saidas.add(bytes(convertido[q:q + 4]))
+            nomes.add(nome)
+    if len(saidas) == 1 and saidas == {bytes(ppc[base + q:base + q + 4])}:
+        return nomes
+    return None

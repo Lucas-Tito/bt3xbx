@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercita a identificação de sufixos sem aceitar bytes crus ou alterados."""
 from random import Random
-from memoria_menus import fragmentos_antecipados, restos_antecipados
+from memoria_menus import fragmentos_antecipados, restos_antecipados, palavra_de_resto_curto
 
 
 def main():
@@ -169,7 +169,72 @@ def main():
     trechos = fragmentos_antecipados(uma, 0x1000, refs)
     assert [a for a, _, _ in trechos] == [0x1000, 0x2020], 'resto de uma palavra aceito'
     print('estrago resto curto noutro deslocamento, fora do trecho e de uma palavra: recusados')
+
+    # Resto curto sem âncora (C2b): uma palavra que a x86 guarda igual ao original de uma referência na mesma posição
+    # e a PPC igual ao convertido dela. Visto falhando nos mutantes (a PPC escolhendo, a PPC não conferida, a palavra
+    # nula, a posição trocada, as saídas conflitantes aceitas).
+    falhas = provas_resto_curto(palavra_de_resto_curto)
+    assert not falhas, falhas
+    print('resto curto sem âncora: aceito só com a x86 igual ao original e a PPC igual ao convertido')
+    import inspect
+    fonte = inspect.getsource(palavra_de_resto_curto)
+    mutantes = [
+        ('a PPC não conferida', 'if len(saidas) == 1 and saidas == {bytes(ppc[base + q:base + q + 4])}:',
+         'if len(saidas) == 1:'),
+        ('saídas conflitantes aceitas', 'if len(saidas) == 1 and saidas == {bytes(ppc[base + q:base + q + 4])}:',
+         'if bytes(ppc[base + q:base + q + 4]) in saidas:'),
+        ('palavra nula aceita', 'if len(palavra) < 4 or palavra == bytes(4):', 'if len(palavra) < 4:'),
+        ('outra posição', 'original[q:q + 4] == palavra', 'original[q + 4:q + 8] == palavra'),
+    ]
+    for rotulo, antes, depois in mutantes:
+        assert fonte.count(antes) == 1, rotulo
+        espaco = {}
+        exec(fonte.replace(antes, depois), espaco)
+        assert provas_resto_curto(espaco['palavra_de_resto_curto']), f'o mutante "{rotulo}" passou'
+        print(f'ACUSOU o mutante: {rotulo}')
     print('teste_memoria_menus: tudo certo')
+
+
+def provas_resto_curto(fn):
+    """as falhas de fn (palavra_de_resto_curto ou um mutante) nos casos de resto curto; lista vazia se tudo certo"""
+    falhas = []
+    antigo = Random(88).randbytes(0x400)
+    conv = bytes(b ^ 0x5a for b in antigo)
+    refs = [('antigo', antigo, conv)]
+    cabeca = 0x20  # o buffer não começa na posição 0 do bloco (cabeçalho do alocador)
+
+    def buffer(q, palavra):
+        b = bytearray(0x600)
+        b[cabeca + q:cabeca + q + 4] = palavra
+        return bytes(b)
+
+    q = 0x100
+    x = buffer(q, antigo[q:q + 4])
+    p = buffer(q, conv[q:q + 4])
+    if fn(x, p, cabeca, q, refs) != {'antigo'}:
+        falhas.append('caso certo recusado')
+    if fn(x, x, cabeca, q, refs):
+        falhas.append('PPC igual à x86 crua aceita')
+    ruim = bytearray(p); ruim[cabeca + q] ^= 1
+    if fn(x, bytes(ruim), cabeca, q, refs):
+        falhas.append('PPC com um byte alterado aceita')
+    if fn(buffer(q, bytes(b ^ 1 for b in antigo[q:q + 4])), p, cabeca, q, refs):
+        falhas.append('x86 diferente do original aceita')
+    if fn(x, p, cabeca, q + 4, refs):
+        falhas.append('outra posição aceita')
+    zero = bytes(4)
+    if fn(buffer(q, zero), buffer(q, zero), cabeca, q, [('z', bytes(0x400), bytes(0x400))]):
+        falhas.append('palavra nula aceita')
+    # duas referências iguais na posição com saídas diferentes: nenhuma escolhe
+    if fn(x, p, cabeca, q, refs + [('outra', antigo, antigo)]):
+        falhas.append('saídas conflitantes aceitas')
+    # a mesma saída em duas referências: única, vale
+    if fn(x, p, cabeca, q, refs + [('copia', antigo, conv)]) != {'antigo', 'copia'}:
+        falhas.append('mesma saída em duas referências recusada')
+    # a PPC só escolhe a saída entre as de uma referência que a x86 já escolheu
+    if fn(x, buffer(q, bytes(4)), cabeca, q, refs):
+        falhas.append('PPC zerada aceita')
+    return falhas
 
 
 if __name__ == '__main__':
