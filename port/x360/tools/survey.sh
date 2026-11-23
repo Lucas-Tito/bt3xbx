@@ -9,7 +9,10 @@ IMAGEM=${IMAGEM:-collectionui-xdk:light}
 RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
 SAIDA=$1; shift
 CL=${CL:-/xdk/bin/win32/cl.exe}
-JOBS=${JOBS:-8}
+TETO=${BT3_JOBS:-8}
+case $TETO in ""|*[!0-9]*|0) echo "BT3_JOBS=$TETO: esperava um inteiro maior que zero" >&2; exit 1;; esac
+JOBS=${JOBS:-$TETO}
+[ "$JOBS" -le "$TETO" ] || JOBS=$TETO
 XDK_DIR=${XDK_DIR:-$HOME/Documentos/CollectionUI/sdk/XDK}
 
 mkdir -p "$RAIZ/$SAIDA"

@@ -1771,6 +1771,11 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
 - **Uma worktree nova no WSL precisa preparar os dados antes da build sem janela**: `port/tools/gen_data.py --asm "$PWD/asm"`
   e o `portsrc.prepare` de cada fonte, como os scripts das tarefas fazem; sem isso a x86 sai com 326 objetos e 450 stubs e
   cai. E os links `asm`, `assets`, `disc` e `gamedata` vão no `info/exclude`, senão o carimbo tenta ler a pasta como arquivo.
+- **Teto de compilações simultâneas: `BT3_JOBS` (padrão 8).** Cada `cl.exe` roda num wine próprio no Docker e dez ou
+  doze juntos, com outras frentes na máquina, esgotam a memória (14 GB no notebook, 7,8 GB no WSL) e deixam tudo lento.
+  `cl_jogo.sh` e `survey.sh` (`JOBS` só pede menos que o teto) e as filas Python (`c89.py`, `headless.py`, por
+  `teto_jobs.py`) obedecem à mesma variável. Em máquina folgada, `BT3_JOBS=12` devolve o comportamento antigo no WSL (12
+  núcleos). `teste_teto_jobs.py` confere (e falha na árvore anterior).
 
 ## 7. Lista de passos para um port novo
 

@@ -8,7 +8,11 @@ set -euo pipefail
 IMAGEM=${IMAGEM:-collectionui-xdk:light}
 RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
 ENTRADA=$1; SAIDA=$2; shift 2
-JOBS=${JOBS:-12}
+# Teto de compilações simultâneas (um wine por processo): BT3_JOBS, padrão 8; JOBS só pode pedir menos que o teto.
+TETO=${BT3_JOBS:-8}
+case $TETO in ""|*[!0-9]*|0) echo "BT3_JOBS=$TETO: esperava um inteiro maior que zero" >&2; exit 1;; esac
+JOBS=${JOBS:-$TETO}
+[ "$JOBS" -le "$TETO" ] || JOBS=$TETO
 XDK_DIR=${XDK_DIR:-$HOME/Documentos/CollectionUI/sdk/XDK}
 mkdir -p "$RAIZ/$SAIDA"
 rm -f "$RAIZ/$SAIDA"/*.txt

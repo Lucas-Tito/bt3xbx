@@ -51,6 +51,7 @@ from fontes import JOGO_PC, PORT_PC
 import eeconst, portsrc  # noqa: E402
 sys.path.insert(0, str(ROOT / "port/x360/tools"))
 import bitfields  # noqa: E402
+import teto_jobs  # noqa: E402
 
 # Sem janela: desenho na GPU, controle, rede e a janela de opções ficam de fora, trocados por
 # port/x360/headless/sem_janela.c (o que eles devolvem rodando sem janela). O som e o checksum de estado
@@ -226,7 +227,7 @@ def construir(alvo):
     if alvo.teste_som:
         return construir_teste_som(alvo)
     alvo.obj.mkdir(parents=True, exist_ok=True)
-    with concurrent.futures.ProcessPoolExecutor(os.cpu_count()) as ex:
+    with concurrent.futures.ProcessPoolExecutor(teto_jobs.jobs()) as ex:
         res = list(ex.map(jogo, [(alvo, f) for f in portsrc.sources() if f.name not in JOGO_PC]))
     falhas = [(f, r) for o, f, r in res if r.returncode]
     objs = [o for o, f, r in res if not r.returncode]
