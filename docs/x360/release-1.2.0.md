@@ -152,11 +152,15 @@ As worktrees auxiliares foram removidas. Livre depois da limpeza: 661 GB.
 
 ## Pendente no console
 
-Tudo depende do console ou do mantenedor. Em 20/11 o mantenedor informou que um tester jogou o pacote final da 1.2.0
-(o conversor sem `--teste` e sem `environment.txt`) e que estava tudo certo.
+Tudo depende do console ou do mantenedor. Correção de 23/11: o pacote que o tester jogou (sem defeitos achados) foi
+enviado em 15/11 por volta das 8h, antes do `030dee28` (12:04), do `308dba3e` (12:06) e da build do `.xex` da release
+(12:09). Era a prévia: o conversor de Windows de 13/11 (imagem do BT4 com `--teste` e `environment.txt` com
+`BT3_IMAGEM_TESTE=1`). O código do jogo do `bt4-consolidado9` para a ponta só muda o número da versão, o literal partido
+de `bt4_fluxos.c` e o `mkdir` do `conv_tool.c` no Windows; o caminho da imagem normal sem `environment.txt` continua sem
+prova.
 
 - [ ] **(a) Tag Team no BT3** com a ISO convertida da release (a conversão pelo conversor de PC desta versão).
-- [x] **(b) BT4 sem `environment.txt`** (feito pelo tester, com o pacote final): abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
+- [ ] **(b) BT4 sem `environment.txt`**: abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
   o Dragon History e a primeira saga. É a prova da pendência 40 (correção em `src/menu/menu_b_d.c`, commit `5ca4b0f0`),
   que no WSL só tem o teste no host.
 - [x] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
