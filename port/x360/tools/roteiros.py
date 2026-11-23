@@ -124,7 +124,7 @@ CONHECIDOS = {
 # Casos do --mapa "com outra largura" (ou "não trocadas") que estão certos, reconhecidos pelo LEITOR e não pela posição
 # (conversor global, frente C): cada classe é uma largura lida pelo rastreio, a largura que o conversor marcou e as
 # funções do jogo que leem os bytes. Uma posição só é aceita se o rastreio da rodada mostrar que TODO leitor dela está
-# na classe (e a lista de leitores do rastreio não encheu: 4 pcs, pode haver um leitor não anotado). Assim o veredito
+# na classe (e a lista de leitores do rastreio não encheu: 8 pcs, pode haver um leitor não anotado). Assim o veredito
 # vale para qualquer ISO, a USA ou uma modificada que desloque os arquivos, sem uma posição na lista. Cada classe foi
 # provada pelo rastreio como o caso da USA: o mesmo leitor, o mesmo campo, a mesma largura.
 #   (nome, lidos, trocados, leitores, porquê)
@@ -288,8 +288,8 @@ def classe(nome, dados):
 
 def leitores(rastreio, prog, chaves):
     """{(arquivo, deslocamento): (funções que leram, cheia)} das posições dadas, pelos pcs que o rastreio da x86r gravou
-    (port/x360/headless/rastreio.c: até 4 pcs diferentes por posição, a coluna 6; com os 4 ocupados pode haver outro
-    leitor que ele não anotou). Posição que o rastreio não tem fica de fora."""
+    (port/x360/headless/rastreio.c: até 8 pcs diferentes por posição, a coluna 6, as vagas vazias com zero; com todas as vagas
+    ocupadas pode haver outro leitor que ele não anotou, e o mesmo vale para as rodadas antigas, de 4 vagas). Posição que o rastreio não tem fica de fora."""
     padroes = "".join(f"{a}\t{o}\t\n" for a, o in chaves)
     linhas = subprocess.run(["grep", "-aF", "-f", "-", rastreio], input=padroes, capture_output=True,
                             text=True).stdout.splitlines()
@@ -301,22 +301,28 @@ def leitores(rastreio, prog, chaves):
             col = 5
             if int(c[2]) == 0 and len(c) > 10 and int(c[6]) > 0:
                 col = 10  # só copiada como vetor (atribuição de struct): as funções que copiaram
-            pcs_de[k] = pcs_de.get(k, []) + [[int(p, 16) for p in c[col].split(",") if int(p, 16)]]
+            # (o rastreio grava todas as vagas da lista, as vazias com zero: a lista encheu quando nenhuma vaga ficou vazia,
+            # seja com 4 vagas, nas rodadas antigas, seja com 8)
+            vagas = [int(p, 16) for p in c[col].split(",")]
+            pcs_de[k] = pcs_de.get(k, []) + [[pc for pc in vagas if pc]]
+            cheias.setdefault(k, False)
+            cheias[k] = cheias[k] or 0 not in vagas
     todos = sorted({pc for ls in pcs_de.values() for pcs in ls for pc in pcs})
     # (o nome pelo addr2line, como em chamadas(); o rastreio.py não se importa: ele roda o main() ao carregar)
     a2l = subprocess.run(["addr2line", "-f", "-e", prog] + [hex(pc) for pc in todos], capture_output=True, text=True,
                          stdin=subprocess.DEVNULL).stdout.split("\n") if todos else []
     nome = {pc: a2l[2 * i] for i, pc in enumerate(todos)}
-    return {k: ({nome[pc] for pcs in ls for pc in pcs}, any(len(pcs) >= 4 for pcs in ls)) for k, ls in pcs_de.items()}
+    return {k: ({nome[pc] for pcs in ls for pc in pcs}, cheias[k]) for k, ls in pcs_de.items()}
 
 
 def confere_leitores(rastreio, prog):
     """As posições achadas pela largura (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se cada uma
-    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio não encheu."""
+    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio (8 pcs) não encheu."""
     chaves = {(k[0], k[1]) for k in NOTAS_CONV}
     vistos = leitores(rastreio, prog, chaves)
     ok = True
     for k in NOTAS_CONV:
+    cheias = {}
         classes = classe_largura(k[2], k[3])
         fs, cheia = vistos.get((k[0], k[1]), (set(), False))
         erros = []
@@ -327,7 +333,7 @@ def confere_leitores(rastreio, prog):
             erros.append(f"lida por {', '.join(sorted(fs))}, e a classe da largura ({k[2]} lidos, {k[3]} trocados) só aceita "
                          f"{', '.join(previstos)}: confira se o leitor usa a largura e a posição certas no big-endian")
         if cheia:
-            erros.append("a lista de leitores do rastreio encheu (4 pcs): pode haver um leitor não anotado")
+            erros.append("a lista de leitores do rastreio encheu (8 pcs): pode haver um leitor não anotado")
         for e in erros:
             print(f"  DIFERENÇA: {k[0]} 0x{k[1]:X}: {e}")
         if not erros:

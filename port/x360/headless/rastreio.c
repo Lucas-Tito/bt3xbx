@@ -87,10 +87,14 @@ static void marcar(uint32_t a, uint64_t o) {
 
 /* ------------------------------------------------------------------ anotações */
 
+#define PCS_MAX 8
+
 typedef struct Uso {
     uint64_t chave; /* origem do primeiro byte lido */
     uint32_t usos, escritas;
-    uint32_t pcs[4];  /* até 4 funções diferentes que leram (o catálogo precisa de todas, não só da primeira) */
+    /* até 8 pontos de leitura diferentes (o catálogo precisa de todos, não só do primeiro). Eram 4: o id de item do
+       GSDT é lido por mais de quatro chamadas das mesmas duas funções, e a lista cheia impedia o veredito por leitor */
+    uint32_t pcs[PCS_MAX];
     uint32_t pcc[4]; /* leitores que fizeram uma cópia sem uso numérico posterior */
     uint32_t pcb[4];  /* até 4 que leram como byte (rastreio.py vê se são campos de structs já corrigidas) */
     uint8_t tamanhos; /* máscara das larguras 1, 2, 4, 8, 16 lidas aqui */
@@ -366,9 +370,9 @@ static int largura(uint32_t size) {
     return size == 1 || size == 2 || size == 4 || size == 8 || size == 16;
 }
 
-static void anotar_em(uint32_t *pcs, uint32_t pc) {
+static void anotar_em(uint32_t *pcs, uint32_t pc, int max) {
     int k;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < max; k++) {
         if (pcs[k] == pc) {
             return;
         }
@@ -380,7 +384,7 @@ static void anotar_em(uint32_t *pcs, uint32_t pc) {
 }
 
 static void anotar_pc(Uso *u, uint32_t pc) {
-    anotar_em(u->pcs, pc);
+    anotar_em(u->pcs, pc, PCS_MAX);
 }
 
 static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc, uint64_t o) {
@@ -402,7 +406,7 @@ static void anotar_uso(uint32_t addr, uint32_t size, uint32_t pc, uint64_t o) {
             u->desal = 1;
         }
         if (size == 1) {
-            anotar_em(u->pcb, pc);
+            anotar_em(u->pcb, pc, 4);
         }
     }
     anotar_pc(u, pc);
@@ -440,7 +444,7 @@ NAO_RASTREAR static void resolver(void) {
             Uso *u = origem(sAnel[i].addr) != 0 ? uso(origem(sAnel[i].addr)) : NULL;
             if (u != NULL) {
                 u->copias |= (uint8_t)sPend.size;
-                anotar_em(u->pcc, sAnel[i].pc);
+                anotar_em(u->pcc, sAnel[i].pc, 4);
             }
             for (b = 0; b < sPend.size; b++) {
                 marcar(sPend.dst + b, origem(sAnel[i].addr + b));
@@ -681,9 +685,10 @@ NAO_RASTREAR static void despejar(void) {
     for (i = 0; i < TAB; i++) {
         Uso *u = &sTab[i];
         if (u->chave != 0) {
-            fprintf(fp, "%s\t%llu\t%u\t%u\t%u\t%08x,%08x,%08x,%08x\t%u\t%u\t%u\t%08x,%08x,%08x,%08x\t%08x,%08x,%08x,%08x\n", sNome[u->chave >> 40],
+            fprintf(fp, "%s\t%llu\t%u\t%u\t%u\t%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x\t%u\t%u\t%u\t%08x,%08x,%08x,%08x\t%08x,%08x,%08x,%08x\n", sNome[u->chave >> 40],
                     (unsigned long long)(u->chave & 0xFFFFFFFFFFull), u->tamanhos, u->usos, u->escritas, u->pcs[0], u->pcs[1],
-                    u->pcs[2], u->pcs[3], u->copias, u->impar, u->desal, u->pcb[0], u->pcb[1], u->pcb[2], u->pcb[3], u->pcc[0], u->pcc[1], u->pcc[2], u->pcc[3]);
+                    u->pcs[2], u->pcs[3], u->pcs[4], u->pcs[5], u->pcs[6], u->pcs[7], u->copias, u->impar, u->desal,
+                    u->pcb[0], u->pcb[1], u->pcb[2], u->pcb[3], u->pcc[0], u->pcc[1], u->pcc[2], u->pcc[3]);
         }
     }
     fclose(fp);
