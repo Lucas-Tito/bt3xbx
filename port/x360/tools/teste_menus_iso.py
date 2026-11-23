@@ -75,7 +75,7 @@ def conferir(lib, nome, original, convertido, reserva=False):
         exigir(struct.unpack_from('>' + 'I' * palavras, convertido, 4) == offsets, 'tabela externa mudou')
         if compacta:
             offsets += (len(original),)
-        if nome == 'pzs3us1/00463.bin' and n == 28:
+        if 3 <= n <= 31 and offsets[0] == 128 and not any(offsets[2:]):
             exigir(offsets[0] == 128 and 128 < offsets[1] <= len(original) and not any(offsets[2:]),
                    'variante CharRef inválida')
             exigir(not any(original[offsets[1]:]) and not any(convertido[offsets[1]:]), 'cauda CharRef inválida')
