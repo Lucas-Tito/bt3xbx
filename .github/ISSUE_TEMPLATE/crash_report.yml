@@ -16,7 +16,7 @@ body:
     attributes:
       label: Before you send
       options:
-        - label: I use my own ISO of the USA release, SLUS-21678, unmodified (no mods, no patches).
+        - label: I use my own unmodified ISO of the USA release (SLUS-21678) or of Budokai Tenkaichi 4 Beta 14 Rev2 in English, converted with this project's tools (no other versions, no patches).
           required: true
         - label: My console is an Xbox 360 with RGH or JTAG (not an emulator).
           required: true
@@ -27,7 +27,16 @@ body:
     attributes:
       label: Version
       description: The version of the package (in the name of the zip and at the top of README.txt).
-      placeholder: "1.0.0"
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Which game?
+      options:
+        - Budokai Tenkaichi 3 (USA)
+        - Budokai Tenkaichi 4 (Beta 14 Rev2, English)
     validations:
       required: true
   - type: textarea
@@ -54,6 +63,7 @@ body:
         - Duel
         - World Tournament
         - Training
+        - Tag Team (2 to 4 players)
         - Evolution Z or Data Center
         - Shop or other menu
         - Opening, ending or other movie
@@ -85,6 +95,7 @@ body:
       options:
         - On the console (the game's Convert ISO box)
         - On a PC with convert_iso.py
+        - On a Windows PC with converter.bat
     validations:
       required: true
   - type: dropdown
@@ -102,7 +113,7 @@ body:
     attributes:
       label: Console setup
       description: Dashboard and version, kernel, and where the game is (internal hard drive or USB).
-      placeholder: "FreeStyle 3.0.780, kernel 2.0.17150, internal hard drive"
+      placeholder: "Your dashboard and its version, kernel version, internal hard drive or USB"
     validations:
       required: true
   - type: textarea
