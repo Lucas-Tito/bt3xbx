@@ -150,12 +150,35 @@ CLASSES_LARGURA = [
     # as metades
     ("ShenWish", 8, 4, {"ShenList_Fill"},
      "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct"),
+    # Lábio de um arquivo parcial (carga tolerante, conversor global, A4): quando os índices de lábio de um modelo
+    # apontam para depois do fim dele, BtlObj_SetSubState lê count e keys[count-1].frame (u16) no resto do buffer, que
+    # guarda bytes de outro arquivo carregado antes no mesmo lugar (a leitura "como no PS2"; no 02183 da BR, texturas
+    # que a receita marca como byte ou como outro número). O valor é lixo nas duas máquinas (a PPC lê o u16 grande
+    # da mesma sequência de bytes), e só mexe na duração da boca. Só vale na rodada que carregou algum arquivo com
+    # lábio parcial (conv-parcial.txt, --parcial): sem ele um SetSubState lendo byte é defeito da receita
+    ("lábio além do fim de arquivo parcial", 2, 1, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
+    ("lábio além do fim de arquivo parcial", 2, 4, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
 ]
+
+PARCIAL_LABIO = False  # a rodada carregou arquivo com lábio parcial (definir_parcial)
+
+
+def definir_parcial(caminho):
+    """liga as classes que exigem lábio parcial se o conv-parcial.txt da rodada tem "parcial: lábio" """
+    global PARCIAL_LABIO
+    try:
+        PARCIAL_LABIO = any(": parcial: lábio" in l for l in pathlib.Path(caminho).read_text(errors="replace").splitlines())
+    except OSError:
+        PARCIAL_LABIO = False
+    return PARCIAL_LABIO
 
 
 def classe_largura(lidos, trocados):
-    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor"""
-    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados]
+    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor (as que exigem lábio parcial, só
+    na rodada que o tem)"""
+    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados and (len(c) < 6 or not c[5] or PARCIAL_LABIO)]
 
 
 NOTAS_CONV = []  # (conv(): as posições de CLASSES_LARGURA achadas pela largura, para o confere dizer)
@@ -294,6 +317,7 @@ def leitores(rastreio, prog, chaves):
     linhas = subprocess.run(["grep", "-aF", "-f", "-", rastreio], input=padroes, capture_output=True,
                             text=True).stdout.splitlines()
     pcs_de = {}
+    cheias = {}
     for l in linhas:
         c = l.split("\t")
         k = (c[0], int(c[1])) if len(c) > 5 and c[1].isdigit() else None
@@ -322,7 +346,6 @@ def confere_leitores(rastreio, prog):
     vistos = leitores(rastreio, prog, chaves)
     ok = True
     for k in NOTAS_CONV:
-    cheias = {}
         classes = classe_largura(k[2], k[3])
         fs, cheia = vistos.get((k[0], k[1]), (set(), False))
         erros = []
@@ -1423,6 +1446,7 @@ def main():
     ap.add_argument("arqs", nargs="*")
     ap.add_argument("--prog")
     ap.add_argument("--conv")
+    ap.add_argument("--parcial", help="conv-parcial.txt da rodada: liga as classes que exigem lábio parcial")
     ap.add_argument("--dados", default="gamedata")
     ap.add_argument("--hash", nargs=2)
     ap.add_argument("--mem")
@@ -1452,6 +1476,8 @@ def main():
         return semmapa(a)
     if a.acao == "save":
         return confere_saves(*a.arqs[:3])
+    if a.parcial:
+        definir_parcial(a.parcial)
     if a.acao == "larguras":
         if len(a.arqs) < 2 or not a.prog:
             print("larguras CONV RASTREIO --prog X86R: sem o rastreio e o programa os leitores não se conferem")

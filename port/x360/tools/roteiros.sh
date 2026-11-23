@@ -331,7 +331,7 @@ for n in "${NOMES[@]}"; do
     # (os convertidos de agora: o conv_tool --saida acrescenta à lista, e um REUSA a duplicaria)
     mede conversao
     rm -rf $D/dados/mods; mkdir -p $D/dados/mods; for d in "$DADOS"/*; do [ -e $D/dados/$(basename $d) ] || ln -s "$(realpath "$d")" $D/dados/; done
-    $O/conv_tool --mapa $D/mapa.tsv --saida $D/dados/mods ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt 2> $D/conv-parcial.txt
+    $O/conv_tool --mapa $D/mapa.tsv --detalhe 100 --saida $D/dados/mods ${HIBRIDO:+--tolerante} "$DADOS" $(cat $D/lidos.txt) > $D/conv.txt 2> $D/conv-parcial.txt
     r=$?
     touch $D/dados/mods/convertidos.txt
     echo "   conv_tool --mapa saiu com $r ($(wc -l < $D/lidos.txt) arquivos e conteúdos lidos)"
@@ -339,12 +339,12 @@ for n in "${NOMES[@]}"; do
     # (a saída 1 só por posições "com outra largura" que estão certas, por classe de leitor em CLASSES_LARGURA do roteiros.py:
     # um s32 que o jogo lê pela metade baixa, e só pelas funções da entrada no rastreio desta rodada; F4, etapa 9a)
     [ $r = 0 ] || { [ $r = 1 ] && python3 port/x360/tools/roteiros.py larguras $D/conv.txt $D/rastreio.tsv \
-        --prog $B/x86r/bt3_x86r | sed 's/^/   /' &&
+        --parcial $D/conv-parcial.txt --prog $B/x86r/bt3_x86r | sed 's/^/   /' &&
         [ "${PIPESTATUS[0]}" = 0 ]; } || falhou "conv_tool --mapa saiu com $r"
     # (o "sem conversor" de cada arquivo e conteúdo, o do que não é de menu inclusive, o confere julga logo abaixo)
     grep -v -e "sem conversor$" -e ': convertido; cobertura [0-9]* de [0-9]* bytes (100.0%)' \
         -e ' iguais, 0 com outra largura, 0 não trocadas$' $D/conv.txt | sed 's/^/   /' | head -10
-    python3 port/x360/tools/roteiros.py confere $D/gdb.txt --prog $B/x86/bt3_x86 --conv $D/conv.txt --dados "$DADOS" > $D/confere.txt
+    python3 port/x360/tools/roteiros.py confere $D/gdb.txt --prog $B/x86/bt3_x86 --conv $D/conv.txt --parcial $D/conv-parcial.txt --dados "$DADOS" > $D/confere.txt
     r=$?
     sed 's/^/   /' $D/confere.txt
     [ $r = 0 ] || falhou "confere: o sem conversor do --mapa diferente do inventário"
