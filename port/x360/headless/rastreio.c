@@ -657,8 +657,31 @@ NAO_RASTREAR void *__wrap_Bpe_Decode(void *src, void *dst, int32_t *rawSize) {
 
 /* ------------------------------------------------------------------ saída */
 
+/* As saídas do despejo (BT3_RASTREIO, BT3_VISOES) são gravadas em "<arquivo>.tmp" e renomeadas no fim: uma rodada
+   interrompida no meio (timeout, SIGKILL, disco cheio) deixa o arquivo anterior inteiro ou nenhum, nunca um arquivo
+   truncado que parece uma saída boa. fechar_saida devolve 1 se o arquivo final foi posto no lugar. */
+NAO_RASTREAR static FILE *abrir_saida(const char *caminho, char *tmp, size_t n) {
+    if ((size_t)snprintf(tmp, n, "%s.tmp", caminho) >= n) {
+        return NULL;
+    }
+    return fopen(tmp, "w");
+}
+
+NAO_RASTREAR static int fechar_saida(FILE *fp, const char *tmp, const char *caminho) {
+    int ok = ferror(fp) == 0;
+    if (fclose(fp) != 0) {
+        ok = 0;
+    }
+    if (ok && rename(tmp, caminho) == 0) {
+        return 1;
+    }
+    remove(tmp);
+    return 0;
+}
+
 NAO_RASTREAR static void despejar(void) {
     const char *caminho = getenv("BT3_RASTREIO");
+    char tmp[4096];
     FILE *fp;
     uint32_t i;
     int k;
@@ -674,7 +697,7 @@ NAO_RASTREAR static void despejar(void) {
     }
     /* Uma sonda curta pode terminar antes de o anel produzir o primeiro uso. */
     if (sTab == NULL) return;
-    fp = fopen(caminho, "w");
+    fp = abrir_saida(caminho, tmp, sizeof(tmp));
     if (fp == NULL) {
         return;
     }
@@ -686,7 +709,10 @@ NAO_RASTREAR static void despejar(void) {
                     u->pcs[2], u->pcs[3], u->copias, u->impar, u->desal, u->pcb[0], u->pcb[1], u->pcb[2], u->pcb[3], u->pcc[0], u->pcc[1], u->pcc[2], u->pcc[3]);
         }
     }
-    fclose(fp);
+    if (!fechar_saida(fp, tmp, caminho)) {
+        fprintf(stderr, "rastreio: FALHOU ao gravar %s (o arquivo anterior, se havia, ficou como estava)\n", caminho);
+        return;
+    }
     fprintf(stderr, "rastreio: %u posições de %u arquivos em %s%s\n", sTabN, sArqs - 1, caminho,
             sPerdidos || sArqs == MAX_ARQ ? " (TABELA CHEIA: usos ou arquivos perdidos)" : "");
 }
@@ -724,6 +750,7 @@ NAO_RASTREAR static void marcar_elf(void) {
 
 NAO_RASTREAR static void despejar_visoes(void) {
     const char *caminho = getenv("BT3_VISOES");
+    char tmp[4096];
     FILE *fp;
     uint32_t i, n = 0;
     resolver();
@@ -733,7 +760,7 @@ NAO_RASTREAR static void despejar_visoes(void) {
         }
     }
     sVisoes = 0;
-    if (caminho == NULL || (fp = fopen(caminho, "w")) == NULL) {
+    if (caminho == NULL || (fp = abrir_saida(caminho, tmp, sizeof(tmp))) == NULL) {
         return;
     }
     for (i = 0; sVis != NULL && i < VTAB; i++) {
@@ -742,7 +769,10 @@ NAO_RASTREAR static void despejar_visoes(void) {
             n++;
         }
     }
-    fclose(fp);
+    if (!fechar_saida(fp, tmp, caminho)) {
+        fprintf(stderr, "visões: FALHOU ao gravar %s (o arquivo anterior, se havia, ficou como estava)\n", caminho);
+        return;
+    }
     fprintf(stderr, "visões: %u pares (função que gravou, função que leu) em %s\n", n, caminho);
 }
 

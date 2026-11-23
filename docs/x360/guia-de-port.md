@@ -700,6 +700,11 @@ o que foi recusado. Hipótese que se provou errada não se apaga: ganha uma nota
   Exemplo real: as flags de polígono do cenário são s32 no disco e o jogo lê um byte delas numa
   cópia dentro de `BtlCapiBPose`, struct que já foi permutada. Com o campo identificado, o conflito
   se resolve sozinho.
+- **O despejo do rastreio grava em `<arquivo>.tmp` e renomeia no fim** (`rastreio.c`, `abrir_saida`/`fechar_saida`): o
+  `fopen "w"` direto deixava um arquivo truncado, com cara de saída boa, numa rodada interrompida (o dwnhl perdeu seis
+  horas de rodada assim, com um arquivo de 0 bytes). Agora a interrupção deixa o arquivo anterior inteiro ou nenhum (e um
+  `.tmp` sobrando). `teste_rastreio_atomico.py --mutante` mata o processo no meio da gravação com `RLIMIT_FSIZE`
+  (SIGXFSZ), sem precisar de tempo nem de `kill`, e vê o despejo antigo falhar.
 
 ### 5.4 Comparação confiável
 
