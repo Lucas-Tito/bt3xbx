@@ -6973,3 +6973,30 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   antes e depois sobre os mesmos dados: `tabela.json` igual byte a byte. Os 21 `teste_dublagens_*.py` seguem como
   estavam (ver a entrega: cada um é a prova de um defeito achado num arquivo específico).
 
+
+### Conversor global, pós-junção, segunda parte: B3, A4, C2b e o rastreio de oito leitores (23/11/2026)
+
+- **Forma, não arquivo** (B3). O pacote de menu que declara 3 a 31 seções e traz só a primeira (tabela de 32 palavras,
+  início em 128, o resto zero) vale para qualquer nome, porque só atinge um arquivo que a receita normal recusaria
+  (`teste_menu_pacote.py`). O sentinela externo atrasado do Disc Fusion vale pela tabela passar da palavra 13 (primeiro
+  início em 56 ou depois, alinhado), não pelo valor 0x40 (`teste_disc_fusion_sentinela.py`). Os cenários de 24 entradas
+  (R5) não são regra de mod: são a forma de 24 posições que o BT4 B14 e a Latino compartilham, e a entrada 25 não tem
+  leitor; ficaram como estão. R13 já tinha saído com a classe por leitor (a posição do 00531 só aparece num teste).
+- **Leitura de lábio atribuída a um arquivo que não é o dono do buffer** (A4). O rastreio marca a origem de cada byte
+  pelo arquivo que o escreveu por último com `Port_FileReadAt`; um modelo de lábio parcial da carga tolerante (contagem
+  absurda das chaves) lê `keys[count-1].frame` depois do fim do arquivo, no resto do buffer, e o rastreio atribui a
+  leitura ao arquivo que esteve ali antes (o 02183 da BR). Para achar isso: `gdb` sobre a x86 com um `break` em
+  `BtlObj_SetSubState` imprimindo `slot->file[0].buf/id` e `mdl.lip[arg]` (as variáveis de ambiente do roteiro, as de
+  `roteiros.sh:131`, têm de estar todas; sem `BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0
+  BT3_DESBLOQUEIO=1` o roteiro de mod para na TeamSel e parece que o gdb atrapalha). Vira classe por leitor e só vale
+  na rodada com lábio parcial (`--parcial conv-parcial.txt`).
+- **Resto curto sem âncora** (C2b). Nos buffers de 0x16800 o arquivo velho sobra cortado em pedaços de uma a poucas
+  palavras, sem âncora de 128 bytes nem fragmento ancorado no bloco (a C2 não alcança). Conferido byte a byte nas
+  rodadas `tol_luta_br` e `tol_luta_latino`: x86 igual ao original e PPC igual ao convertido do mesmo arquivo na mesma
+  posição do buffer. O `memdiff` só reclassifica palavra que seria "diferente", exige a x86 igual ao original de uma
+  referência (palavra não nula, saída convertida única) e a PPC igual ao convertido: a PPC nunca escolhe.
+- **O rastreio guarda oito pontos de leitura por posição** (eram quatro). O id de item do GSDT é lido por mais de quatro
+  chamadas das mesmas duas funções; com a lista cheia o veredito por leitor recusava posição de classe conhecida (o rc 1
+  do `tol_historia_br`). "Cheia" passou a ser "nenhuma vaga vazia" (vale para a rodada antiga de quatro e a nova de oito).
+- **Para ler com o `python3 -` pelo `ssh` ao WSL**: um script Python com heredoc dentro de outro heredoc é recusado pelo
+  gancho da máquina; escrever o `.py` num arquivo e mandar pelo `ssh ... python3 - < arquivo`.
