@@ -43,6 +43,8 @@ VIF = 'pacote VIF sem a etiqueta end'
 NULO = 'pacote de técnica nulo'
 SOBREPOSTA = 'câmera sobreposta à seguinte'
 EMPRESTADO = 'recurso que começa no fim do pacote'
+IMAGEM = 'pacote de imagem incoerente: o ponteiro passa para o de outro registro'
+IMAGEM_EFEITO = 'pacote de imagem incoerente de efeito: tamanho 0, nada enviado'
 END = 0x70000000
 PARCIAL = re.compile(r'^híbrido: parcial (\S+): (.+), (\d+) bytes crus em 0x([0-9A-F]+) \((\d+) pedaços, (\d+) bytes além')
 MUTANTES = {
@@ -69,6 +71,14 @@ MUTANTES = {
     'sobreposta_estrita': ('port/x360/conv/personagem.c',
                            'if (c->tolerante && limite > x + inicio[j] && limite - (x + inicio[j]) < 0x24) {',
                            'if (0) {', SOBREPOSTA),
+    'imagem_estrita': ('port/x360/conv/personagem.c', 'if (!c->tolerante || c->tex_modo == 0 || c->erro) return;',
+                       'return;', IMAGEM),
+    'imagem_sem_doador': ('port/x360/conv/personagem.c', 'if (oj != 0 && tj == tam && imagem_boa(c, base, oj, tj)) {',
+                          'if (0) {', IMAGEM),
+    'imagem_efeito_sem_zero': ('port/x360/conv/personagem.c', '                    poe32(c, e + k * 4, 0);\n',
+                               '', IMAGEM_EFEITO),
+    'imagem_efeito_sem_tamanho': ('port/x360/conv/personagem.c', '                    poe32(c, e + 8 + k * 4, 0);\n',
+                                  '', IMAGEM_EFEITO),
     'alias_negado': ('port/x360/conv/conv.c', 'if (!c->tolerante || !c->alias_ok || c->erro ||', 'if (1 ||', EMPRESTADO),
     'alias_sem_troca': ('port/x360/conv/conv.c', 'd[i] = c->buf[ofs + i + 3];', 'd[i] = c->buf[ofs + i];', EMPRESTADO),
 }
@@ -197,6 +207,12 @@ def analisar_modelo(b):
         tipos[LABIO_SEM] = semcab
     if chaves:
         tipos[LABIO_CHAVES] = chaves
+    imagens = {}
+    for i in range(1, 53):
+        if t[i] < t[i+1] <= len(b):
+            imagens.update(texfile_incoerente(b, t[i], t[i+1], 'modelo'))
+    if imagens:
+        tipos[IMAGEM] = len(imagens)
     oraculo = bytearray(b[ini:])
     for p in campos:
         if p >= ini:
@@ -205,12 +221,55 @@ def analisar_modelo(b):
     c = bytearray(b[:ini])+bytes(max(len(b), t[253])-ini)
     for i in palavras:
         struct.pack_into('<I', c, i, norm[i//4])
+    for pos, v in imagens.items():
+        struct.pack_into('<I', c, pos, v)
     for pk, qwc in vifs:
         # o fluxo VIF que continua depois do QWC: a etiqueta ret passa a cobrir até o rodapé END (a receita estrita
         # então aceita), e a palavra da etiqueta tem de sair com o valor original trocado
         struct.pack_into('<I', c, pk, (u32(b, pk) & ~0xFFFF) | qwc)
         palavras.add(pk)
     return bytes(c), palavras, tipos, (ini, bytes(oraculo)), {'alias': [], 'ignorar': []}
+
+
+def imagem_boa(b, base, ofs, tam, vistos=()):
+    """O pacote de imagem de ofs palavras (de base) e tam bytes fecha como a receita estrita exige."""
+    p = base+ofs*4
+    return (tam >= 0x80 and tam % 16 == 0 and p+tam <= len(b) and (u32(b, p+12) & 0xFFFF) == tam//16-1)
+
+
+def texfile_incoerente(b, a, z, modo):
+    """Arquivo de textura em [a, z) (a análise é independente do conversor): os registros cujo pacote de imagem não
+    fecha. modo 'modelo': o ponteiro passa para o de outro registro com o mesmo tamanho que fecha; modo 'efeito':
+    deslocamento e tamanho viram 0. Devolve {posição da palavra: valor novo} (o contador de pedaços é o tamanho)."""
+    if z-a < 0x48 or u32(b, a+4) != 8 or not 1 <= u32(b, a) <= 64:
+        return {}
+    n = u32(b, a)
+    e0 = a+32
+    if e0+n*0x40 > z:
+        return {}
+    reg = [[(u32(b, e0+i*0x40+4*k), u32(b, e0+i*0x40+8+4*k)) for k in (0, 1)] for i in range(n)]
+    novo = {}
+    visto = []
+    for i in range(n):
+        for k in (0, 1):
+            ofs, tam = reg[i][k]
+            if ofs == 0:
+                continue
+            repetido = ofs in visto
+            visto.append(ofs)
+            if repetido or imagem_boa(b, a, ofs, tam):
+                continue
+            e = e0+i*0x40
+            if modo == 'efeito':
+                novo[e+4*k] = 0
+                novo[e+8+4*k] = 0
+                continue
+            for j in range(n):
+                oj, tj = reg[j][k]
+                if j != i and oj and tj == tam and imagem_boa(b, a, oj, tj):
+                    novo[e+4*k] = oj
+                    break
+    return novo
 
 
 def vif_sem_end(b, a, z):
@@ -325,6 +384,21 @@ def analisar_efeitos(b):
                     extra['ignorar'].append((s2a, s2b))
                     extra['alias'].append((s2a, n2, bytes(b[s2b+i+3-k] for i in range(0, 0x114, 4) for k in range(4))))
                     tipos[EMPRESTADO] = tipos.get(EMPRESTADO, 0)+1
+    # os conjuntos de efeitos (subentrada 2 do pacote 6) com imagens que não fecham: tamanho 0
+    if p+0x40 <= len(b) and 2 <= u32(b, p) <= 64:
+        m6 = u32(b, p)
+        s2a, s2b = p+u32(b, p+8), p+u32(b, p+12)
+        if s2a < s2b <= len(b) and s2b-s2a > 0x20 and 2 < u32(b, s2a) <= 0x100:
+            n2 = u32(b, s2a)
+            e2 = [None]+[u32(b, s2a+4*i) for i in range(1, n2+2)]
+            imagens = {}
+            for i in range(1, n2+1):
+                if s2a+e2[i] < s2a+e2[i+1] <= s2b:
+                    imagens.update(texfile_incoerente(b, s2a+e2[i], s2a+e2[i+1], 'efeito'))
+            if imagens:
+                for pos, v in imagens.items():
+                    struct.pack_into('<I', c, pos, v)
+                tipos[IMAGEM_EFEITO] = len(imagens)//2
     return bytes(c), palavras, tipos, None, extra
 
 

@@ -226,6 +226,77 @@ void Conv_PacoteImagem(ConvCtx *c, conv_ofs ofs, conv_ofs tam) {
     Conv_U32s(c, ofs + tam - 0x20, 0x20 / 4);
 }
 
+/* Modo tolerante, só nos arquivos de textura de personagem (c->tex_modo): 1 se o pacote de imagem de `ofs` palavras
+   (a partir de base) e `tam` bytes é o que Conv_PacoteImagem aceita (tamanho em quadwords, cabe no arquivo, DIRECT que
+   cobre o pacote), olhando os bytes ainda little-endian; pacote já marcado por outro registro conta como bom. */
+static int imagem_boa(ConvCtx *c, conv_ofs base, conv_u32 ofs, conv_u32 tam) {
+    conv_ofs p;
+    if (base > c->tam || ofs > (c->tam - base) / 4) return 0;
+    p = base + (conv_ofs)ofs * 4;
+    if (tam < 0x80 || tam % 16 != 0 || tam > c->tam - p) return 0;
+    if (Conv_Marca(c, p) != CONV_LIVRE) return 1;
+    return (Conv_Ler32(c, p + 12) & 0xFFFF) == tam / 16 - 1;
+}
+
+static void poe32(ConvCtx *c, conv_ofs o, conv_u32 v) {
+    c->buf[o] = (conv_u8)v;
+    c->buf[o + 1] = (conv_u8)(v >> 8);
+    c->buf[o + 2] = (conv_u8)(v >> 16);
+    c->buf[o + 3] = (conv_u8)(v >> 24);
+}
+
+/* Registro de textura cujo pacote de imagem (pixels ou paleta) não fecha: o arquivo de textura foi cortado e o ponteiro
+   do registro cai em dados de outra entrada (os olhos do quadro 2 sobre o parâmetro e a lista de golpes; as imagens 1 e
+   2 de um conjunto de efeitos sobre as entradas seguintes). O PS2 envia esses bytes à GS como se fossem o pacote: imagem
+   estragada e nada mais, e o que for da outra entrada continua sendo lido pelo leitor dela. No 360 os mesmos bytes só
+   podem ter a largura de um leitor, então o registro deixa de apontar para eles e o envio vira inofensivo:
+   - modelo (tex_modo 1): o jogo envia o registro sem guarda de tamanho e grava o alfa na paleta dele
+     (BtlObjMdl_CopyTexAlpha), então o ponteiro passa para o pacote de outro registro do mesmo arquivo com o mesmo
+     tamanho, que fecha (os olhos do quadro 2 ficam como o quadro 1);
+   - pacote de efeitos (tex_modo 2): EftVram_Upload pula a imagem de tamanho 0 ("0: sem imagem"), então deslocamento e
+     tamanho viram 0 e nada é enviado.
+   Sem doador (modelo) o registro segue a receita estrita e a conversão para, como antes. */
+static void tex_tolerante(ConvCtx *c, conv_ofs base, conv_ofs e0, conv_u32 n) {
+    conv_u32 i, j, k;
+    if (!c->tolerante || c->tex_modo == 0 || c->erro) return;
+    for (i = 0; i < n; i++) {
+        conv_ofs e = e0 + (conv_ofs)i * 0x40;
+        for (k = 0; k < 2; k++) {
+            conv_u32 ofs = Conv_Ler32(c, e + k * 4), tam = Conv_Ler32(c, e + 8 + k * 4);
+            conv_u32 m;
+            int repetido = 0;
+            if (c->erro) return;
+            if (ofs == 0) continue;
+            /* o laço da receita pula o pacote que um registro anterior já converteu, sem olhar o tamanho do seguinte */
+            for (m = 0; m < i * 2 + k && !repetido; m++) {
+                repetido = Conv_Ler32(c, e0 + (conv_ofs)(m / 2) * 0x40 + (m % 2) * 4) == ofs;
+            }
+            if (repetido || imagem_boa(c, base, ofs, tam)) continue;
+            if (c->tex_modo == 2) {
+                if (Conv_Cru(c, "pacote de imagem incoerente de efeito: tamanho 0, nada enviado", e, 0, 0, 1)) {
+                    poe32(c, e + k * 4, 0);
+                    poe32(c, e + 8 + k * 4, 0);
+                }
+                continue;
+            }
+            for (j = 0; j < n; j++) {
+                conv_ofs ej = e0 + (conv_ofs)j * 0x40;
+                conv_u32 oj, tj;
+                if (j == i) continue;
+                oj = Conv_Ler32(c, ej + k * 4);
+                tj = Conv_Ler32(c, ej + 8 + k * 4);
+                if (c->erro) return;
+                if (oj != 0 && tj == tam && imagem_boa(c, base, oj, tj)) {
+                    if (Conv_Cru(c, "pacote de imagem incoerente: o ponteiro passa para o de outro registro", e, 0, 0, 1)) {
+                        poe32(c, e + k * 4, oj);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /* §4.4: arquivo de textura (TexFile + TexEntry[count] + pacotes) em [a, b), com os deslocamentos (entOfs, pixOfs,
    clutOfs, em palavras) contados a partir de base. No personagem base = a; no cenário (cenario.md 4.11) a base é o
    início da entrada 1, que contém o TexFile. */
@@ -242,6 +313,7 @@ static void texfile_registros(ConvCtx *c, conv_ofs base, conv_ofs a, conv_ofs b,
     e0 = base + ent * 4;
     fim = e0 + n * 0x40;
     if (limite && limite < n) n = limite;
+    tex_tolerante(c, base, e0, n);
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs e = e0 + i * 0x40;
         conv_u32 pix = Conv_U32(c, e), clut = Conv_U32(c, e + 4);
@@ -1299,7 +1371,10 @@ static void personagem(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
 }
 
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    int antes = c->tex_modo;
+    c->tex_modo = 1;
     personagem(c, base, tam, 0);
+    c->tex_modo = antes;
 }
 
 /* Antecipação no PC do PortGame_RepairModelBody (port/src/plat_game.c, Tag Team nativo, AGPL-3.0): o corpo do Majin
@@ -2321,6 +2396,8 @@ static int pacote_nulo(ConvCtx *c, conv_ofs a, conv_ofs b) {
 
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[8], n, i;
+    int antes = c->tex_modo;
+    c->tex_modo = 2;
     n = tabela_slot(c, base, tam, ent, 6);
     if (!c->erro && n != 6) {
         Conv_Erro(c, "file[2] com %lu entradas (esperado 6)", (unsigned long)n);
@@ -2333,6 +2410,7 @@ void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
     }
     if (!c->erro) Conv_RestoBytes(c, base + ent[n + 1], base + tam);
+    c->tex_modo = antes;
 }
 
 /* B14 conserva as seis entradas lidas por BtlObj_BindTables e acrescenta

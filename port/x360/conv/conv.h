@@ -65,6 +65,9 @@ typedef struct ConvCtx {
     unsigned ncrus;
     ConvCru crus[CONV_CRUS];
     int alias_ok;   /* 1 se quem chamou recebe os aliases (Conv_FormatoCarga): sem isso o recurso emprestado para o arquivo */
+    int tex_modo;   /* arquivo de textura de personagem, para a tolerância do pacote de imagem incoerente (personagem.c):
+                       0 = nenhuma (menus, cenário e o resto não mudam), 1 = modelo (olhos e rostos, que o jogo envia
+                       sem guarda de tamanho), 2 = pacote de efeitos (EftVram_Upload pula imagem de tamanho 0) */
     unsigned nalias;
     ConvAlias alias[CONV_ALIASES];
 } ConvCtx;

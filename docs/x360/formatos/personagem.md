@@ -2075,15 +2075,17 @@ Quatro tipos acrescentados em 20/11/2026 (os 10 arquivos que ainda paravam; nenh
 Um início fora de ordem dentro do pacote de câmeras e os outros defeitos continuam recusados: o pedaço ficaria cru com
 bytes que outro leitor lê com outra largura, e o dado errado passaria calado.
 
-Continuam parando (sem limite seguro):
-- pacote de imagem com DIRECT incoerente (entrada 13 do file[0], olhos; e técnica de efeito): o registro aponta
-  para fora da própria entrada, sobre os bytes de outra; `Res_RelocateOffsets` reloca, o upload manda à GS por
-  DMA o que estiver lá como códigos VIF, e `BtlObjMdl_CopyTexAlpha` grava o alfa por byte em +0x60 + j x 4 + 3 da
-  paleta, dentro do recurso vizinho, que no 360 já está convertido com outras larguras. Nos olhos (entradas 13, 18 e 19 do
-  file[0]) o segundo registro cobre 32 bytes zerados, o parâmetro (entrada 18) e 8032 bytes da lista de golpes
-  (entrada 19), e a paleta cai dentro da lista: o PS2 grava o alfa em golpes 169 a 171 e o upload lê os mesmos bytes
-  como cabeçalho e imagem. Uma cópia do pacote não reproduz a escrita nos golpes, e a conversão no lugar só serve a um
-  dos leitores (golpes ou upload). Parar é o que sobra de 20/11 para esse tipo.
+Um quinto tipo, de 23/11/2026 (pacote de imagem com DIRECT incoerente; só em arquivo de textura de personagem,
+`ConvCtx.tex_modo` 1 no modelo e 2 no pacote de efeitos):
+
+| Tipo (diário) | Forma | O que se faz | O leitor |
+|---|---|---|---|
+| pacote de imagem incoerente: o ponteiro passa para o de outro registro | registro do TexFile (olhos, entrada 13 do file[0]) cujo pixel ou paleta cai sobre bytes de outras entradas (o arquivo foi cortado: o quadro de olho 2 cobre 32 bytes zerados, o parâmetro e a lista de golpes) | o deslocamento do registro passa para o pacote de outro registro do mesmo arquivo com o mesmo tamanho que fecha (o do quadro 1); o parâmetro e os golpes convertem pela receita deles | o upload e o `BtlObjMdl_CopyTexAlpha` usam o pacote do quadro 1. A escrita de alfa que no PS2 cai nos registros 169 e 170 da lista de golpes não acontece, e esses registros nunca são lidos: `BtlAtk_GetRecord` e `GetRecordOf` limitam o id a `BTL_ATK_COUNT` (163) |
+| pacote de imagem incoerente de efeito: tamanho 0, nada enviado | registro de conjunto de efeitos (subentrada 2 do pacote 6) com a imagem sobre as entradas seguintes | deslocamento e tamanho viram 0 | `EftVram_Upload` pula imagem de tamanho 0 |
+
+Sem pacote de outro registro com o mesmo tamanho (modelo) a conversão para, como antes.
+O envio da imagem estragada à GS deixa de existir no 360: o quadro de olho 2 sai como o 1, e a imagem de efeito
+incoerente não é enviada.
 
 Provas: `port/x360/tools/teste_hibrido_tolerante.py` (cópia normalizada contra a receita estrita, oráculo dos
 lábios, x86 e PPC, leitores reais dos lábios e das câmeras na x86 crua e na PPC tolerante, mutantes).

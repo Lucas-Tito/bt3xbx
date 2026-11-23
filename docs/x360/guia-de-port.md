@@ -6940,8 +6940,12 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   com a largura de cada leitor; no 360 o vizinho já os converteu com a dele. Duas saídas: a cópia crua do pedaço,
   convertida com a largura do emprestador, entregue ao jogo por um gancho no ponteiro (`ConvAlias`,
   `BtlScene_GetPackEntry` em `#ifdef PORT_BIG_ENDIAN`), ou parar. Antes de escolher, conferir se há um leitor que também
-  grava no vizinho (o `BtlObjMdl_CopyTexAlpha` grava 16 bytes de alfa na lista de golpes no PS2): cópia nenhuma
-  reproduz isso, e o pacote de imagem com DIRECT incoerente fica parado por esse motivo.
+  grava no vizinho (o `BtlObjMdl_CopyTexAlpha` grava 16 bytes de alfa na lista de golpes no PS2). Em 23/11 se
+  mediu que esse caso não precisava reproduzir a escrita: ela cai nos registros 169 e 170 da lista de golpes, e o
+  jogo só indexa 0 a 162 (`BTL_ATK_COUNT`). **Antes de dar um defeito como sem saída, medir se os bytes gravados
+  são alcançáveis por algum leitor** (aqui o limite do índice estava no código). A saída foi tirar o pacote
+  incoerente do caminho do upload (o registro passa a apontar para o pacote do quadro 1; em efeitos, tamanho 0, que o
+  `EftVram_Upload` pula) em vez de tentar converter os mesmos bytes duas vezes.
 - **O alias é tirado antes de o vizinho converter.** `Conv_Alias` exige os bytes ainda sem marca (o emprestador vem
   antes do vizinho na ordem de conversão) e recusa o arquivo se não estiverem. A cópia só nasce no modo tolerante; sem
   alias registrado o ponteiro de função do gancho é NULL e a USA e o BT4 não mudam.

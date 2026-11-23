@@ -18,6 +18,7 @@ void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv
     c->tolerante = 0;
     c->ncrus = 0;
     c->alias_ok = 0;
+    c->tex_modo = 0;
     c->nalias = 0;
 }
 
