@@ -7000,3 +7000,21 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   do `tol_historia_br`). "Cheia" passou a ser "nenhuma vaga vazia" (vale para a rodada antiga de quatro e a nova de oito).
 - **Para ler com o `python3 -` pelo `ssh` ao WSL**: um script Python com heredoc dentro de outro heredoc é recusado pelo
   gancho da máquina; escrever o `.py` num arquivo e mandar pelo `ssh ... python3 - < arquivo`.
+- **Diferença de memória com dono: `watch` do gdb no endereço da x86** (C3). O endereço do trecho que o `memdiff` lista
+  (coluna `x86`, a segunda palavra da linha original) é o mesmo em toda rodada do mesmo roteiro; um `break` num ponto
+  depois da alocação, `watch -l *(int*)ENDEREÇO` com `commands` que imprimem `bt 3` e continuam, dá o escritor em dois
+  minutos (as mesmas variáveis de ambiente do `roteiros.sh:131`). Assim saíram os dois casos do ponto do resultado do
+  cenário: o +0x28f4 do `BtlMgrChr` é o w do `savedRot` (`Vec4_Copy` de um `rot` local sem w em
+  `BtlActSwitch_SaveEntryPlacement`; vale como diferença conhecida, só aqueles quatro bytes e só com o dono), e o
+  heap#412 é um anel de pontos de lâmina (`EftBlade_AddPoint`/`EftBlade_Spline`, `eft_aa.c`): os valores são iguais bit a
+  bit nas duas máquinas e **a PPC está uma amostra à frente da x86** (`ppc[i] == x86[i+1]`). Isso **não é** lacuna do
+  validador: a quantidade de pontos inseridos difere, e a hipótese é o limiar `Vec3_Length(d) <= 1.0f` do
+  `EftBlade_AddPoint` (arredondamento de ponto flutuante). Sem provar a causa não se amplia o verificador.
+- **O ponto do resultado só roda nos roteiros com `--pontos`** (`f5_*`, `f7_elenco_*`, `f7_dividido`,
+  `f7_transformacao`): um roteiro de mod com outro nome passa sem o `mem_ponto_resultado`. Para provar o ponto de um
+  roteiro de fora, copiá-lo como `f7_elenco_99.txt` no `ROTEIROS_DIR`, e a rodada guardada para uma pasta com esse
+  nome (`REUSA=x86` roda só a PPC e os dumps); o `.git` de uma cópia `cp -a` de worktree aponta para o HEAD do original:
+  `DESENVOLVIMENTO=1`.
+- **Os roteiros `f5_*` não admitem `REUSA=1` depois de mudar de commit**: o `roteiros.py f5` e o `passos.py` recusam o
+  log de x86 de outra build ("log de outra build: origem ..."). Rejulgar só vale para o que não depende do carimbo; o
+  `f5` pede a rodada inteira de novo.
