@@ -68,8 +68,8 @@ static __thread int teste_hw = 2;
 static unsigned long long teste_leituras, teste_escritas, teste_relidos, teste_duplicados;
 static unsigned teste_gravacoes;
 static HANDLE teste_origem = -1, teste_tmp = -1, teste_manifesto = -1;
-/* Passa a 1 quando o instalador cria a saída (depois do inventário): daí em diante o contrato do DMA vale para toda
-   leitura da origem e toda gravação de dados, em qualquer thread, não só na leitora. */
+/* Passa a 1 quando o instalador cria a saída (depois do inventário) e volta a 0 se ela é descartada: enquanto vale, o
+   contrato do DMA exige-se em toda leitura da origem e toda gravação de dados, em qualquer thread, não só na leitora. */
 static int teste_fluxo;
 static unsigned teste_nfaixas;
 static volatile unsigned teste_pendente[2], teste_sobrepostas;
@@ -344,6 +344,9 @@ static DWORD GetFileAttributes(const char *p) {
 }
 static BOOL DeleteFile(const char *p) {
     char b[1024];
+    /* Saída descartada (a USA que não confere recomeça pelo híbrido, que cria a sua): a passagem de dados acabou. */
+    if (strstr(p, ".tmp") || strstr(p, "bt3-x360.t"))
+        teste_fluxo = 0;
     return unlink(caminho(p, b)) == 0;
 }
 static BOOL MoveFile(const char *a, const char *b) {
