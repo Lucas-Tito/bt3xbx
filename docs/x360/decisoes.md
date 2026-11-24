@@ -1160,3 +1160,34 @@ e D (BT4 que muda de tamanho). O `dev` já tem a 44; o conv-global para na 43, e
    que são, sem propor às cegas.
 
 Pendentes das frentes (B2, B3, B4, C1 a C3, A1 a A4, D1) são outra tarefa, que espera o aceite do mantenedor.
+
+## 46. Conversor global: como sai nas releases (23/11/2026)
+
+O conversor global sai como **1.3.0-alpha**, marcada como pre-release no GitHub (nunca como "Latest"), e é publicada
+antes da 1.2.0: assim quem procura a versão mais nova não pega a alpha por engano, já que a 1.2.0 fica segurada até a
+alpha ficar pronta e as duas saem juntas.
+
+## 47. Conversor global depois da junção 2 (23/11 e 24/11/2026)
+
+1. **Gancho big-endian aceito** em `BtlScene_GetPackEntry` (o alias da conversão, `gBtlPackAlias`), sempre dentro de
+   `PORT_BIG_ENDIAN` com a linha original no `#else`.
+2. **Arquivos de textura de personagem com pacote de imagem incoerente passam a carregar.** No modelo, o registro passa
+   ao pacote de outro registro do mesmo tamanho que fecha (o quadro de olho que a luta natural não pede vira cópia do
+   quadro 1); no pacote de efeitos, o registro fica com tamanho 0 e não é enviado. Escolhido em vez do aviso porque no
+   PS2 os dois casos já eram só imagem estragada, e a escrita de alfa cai em registros de golpe que o jogo não lê (o
+   índice só vai de 0 a `BTL_ATK_COUNT` - 1).
+3. **A técnica que lê o pedaço ruim passa por prova longa na PPC** (x86 crua contra PPC, pela imagem híbrida, com
+   `BT3_HASH` e imagens), antes de se dar o caso por fechado.
+4. **Os scripts de prova de luta** (`luta.sh` e `compara.py`) entram em `port/x360/tools`.
+5. **Os testes de dublagem guardam ids e resultados esperados por ISO num JSON fora do repositório**, como a sonda,
+   e não no código; sem o JSON o teste avisa que pulou e por quê.
+
+## 48. Rodadas de roteiro mais rápidas (23/11/2026)
+
+Motivo: a luta em time custava 2h26 por roteiro e 81% disso era a PPC no emulador, com o resto em série sem
+necessidade. Cortes adotados: o rastreio grava em `.tmp` e renomeia no fim (um processo cortado não deixa arquivo
+truncado); teto de compilações simultâneas (`BT3_JOBS`, padrão 8); o hash da memória inteira desligado na PPC, onde
+nenhum comparador lê essa coluna (`HASH_MEM=1` devolve); o GS cortado depois da última imagem da lista, no mesmo quadro
+do roteiro nos dois lados e dito no resumo (`GS_CORTE=0` desliga); e a x86 em paralelo com a PPC (`PIPE=1`). A prova de
+equivalência é a comparação rodada a rodada (veredito, rastro, leituras, saves, imagens, quadros da luta) entre a
+árvore antes e depois, que deu igual; o resumo tem de conferir que os dois lados cortaram no mesmo ponto.
