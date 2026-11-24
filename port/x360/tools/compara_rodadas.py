@@ -6,8 +6,10 @@ e o tempo de cada etapa.
     compara_rodadas.py PASTA_A PASTA_B       (as pastas $O/NOME das duas rodadas)
 
 Sai com 1 se algo diferir fora do que se espera diferente: o hash da memoria inteira (coluna 2 das linhas do hash,
-zerada de proposito na PPC com BT3_HASH_MEMORIA=0) nao entra. As memorias (.dump) e os pontos de cada tela sao
-comparados e dito se diferem (depois do corte do GS podem diferir de proposito: o relatorio da rodada diz onde foi).
+zerada de proposito na PPC com BT3_HASH_MEMORIA=0) nao entra, nem a contagem de globais do --tipos. As memorias
+(.dump) e os pontos de cada tela so informam, nao reprovam: de builds diferentes nao saem iguais byte a byte (o mapa
+das globais muda com qualquer variavel nova, e a raiz da rodada fica em caminhos dentro da memoria); quem julga a
+memoria e o memdiff, e o resumo dele esta no veredito. Para memorias byte a byte, a mesma build e a mesma raiz.
 """
 import hashlib
 import os
@@ -77,7 +79,9 @@ def main():
 
     # veredito: o resumo do semmapa (sem os tempos e caminhos) e a ultima linha de tudo certo da rodada
     def sem_tempo(p):
-        return texto(p, lambda l: True)
+        # (a linha "--tipos: N globais ... de M com tipo" conta as globais da build: muda com qualquer variavel nova)
+        L = texto(p, lambda l: True)
+        return None if L is None else [re.sub(r"\d+", "N", l) if "--tipos:" in l else l for l in L]
     confere("veredito (semmapa.txt)", sem_tempo(f"{A}/semmapa.txt"), sem_tempo(f"{B}/semmapa.txt"))
     for n in ("telas_a.txt", "telas_b.txt", "telas_p.txt", "telas_r.txt"):
         if os.path.exists(f"{A}/{n}") or os.path.exists(f"{B}/{n}"):
@@ -111,7 +115,7 @@ def main():
             pa, pb = f"{A}/{d}/{n}", f"{B}/{d}/{n}"
             if os.path.exists(pa) and (not os.path.exists(pb) or md5(pa) != md5(pb)):
                 dif.append(f"{d}/{n}")
-    linha(f"memorias das telas ({len(mems)} pontos)", not dif, ", ".join(dif[:6]) + (" ..." if len(dif) > 6 else ""))
+    linha(f"memorias das telas ({len(mems)} pontos; informativo)", not dif, ", ".join(dif[:6]) + (" ..." if len(dif) > 6 else ""))
     # tempos
     ta, tb = tempos(f"{A}/tempos.tsv"), tempos(f"{B}/tempos.tsv")
     print("  tempos (s), A contra B:")

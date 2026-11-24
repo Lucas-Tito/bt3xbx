@@ -1776,6 +1776,43 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
   `cl_jogo.sh` e `survey.sh` (`JOBS` só pede menos que o teto) e as filas Python (`c89.py`, `headless.py`, por
   `teto_jobs.py`) obedecem à mesma variável. Em máquina folgada, `BT3_JOBS=12` devolve o comportamento antigo no WSL (12
   núcleos). `teste_teto_jobs.py` confere (e falha na árvore anterior).
+- **Por que uma rodada do `roteiros.sh` demorava, e os três cortes (23/11).** Na tol_luta_latino a PPC era 81% das 2 h 26
+  da rodada, e dessa só 6% era o qemu rodando o jogo: 27% era o hash da memória inteira por vblank (XXH3 de ~89 MB, 82 ms
+  no qemu) e 66% o GS ligado (`BT3_GS=1`, processando GIF e VU1 sem pintar) só para poder tirar imagens. Medir antes de
+  otimizar: a PPC pura (sem hash, `BT3_GS=none`) fez a tol_luta em 450 s. O que entrou, cada um com a chave que desliga:
+  - `BT3_HASH_MEMORIA=0` (`port/src/gs/state.c`, só em `PORT_BIG_ENDIAN`): a coluna 2 do `BT3_HASH` sai 0 e não se calcula.
+    Antes, conferido que nada a compara (`compara.py` lê `p[3:]`; a memória é provada pelo `.dump` de `BT3_HASH_AT` e pelos
+    pontos de `BT3_MEMORIAS`; `f1.sh`, `menus.sh`, `guarda_menu.sh`, `save_mc.sh`, `f7_dividido.sh` e `f5_final.sh` também
+    só usam a luta ou os dumps). Só o `roteiros.sh` liga a opção (`HASH_MEM=1` devolve). Cuidado ao mexer: as regiões
+    continuam sendo montadas no primeiro blank, porque o `.dump` as usa e antes era o checksum que as montava.
+    `teste_hash_memoria.sh` (visto falhar com `--mutante`).
+  - `BT3_GS_ATE=imagens` (`headless/imagens.c`): com as imagens, o GS roda só até a última da lista; no quadro do roteiro
+    dessa imagem (o mesmo nas duas builds, ao contrário de um vblank) as duas chamadas do GS passam a voltar sem fazer
+    nada e o programa diz `gs corte: quadro Q vblank V`. **Depois do corte a memória e os quadros não incluem o estado do
+    GS**; o `roteiros.sh` imprime o ponto ("corte do GS") e falha se a x86 e a PPC cortaram em pontos diferentes. Quem
+    precisa de imagem no fim do roteiro (a `marca ponto resultado` da luta) não ganha nada: o corte vem depois dela, e o
+    ganho existe com `IMG=menus` ou quando a última imagem vem antes da luta. `GS_CORTE=0` desliga.
+    `teste_gs_ate.sh` (visto falhar com `--mutante`).
+  - Pipeline (`PIPE=1`, padrão): a x86 a, b, sob o gdb e a x86r correm juntas, e com `ISO=` a PPC, a x86 da memória e os
+    donos começam já com o rastro da x86 (a). Tudo dentro da vaga do `vez.sh` (só a PPC usa o emulador), e `PARALELO=N`
+    (padrão 6) limita quantas rodadas do jogo correm juntas. Sem `ISO=` a PPC espera a conversão, que vem da x86r, e só a
+    x86 da memória e os donos correm junto com ela. Os julgamentos seguem na ordem de sempre (cada um espera o seu
+    `espera NOME`). A repetição a e b em paralelo é um teste um pouco mais duro (a carga muda a corrida entre threads).
+  - **Prova de equivalência**: `compara_rodadas.py PASTA_A PASTA_B` (veredito, rastro, leituras, saves, imagens, quadros da
+    luta, memórias, tempos de duas rodadas do mesmo roteiro). Rode a ponta antiga e a nova com a mesma ISO e as mesmas
+    chaves (e `DESENVOLVIMENTO=1` nas duas, porque o carimbo exige o commit de agora).
+  - **Medido (USA, `duelo`, 1 vaga, outras frentes rodando ao lado)**: sem ISO, 1706 s para 1278 s (a PPC sem mapa, de 1181 s
+    para 519 s); com ISO convertida, 1438 s para 817 s (PPC de 1001 s para 542 s, o resto da x86 sobreposto à PPC);
+    `duelo_time` com ISO, 704 s. Veredito, rastro, leituras, saves, imagens e quadros da luta iguais entre antes e depois
+    (`compara_rodadas.py`); a memória em byte não é comparável entre builds (as globais deslocam e a raiz da rodada fica
+    em caminhos), o julgamento do memdiff saiu o mesmo. Pico de memória: ~3,4 GB nossos (o memdiff, não a sobreposição) e
+    nunca menos de 3,9 GB livres no WSL com as outras frentes na máquina.
+  - **A `duelo` da USA pela ISO convertida reprova a memória das telas, antes e depois destas mudanças** (os dois
+    `base-duelo-iso` e `novo-duelo-iso` com o mesmo veredito: `pzs3us1_00004.bin.marcas fora-do-formato 9321` e trechos do
+    heap#29). É um problema da ISO do USA nessa ponta, não do roteiro nem dos cortes: não use `duelo` com `ISO=` como critério
+    sem antes explicar isso.
+  - Worktree nova no WSL: além do `gen_data.py` acima, `BT3_LIBSTDCXX32` para a build da x86 e o `gen_data.py` de novo
+    antes do primeiro `roteiros.sh` (sem ele o `campos.py --globais` recusa: "tabelas das globais ausentes").
 
 ## 7. Lista de passos para um port novo
 

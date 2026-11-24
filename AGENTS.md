@@ -42,6 +42,12 @@ existe no WSL; ela é feita e conferida no Linux, na revisão).
     mais dois ou três de controle, não os 19. A regressão completa fica para quando o produto mudou em vários pontos
     desde a última completa aprovada, e mesmo assim repartida;
   - se a ferramenta não permitir algum desses cortes, diga no relatório o que faltou nela em vez de rodar tudo.
+- **O que o `roteiros.sh` já corta sozinho** (mantenedor, 23/11; chaves no cabeçalho dele): a PPC não calcula o hash da
+  memória inteira por vblank (`BT3_HASH_MEMORIA=0`; `HASH_MEM=1` devolve); com `IMG` o GS roda só até a última imagem da
+  lista (`BT3_GS_ATE=imagens`; `GS_CORTE=0` desliga), e o resumo diz onde foi o corte e que depois dele a memória e os
+  quadros não incluem o estado do GS; e a x86 que não depende da PPC (a, b, gdb, x86r) corre junto, com a PPC e a x86 da
+  memória começando já no rastro da x86 (a) quando há `ISO=` (`PIPE=0` volta a uma de cada vez, `PARALELO=N` limita).
+  Tudo dentro da mesma vaga do `vez.sh`: não peça vaga a mais por causa disso.
 - **Todo verificador novo tem de ser visto falhando de propósito** (entrada estragada numa cópia) antes de valer.
 - Todo aprendizado que custou uma rodada entra no guia, no mesmo commit da correção.
 - Processo longo: rode com `tee` para um log em `~/` (o `/tmp` do WSL some quando a distribuição para).
