@@ -7100,3 +7100,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   pela imagem híbrida e comparam a coluna 3 do `BT3_HASH` e as imagens. Não substituem o `compara.py` (F1), que compara
   dois `hash.txt` de duas builds por quadro de luta. Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`,
   `LUTA_ARVORE`), nunca no código. Visto falhando: coluna 3 diferente, arquivo ausente e hash vazio saem com 1 ou 2.
+- **Os testes `teste_dublagens_*` leem ids e resultados esperados de um JSON fora do repositório** (R10, opção a):
+  `BT3_DUBLAGENS_CASOS` ou `~/.config/bt3xbx/dublagens_casos.json`, uma seção por teste, rótulos `mod1` e `mod2`
+  (argumentos `--dados-mod1`, `--dados-mod2`; o `teste_dublagens_limites` procura `mod1.iso` e `mod2.iso` em `--isos`).
+  Módulo `dublagens_casos.py`: sem o JSON ou sem a seção o teste diz "PULADO" e sai 0 (nunca "tudo certo"); JSON
+  ilegível sai com erro; chave faltando na seção dá `KeyError`. Visto falhando com a seção adulterada. Cuidado: a
+  conversão foi feita sem os dados do jogo, então rodar os 22 contra as ISOs (no WSL) é a prova que falta.

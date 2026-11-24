@@ -12,6 +12,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def tabela(b):
@@ -69,9 +70,14 @@ def conferir_leitores(b, texto):
 
 
 def main():
+    casos = carregar('slots')
+    m1, m2 = casos['mod1'], casos['mod2']
+    nome1 = f"pzs3us1/{m1['negativos']:05d}.bin"
+    nome_ordem = f"pzs3us1/{m1['ordem']:05d}.bin"
+    nome2 = f"pzs3us1/{m2['negativos']:05d}.bin"
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -127,13 +133,11 @@ def main():
     (dados/'pzs3us1').mkdir(parents=True)
     ref.mkdir()
     amostras = [('usa', args.dados_usa, [1473, 1482]),
-                ('latino', args.dados_latino, [1474, 1494, 1504, 1508, 1573, 1576, 1636, 1640,
-                                             1794, 1798, 1815, 1819, 1825, 1829, 1885, 1889,
-                                             1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749,
-                                             1765, 1769]),
-                ('br-beta2', args.dados_br, [1483, 1484, 1485, 1486, 1487, 1488, 1489, 2115, 2119, 2964, 2968, 2153, 2309])]
-    arredondados = {'latino': {1476, 1480, 1486, 1490, 1496, 1500, 1945, 1949, 2735, 2739, 2745, 2749},
-                   'br-beta2': {2153}, 'usa': set()}
+                ('mod1', args.dados_mod1, m1['amostras']),
+                ('mod2', args.dados_mod2, m2['amostras'])]
+    arredondados = {'mod1': set(m1['arredondados']),
+                   'mod2': set(m2['arredondados']), 'usa': set()}
+    especiais = set(m1['especiais'])
     total = 0
     for iso, origem, ids in amostras:
         for i in ids:
@@ -154,7 +158,7 @@ def main():
                     # declara os 252 índices que já existem na origem.
                     # A contagem original será conferida separadamente.
                     struct.pack_into('<I', normal, 0, 252)
-                if iso == 'latino' and i in (1765, 1769):
+                if iso == 'mod1' and i in especiais:
                     # Só a cópia usada como referência dos outros recursos tem
                     # índices normalizados. A origem continua intacta.
                     for k in range(53, 253):
@@ -165,7 +169,7 @@ def main():
             referencia = bytearray((ref/nome).read_bytes())
             if t[0] == 251:
                 referencia[:4] = struct.pack('>I', 251)
-            if iso == 'latino' and i in (1765, 1769):
+            if iso == 'mod1' and i in especiais:
                 # A tabela original é conferida independentemente da referência.
                 for k in range(t[1]//4):
                     referencia[k*4:k*4+4] = b[k*4:k*4+4][::-1]
@@ -193,7 +197,7 @@ def main():
             posicoes = [0, 4, t[-1]]+([t[53], t[53]+8] if t[0] in (251, 252) and t[53] < t[-1] else [])
             if t[0] == 251:
                 posicoes += [252*4, 253*4, t[252]+8, t[252]+16]
-            if iso == 'latino' and i in (1765, 1769):
+            if iso == 'mod1' and i in especiais:
                 posicoes += [226*4, t[226]+8, t[226]+16]
             for pos in posicoes:
                 if pos == len(saida):
@@ -205,7 +209,7 @@ def main():
                     print(f'comparador recusou cópia adulterada em {pos}', flush=True)
                 else:
                     raise ValueError('comparador aceitou alteração')
-            if iso == 'latino' and i == 1474 and args.ppc:
+            if iso == 'mod1' and i == m1['chave_compartilhada'] and args.ppc:
                 # Uma chave compartilhada, lida por mais de um lábio.
                 ruim = bytearray(saida); ruim[t[60]+16] ^= 1; out.write_bytes(ruim)
                 x = subprocess.run([str(p/'labios-x86'), str(raw)], check=True, capture_output=True).stdout
@@ -215,33 +219,33 @@ def main():
             print(f'{iso}/{i}: índices, recursos anteriores, área de lábios e cauda conformes', flush=True)
             total += 1
 
-    b = (args.dados_latino/'pzs3us1/01474.bin').read_bytes()
+    b = (args.dados_mod1/nome1).read_bytes()
     t = tabela(b)
     for pos, valor, motivo in [(0, 253, 'contagem inválida'), (253*4, t[252]-1, 'fora de ordem'),
                                (53*4, t[52]-4, 'fora de ordem'), (4, 4, 'dentro da tabela')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
-        converter(ruim, 'pzs3us1/01474.bin', motivo=motivo)
+        converter(ruim, nome1, motivo=motivo)
     ruim = bytearray(b); struct.pack_into('<H', ruim, t[252]+8, 0xffff)
-    converter(ruim, 'pzs3us1/01474.bin', motivo='chaves fora da área')
-    converter(b[:1015], 'pzs3us1/01474.bin', motivo='tabela curta')
-    for i in [2433, 2434, 2437, 2438]:
-        converter((args.dados_latino/f'pzs3us1/{i:05d}.bin').read_bytes(),
+    converter(ruim, nome1, motivo='chaves fora da área')
+    converter(b[:1015], nome1, motivo='tabela curta')
+    for i in m1['chaves_fora']:
+        converter((args.dados_mod1/f'pzs3us1/{i:05d}.bin').read_bytes(),
                   f'pzs3us1/{i:05d}.bin', motivo='chaves fora da área')
-    b = (args.dados_latino/'pzs3us1/01765.bin').read_bytes()
+    b = (args.dados_mod1/nome_ordem).read_bytes()
     t = tabela(b)
     for valor in (t[53]-4, len(b)+4):
         ruim = bytearray(b); struct.pack_into('<I', ruim, 226*4, valor)
-        converter(ruim, 'pzs3us1/01765.bin', motivo='fora de ordem ou do arquivo')
-    b = (args.dados_br/'pzs3us1/02309.bin').read_bytes()
+        converter(ruim, nome_ordem, motivo='fora de ordem ou do arquivo')
+    b = (args.dados_mod2/nome2).read_bytes()
     t = tabela(b)
     for pos, valor, motivo in [(0, 250, 'file[0] com 250 entradas'),
                                (4, 1016, 'modelo de 251 sem tabela'),
                                (253*4, t[252]-4, 'fora de ordem ou do arquivo')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
-        converter(ruim, 'pzs3us1/02309.bin', motivo=motivo)
+        converter(ruim, nome2, motivo=motivo)
     ruim = bytearray(b); struct.pack_into('<H', ruim, t[252]+8, 65535)
-    converter(ruim, 'pzs3us1/02309.bin', motivo='chaves fora da área')
-    converter(b[:t[252]+8], 'pzs3us1/02309.bin', motivo='cabeçalho curto')
+    converter(ruim, nome2, motivo='chaves fora da área')
+    converter(b[:t[252]+8], nome2, motivo='cabeçalho curto')
     print(f'Slots: {total} arquivos, 30 recusas antigas, leitores reais e negativos; tudo certo', flush=True)
 
 

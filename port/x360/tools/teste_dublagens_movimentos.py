@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, abrir, exigir
+from dublagens_casos import carregar
 
 
 def u16(b, a):
@@ -85,9 +86,10 @@ def tabela_bpe(b):
 
 
 def main():
+    casos = carregar('movimentos')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ / 'gamedata')
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -108,7 +110,7 @@ def main():
                     ('feito', C.c_void_p), ('bits', C.c_int), ('erro', C.c_int), ('msg', C.c_char*240)]
     lib.Conv_Labio.argtypes = [C.POINTER(Ctx), C.c_ulong, C.c_ulong]
 
-    def converter(b, nome='pzs3us1/01498.bin', formato=None, motivo=None):
+    def converter(b, nome=f"pzs3us1/{casos['labio_amostra']:05d}.bin", formato=None, motivo=None):
         buf = C.create_string_buffer(bytes(b), len(b)); marcas = C.create_string_buffer(len(b))
         msg = C.create_string_buffer(256)
         if formato == 'labio':
@@ -153,8 +155,8 @@ def main():
 
     raw, out = p/'cru.bin', p/'convertido.bin'
     for iso, dados, ids in [('usa', args.dados_usa, [1473, 1474]),
-                            ('latino', args.dados_latino, [1498]),
-                            ('br-beta2', args.dados_br, [2756, 2760])]:
+                            ('mod1', args.dados_mod1, casos['labios']['mod1']),
+                            ('mod2', args.dados_mod2, casos['labios']['mod2'])]:
         for i in ids:
             b = arquivo(dados, i); saida = converter(b, f'pzs3us1/{i:05d}.bin')
             t = struct.unpack_from('<254I', b)
@@ -171,7 +173,7 @@ def main():
             (p/f'{iso}-{i}-labios.txt').write_bytes(x)
             print(f'{iso}/{i}: 200 índices, chaves, fim e repouso conformes', flush=True)
 
-    b = arquivo(args.dados_latino, 1498)
+    b = arquivo(args.dados_mod1, casos['labio_amostra'])
     t = struct.unpack_from('<254I', b); a, z = t[53:55]
     l = b[a:z]; s = converter(l, formato='labio')
     for pos in (8, 12, len(l)-1): negativo(labio, l, s, pos)
@@ -194,8 +196,8 @@ def main():
     converter(ruim, formato='labio', motivo='chaves')
 
     amostra = None; total = 0
-    for iso, dados, ids in [('latino', args.dados_latino, [2213, 2214, 2217, 2218, 2523, 2524, 2527, 2528, 2913, 2914, 2917, 2918]),
-                            ('br-beta2', args.dados_br, [1773, 1774, 1775, 1776, 1777, 1778, 1779, 1780, 2183, 2184, 2185, 2187, 2188, 2189])]:
+    for iso, dados, ids in [('mod1', args.dados_mod1, casos['animacoes']['mod1']),
+                            ('mod2', args.dados_mod2, casos['animacoes']['mod2'])]:
         for i in ids:
             b = arquivo(dados, i); saida = converter(b, f'pzs3us1/{i:05d}.bin')
             t = struct.unpack_from('<254I', b)
@@ -222,7 +224,8 @@ def main():
     ruim = bytearray(amostra); struct.pack_into('<H', ruim, 6, 0xffff)
     converter(ruim, formato='animacao', motivo='passa do fim')
 
-    b = arquivo(args.dados_br, 2241); s = converter(b, 'pzs3us1/02241.bin')
+    nome_bpe = f"pzs3us1/{casos['bpe']['id']:05d}.bin"
+    b = arquivo(args.dados_mod2, casos['bpe']['id']); s = converter(b, nome_bpe)
     comparar(tabela_bpe, b, s)
     n = u32(b, 0); t = struct.unpack_from('<'+'I'*(n+1), b, 4)
     exigir(any(b[t[-1]:]), 'amostra sem cauda')
@@ -230,7 +233,7 @@ def main():
     raw.write_bytes(b); out.write_bytes(s)
     cargas = 0
     for i, (a, z) in enumerate(zip(t, t[1:]), 1):
-        if a == z or i > 414:
+        if a == z or i > casos['bpe']['max_indice']:
             continue
         if u32(b, a) == 0:
             # Gramática vazia real: tabela identidade e bloco de zero bytes.
@@ -257,7 +260,7 @@ def main():
     for pos, valor, motivo in [(0, 513, 'contagem inválida'), ((n+1)*4, len(b)+1, 'fim fora'),
                                (8, t[0]+4, 'cabeçalho curto'), (t[0]+4, 0xffffffff, 'passa do fim')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
-        converter(ruim, 'pzs3us1/02241.bin', motivo=motivo)
+        converter(ruim, nome_bpe, motivo=motivo)
     print(f'Movimentos: {total} animações internas, {cargas} cargas BPE reais, lábios e negativos; tudo certo', flush=True)
 
 

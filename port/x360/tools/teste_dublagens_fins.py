@@ -13,12 +13,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
-
-
-AMOSTRAS = {
-    'latino': [1680, 2348],
-    'br-beta2': [1635, 1639, 2446, 2450, 2595, 2596, 2599, 2600, 2906, 2910],
-}
+from dublagens_casos import carregar
 
 
 def interpretar(b):
@@ -53,9 +48,10 @@ def comparar(b, saida, referencia):
 
 
 def main():
+    casos = carregar('fins')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -76,7 +72,7 @@ def main():
         buf = C.create_string_buffer(bytes(b), len(b))
         marcas = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
         msg = C.create_string_buffer(256)
-        params = [b'pzs3us1/01680.bin', buf, len(b), marcas, msg, 256]
+        params = [casos['nome_conversor'].encode(), buf, len(b), marcas, msg, 256]
         rc = lib.Conv_FormatoBits(b'personagem', *params) if bits else lib.Conv_Arquivo(*params)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo: {rc}, {msg.value!r}')
@@ -98,13 +94,14 @@ def main():
                         '-o', str(p/('labios-'+alvo)), str(RAIZ/'port/x360/headless/teste_labios_modelo.c'),
                         str(RAIZ/'src/battle/bobj_a.c')], check=True)
 
+    controle = casos['mod2']['controle']
     origem, ref = p/'origem', p/'referencia'
     (origem/'pzs3us1').mkdir(parents=True)
     ref.mkdir()
     total = 0
     for iso, dados, ids in [('usa', args.dados_usa, [1473, 1483]),
-                           ('latino', args.dados_latino, AMOSTRAS['latino']),
-                           ('br-beta2', args.dados_br, AMOSTRAS['br-beta2'])]:
+                           ('mod1', args.dados_mod1, casos['mod1']['ids']),
+                           ('mod2', args.dados_mod2, casos['mod2']['ids'])]:
         for i in ids:
             nome = f'pzs3us1/{i:05d}.bin'
             b = (dados/nome).read_bytes()
@@ -143,7 +140,7 @@ def main():
                     print(f'comparador recusou byte alterado em {pos}', flush=True)
                 else:
                     raise ValueError('comparador aceitou byte alterado')
-            if iso == 'br-beta2' and i == 1635:
+            if iso == 'mod2' and i == controle:
                 ultimo = t[252] & ~3
                 n, = struct.unpack_from('<H', b, ultimo+8)
                 exigir(n == 1, 'controle da última chave mudou')
@@ -168,7 +165,7 @@ def main():
             print(f'{iso}/{i}: versão anterior, arquivo inteiro, 200 lábios e guarda conformes', flush=True)
             total += 1
 
-    b = (args.dados_br/'pzs3us1/01635.bin').read_bytes()
+    b = (args.dados_mod2/f'pzs3us1/{controle:05d}.bin').read_bytes()
     t, _, _ = interpretar(b)
     ultimo = t[252] & ~3
     converter(b[:ultimo+16], motivo='chaves fora da área')
@@ -180,35 +177,35 @@ def main():
         struct.pack_into('<I', ruim, pos, valor)
         converter(ruim, motivo=motivo)
     converter(b[:1015], motivo='tabela curta')
-    for dados, ids, motivo in [(args.dados_latino, [1514, 1518], 'início fora'),
-                               (args.dados_latino, [1695, 1699], 'cabeçalho curto'),
-                               (args.dados_br, [1490, 2013, 2953], 'início fora')]:
+    for dados, ids, motivo in [(args.dados_mod1, casos['mod1']['inicio_fora'], 'início fora'),
+                               (args.dados_mod1, casos['mod1']['cabecalho_curto'], 'cabeçalho curto'),
+                               (args.dados_mod2, casos['mod2']['inicio_fora'], 'início fora')]:
         for i in ids:
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
     # O fim externo escondia outras incompatibilidades, ainda não resolvidas.
-    for i in [2215, 2219]:
-        converter((args.dados_br/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo='fora de ordem')
+    for i in casos['mod2']['fora_de_ordem']:
+        converter((args.dados_mod2/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo='fora de ordem')
     # A posição do sentinela destas malhas tem prova integral própria.
     # O fim externo ausente não pode voltar a esconder sua aceitação.
-    for i in [1765, 1769, 2415, 2419]:
-        original = (args.dados_br/f'pzs3us1/{i:05d}.bin').read_bytes()
+    for i in casos['mod2']['sentinela_vif']:
+        original = (args.dados_mod2/f'pzs3us1/{i:05d}.bin').read_bytes()
         convertido = converter(original)
         exigir(converter(original, bits=True) == convertido, 'mapas de bytes/bits diferentes')
-        print(f'BR {i:05d}: fim externo e sentinela VIF aceitos', flush=True)
+        print(f'{i:05d}: fim externo e sentinela VIF aceitos', flush=True)
     # As caudas de textura destes três modelos já têm prova integral no
     # teste_dublagens_caudas_texturas.py. Exigir agora sua aceitação aqui;
     # o fim externo ausente continua sem autorizar pacotes inválidos.
-    for i in [2454, 2457, 2458]:
-        original = (args.dados_br/f'pzs3us1/{i:05d}.bin').read_bytes()
+    for i in casos['mod2']['cauda_textura']:
+        original = (args.dados_mod2/f'pzs3us1/{i:05d}.bin').read_bytes()
         convertido = converter(original)
         exigir(converter(original, bits=True) == convertido, 'mapas de bytes/bits diferentes')
-        print(f'BR {i:05d}: fim externo e cauda de textura aceitos', flush=True)
+        print(f'{i:05d}: fim externo e cauda de textura aceitos', flush=True)
     # O campo final é um comparando, não um endereço desreferenciado.
     ruim = bytearray(b)
     struct.pack_into('<I', ruim, 253*4, 0xffffffff)
     saida = converter(ruim)
     exigir(saida[253*4:254*4] == b'\xff'*4, 'sentinela alterado')
-    print(f'Fins: {total} arquivos, 12 recusas antigas, leitores e negativos; tudo certo', flush=True)
+    print(f'Fins: {total} arquivos, recusas antigas, leitores e negativos; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

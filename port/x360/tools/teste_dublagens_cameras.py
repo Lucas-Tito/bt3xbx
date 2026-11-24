@@ -12,6 +12,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def u32(b, a):
@@ -56,10 +57,11 @@ def cameras(b, modelo=False):
 
 
 def main():
+    casos = carregar('cameras')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -109,8 +111,8 @@ def main():
     raw, out = p/'crua.bin', p/'convertida.bin'
     total = 0
     origens = [('usa', args.dados_usa, [1473, 1482]),
-               ('latino', args.dados_latino, [1482, 2172]),
-               ('br-beta2', args.dados_br, [2172, 2242])]
+               ('mod1', args.dados_mod1, casos['mod1']['ids']),
+               ('mod2', args.dados_mod2, casos['mod2']['ids'])]
     dados, ref = p/'origem', p/'referencia'
     (dados/'pzs3us1').mkdir(parents=True); ref.mkdir()
     for iso, origem, ids in origens:
@@ -141,7 +143,8 @@ def main():
                 total += 1
             (dados/nome).write_bytes(b)
             antigo = subprocess.run([str(args.conv_anterior), str(dados), nome], capture_output=True)
-            exigir(antigo.returncode == (1 if iso == 'br-beta2' else 0), 'resultado anterior mudou')
+            exigir(antigo.returncode == ({'usa': 0, 'mod1': casos['mod1']['antes'], 'mod2': casos['mod2']['antes']}[iso]),
+                    'resultado anterior mudou')
             (dados/nome).write_bytes(normal)
             subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(dados), nome],
                            check=True, stdout=subprocess.DEVNULL)
@@ -155,7 +158,7 @@ def main():
                     f'{iso}/{i}: arquivo completo/cobertura divergente: {msg.value!r}')
             print(f'{iso}/{i}: arquivo inteiro e câmeras conformes', flush=True)
 
-    b = (args.dados_br/'pzs3us1/02172.bin').read_bytes()
+    b = (args.dados_mod2/f"pzs3us1/{casos['mod2']['negativo']:05d}.bin").read_bytes()
     a, z = cameras(b)[0]; b = b[a:z]
     fim_vivo = u32(b, 8) + 5*16
     chave = u32(b, fim_vivo+4) + (u32(b, fim_vivo+8)-1)*32

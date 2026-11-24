@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tabelas MPACK compactas e variantes medidas da Latino, com cópias estragadas.
+"""Tabelas MPACK compactas e variantes medidas de uma ISO de mod, com cópias estragadas.
 
 Confere os conteúdos por um leitor BPE independente, sem executar o jogo.
 As provas dinâmicas dos consumidores continuam a cargo dos roteiros x86/PPC.
@@ -11,11 +11,13 @@ import struct
 import subprocess
 
 from teste_menus_iso import abrir, conferir, exigir, RAIZ
+from dublagens_casos import carregar
 
 
 def main():
+    casos = carregar('formatos')['mod1']
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     args = ap.parse_args()
     p = args.trabalho.resolve()
@@ -54,20 +56,21 @@ def main():
         print(f'cópia {nome}: recusada por {motivo}', flush=True)
 
     def arquivo(i):
-        return (args.dados_latino / f'pzs3us1/{i:05d}.bin').read_bytes()
+        return (args.dados_mod1 / f'pzs3us1/{i:05d}.bin').read_bytes()
 
     def conteudo(i, secao):
         b = arquivo(i)
         a = struct.unpack_from('<I', b, secao * 4)[0]
         return abrir(b[a:], '<', exato=False)
 
-    for i in (450, 452, 453, 473):
+    estragavel = casos['pacote_estragado']
+    for i in casos['pacotes']:
         nome = f'pzs3us1/{i:05d}.bin'
         original = arquivo(i)
         saida = positivo(nome, original)
         n = conferir(lib, nome, original, saida, reserva=True)
         print(f'{nome}: {n} conteúdos iguais por leitor independente; reserva e índices preservados', flush=True)
-        if i == 473:
+        if i == estragavel:
             # O próprio verificador precisa acusar uma saída estragada.
             estragado = bytearray(saida)
             struct.pack_into('>I', estragado, 8, 0)
@@ -80,41 +83,42 @@ def main():
                 raise AssertionError('verificador aceitou índice estragado')
 
     # Tabela compacta externa: não se pode sobrepor os índices obrigatórios.
-    b = bytearray(arquivo(473))
+    b = bytearray(arquivo(estragavel))
     struct.pack_into('<I', b, 4, 12)
     negativo('compacta-sobreposta', b, 'menu_pacote', 'dentro da tabela')
-    b = bytearray(arquivo(473))
+    b = bytearray(arquivo(estragavel))
     struct.pack_into('<I', b, 12, len(b) + 4)
     negativo('compacta-limite', b, 'menu_pacote', 'fora de ordem ou do arquivo')
     # Reserva menor que a expansão continua proibida.
-    b = bytearray(arquivo(473))
+    b = bytearray(arquivo(estragavel))
     a = struct.unpack_from('<I', b, 8)[0]
     struct.pack_into('<I', b, a, 1)
-    negativo('pzs3us1/00473.bin', b, None, 'BPE, cobertura ou memória inválidos')
+    negativo(f'pzs3us1/{estragavel:05d}.bin', b, None, 'BPE, cobertura ou memória inválidos')
 
-    for i, formato in ((448, 'menu_duelo'), (450, 'menu_torneio')):
+    for i, formato in ((casos['menu_duelo'], 'menu_duelo'), (casos['menu_torneio'], 'menu_torneio')):
         # O nome do formato do Torneio vem da tabela real.
-        if i == 450:
-            formato = lib.Conv_FormatoSecao(b'pzs3us1/00450.bin', 1).decode()
+        if formato == 'menu_torneio':
+            formato = lib.Conv_FormatoSecao(f'pzs3us1/{i:05d}.bin'.encode(), 1).decode()
         bruto = conteudo(i, 1)
         saida = positivo(f'{i}-s1', bruto, formato)
-        exigir(struct.unpack_from('>I', saida)[0] == 30, 'contagem declarada mudou')
+        exigir(struct.unpack_from('>I', saida)[0] == casos['contagem_menu'], 'contagem declarada mudou')
         for palavra in (28, 29):
             b = bytearray(bruto)
             struct.pack_into('<I', b, palavra * 4, 4 if palavra == 29 else len(b) - 4)
             negativo(f'{i}-indice-{palavra}', b, formato, 'menu de 27 seções')
 
-    for i in (387, 399, 400):
+    contagem = casos['contagem_cenario']
+    for i in casos['cenarios']:
         b = arquivo(i)
         saida = positivo(f'pzs3us1/{i:05d}.bin', b)
-        exigir(struct.unpack_from('>I', saida)[0] == 24, 'contagem do cenário mudou')
+        exigir(struct.unpack_from('>I', saida)[0] == contagem, 'contagem do cenário mudou')
         estragado = bytearray(b)
-        struct.pack_into('<I', estragado, 0, 23)
+        struct.pack_into('<I', estragado, 0, contagem - 1)
         # Manter o fim coerente para atingir a guarda da contagem.
-        struct.pack_into('<I', estragado, 24 * 4, len(b))
+        struct.pack_into('<I', estragado, contagem * 4, len(b))
         negativo(f'{i}-contagem', estragado, 'cenario', 'esperado 24 ou 25')
 
-    b = conteudo(448, 2)
+    b = conteudo(casos['selecao'], 2)
     positivo('selecao', b, 'menu_selecao')
     a = struct.unpack_from('<I', b, 56 * 4)[0]
     n = struct.unpack_from('<I', b, a)[0]
@@ -122,7 +126,7 @@ def main():
         estragado = bytearray(b)
         struct.pack_into('<I', estragado, a + 16 + indice * 4, valor)
         negativo(f'musicas-{indice}', estragado, 'menu_selecao', 'acima de')
-    print('formatos da Latino e negativos: tudo certo', flush=True)
+    print('formatos e negativos: tudo certo', flush=True)
 
 
 if __name__ == '__main__':

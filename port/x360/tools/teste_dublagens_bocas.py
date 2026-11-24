@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def esperado(b):
@@ -39,9 +40,10 @@ def comparar(b, convertido):
 
 
 def main():
+    casos = carregar('bocas')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ / 'gamedata')
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -56,11 +58,13 @@ def main():
     lib = C.CDLL(str(p / 'bocas.so'))
     lib.Conv_Arquivo.argtypes = [C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p, C.c_int]
 
+    nome_conv = f"pzs3us1/{casos['mod2']['negativo']:05d}.bin".encode()
+
     def converter(b, motivo=None):
         buf = C.create_string_buffer(b, len(b))
         marcas = C.create_string_buffer(len(b))
         msg = C.create_string_buffer(256)
-        rc = lib.Conv_Arquivo(b'pzs3us1/00681.bin', buf, len(b), marcas, msg, 256)
+        rc = lib.Conv_Arquivo(nome_conv, buf, len(b), marcas, msg, 256)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo: {rc}, {msg.value!r}')
             print(f'cópia recusada por {motivo}', flush=True)
@@ -77,8 +81,10 @@ def main():
                         str(RAIZ / 'port/x360/headless/teste_bocas_luta.c'),
                         str(RAIZ / 'src/battle/btl_script.c')], check=True, capture_output=True)
     desordenados = []
-    for iso, dados in [('usa', args.dados_usa), ('latino', args.dados_latino), ('br-beta2', args.dados_br)]:
-        for i in range(660, 760):
+    for iso, dados, faixa in [('usa', args.dados_usa, (660, 760)),
+                              ('mod1', args.dados_mod1, casos['mod1']['faixa']),
+                              ('mod2', args.dados_mod2, casos['mod2']['faixa'])]:
+        for i in range(*faixa):
             b = (dados / f'pzs3us1/{i:05d}.bin').read_bytes()
             saida = converter(b)
             comparar(b, saida)
@@ -94,8 +100,9 @@ def main():
                 exigir(x == y, f'{iso}/{i}: leitor real ou chaves diferentes')
             (p / f'{iso}-{i}-leitores.txt').write_bytes(x)
         print(f'{iso}: 100 arquivos completos, 300 índices por arquivo conformes', flush=True)
-    exigir(desordenados == [('br-beta2', 681), ('br-beta2', 731)], 'variantes reais mudaram')
-    b = (args.dados_br / 'pzs3us1/00681.bin').read_bytes()
+    exigir(desordenados == [(s, i) for s in ('mod1', 'mod2') for i in casos[s]['desordenados']],
+           'variantes reais mudaram')
+    b = (args.dados_mod2 / nome_conv.decode()).read_bytes()
     saida = converter(b)
     a, = struct.unpack_from('<I', b, 4)
     for pos in (81 * 4, a + 16, a):

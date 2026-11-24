@@ -14,6 +14,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def u32(b, p):
@@ -43,9 +44,10 @@ def conferir_vazia(b, texto):
 
 
 def main():
+    casos = carregar('costuras_vazias')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -95,15 +97,15 @@ def main():
         (p/f'build-{alvo}.log').write_bytes(r.stdout+r.stderr)
         r.check_returncode()
 
-    for iso, dados, ids in [('usa', args.dados_usa, [1493, 1623]),
-                           ('latino', args.dados_latino, [1996, 2000])]:
+    for iso, dados, ids, caso in [('usa', args.dados_usa, [1493, 1623], {'vazia': False}),
+                                  ('mod1', args.dados_mod1, casos['mod1']['ids'], casos['mod1'])]:
         for id in ids:
             nome = f'pzs3us1/{id:05d}.bin'
             b = (dados/nome).read_bytes()
             a, z = u32(b, 12), u32(b, 16)
             s = a+u32(b, a+112)
             exigir(a < s and s+16 <= z <= len(b), 'costura ausente')
-            vazia = iso == 'latino'
+            vazia = caso['vazia']
             exigir((b[s:s+16] == bytes(16)) == vazia, 'contagens diferentes')
             origem = p/'origem'/nome; origem.write_bytes(b)
             antes = subprocess.run([str(args.conv_anterior), str(p/'origem'), nome], capture_output=True)

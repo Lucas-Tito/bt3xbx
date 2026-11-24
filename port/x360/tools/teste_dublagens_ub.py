@@ -7,6 +7,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, abrir, conferir, exigir
+from dublagens_casos import carregar
 
 
 def u32(b, a, ordem='<'):
@@ -31,9 +32,12 @@ def comparar_missoes(b, convertido):
 
 
 def main():
+    casos = carregar('ub')
+    nome = f"pzs3us1/{casos['arquivo']:05d}.bin"
+    m2 = casos['mod2']
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     args = ap.parse_args()
     p = args.trabalho.resolve()
@@ -55,7 +59,7 @@ def main():
         buf = C.create_string_buffer(bytes(b), len(b))
         marcas = C.create_string_buffer(len(b))
         msg = C.create_string_buffer(256)
-        params = [b'pzs3us1/00451.bin', buf, len(b), marcas, msg, 256]
+        params = [nome.encode(), buf, len(b), marcas, msg, 256]
         rc = lib.Conv_Formato(formato, *params) if formato else lib.Conv_Arquivo(*params)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo: {rc}, {msg.value!r}')
@@ -64,20 +68,20 @@ def main():
             exigir(rc == 1 and all(marcas.raw), f'{rc}, {msg.value!r}')
         return buf.raw
 
-    for iso, dados in (('latino', args.dados_latino), ('br-beta2', args.dados_br)):
-        b = (dados / 'pzs3us1/00451.bin').read_bytes()
+    for iso, dados in (('mod1', args.dados_mod1), ('mod2', args.dados_mod2)):
+        b = (dados / nome).read_bytes()
         c = converter(b)
-        n = conferir(lib, 'pzs3us1/00451.bin', b, c, reserva=True)
+        n = conferir(lib, nome, b, c, reserva=True)
         print(f'{iso}: pacote completo, {n} conteúdos conferidos por leitor independente', flush=True)
-    b = (args.dados_br / 'pzs3us1/00451.bin').read_bytes()
+    b = (args.dados_mod2 / nome).read_bytes()
     s = abrir(b[u32(b, 8):], '<')
     # Usar o nome da tabela de formatos da build, em vez de duplicá-lo aqui.
-    formato = lib.Conv_FormatoSecao(b'pzs3us1/00451.bin', 2)
+    formato = lib.Conv_FormatoSecao(nome.encode(), 2)
     c = converter(s, formato)
     a, t = u32(s, 40), u32(s, 72)
     ntextos = u32(s, t)
     comparar_missoes(s, c)
-    ruim = bytearray(c); ruim[a + 22 * 52 + 28] ^= 1
+    ruim = bytearray(c); ruim[a + m2['missao'] * 52 + 28] ^= 1
     try:
         comparar_missoes(s, ruim)
     except ValueError as e:
@@ -85,16 +89,16 @@ def main():
         print('verificador recusou DP alterado na saída', flush=True)
     else:
         raise ValueError('verificador aceitou saída adulterada')
-    exigir(u32(s, a + 22 * 52 + 28) == 4 and ntextos == 350, 'amostra sem a variante de DP')
+    exigir(u32(s, a + m2['missao'] * 52 + 28) == m2['dp'] and ntextos == m2['ntextos'], 'amostra sem a variante de DP')
     for dp in (ntextos - 0x156, 0xffffffff):
-        ruim = bytearray(s); struct.pack_into('<I', ruim, a + 22 * 52 + 28, dp)
+        ruim = bytearray(s); struct.pack_into('<I', ruim, a + m2['missao'] * 52 + 28, dp)
         converter(ruim, formato, 'sem linha de texto')
 
     s = abrir(b[u32(b, 24):], '<')
-    formato = lib.Conv_FormatoSecao(b'pzs3us1/00451.bin', 6)
+    formato = lib.Conv_FormatoSecao(nome.encode(), 6)
     c = converter(s, formato)
     comparar_textos(s, c)
-    exigir(len(s) - u32(s, 52) == 1888 and any(s[u32(s, 52):]), 'extensão BR não conferida')
+    exigir(len(s) - u32(s, 52) == m2['extensao'] and any(s[u32(s, 52):]), 'extensão do mod2 não conferida')
     ruim = bytearray(c); ruim[u32(s, 52)] ^= 1
     try:
         comparar_textos(s, ruim)

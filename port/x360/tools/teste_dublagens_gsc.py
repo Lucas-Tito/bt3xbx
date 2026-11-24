@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def u32(b, a):
@@ -73,9 +74,10 @@ def comparar(b, saida):
 
 
 def main():
+    casos = carregar('gsc')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
     args = ap.parse_args()
@@ -110,8 +112,9 @@ def main():
                         str(RAIZ / 'port/x360/headless/teste_gsc_valores.c'),
                         str(RAIZ / 'src/sys/gsc.c')], check=True, capture_output=True)
     mistos = mortos = arquivos = 0
-    for iso, dados in (('latino', args.dados_latino), ('br-beta2', args.dados_br)):
-        for i in range(510, 560):
+    for iso, dados in (('mod1', args.dados_mod1), ('mod2', args.dados_mod2)):
+        faixa = range(*casos[iso]['faixa'])
+        for i in faixa:
             nome = f'pzs3us1/{i:05d}.bin'
             b = (dados / nome).read_bytes()
             saida = converter(nome, b)
@@ -127,7 +130,7 @@ def main():
                 y = subprocess.run(['qemu-ppc', str(p / 'ppc'), str(conv)], check=True, capture_output=True).stdout
                 exigir(x == y, f'{iso}/{i}: leitores reais diferentes')
             (p / f'{iso}-{i}-leitores.txt').write_bytes(x)
-        print(f'{iso}: 50 roteiros, todos os bytes e operandos conferidos', flush=True)
+        print(f'{iso}: {len(faixa)} roteiros, todos os bytes e operandos conferidos', flush=True)
     exigir(mistos > 0 and mortos > 0, 'faltaram variantes reais')
     if args.ppc:
         # Alterar um valor efetivamente lido, sem afetar os limites estruturais.
@@ -145,7 +148,7 @@ def main():
         acao = bloco(b'GSAC', struct.pack('<4I', 0x10201, 0x0a, op2, 0))
         return bloco(b'GSCF', bloco(b'GSHD', b'') + bloco(b'GSCD', acao) + bloco(b'GSDT', dados))
 
-    nome = 'pzs3us1/00523.bin'
+    nome = casos['nome_exemplo']
     b = exemplo()
     saida = converter(nome, b)
     comparar(b, saida)

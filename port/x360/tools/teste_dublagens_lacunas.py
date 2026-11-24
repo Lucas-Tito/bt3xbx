@@ -10,6 +10,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, abrir, conferir, exigir
+from dublagens_casos import carregar
 
 
 def u32(b, a, ordem='<'):
@@ -37,9 +38,10 @@ def costura(original, convertido):
 
 
 def main():
+    casos = carregar('lacunas')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     args = ap.parse_args()
     p = args.trabalho.resolve()
@@ -83,16 +85,16 @@ def main():
         else:
             raise ValueError('verificador aceitou cópia estragada')
 
-    for dados, ids in ((args.dados_latino, (2633, 2634, 2637, 2638, 2643, 2644, 2647, 2648)),
-                       (args.dados_br, (1763, 1764, 1767, 1768, 2413, 2414, 2417, 2418, 2526, 2530))):
-        for i in ids:
+    for iso, dados in (('mod1', args.dados_mod1), ('mod2', args.dados_mod2)):
+        for i in casos[iso]['costuras']:
             b = arquivo(dados, i)
             convertido = converter(f'pzs3us1/{i:05d}.bin', b)
             fim, s = costura(b, convertido)
-            print(f'{dados.parent.name}/{i:05d}: lacuna intacta e costura conforme', flush=True)
+            print(f'{iso}/{i:05d}: lacuna intacta e costura conforme', flush=True)
 
-    b = arquivo(args.dados_latino, 2633)
-    convertido = converter('pzs3us1/02633.bin', b)
+    controle = casos['mod1']['controle_costura']
+    b = arquivo(args.dados_mod1, controle)
+    convertido = converter(f'pzs3us1/{controle:05d}.bin', b)
     fim, s = costura(b, convertido)
     for x, motivo in ((fim, 'lacuna alterada'), (s, 'cabeçalho da costura diferente')):
         ruim = bytearray(convertido); ruim[x] ^= 1
@@ -102,28 +104,30 @@ def main():
                             (a + 0x70, len(b), 'início inválido'),
                             (s, 0xffffffff, 'fora do modelo')):
         ruim = bytearray(b); struct.pack_into('<I', ruim, x, valor)
-        converter('pzs3us1/02633.bin', ruim, motivo=motivo)
+        converter(f'pzs3us1/{controle:05d}.bin', ruim, motivo=motivo)
 
-    for dados, ids in ((args.dados_latino, (463, 472)), (args.dados_br, (450, 472))):
-        for i in ids:
+    for iso, dados in (('mod1', args.dados_mod1), ('mod2', args.dados_mod2)):
+        for i in casos[iso]['menus']:
             nome = f'pzs3us1/{i:05d}.bin'
             b = arquivo(dados, i)
             saida = converter(nome, b)
             n = conferir(lib, nome, b, saida, reserva=True)
-            print(f'{dados.parent.name}/{i:05d}: {n} conteúdos iguais por leitor independente', flush=True)
-    b = arquivo(args.dados_latino, 463)
+            print(f'{iso}/{i:05d}: {n} conteúdos iguais por leitor independente', flush=True)
+    menu = casos['mod1']['menu_controle']
+    b = arquivo(args.dados_mod1, menu)
     for x, valor in ((12, 128), (8, len(b) + 4), (0, 27)):
         ruim = bytearray(b); struct.pack_into('<I', ruim, x, valor)
-        converter('pzs3us1/00463.bin', ruim, motivo='fora de ordem ou do arquivo')
-    converter('inativo', bytes(555775), formato='menu_inativo', motivo='extensão desconhecida')
+        converter(f'pzs3us1/{menu:05d}.bin', ruim, motivo='fora de ordem ou do arquivo')
+    converter('inativo', bytes(casos['tamanho_inativo']), formato='menu_inativo', motivo='extensão desconhecida')
 
     # ChrGrid_Build só percorre os n registros. A cauda contém uma célula excluída da contagem.
-    b = arquivo(args.dados_br, 450)
+    selecao = casos['mod2']['selecao']
+    b = arquivo(args.dados_mod2, selecao)
     raw = abrir(b[u32(b, 8):], '<')
     a, z = u32(raw, 29 * 4), u32(raw, 30 * 4)
     fim = a + 16 + 36 * u32(raw, a)
     # O formato público da seleção exerce também as guardas dos ids e do tamanho da grade.
-    formato = lib.Conv_FormatoSecao(b'pzs3us1/00450.bin', 2).decode()
+    formato = lib.Conv_FormatoSecao(f'pzs3us1/{selecao:05d}.bin'.encode(), 2).decode()
     convertido = converter('selecao', raw, formato=formato)
     exigir(raw[fim:z] == convertido[fim:z] and any(raw[fim:z]), 'cauda das células alterada')
     for x, valor, motivo in ((a, 166, 'células'), (a + 16 + 4, 8, 'formas')):

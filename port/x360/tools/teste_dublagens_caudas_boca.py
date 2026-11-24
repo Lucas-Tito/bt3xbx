@@ -12,6 +12,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def cadeias(b):
@@ -43,9 +44,10 @@ def comparar(b, convertido, referencia):
 
 
 def main():
+    casos = carregar('caudas_boca')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-br', type=Path, required=True)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -91,9 +93,10 @@ def main():
     ref = p/'referencia'
     ref.mkdir()
     total = 0
-    for iso, dados, ids in [('usa', args.dados_usa, [1473]),
-                           ('latino', args.dados_latino, [1473]),
-                           ('br-beta2', args.dados_br, [2623, 2624, 2627, 2628])]:
+    for iso, dados, ids, caso in [
+            ('usa', args.dados_usa, [1473], {'antes': 0}),
+            ('mod1', args.dados_mod1, casos['mod1']['ids'], casos['mod1']),
+            ('mod2', args.dados_mod2, casos['mod2']['ids'], casos['mod2'])]:
         for id in ids:
             nome = f'pzs3us1/{id:05d}.bin'
             b = (dados/nome).read_bytes()
@@ -104,10 +107,10 @@ def main():
             origem = p/'origem'/nome
             origem.write_bytes(b)
             antes = subprocess.run([str(args.conv_anterior), str(p/'origem'), nome], capture_output=True)
-            exigir(antes.returncode == (1 if iso == 'br-beta2' else 0), 'resultado anterior mudou')
-            if iso == 'br-beta2':
-                exigir(b'boca: byte 0x46FB0' in antes.stdout+antes.stderr, 'recusa anterior mudou')
-                exigir(cs[0] == (0x44D10, 0x46FB0, 0x49250), 'forma BR mudou')
+            exigir(antes.returncode == caso['antes'], 'resultado anterior mudou')
+            if caso['antes']:
+                exigir(caso['recusa'].encode() in antes.stdout+antes.stderr, 'recusa anterior mudou')
+                exigir(cs[0] == tuple(caso['forma']), 'forma da mod2 mudou')
             origem.write_bytes(normal)
             subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(p/'origem'), nome],
                            check=True, stdout=subprocess.DEVNULL)
@@ -125,7 +128,7 @@ def main():
                     exigir(len(r.stdout.splitlines()) == (fim-a)//4, 'rebase incompleto')
                     textos.append(r.stdout)
                 exigir(all(x == textos[0] for x in textos), 'rebase real diferente')
-            for pos in [4, cs[0][0]+20] + ([cs[0][1]] if iso == 'br-beta2' else []):
+            for pos in [4, cs[0][0]+20] + ([cs[0][1]] if caso['antes'] else []):
                 ruim = bytearray(saida); ruim[pos] ^= 1
                 try:
                     comparar(b, ruim, referencia)
@@ -136,18 +139,19 @@ def main():
             (p/f'{iso}-{id}-convertido.bin').write_bytes(saida)
             print(f'{iso}/{id}: arquivo inteiro, mapas e {len(cs)} cadeias reais conformes', flush=True)
             total += 1
-    b = (args.dados_br/'pzs3us1/02623.bin').read_bytes()
+    nome_neg = f"pzs3us1/{casos['mod2']['negativo']:05d}.bin"
+    b = (args.dados_mod2/nome_neg).read_bytes()
     a, fim, z = cadeias(b)[0]
     for pos, valor, motivo in [(a, 0x50000000, 'não é ret'),
                                (fim-16, 0, 'sem a etiqueta end'),
                                (a, 0x6000FFFF, 'sem a etiqueta end')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
-        converter(ruim, 'pzs3us1/02623.bin', motivo=motivo)
+        converter(ruim, nome_neg, motivo=motivo)
     # Sem terminador, o rebase real alcança a guarda. Não aceita falha da impressão.
     for alvo, _, emulador in leitores:
         entrada = p/f'guarda-{alvo}.bin'
         ordem = '<' if alvo == 'x86' else '>'
-        fonte = b if alvo == 'x86' else converter(b, 'pzs3us1/02623.bin')
+        fonte = b if alvo == 'x86' else converter(b, nome_neg)
         ruim = bytearray(fonte[a:fim])
         struct.pack_into(ordem+'I', ruim, len(ruim)-16, 0)
         entrada.write_bytes(ruim)

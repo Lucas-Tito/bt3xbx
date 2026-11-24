@@ -15,14 +15,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
-
-
-CASOS = {
-    'latino': [1514, 1518, 1695, 1699, 2433, 2434, 2437, 2438],
-    'br-beta2': [1490, 2004, 2013, 2015, 2016, 2017, 2018, 2019, 2020,
-                 2023, 2024, 2027, 2028, 2173, 2174, 2177, 2178,
-                 2793, 2794, 2797, 2798, 2953, 2954, 2957, 2958],
-}
+from dublagens_casos import carregar
 
 
 def campos(b):
@@ -67,10 +60,11 @@ def julgar(texto, esperado):
 
 
 def main():
+    casos = carregar('labios_crus')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -152,8 +146,10 @@ def main():
                 exigir(r.returncode == 0 and ('\n'.join(linhas)+'\n').encode() == r.stdout,
                        'controle PPC diferente do leitor cru x86')
 
-    origens = {'usa': args.dados_usa, 'latino': args.dados_latino, 'br-beta2': args.dados_br}
-    for iso, id in [('usa', 1473), ('latino', 1765), ('latino', 1769), ('br-beta2', 1483)]:
+    origens = {'usa': args.dados_usa, 'mod1': args.dados_mod1, 'mod2': args.dados_mod2}
+    controles = ([('usa', 1473)] + [('mod1', x) for x in casos['mod1']['controles']]
+                 + [('mod2', x) for x in casos['mod2']['controles']])
+    for iso, id in controles:
         executar((origens[iso]/f'pzs3us1/{id:05d}.bin').read_bytes(), f'{iso}-{id}')
         print(f'{iso}/{id}: controle cru x86'+('/visão PPC conforme' if args.ppc else ' conforme'),
               flush=True)
@@ -167,8 +163,8 @@ def main():
     print('USA: cópia com count 65535 cai no leitor real; mutantes do julgador recusados',
           flush=True)
     resultados = []
-    for iso, ids in CASOS.items():
-        for id in ids:
+    for iso in ('mod1', 'mod2'):
+        for id in casos[iso]['ids']:
             nome = f'pzs3us1/{id:05d}.bin'
             b = (origens[iso]/nome).read_bytes()
             esperado, _ = campos(b)
@@ -178,11 +174,11 @@ def main():
             print(f'{iso}/{nome}: entrada {esperado["entrada"]}, {esperado["campo"]} '
                   'fora da origem, SIGSEGV no leitor real x86; mutantes recusados'+
                   ('; visão PPC também recusada' if args.ppc else ''), flush=True)
-    exigir(len(resultados) == 33 and sum(r['campo'] == 'count' for r in resultados) == 20,
+    exigir(len(resultados) == casos['total'] and sum(r['campo'] == 'count' for r in resultados) == casos['contagens'],
            'quantidade de campos diferente')
     (p/'falhas-reais.json').write_text(json.dumps(resultados, indent=2)+'\n')
-    print('Lábios crus: 20 contagens e 13 últimas chaves ausentes demonstradas; '
-          'alcance automático em luta não provado; tudo certo', flush=True)
+    print(f'Lábios crus: {casos["contagens"]} contagens e {casos["total"] - casos["contagens"]} últimas chaves '
+          'ausentes demonstradas; alcance automático em luta não provado; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

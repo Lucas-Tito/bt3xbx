@@ -13,9 +13,7 @@ import struct
 import subprocess
 from teste_menus_iso import RAIZ, exigir
 from teste_dublagens_cameras import esperado, u32
-
-
-AMOSTRAS = [1772, 2112, 2422, 2532, 3002, 3012]
+from dublagens_casos import carregar
 
 
 def limites(b):
@@ -55,15 +53,17 @@ def comparar(saida, referencia):
 
 
 def main():
+    casos = carregar('indices_cameras')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
     args = ap.parse_args()
+    controle = casos['mod2']['controle']
     p = args.trabalho.resolve()
     exigir(not p.is_relative_to(RAIZ), 'trabalho dentro do repositório')
     p.mkdir(parents=True)
@@ -79,7 +79,7 @@ def main():
         buf = C.create_string_buffer(bytes(b), len(b))
         mapa = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
         msg = C.create_string_buffer(256)
-        params = [b'pzs3us1/01772.bin', buf, len(b), mapa, msg, 256]
+        params = [f'pzs3us1/{controle:05d}.bin'.encode(), buf, len(b), mapa, msg, 256]
         rc = lib.Conv_FormatoBits(b'personagem_efeitos', *params) if bits else lib.Conv_Arquivo(*params)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo diferente: {rc}, {msg.value!r}')
@@ -107,7 +107,7 @@ def main():
     (origem/'pzs3us1').mkdir(parents=True); ref.mkdir()
     total = 0
     for iso, dados, ids in [('usa', args.dados_usa, [1482, 2012]),
-                           ('br-beta2', args.dados_br, AMOSTRAS)]:
+                           ('mod2', args.dados_mod2, casos['mod2']['ids'])]:
         for i in ids:
             nome = f'pzs3us1/{i:05d}.bin'
             b = (dados/nome).read_bytes()
@@ -184,7 +184,7 @@ def main():
                 else: raise ValueError('avaliação aceitou chave adulterada')
                 total += 1
             print(f'{iso}/{i}: arquivo inteiro, três pares e avaliação real conformes', flush=True)
-    b = (args.dados_br/'pzs3us1/01772.bin').read_bytes()
+    b = (args.dados_mod2/f'pzs3us1/{controle:05d}.bin').read_bytes()
     a, x, fim, t, trechos = limites(b)
     for pos, valor, motivo in [(x+8, len(b)-x+4, 'início ativo'), (x+8, 0, 'início ativo'),
                                (x+64+12, 65, 'canais'), (x+64+8, 0xffffffff, 'canais'),
@@ -205,12 +205,12 @@ def main():
         r = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(cru if alvo == 'x86' else conv)], capture_output=True)
         exigir(r.returncode in (-11, 139), 'guarda não acusou campo ausente')
         print(alvo+': guarda acusou chave ausente', flush=True)
-    for dados, i in [(args.dados_latino, 2222), (args.dados_br, 2032)]:
+    for dados, i in [(args.dados_mod1, casos['mod1']['final']), (args.dados_mod2, casos['mod2']['final'])]:
         b = (dados/f'pzs3us1/{i:05d}.bin').read_bytes()
         exigir(converter(b) == converter(b, bits=True), 'mapas das câmeras finais diferentes')
         print(f'{i:05d}: câmera final presente aceita; prova integral no teste dos limites', flush=True)
-    converter((args.dados_latino/'pzs3us1/02642.bin').read_bytes(), motivo='início ativo')
-    print(f'Índices de câmeras: oito arquivos, {total} câmeras, seis recusas antigas; tudo certo', flush=True)
+    converter((args.dados_mod1/f"pzs3us1/{casos['mod1']['inicio_ativo']:05d}.bin").read_bytes(), motivo='início ativo')
+    print(f'Índices de câmeras: {total} câmeras, recusas antigas; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

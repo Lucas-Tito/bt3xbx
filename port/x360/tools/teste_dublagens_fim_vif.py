@@ -13,9 +13,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
-
-
-IDS_BR = [1765, 1769, 2415, 2419]
+from dublagens_casos import carregar
 
 
 def u32(b, p):
@@ -62,9 +60,10 @@ def comparar(b, convertido, referencia):
 
 
 def main():
+    casos = carregar('fim_vif')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-br', type=Path, required=True)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -110,14 +109,14 @@ def main():
     ref = p/'referencia'; ref.mkdir()
     total = variantes = 0
     for iso, dados, ids in [('usa', args.dados_usa, [1473]),
-                           ('latino', args.dados_latino, [1473]),
-                           ('br-beta2', args.dados_br, IDS_BR)]:
+                           ('mod1', args.dados_mod1, casos['mod1']['ids']),
+                           ('mod2', args.dados_mod2, casos['mod2']['ids'])]:
         for id in ids:
             nome = f'pzs3us1/{id:05d}.bin'
             b = (dados/nome).read_bytes()
             a, z, ps = malhas(b)
             vs = [x for x in ps if x[3]]
-            exigir(len(vs) == ({1765: 6, 1769: 6, 2415: 5, 2419: 5}[id] if iso == 'br-beta2' else 0),
+            exigir(len(vs) == (0 if iso == 'usa' else casos[iso]['variantes'].get(str(id), 0)),
                    'variantes mudaram')
             normal = bytearray(b)
             for _, _, f, k in vs:
@@ -127,7 +126,7 @@ def main():
             antes = subprocess.run([str(args.conv_anterior), str(p/'origem'), nome], capture_output=True)
             exigir(antes.returncode == (1 if vs else 0), 'resultado anterior mudou')
             if vs:
-                exigir(b'sem a etiqueta end em 0x8A30' in antes.stdout+antes.stderr, 'recusa anterior mudou')
+                exigir(casos[iso]['recusa_anterior'].encode() in antes.stdout+antes.stderr, 'recusa anterior mudou')
             origem.write_bytes(normal)
             subprocess.run([str(args.conv_anterior), '--saida', str(ref), str(p/'origem'), nome],
                            check=True, stdout=subprocess.DEVNULL)
@@ -154,14 +153,16 @@ def main():
                     raise ValueError('comparador aceitou alteração')
             print(f'{iso}/{id}: arquivo inteiro, mapas e rebase das malhas conformes; {len(vs)} variantes', flush=True)
             total += 1; variantes += len(vs)
-    b = (args.dados_br/'pzs3us1/01765.bin').read_bytes()
+    controle = casos['mod2']['controle']
+    nome_controle = f'pzs3us1/{controle:05d}.bin'
+    b = (args.dados_mod2/nome_controle).read_bytes()
     a, z, ps = malhas(b); _, pacote, f, k = next(x for x in ps if x[3])
     if args.ppc:
-        ruim = bytearray(converter(b, 'pzs3us1/01765.bin')[a:z])
+        ruim = bytearray(converter(b, nome_controle)[a:z])
         ruim[ps[0][1]-a+20] ^= 1
         entrada = p/'leitor-mutante-ppc.bin'; entrada.write_bytes(ruim)
         r = subprocess.run(['qemu-ppc', str(p/'ppc'), str(entrada)], check=True, capture_output=True)
-        exigir(r.stdout != (p/'br-beta2-1765-x86.txt').read_bytes(), 'leitor aceitou palavra adulterada')
+        exigir(r.stdout != (p/f'mod2-{controle}-x86.txt').read_bytes(), 'leitor aceitou palavra adulterada')
         print('leitor real recusou palavra VIF adulterada', flush=True)
     for q, valor, motivo in [(pacote, 0x50000247, 'não é ret'),
                                (pacote, 0x6000ffff, 'sem a etiqueta end'),
@@ -170,7 +171,7 @@ def main():
                                (f+12, 1, 'sem a etiqueta end'),
                                (ps[0][0], u32(b, ps[0][0])+16, 'não fecha com o pacote')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, q, valor)
-        converter(ruim, 'pzs3us1/01765.bin', motivo=motivo)
+        converter(ruim, nome_controle, motivo=motivo)
     boca = (args.dados_usa/'pzs3us1/01473.bin').read_bytes()
     q = u32(boca, 16)
     fim_boca = q + 16 + (u32(boca, q) & 65535)*16
@@ -182,7 +183,7 @@ def main():
     # outro pacote válido: depois só há o registro last e a página inacessível.
     _, ultimo_pacote, _, _ = ps[-1]
     for alvo, _, emulador in leitores:
-        fonte = b if alvo == 'x86' else converter(b, 'pzs3us1/01765.bin')
+        fonte = b if alvo == 'x86' else converter(b, nome_controle)
         ruim = bytearray(fonte[a:z]); ordem = '<' if alvo == 'x86' else '>'
         for q in range(ultimo_pacote-a, len(ruim), 4):
             if struct.unpack_from(ordem+'I', ruim, q)[0] == 0x70000000:
@@ -191,7 +192,7 @@ def main():
         r = subprocess.run([*emulador, str(p/alvo), str(entrada)], capture_output=True)
         exigir(r.returncode == -signal.SIGSEGV and not r.stdout, 'guarda não acusou sentinela ausente')
         print(f'{alvo}: guarda acusou sentinela ausente no rebase real das malhas', flush=True)
-    print(f'Fim VIF: {total} arquivos, {variantes} sentinelas deslocados, quatro recusas antigas; tudo certo', flush=True)
+    print(f'Fim VIF: {total} arquivos, {variantes} sentinelas deslocados, recusas antigas; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

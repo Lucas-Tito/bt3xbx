@@ -13,10 +13,7 @@ import subprocess
 
 from teste_menus_iso import RAIZ, exigir
 from teste_dublagens_cameras import esperado, cameras
-
-
-AMOSTRAS = {'latino': [2012, 2022, 2212, 2242, 2532, 2922],
-            'br-beta2': [2142, 2632]}
+from dublagens_casos import carregar
 
 
 def u32(b, p):
@@ -84,9 +81,11 @@ def conferir_leitor(b, texto):
 
 
 def main():
+    casos = carregar('pacotes')
+    m1, m2 = casos['mod1'], casos['mod2']
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -132,7 +131,7 @@ def main():
                         '-Wl,--gc-sections',
                         '-o', str(p/alvo), str(RAIZ/'port/x360/headless/teste_pacote_personagem.c'),
                         str(RAIZ/'src/battle/btl_scene.c'), str(RAIZ/'src/battle/eft_q.c')], check=True)
-    # O sentinela antigo da BR 02632 fica dentro da câmera final, sem
+    # O sentinela antigo do arquivo de câmera do mod2 fica dentro da câmera final, sem
     # participar da seleção. Conferir também seleção e avaliação reais.
     for alvo, cc, _ in comandos:
         for sonda, fs in [('indices', ['teste_indices_cameras.c', 'eft_k.c', 'btl_scene.c']),
@@ -146,8 +145,8 @@ def main():
     (origem/'pzs3us1').mkdir(parents=True); ref.mkdir()
     total = 0
     for iso, dados, ids in [('usa', args.dados_usa, [1482, 2012]),
-                           ('latino', args.dados_latino, AMOSTRAS['latino']),
-                           ('br-beta2', args.dados_br, AMOSTRAS['br-beta2'])]:
+                           ('mod1', args.dados_mod1, m1['amostras']),
+                           ('mod2', args.dados_mod2, m2['amostras'])]:
         for i in ids:
             nome = f'pzs3us1/{i:05d}.bin'
             b = (dados/nome).read_bytes()
@@ -172,7 +171,7 @@ def main():
                 conferir_leitor(b, y)
                 exigir(x == y, f'{iso}/{i}: leitor diferente')
                 (p/f'{iso}-{i}-{alvo}.txt').write_bytes(y)
-            if iso == 'br-beta2' and i == 2632:
+            if iso == 'mod2' and i == m2['camera']:
                 for alvo, _, prefixo in comandos:
                     dados_cam = b if alvo == 'x86' else saida
                     cru.write_bytes(dados_cam[a:z])
@@ -195,7 +194,7 @@ def main():
                     if alvo == 'x86':
                         camera_x86 = leitura
                     exigir(leitura == camera_x86, 'avaliação real diferente')
-                    (p/f'br-2632-{alvo}-camera.txt').write_bytes(leitura)
+                    (p/f'mod2-{i}-{alvo}-camera.txt').write_bytes(leitura)
                     # O leitor não consulta a palavra 12. Alterá-la na cópia
                     # não muda os ponteiros devolvidos pelos dois gerenciadores.
                     ruim = bytearray(dados_cam[a:z])
@@ -212,7 +211,7 @@ def main():
                     outra = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(cru)],
                                            check=True, capture_output=True).stdout
                     exigir(outra != leitura, 'avaliação aceitou chave adulterada')
-                print('BR 02632: sentinela conservado, seleção e câmera reais conformes; chave adulterada recusada', flush=True)
+                print(f'mod2/{i}: sentinela conservado, seleção e câmera reais conformes; chave adulterada recusada', flush=True)
             for pos in [a+4, a+t[1], a+t[9]-1]+([z-1] if z>a+t[9] else []):
                 ruim = bytearray(saida); ruim[pos] ^= 1
                 try:
@@ -224,7 +223,7 @@ def main():
             print(f'{iso}/{i}: tabela/cauda independentes, recursos anteriores e gerentes conformes', flush=True)
             total += 1
 
-    b = (args.dados_latino/'pzs3us1/02012.bin').read_bytes()
+    b = (args.dados_mod1/f"pzs3us1/{m1['base']:05d}.bin").read_bytes()
     a, z, t = limites(b)
     for pos, valor, motivo in [(a+8, 47, 'fora de ordem'), (a+36, t[8]-4, 'fora de ordem'),
                                (a+40, 4, 'fora de ordem'), (a+44, 4, 'fora de ordem'),
@@ -249,7 +248,7 @@ def main():
         else:
             raise ValueError('leitor aceitou alteração')
     # Duas caudas artificiais não nulas: tabela compacta e tabela canônica.
-    for b in [(args.dados_latino/'pzs3us1/02012.bin').read_bytes(),
+    for b in [(args.dados_mod1/f"pzs3us1/{m1['base']:05d}.bin").read_bytes(),
               (args.dados_usa/'pzs3us1/01482.bin').read_bytes()]:
         a, z, t = limites(b)
         cauda = bytes(range(64))
@@ -269,19 +268,19 @@ def main():
             print('comparador recusou cauda opaca adulterada', flush=True)
         else:
             raise ValueError('comparador aceitou cauda alterada')
-    b = (args.dados_br/'pzs3us1/02632.bin').read_bytes()
+    b = (args.dados_mod2/f"pzs3us1/{m2['camera']:05d}.bin").read_bytes()
     a, z, t = limites(b)
     for valor in [t[8]-4, t[9]+4, t[8]+1]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, a+48, valor)
         converter(ruim, motivo='fora de ordem')
     # Uma mudança de diagnóstico não aprova arquivos com outra recusa.
-    for dados, ids, motivo in [(args.dados_latino, [2132], 'fora de ordem'),
-                               (args.dados_br, [2132], 'fora de ordem')]:
+    for dados, ids, motivo in [(args.dados_mod1, m1['recusa'], 'fora de ordem'),
+                               (args.dados_mod2, m2['recusa'], 'fora de ordem')]:
         for i in ids:
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
-    b = (args.dados_latino/'pzs3us1/02222.bin').read_bytes()
+    b = (args.dados_mod1/f"pzs3us1/{m1['camera_final']:05d}.bin").read_bytes()
     exigir(converter(b) == converter(b, bits=True), 'mapas da câmera final diferentes')
-    converter((args.dados_latino/'pzs3us1/02642.bin').read_bytes(), motivo='início ativo')
+    converter((args.dados_mod1/f"pzs3us1/{m1['inicio_ativo']:05d}.bin").read_bytes(), motivo='início ativo')
     print(f'Pacotes: {total} arquivos, oito recusas antigas, leitores e negativos; tudo certo', flush=True)
 
 

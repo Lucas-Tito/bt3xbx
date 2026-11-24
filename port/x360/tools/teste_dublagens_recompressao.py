@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confere os cinco BPE BR que exigem novas tentativas de compressão.
+"""Confere os BPE de mod que exigem novas tentativas de compressão.
 
 Compara a expansão inteira pelo leitor independente, preserva reserva, tamanho
 e cauda não escrita, e exige que as cópias adulteradas sejam recusadas.
@@ -11,9 +11,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, conferir, exigir
-
-
-IDS = (791, 795, 838, 839, 858)
+from dublagens_casos import carregar
 
 
 def comparar(lib, nome, original, saida):
@@ -23,8 +21,9 @@ def comparar(lib, nome, original, saida):
 
 
 def main():
+    casos = carregar('recompressao')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     args = ap.parse_args()
     p = args.trabalho.resolve()
@@ -54,9 +53,9 @@ def main():
             exigir(rc == 1 and all(marcas.raw), f'{nome}: {rc}, {msg.value!r}')
         return buf.raw
 
-    for i in IDS:
+    for i in casos['mod2']['ids']:
         nome = f'pzs3us1/{i:05d}.bin'
-        b = (args.dados_br / nome).read_bytes()
+        b = (args.dados_mod2 / nome).read_bytes()
         saida = converter(nome, b)
         comparar(lib, nome, b, saida)
         (p / f'{i:05d}.bin').write_bytes(saida)

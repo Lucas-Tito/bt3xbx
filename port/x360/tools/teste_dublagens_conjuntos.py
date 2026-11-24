@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emissores e câmera final BR, pelos leitores reais e sem completar a origem.
+"""Emissores e câmera final do caso da mod2, pelos leitores reais e sem completar a origem.
 
 Com --ppc, executar pela vez. Os recursos anteriores usam a referência
 normalizada privada; índices, cabeçalho vazio, chaves finais e câmera têm
@@ -13,6 +13,7 @@ import struct
 import subprocess
 from teste_menus_iso import RAIZ, exigir
 from teste_dublagens_cameras import esperado, u32
+from dublagens_casos import carregar
 
 
 def limites(b):
@@ -80,10 +81,11 @@ def conferir_leitor(b, texto):
 
 
 def main():
+    casos = carregar('conjuntos')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-br', type=Path, required=True)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -99,11 +101,13 @@ def main():
     lib.Conv_Arquivo.argtypes = [C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p, C.c_int]
     lib.Conv_FormatoBits.argtypes = [C.c_char_p, *lib.Conv_Arquivo.argtypes]
 
+    nome_conv = f"pzs3us1/{casos['mod2']['id']:05d}.bin"
+
     def converter(b, bits=False, motivo=None):
         buf = C.create_string_buffer(bytes(b), len(b))
         mapa = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
         msg = C.create_string_buffer(256)
-        params = [b'pzs3us1/01782.bin', buf, len(b), mapa, msg, 256]
+        params = [nome_conv.encode(), buf, len(b), mapa, msg, 256]
         rc = lib.Conv_FormatoBits(b'personagem_efeitos', *params) if bits else lib.Conv_Arquivo(*params)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo diferente: {rc}, {msg.value!r}')
@@ -130,15 +134,15 @@ def main():
                             '-I', str(RAIZ/'include'), '-include', str(RAIZ/'port/include/port_compat.h'),
                             '-include', str(p/'malloc_sonda.h'),
                             '-Wl,--gc-sections', '-o', str(p/(sonda+'-'+alvo)), *arquivos], check=True)
-    b = (args.dados_br/'pzs3us1/01782.bin').read_bytes()
+    b = (args.dados_mod2/nome_conv).read_bytes()
     x, y, z, cam, ini = limites(b)
     n, ultimo = u32(b, x), x+u32(b, x+u32(b, x)*4)
     origem, ref = p/'origem', p/'referencia'
     (origem/'pzs3us1').mkdir(parents=True); ref.mkdir()
-    nome = 'pzs3us1/01782.bin'
+    nome = nome_conv
     (origem/nome).write_bytes(b)
     antes = subprocess.run([str(args.conv_anterior), str(origem), nome], capture_output=True)
-    exigir(antes.returncode == 1 and b'entrada 38' in antes.stdout, 'recusa anterior diferente')
+    exigir(antes.returncode == 1 and casos['mod2']['recusa'].encode() in antes.stdout, 'recusa anterior diferente')
     # Referência dos recursos anteriores: consertos só em cópia privada,
     # sem afirmar que essa cópia seja uma ISO intacta ou uma conversão aceita.
     normal = bytearray(b)
@@ -175,11 +179,11 @@ def main():
             (p/f'{nome}-{alvo}.txt').write_bytes(r.stdout)
         return a
 
-    executar('conjuntos', b[x:y], saida[x:y], 'br-carga', conferir_leitor)
-    executar('conjuntos', b[y:z], saida[y:z], 'br-vazio', conferir_leitor)
-    executar('camera', b[ini:], saida[ini:], 'br-camera')
+    executar('conjuntos', b[x:y], saida[x:y], 'mod2-carga', conferir_leitor)
+    executar('conjuntos', b[y:z], saida[y:z], 'mod2-vazio', conferir_leitor)
+    executar('camera', b[ini:], saida[ini:], 'mod2-camera')
     a = u32(b, 24)
-    selecao = executar('indices', b[a:], saida[a:], 'br-indices')
+    selecao = executar('indices', b[a:], saida[a:], 'mod2-indices')
     exigir(selecao.decode().splitlines() == ['camera 1 -1 -1', f'camera 2 {ini-a} {ini-a}',
                                             'camera 3 -1 -1'], 'gerenciadores selecionaram outra câmera')
     alvo, _, prefixo = comandos[-1]
@@ -216,9 +220,9 @@ def main():
                                (cam+12, u32(b, cam+12)-4, 'chaves')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
         converter(ruim, motivo=motivo)
-    # As duas tabelas 02132 ainda começam a última chave fora do conjunto.
-    for dados in (args.dados_br, args.dados_latino):
-        converter((dados/'pzs3us1/02132.bin').read_bytes(), motivo='fora de ordem')
+    # As duas tabelas de fora de ordem (chave `fora_de_ordem` de cada mod) ainda começam a última chave fora do conjunto.
+    for dados, s in ((args.dados_mod2, 'mod2'), (args.dados_mod1, 'mod1')):
+        converter((dados/f"pzs3us1/{casos[s]['fora_de_ordem']:05d}.bin").read_bytes(), motivo='fora de ordem')
 
     # Negativos dos leitores: índice dentro da origem, valor final e máscara
     # do vazio. Exigem que o comparador correspondente veja a alteração.
@@ -271,7 +275,7 @@ def main():
                                 str(p/('cru.bin' if alvo == 'x86' else 'convertido.bin'))], capture_output=True)
             exigir(r.returncode in (-11, 139), 'guarda não acusou campo ausente')
             print(alvo+': guarda acusou campo ausente em '+sonda, flush=True)
-    print('Conjuntos: BR 01782, dois controles USA, três chaves e câmera na cauda; tudo certo', flush=True)
+    print('Conjuntos: caso da mod2, dois controles USA, três chaves e câmera na cauda; tudo certo', flush=True)
 
 
 if __name__ == '__main__':

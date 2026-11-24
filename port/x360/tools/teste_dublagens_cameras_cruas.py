@@ -16,6 +16,7 @@ import subprocess
 
 from teste_menus_iso import RAIZ, exigir
 from teste_dublagens_cameras import esperado, u32
+from dublagens_casos import carregar
 
 
 def julgar(texto, selecao, funcao, expressao):
@@ -28,10 +29,11 @@ def julgar(texto, selecao, funcao, expressao):
 
 
 def main():
+    casos = carregar('cameras_cruas')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -58,9 +60,10 @@ def main():
         r.check_returncode()
 
     falhas = []
-    for iso, dados, id, indices in [('usa', args.dados_usa, 1482, [2]),
-                                    ('latino', args.dados_latino, 2642, [2, 3]),
-                                    ('br-beta2', args.dados_br, 2192, [2, 3])]:
+    for iso, dados, id, indices, caso in [
+            ('usa', args.dados_usa, 1482, [2], None),
+            ('mod1', args.dados_mod1, casos['mod1']['id'], casos['mod1']['indices'], casos['mod1']),
+            ('mod2', args.dados_mod2, casos['mod2']['id'], casos['mod2']['indices'], casos['mod2'])]:
         nome = f'pzs3us1/{id:05d}.bin'
         original = (dados/nome).read_bytes()
         a = u32(original, 24)
@@ -71,10 +74,11 @@ def main():
         for indice in indices:
             exigir(u32(b, cam+indice*4) != u32(b, cam+(indice+1)*4), 'câmera desativada')
             inicio = (cam+(u32(b, cam+indice*4) & ~3)) & 0xffffffff
-            falha = (iso == 'latino' and indice == 3) or iso == 'br-beta2'
-            funcao, expressao = ('DemoCam_EvalAnim', '*out = *anim->defaults;') if iso == 'latino' else (
+            falha = caso is not None and indice in caso['falhas']
+            tipo = caso['tipo'] if caso else None
+            funcao, expressao = (caso['funcao'], caso['expressao']) if caso else (
                 'DemoCam_FixupAnim', 'if (anim->needsFixup != 0) {')
-            if falha and iso == 'latino':
+            if falha and tipo == 'nulo':
                 exigir(inicio+36 <= len(b) and u32(b, inicio+4) == 0 and
                        u32(b, inicio+24) == 0, 'a câmera anterior não tem mais defaults nulo')
             elif falha:
@@ -124,7 +128,7 @@ def main():
                     if falha:
                         exigir(r.returncode in (-11, 139) and b'pose ' not in r.stdout,
                                'leitor não caiu na origem recusada')
-                        endereco = 'falha nulo' if iso == 'latino' else f'falha relativo {inicio+4:08x}'
+                        endereco = 'falha nulo' if tipo == 'nulo' else f'falha relativo {inicio+4:08x}'
                         exigir((endereco+'\n').encode() in r.stdout, 'endereço da leitura ausente diferente')
                     else:
                         exigir(r.returncode == 0 and b'pose ' in r.stdout, 'controle falhou')

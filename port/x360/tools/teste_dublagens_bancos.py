@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
+from dublagens_casos import carregar
 
 
 def esperado(b):
@@ -31,9 +32,10 @@ def comparar(b, saida):
 
 
 def main():
+    casos = carregar('bancos')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ / 'gamedata')
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -48,10 +50,12 @@ def main():
     lib = C.CDLL(str(p / 'bancos.so'))
     lib.Conv_Arquivo.argtypes = [C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p, C.c_int]
 
+    nome_conv = f"pzs3us1/{casos['mod2']['negativo']:05d}.bin".encode()
+
     def converter(b, motivo=None):
         buf = C.create_string_buffer(b, len(b))
         marcas = C.create_string_buffer(len(b)); msg = C.create_string_buffer(256)
-        rc = lib.Conv_Arquivo(b'pzs3us1/03283.bin', buf, len(b), marcas, msg, 256)
+        rc = lib.Conv_Arquivo(nome_conv, buf, len(b), marcas, msg, 256)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'negativo: {rc}, {msg.value!r}')
             print(f'cópia recusada por {motivo}', flush=True)
@@ -68,8 +72,11 @@ def main():
                         str(RAIZ / 'port/x360/headless/teste_bancos_dublagens.c'),
                         str(RAIZ / 'src/sys/snd.c')], check=True)
     caudas = []
-    for iso, dados in [('usa', args.dados_usa), ('latino', args.dados_latino), ('br-beta2', args.dados_br)]:
-        for i in [*range(329, 368), *range(3033, 3355)]:
+    faixas_usa = [(329, 368), (3033, 3355)]
+    for iso, dados, faixas in [('usa', args.dados_usa, faixas_usa),
+                               ('mod1', args.dados_mod1, casos['mod1']['faixas']),
+                               ('mod2', args.dados_mod2, casos['mod2']['faixas'])]:
+        for i in [j for a, z in faixas for j in range(a, z)]:
             b = (dados / f'pzs3us1/{i:05d}.bin').read_bytes()
             saida = converter(b)
             comparar(b, saida)
@@ -84,9 +91,8 @@ def main():
                 exigir(x == y, f'{iso}/{i}: leitor real diferente')
             (p / f'{iso}-{i}-leitor.txt').write_bytes(x)
         print(f'{iso}: 361 bancos completos e limites pelo leitor real conformes', flush=True)
-    ids = (3221, 3242, 3243, 3244, 3279, 3283, 3284, 3297)
-    exigir(caudas == [(s, i) for s in ('latino', 'br-beta2') for i in ids], 'caudas reais mudaram')
-    b = (args.dados_br / 'pzs3us1/03283.bin').read_bytes()
+    exigir(caudas == [(s, i) for s in ('mod1', 'mod2') for i in casos[s]['caudas']], 'caudas reais mudaram')
+    b = (args.dados_mod2 / nome_conv.decode()).read_bytes()
     saida = converter(b); _, fim = esperado(b)
     hd, = struct.unpack_from('<I', b, 8)
     vagi, = struct.unpack_from('<I', b, hd + 48)

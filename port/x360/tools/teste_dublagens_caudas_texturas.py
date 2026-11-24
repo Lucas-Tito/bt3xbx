@@ -14,9 +14,7 @@ import struct
 import subprocess
 
 from teste_menus_iso import RAIZ, exigir
-
-
-IDS_BR = [1603, 1607, 1613, 1617, 2014, 2454, 2457, 2458]
+from dublagens_casos import carregar
 
 
 def u32(b, p):
@@ -100,9 +98,10 @@ def conferir_leitor(b, t, texto):
 
 
 def main():
+    casos = carregar('caudas_texturas')
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-br', type=Path, required=True)
-    ap.add_argument('--dados-latino', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
     ap.add_argument('--dados-usa', type=Path, default=RAIZ/'gamedata')
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
@@ -146,8 +145,9 @@ def main():
     (d/'origem/pzs3us1').mkdir(parents=True)
     (d/'referencia').mkdir()
     total = 0
-    for iso, dados, ids in [('usa', args.dados_usa, [1473]), ('latino', args.dados_latino, [1473]),
-                           ('br-beta2', args.dados_br, IDS_BR)]:
+    for iso, dados, ids, caso in [('usa', args.dados_usa, [1473], {'antes': 0}),
+                                  ('mod1', args.dados_mod1, casos['mod1']['ids'], casos['mod1']),
+                                  ('mod2', args.dados_mod2, casos['mod2']['ids'], casos['mod2'])]:
         for id in ids:
             nome = f'pzs3us1/{id:05d}.bin'
             b = (dados/nome).read_bytes()
@@ -157,8 +157,8 @@ def main():
                 normal[fim:z] = bytes(z-fim)
             (d/'origem'/nome).write_bytes(b)
             antes = subprocess.run([str(args.conv_anterior), str(d/'origem'), nome], capture_output=True)
-            exigir(antes.returncode == (1 if iso == 'br-beta2' else 0), 'resultado anterior mudou')
-            if iso == 'br-beta2':
+            exigir(antes.returncode == caso['antes'], 'resultado anterior mudou')
+            if caso['antes']:
                 exigir(b'texturas: byte' in antes.stdout+antes.stderr, 'recusa anterior mudou')
             (d/'origem'/nome).write_bytes(normal)
             subprocess.run([str(args.conv_anterior), '--saida', str(d/'referencia'), str(d/'origem'), nome],
@@ -194,14 +194,15 @@ def main():
                     raise ValueError('comparador aceitou byte adulterado')
             (d/f'{iso}-{id}-convertido.bin').write_bytes(saida)
             print(f'{iso}/{id}: arquivo inteiro, mapas e {len(ts)} texturas reais conformes', flush=True)
-    b = (args.dados_br/'pzs3us1/01603.bin').read_bytes()
+    nome_neg = f"pzs3us1/{casos['mod2']['negativo']:05d}.bin"
+    b = (args.dados_mod2/nome_neg).read_bytes()
     _, a, z, fim, refs = next(t for t in texturas(b) if t[0] == 13)
     for pos, valor, motivo in [(refs[0][0]+12, 0, 'DIRECT não cobre'),
                                (a+4, 0xffffffff, 'texturas em'),
                                (a+20, 1, 'texturas: byte'),
                                (a+4*u32(b, a+4)+8, 0x7fffffff, 'tamanho')]:
         ruim = bytearray(b); struct.pack_into('<I', ruim, pos, valor)
-        converter(ruim, 'pzs3us1/01603.bin', motivo=motivo)
+        converter(ruim, nome_neg, motivo=motivo)
     # Mesmo com DIRECT coerente e bytes presentes no arquivo, o pacote
     # não pode sair da entrada. A cauda opaca não aumenta seu tamanho.
     ruim = bytearray(b)
@@ -213,7 +214,7 @@ def main():
             if a+u32(b, e+k*64+j*4)*4 == p:
                 struct.pack_into('<I', ruim, e+k*64+8+j*4, novo)
     struct.pack_into('<I', ruim, p+12, 0x50000000 | (novo//16-1))
-    converter(ruim, 'pzs3us1/01603.bin', motivo='pacote fora da entrada')
+    converter(ruim, nome_neg, motivo='pacote fora da entrada')
     # O rosto/HUD continua no caminho estrito, fora das entradas 12..17.
     ruim = bytearray((args.dados_usa/'pzs3us1/01473.bin').read_bytes())
     ruim[u32(ruim, 8)-1] = 1
@@ -221,7 +222,7 @@ def main():
     # A relocação real lê a primeira entrada na página inacessível.
     for alvo, _, emulador in leitores:
         ordem = '<' if alvo == 'x86' else '>'
-        ruim = bytearray((b if alvo == 'x86' else converter(b, 'pzs3us1/01603.bin'))[a:fim])
+        ruim = bytearray((b if alvo == 'x86' else converter(b, nome_neg))[a:fim])
         struct.pack_into(ordem+'I', ruim, 4, len(ruim)//4)
         entrada = d/f'guarda-{alvo}.bin'
         entrada.write_bytes(ruim)

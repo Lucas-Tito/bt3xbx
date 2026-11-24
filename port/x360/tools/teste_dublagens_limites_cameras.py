@@ -13,8 +13,7 @@ import struct
 import subprocess
 from teste_menus_iso import RAIZ, exigir
 from teste_dublagens_cameras import esperado, u32
-
-AMOSTRAS = {'latino': [2222], 'br-beta2': [2002, 2022, 2032, 2152, 2182, 2212, 2412, 2682]}
+from dublagens_casos import carregar
 
 
 def cabe(b):
@@ -45,7 +44,7 @@ def limites(b):
     for k, (j, ini) in enumerate(ativos):
         fim = inicios[k+1] if k+1 < len(inicios) else len(b)
         # Conservar o limite anterior quando seus campos já cabem. Isso
-        # mantém a receita das chaves curtas antigas, inclusive BR 02242.
+        # mantém a receita das chaves curtas antigas, inclusive o arquivo de controle do mod2.
         anterior = x+indices[j]
         if ini < anterior <= fim and cabe(b[ini:anterior]):
             fim = anterior
@@ -79,10 +78,12 @@ def referencia(b, antiga):
 
 
 def main():
+    casos = carregar('limites_cameras')
+    m1, m2 = casos['mod1'], casos['mod2']
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--dados-latino', type=Path, required=True)
-    ap.add_argument('--dados-br', type=Path, required=True)
+    ap.add_argument('--dados-mod1', type=Path, required=True)
+    ap.add_argument('--dados-mod2', type=Path, required=True)
     ap.add_argument('--conv-anterior', type=Path, required=True)
     ap.add_argument('--trabalho', type=Path, required=True)
     ap.add_argument('--ppc', action='store_true')
@@ -102,7 +103,7 @@ def main():
         buf = C.create_string_buffer(bytes(b), len(b))
         mapa = C.create_string_buffer((len(b)+7)//8 if bits else len(b))
         msg = C.create_string_buffer(256)
-        params = [b'pzs3us1/02002.bin', buf, len(b), mapa, msg, 256]
+        params = [f"pzs3us1/{m2['nome_conv']:05d}.bin".encode(), buf, len(b), mapa, msg, 256]
         rc = lib.Conv_FormatoBits(b'personagem_efeitos', *params) if bits else lib.Conv_Arquivo(*params)
         if motivo:
             exigir(rc == -1 and motivo in msg.value.decode(), f'recusa: {rc}, {msg.value!r}')
@@ -128,15 +129,15 @@ def main():
     (p/'origem/pzs3us1').mkdir(parents=True); (p/'referencia').mkdir()
     total, cams = 0, 0
     for iso, dados, ids in [('usa', RAIZ/'gamedata', [1482]),
-                           ('br-controle', args.dados_br, [2242]),
-                           ('latino', args.dados_latino, AMOSTRAS['latino']),
-                           ('br-beta2', args.dados_br, AMOSTRAS['br-beta2'])]:
+                           ('mod2-controle', args.dados_mod2, m2['controle']),
+                           ('mod1', args.dados_mod1, m1['amostras']),
+                           ('mod2', args.dados_mod2, m2['amostras'])]:
         for id in ids:
             nome = f'pzs3us1/{id:05d}.bin'; b = (dados/nome).read_bytes()
             a, antigo, t, x, trechos = limites(b)
             (p/'origem'/nome).write_bytes(b)
             anterior = subprocess.run([str(args.conv_anterior), str(p/'origem'), nome], capture_output=True)
-            exigir(anterior.returncode == (0 if iso in ('usa', 'br-controle') else 1), 'resultado anterior diferente')
+            exigir(anterior.returncode == (0 if iso in ('usa', 'mod2-controle') else 1), 'resultado anterior diferente')
             (p/f'{iso}-{id}-antes.log').write_bytes(anterior.stdout+anterior.stderr)
             (p/'origem'/nome).write_bytes(normalizar(b))
             subprocess.run([str(args.conv_anterior), '--saida', str(p/'referencia'), str(p/'origem'), nome],
@@ -178,7 +179,7 @@ def main():
             total += 1
             print(f'{iso}/{id}: arquivo inteiro, mapas, seleção e {len(trechos)} câmeras reais conformes', flush=True)
     # Negativos: início ativo fora da origem e última palavra lida ausente.
-    b = (args.dados_br/'pzs3us1/02002.bin').read_bytes()
+    b = (args.dados_mod2/f"pzs3us1/{m2['negativo']:05d}.bin").read_bytes()
     a, _, t, x, trechos = limites(b)
     ruim = bytearray(b); struct.pack_into('<I', ruim, x+8, len(b)-x+4)
     converter(ruim, motivo='início ativo')
@@ -195,8 +196,8 @@ def main():
         r = subprocess.run([*prefixo, str(p/('camera-'+alvo)), str(entrada)], capture_output=True)
         exigir(r.returncode in (-11, 139), 'guarda não acusou valor ausente')
         print(alvo+': guarda acusou valor ausente na avaliação real', flush=True)
-    converter((args.dados_latino/'pzs3us1/02642.bin').read_bytes(), motivo='início ativo')
-    converter((args.dados_br/'pzs3us1/02192.bin').read_bytes(), motivo='início ativo')
+    converter((args.dados_mod1/f"pzs3us1/{m1['inicio_ativo']:05d}.bin").read_bytes(), motivo='início ativo')
+    converter((args.dados_mod2/f"pzs3us1/{m2['inicio_ativo']:05d}.bin").read_bytes(), motivo='início ativo')
     print(f'Limites de câmeras: {total} arquivos, {cams} câmeras, nove recusas antigas; tudo certo', flush=True)
 
 
