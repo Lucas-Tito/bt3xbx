@@ -76,8 +76,10 @@ def main():
                     '-o', str(p/'cameras.so'), *fontes], check=True)
     lib = C.CDLL(str(p/'cameras.so'))
     class Ctx(C.Structure):
-        _fields_ = [('buf', C.c_void_p), ('tam', C.c_ulong), ('nome', C.c_char_p),
-                    ('feito', C.c_void_p), ('bits', C.c_int), ('erro', C.c_int), ('msg', C.c_char*240)]
+        # espelho do começo de ConvCtx (conv.h): medidas vem antes de buf; o resto (tolerante, crus, aliases) vira folga
+        _fields_ = [('medidas', C.c_void_p), ('buf', C.c_void_p), ('tam', C.c_ulong), ('nome', C.c_char_p),
+                    ('feito', C.c_void_p), ('bits', C.c_int), ('erro', C.c_int), ('msg', C.c_char*240),
+                    ('resto', C.c_char*4096)]
     lib.Conv_Iniciar.argtypes = [C.POINTER(Ctx), C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p]
     lib.Conv_Camera.argtypes = [C.POINTER(Ctx), C.c_ulong, C.c_ulong]
     lib.Conv_Arquivo.argtypes = [C.c_char_p, C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p, C.c_int]
@@ -98,9 +100,9 @@ def main():
                                    if bits else all(cobertura)), f'conversão/cobertura: {c.msg!r}')
         return buf.raw
 
-    comandos = [('x86', ['gcc', '-m32', '-msse2', '-mfpmath=sse'])]
+    comandos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-msse2', '-mfpmath=sse'])]
     if args.ppc:
-        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
+        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
     for alvo, cc in comandos:
         subprocess.run([*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffp-contract=off',
                         '-ffunction-sections', '-fdata-sections', '-I', str(RAIZ/'include'),

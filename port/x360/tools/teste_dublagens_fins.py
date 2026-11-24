@@ -84,9 +84,9 @@ def main():
                    'cobertura incompleta')
         return buf.raw
 
-    leitores = [('x86', ['gcc', '-m32'], [])]
+    leitores = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c')], [])]
     if args.ppc:
-        leitores.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
+        leitores.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char',
                                   '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))
     for alvo, cc, _ in leitores:
         subprocess.run([*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffunction-sections',

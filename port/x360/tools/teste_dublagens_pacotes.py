@@ -119,9 +119,9 @@ def main():
 
     # A avaliação de câmera exige arredondamento float de 32 bits, como
     # nas demais sondas; a precisão intermediária x87 muda a interpolação.
-    comandos = [('x86', ['gcc', '-m32', '-msse2', '-mfpmath=sse'], [])]
+    comandos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-msse2', '-mfpmath=sse'], [])]
     if args.ppc:
-        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
+        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char',
                                   '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))
     (p/'malloc_sonda.h').write_text('#undef malloc\n')
     for alvo, cc, _ in comandos:

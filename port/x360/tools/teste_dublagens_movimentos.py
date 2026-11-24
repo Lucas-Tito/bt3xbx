@@ -106,15 +106,17 @@ def main():
     lib.Conv_Formato.argtypes = [C.c_char_p, *lib.Conv_Arquivo.argtypes]
     # Conv_Labio também é usado no comum3: testar diretamente a peça pública.
     class Ctx(C.Structure):
-        _fields_ = [('buf', C.c_void_p), ('tam', C.c_ulong), ('nome', C.c_char_p),
-                    ('feito', C.c_void_p), ('bits', C.c_int), ('erro', C.c_int), ('msg', C.c_char*240)]
+        # espelho do começo de ConvCtx (conv.h): medidas vem antes de buf; o resto (tolerante, crus, aliases) vira folga
+        _fields_ = [('medidas', C.c_void_p), ('buf', C.c_void_p), ('tam', C.c_ulong), ('nome', C.c_char_p),
+                    ('feito', C.c_void_p), ('bits', C.c_int), ('erro', C.c_int), ('msg', C.c_char*240),
+                    ('resto', C.c_char*4096)]
     lib.Conv_Labio.argtypes = [C.POINTER(Ctx), C.c_ulong, C.c_ulong]
 
     def converter(b, nome=f"pzs3us1/{casos['labio_amostra']:05d}.bin", formato=None, motivo=None):
         buf = C.create_string_buffer(bytes(b), len(b)); marcas = C.create_string_buffer(len(b))
         msg = C.create_string_buffer(256)
         if formato == 'labio':
-            c = Ctx(C.cast(buf, C.c_void_p), len(b), b'sonda', C.cast(marcas, C.c_void_p), 0, 0, b'')
+            c = Ctx(None, C.cast(buf, C.c_void_p), len(b), b'sonda', C.cast(marcas, C.c_void_p), 0, 0, b'')
             lib.Conv_Labio(C.byref(c), 0, len(b)); rc = -1 if c.erro else 1; texto = bytes(c.msg).decode()
         else:
             params = [nome.encode(), buf, len(b), marcas, msg, 256]
@@ -136,9 +138,9 @@ def main():
         else:
             raise ValueError('comparador aceitou alteração')
 
-    comandos = [('x86', ['gcc', '-m32'])]
+    comandos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c')])]
     if args.ppc:
-        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
+        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
     for alvo, cc in comandos:
         comum = [*cc, '-DM2CTX', '-DPORT', '-std=gnu89', '-O2', '-ffunction-sections', '-fdata-sections',
                  '-I', str(RAIZ / 'include'), '-Wl,--gc-sections']

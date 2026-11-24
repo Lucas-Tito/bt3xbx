@@ -72,11 +72,12 @@ def main():
             exigir(rc == 1 and all(marcas.raw), f'conversor: {rc}, {msg.value!r}')
         return buf.raw
 
-    comandos = [('x86', ['gcc', '-m32'])]
+    comandos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c')])]
     if args.ppc:
-        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
+        comandos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char', '-DPORT_BIG_ENDIAN']))
     for alvo, cc in comandos:
-        subprocess.run([*cc, '-DM2CTX', '-std=gnu89', '-O2', '-ffunction-sections', '-fdata-sections',
+        # btl_script.c ganhou laços com declaração no `for` (C99) com os modos de equipe do upstream
+        subprocess.run([*cc, '-DM2CTX', '-std=gnu99', '-O2', '-ffunction-sections', '-fdata-sections',
                         '-I', str(RAIZ / 'include'), '-Wl,--gc-sections', '-o', str(p / alvo),
                         str(RAIZ / 'port/x360/headless/teste_bocas_luta.c'),
                         str(RAIZ / 'src/battle/btl_script.c')], check=True, capture_output=True)

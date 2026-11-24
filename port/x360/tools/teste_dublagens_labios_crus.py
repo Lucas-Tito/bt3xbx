@@ -76,9 +76,9 @@ def main():
     (p/'sonda.gdb').write_text(
         'set pagination off\nset confirm off\nrun\nbt\nframe 0\ninfo args\n'
         'frame 1\np i\np/x p-b\np/x tamanho\nquit\n')
-    alvos = [('x86', ['gcc', '-m32', '-msse2', '-mfpmath=sse'])]
+    alvos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-msse2', '-mfpmath=sse'])]
     if args.ppc:
-        alvos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
+        alvos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char',
                               '-DPORT_BIG_ENDIAN']))
     for alvo, cc in alvos:
         cmd = [*cc, '-g', '-DM2CTX', '-DPORT', '-std=gnu89', '-O0',

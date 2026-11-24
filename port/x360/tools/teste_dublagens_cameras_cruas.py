@@ -43,9 +43,9 @@ def main():
     p.mkdir(parents=True)
     (p/'malloc_sonda.h').write_text('#undef malloc\n')
     (p/'sonda.gdb').write_text('set pagination off\nset confirm off\nrun\nbt\nquit\n')
-    alvos = [('x86', ['gcc', '-m32', '-msse2', '-mfpmath=sse'], [])]
+    alvos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-msse2', '-mfpmath=sse'], [])]
     if args.ppc:
-        alvos.append(('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
+        alvos.append(('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char',
                               '-DPORT_BIG_ENDIAN'], ['qemu-ppc']))
     for alvo, cc, _ in alvos:
         fontes = [RAIZ/'port/x360/headless/teste_cameras_cruas.c']

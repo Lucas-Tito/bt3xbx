@@ -83,9 +83,9 @@ def main():
                    'cobertura incompleta')
         return buf.raw, mapa.raw
 
-    alvos = [('x86', ['gcc', '-m32'], [])]
+    alvos = [('x86', ['gcc', '-m32', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c')], [])]
     if args.ppc:
-        alvos += [('ppc', ['powerpc-linux-gnu-gcc', '-static', '-fsigned-char',
+        alvos += [('ppc', ['powerpc-linux-gnu-gcc', '-include', str(RAIZ / 'port/x360/headless/teste_dublagens_compat.h'), str(RAIZ / 'port/x360/headless/teste_dublagens_compat.c'), '-static', '-fsigned-char',
                            '-DPORT_BIG_ENDIAN'], ['qemu-ppc'])]
     for alvo, cc, _ in alvos:
         cmd = [*cc, '-g', '-DM2CTX', '-DPORT', '-std=gnu89', '-O0', '-fno-strict-aliasing',
