@@ -3353,6 +3353,23 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - A causa não foi vista no console (sem xbdm): é a diferença que sobrou. Por isso o núcleo leva o estado do
   SHA256 da origem a cada 64 MiB (`iso_marcos.h`, resumos, nenhum byte do jogo) e para no primeiro marco errado,
   dizendo no log a janela e o lote. Se voltar a falhar, o log já aponta onde.
+- **O contrato do DMA vale para todo caminho que lê a origem ou grava dados, não só o que já falhou** (24/11/2026). O
+  harness só conferia a leitora (thread 3) e o alinhamento do buffer da escritora, então o instalador híbrido
+  (`Hb_Instalar`) escapou: gravava o manifesto (`calloc`) e o rodapé (pilha) pela escritora, gravava em posições no meio do
+  setor (depois de entrada de tamanho quebrado) e lia a origem por entrada e por lacuna na thread da instalação, fora do
+  setor. Nunca rodou no console, e é a mesma classe da falha de 29/10. O harness agora, depois do inventário
+  (quando a saída é criada), exige começo e tamanho em múltiplo de 2048 e buffer alinhado a 128 em toda leitura da origem
+  (qualquer thread) e começo e tamanho em múltiplo de 2048 em toda gravação de dados; `TESTE_HIBRIDO=1` força o caminho
+  híbrido também sobre a USA íntegra (o `xtl.h` redireciona `IsoConv_Executar`), para provar o híbrido sem uma ISO de mod.
+  Correção: leitura sequencial por janelas de 4 MiB alinhadas e gravação por um acumulador alinhado descarregado em
+  múltiplos de 2048; a imagem gerada não mudou um byte (sha256 igual ao do commit anterior, na Latino, na BR e na USA
+  forçada). Ao criar um verificador de contrato de E/S, listar todos os caminhos que chegam ao `ReadFile`/`WriteFile`,
+  não só o que falhou.
+  A marca "passagem de dados" do harness liga ao criar a saída e **desliga ao descartá-la**: a USA do tamanho certo
+  que não confere cria a saída, descarta e recomeça pelo híbrido, que lê a marca e os índices fora do setor antes de
+  criar a sua (o fim do `teste_iso_console`, reconversão da imagem já convertida, caiu nisso). O mesmo caminho deixa
+  `fluxo=1` no adaptador durante o inventário do híbrido, então esses índices não entram no cache de
+  `conferir_indices` (a releitura integral com hash cobre; só vale saber).
 
 
 ### A vibração (F8, `plano/F8/07-vibracao.md`)

@@ -13,6 +13,12 @@ void Diario_Escrever(const char *fmt, ...) {
     puts("");
     fflush(stdout);
 }
+/* Com TESTE_HIBRIDO=1 o caminho híbrido roda também sobre a USA íntegra (o xtl.h redireciona a chamada do adaptador). */
+int Teste_Executar(IsoConvIO *io, const conv_u8 selo[IC_MARCA_TAM], char *erro, unsigned n) {
+    if (getenv("TESTE_HIBRIDO"))
+        return IsoConv_ExecutarHibrido(io, erro, n);
+    return IsoConv_Executar(io, selo, erro, n);
+}
 /* Cada troca dos contadores é conferida: a fase e a porcentagem só avançam. */
 static int sPc = -1, sFase = -1;
 static unsigned sRetrocessos, sDistintos, sPrimeiro;
