@@ -126,6 +126,29 @@ uint64_t Port_StateHash(void) {
     return XXH3_64bits_digest(&st);
 }
 
+#ifdef PORT_BIG_ENDIAN
+/* A coluna do checksum da memória inteira de cada linha do BT3_HASH. No qemu o XXH3 dos ~89 MB leva uns 80 ms por
+   vblank (a maior parte de uma rodada de roteiro), e as rodadas do port (port/x360/tools/roteiros.sh) nunca comparam
+   essa coluna entre x86 e PPC (a memória é provada pelo .dump de BT3_HASH_AT e pelos pontos de BT3_MEMORIAS; o
+   compara.py lê só os valores da luta). BT3_HASH_MEMORIA=0 grava 0 nela e não calcula; sem a variável, ou com outro
+   valor, tudo como antes. As regiões continuam sendo montadas no primeiro blank, como o checksum as montava. */
+static uint64_t Port_StateHashLog(void) {
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("BT3_HASH_MEMORIA");
+        on = !(e != NULL && strcmp(e, "0") == 0);
+    }
+    if (!on) {
+        if (sRegions < 0) {
+            regions_init();
+        }
+        return 0;
+    }
+    return Port_StateHash();
+}
+#endif
+
 /* Called at every vertical blank (Port_Trace, headless.c). */
 void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
     static FILE *fp;
@@ -143,7 +166,11 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
         return;
     }
     /* blank, checksum of everything, checksum of the fight's own values (0 outside a fight) and those values */
+#ifdef PORT_BIG_ENDIAN
+    fprintf(fp, "%u %016llx %016llx", vblank, (unsigned long long)Port_StateHashLog(), fight != NULL ? (unsigned long long)XXH3_64bits(fight, fightSize) : 0ull);
+#else
     fprintf(fp, "%u %016llx %016llx", vblank, (unsigned long long)Port_StateHash(), fight != NULL ? (unsigned long long)XXH3_64bits(fight, fightSize) : 0ull);
+#endif
     if (fight != NULL) {
         const int *w = fight;
         fprintf(fp, " hp %d %d pos %08x %08x %08x  %08x %08x %08x clock %d rnd %08x%08x", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[11], w[10]);

@@ -22,6 +22,8 @@ import concurrent.futures, json, os, pathlib, re, struct, subprocess, sys, tempf
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "port/tools"))
 import eeconst, portsrc  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import teto_jobs  # noqa: E402
 from fontes import JOGO_PC, PORT_PC
 
 CLANG = os.environ.get("CLANG", "clang")
@@ -562,7 +564,7 @@ def main():
     so = a[a.index("--grupo") + 1] if "--grupo" in a else None
     nomes = [x for x in a[1:] if not x.startswith("--") and x != so]
     todos = [g for g in grupos() if (so is None or g[0] == so) and (not nomes or str(g[1].relative_to(ROOT)) in nomes)]
-    with concurrent.futures.ProcessPoolExecutor(os.cpu_count()) as ex:
+    with concurrent.futures.ProcessPoolExecutor(teto_jobs.jobs()) as ex:
         res = list(ex.map(um, [g + (saida,) for g in todos]))
     falhas = [(f, e) for f, n, e in res if e]
     for f, e in falhas:

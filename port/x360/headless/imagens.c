@@ -58,6 +58,8 @@ static unsigned sDesloc;     /* BT3_GS_FROM: somado ao gGsFrame enquanto a janel
 static int sDesenha;         /* a lista seguinte é desenhada */
 static int sCaptura;         /* e, depois dela, grava as imagens pendentes (mais de uma no mesmo quadro) */
 static unsigned sQuadroAgora;
+static int sAteImagens;      /* BT3_GS_ATE=imagens: depois da ultima imagem o GS deixa de rodar */
+static int sCortado;         /* o corte foi feito: as duas chamadas do GS voltam sem fazer nada (como BT3_GS=none) */
 
 static void iniciar(void) {
     const char *lista = getenv("BT3_IMAGENS"), *e;
@@ -71,6 +73,8 @@ static void iniciar(void) {
     if (e != NULL) {
         sJanela = atoi(e);
     }
+    e = getenv("BT3_GS_ATE");
+    sAteImagens = e != NULL && strcmp(e, "imagens") == 0;
     e = getenv("BT3_GS_FROM");
     sDesloc = e != NULL ? (unsigned)strtoul(e, NULL, 10) : 0;
     snprintf(sPasta, sizeof(sPasta), "%s", lista);
@@ -198,6 +202,9 @@ static void grava(int i) {
 
 void __wrap_Port_GsVif1Chain(uint32_t tadr, int tte) {
     int desenha = sDesenha && sDesloc != 0;
+    if (sCortado) {
+        return;
+    }
     if (desenha) {
         gGsFrame += sDesloc;
     }
@@ -206,7 +213,7 @@ void __wrap_Port_GsVif1Chain(uint32_t tadr, int tte) {
         gGsFrame -= sDesloc;
     }
     if (sCaptura) {
-        int i;
+        int i, todas = 1;
         for (i = 0; i < sN; i++) {
             if (sImg[i].pendente) {
                 sImg[i].pendente = 0;
@@ -214,11 +221,25 @@ void __wrap_Port_GsVif1Chain(uint32_t tadr, int tte) {
             }
         }
         sCaptura = 0;
+        /* BT3_GS_ATE=imagens: a ultima imagem da lista foi gravada, nada mais a exige. O corte e no quadro do roteiro
+           da ultima imagem, o mesmo nas duas builds (a x86 e a PPC); dali em diante o GS nao processa mais nada, e a
+           memoria e os quadros nao incluem mais o estado dele. O roteiros.sh confere que os dois cortaram no mesmo ponto. */
+        for (i = 0; i < sN; i++) {
+            todas &= sImg[i].feita;
+        }
+        if (sAteImagens && sN > 0 && todas) {
+            sCortado = 1;
+            printf("gs corte: quadro %u vblank %u depois da imagem %s\n", sQuadroAgora, gPortVBlanks, sImg[sN - 1].nome);
+            fflush(stdout);
+        }
     }
 }
 
 void __wrap_Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
     int desenha = sDesenha && sDesloc != 0;
+    if (sCortado) {
+        return;
+    }
     if (desenha) {
         gGsFrame += sDesloc;
     }
