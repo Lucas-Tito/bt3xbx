@@ -3365,6 +3365,11 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   múltiplos de 2048; a imagem gerada não mudou um byte (sha256 igual ao do commit anterior, na Latino, na BR e na USA
   forçada). Ao criar um verificador de contrato de E/S, listar todos os caminhos que chegam ao `ReadFile`/`WriteFile`,
   não só o que falhou.
+  A marca "passagem de dados" do harness liga ao criar a saída e **desliga ao descartá-la**: a USA do tamanho certo
+  que não confere cria a saída, descarta e recomeça pelo híbrido, que lê a marca e os índices fora do setor antes de
+  criar a sua (o fim do `teste_iso_console`, reconversão da imagem já convertida, caiu nisso). O mesmo caminho deixa
+  `fluxo=1` no adaptador durante o inventário do híbrido, então esses índices não entram no cache de
+  `conferir_indices` (a releitura integral com hash cobre; só vale saber).
 
 
 ### A vibração (F8, `plano/F8/07-vibracao.md`)
