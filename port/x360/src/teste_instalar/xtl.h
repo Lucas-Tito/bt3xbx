@@ -17,6 +17,9 @@
 #include <time.h>
 #include <unistd.h>
 #define __int64 long long
+/* Só no ensaio: IsoConv_Executar passa por Teste_Executar (teste_instalar.c), que com TESTE_HIBRIDO=1 força o caminho
+   híbrido também sobre a USA. */
+#define IsoConv_Executar(io, selo, erro, n) Teste_Executar(io, selo, erro, n)
 typedef unsigned DWORD;
 typedef int BOOL;
 typedef int LONG;
@@ -65,6 +68,9 @@ static __thread int teste_hw = 2;
 static unsigned long long teste_leituras, teste_escritas, teste_relidos, teste_duplicados;
 static unsigned teste_gravacoes;
 static HANDLE teste_origem = -1, teste_tmp = -1, teste_manifesto = -1;
+/* Passa a 1 quando o instalador cria a saída (depois do inventário): daí em diante o contrato do DMA vale para toda
+   leitura da origem e toda gravação de dados, em qualquer thread, não só na leitora. */
+static int teste_fluxo;
 static unsigned teste_nfaixas;
 static volatile unsigned teste_pendente[2], teste_sobrepostas;
 static struct {
@@ -185,6 +191,8 @@ static HANDLE CreateFile(const char *p, int a, int share, void *x, int modo, int
             caminho(p, buf),
             (a & GENERIC_WRITE ? O_RDWR : O_RDONLY) | (modo == CREATE_NEW ? O_CREAT | O_EXCL | O_NOFOLLOW : 0), 0600);
         if (h >= 0) {
+            if (modo == CREATE_NEW && !strstr(p, ".itmp"))
+                teste_fluxo = 1;
             if (strncmp(p, "game:\\", 6))
                 teste_origem = h;
             else if (strstr(p,".itmp"))
@@ -218,7 +226,7 @@ static BOOL ReadFile(HANDLE h, void *p, unsigned n, DWORD *l, void *a) {
     /* Contrato do DMA do 360 na leitora (thread 3), que lê os 3 GB: começo e
        tamanho em setores de 2048 e buffer alinhado a 128. Os índices pequenos
        do inventário, na thread da instalação, são lidos antes da passagem. */
-    if (teste_hw == 3) {
+    if (teste_hw == 3 || (teste_fluxo && h == teste_origem)) {
         off_t atual = lseek(h, 0, SEEK_CUR);
         assert(atual % 2048 == 0 && n % 2048 == 0 && ((uintptr_t)p & 127) == 0);
     }
@@ -270,6 +278,11 @@ static BOOL WriteFile(HANDLE h, const void *p, unsigned n, DWORD *l, void *a) {
         return 1;
     }
     assert((teste_hw==2 && h==teste_manifesto) || (teste_hw == 1 && ((uintptr_t)p & 127) == 0));
+    /* Dados da saída: começo e tamanho em setores, em qualquer caminho (híbrido incluído). */
+    if(h!=teste_manifesto) {
+        off_t atual = lseek(h, 0, SEEK_CUR);
+        assert(atual % 2048 == 0 && n % 2048 == 0);
+    }
     if(h!=teste_manifesto) {teste_escritas += n;teste_gravacoes++;}
     r = write(h, p, n);
     *l = r < 0 ? 0 : (DWORD)r;
