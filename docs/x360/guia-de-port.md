@@ -7093,3 +7093,10 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   lido por outro ponteiro, e o leitor real dá a mesma pose na câmera 2 e a mesma falha na 3 (x86 crua contra PPC).
 - **`systemd-run ... > log` redireciona o `systemd-run`, não o serviço.** O log do serviço fica no `journalctl --user -u`.
   Para ter arquivo, o redirecionamento vai dentro do `bash -c` do serviço.
+
+### Conversor global, junção 3: a prova de luta na PPC (24/11/2026)
+
+- **`luta_caso.sh` e `compara_luta_caso.py` (`port/x360/tools`)** rodam o roteiro curto de um caso na x86 crua e na PPC
+  pela imagem híbrida e comparam a coluna 3 do `BT3_HASH` e as imagens. Não substituem o `compara.py` (F1), que compara
+  dois `hash.txt` de duas builds por quadro de luta. Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`,
+  `LUTA_ARVORE`), nunca no código. Visto falhando: coluna 3 diferente, arquivo ausente e hash vazio saem com 1 ou 2.
