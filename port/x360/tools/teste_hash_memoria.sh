@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Teste de BT3_HASH_MEMORIA=0 (port/src/gs/state.c, só na PPC): a coluna do hash da memória inteira sai 0 e deixa de ser
 # calculada, e o resto do BT3_HASH fica como era (as colunas da luta, o .dump e o .pages de BT3_HASH_AT).
-# No WSL, na raiz, com a ppc pronta, pela vez (usa o qemu):  ~/vez.sh bash port/x360/tools/teste_hash_memoria.sh [--mutante]
+# No WSL, na raiz, com a ppc pronta e os dados convertidos de uma rodada do roteiros.sh (DADOS=$O/duelo/dados), pela vez
+# (usa o qemu):  DADOS=pasta ~/vez.sh bash port/x360/tools/teste_hash_memoria.sh [--mutante]
 #   --mutante: roda a "sem" sem a variável (o jeito de antes); o teste tem de sair com 1 (a coluna não fica zerada).
 set -uo pipefail
 B=port/build; T=$(mktemp -d /tmp/hashmem.XXXXXX); trap 'rm -rf $T' EXIT
 AT=${AT:-40}; SEG=${SEG:-90}
+DADOS=${DADOS:?DADOS=a pasta dados de uma rodada do roteiros.sh (os arquivos com conversor convertidos)}
 roda() { # NOME [VAR=valor]
     local n=$1; shift
     mkdir -p $T/$n
-    env BT3_DEMO=1 BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_SAVES=$T/$n/s BT3_HASH=$T/$n/h.txt BT3_HASH_AT=$AT "$@" \
+    env BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_DESBLOQUEIO=1 BT3_MENU_ITEM4=0 \
+        BT3_ROTEIRO=port/x360/roteiros/duelo.txt BT3_DATA=$DADOS BT3_CONVERTIDOS=$DADOS/mods/convertidos.txt BT3_SAVES=$T/$n/s BT3_HASH=$T/$n/h.txt BT3_HASH_AT=$AT "$@" \
         /usr/bin/time -o $T/$n/tempo -f %e timeout $SEG qemu-ppc $B/ppc/bt3_ppc > $T/$n/out.txt 2>&1 < /dev/null
 }
 roda com

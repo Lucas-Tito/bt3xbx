@@ -72,6 +72,17 @@
 #   O=pasta     onde ficam as saídas (port/build/roteiros); REFS=pasta, as referências (~/referencias)
 # RAPIDO=0 conserva as rodadas separadas para a prova de equivalência.
 # O padrão junta as memórias e as imagens na PPC normal e numa passagem adicional da x86.
+# Três cortes de tempo (23/11), cada um com a chave que o desliga:
+#   BT3_HASH_MEMORIA=0 na PPC: a coluna do hash da memória inteira (XXH3 de ~89 MB por vblank, 82 ms no qemu) não é
+#               calculada, porque nenhuma etapa a compara (a memória é provada pelos .dump; o compara.py lê só a luta).
+#               HASH_MEM=1 devolve o cálculo (para depurar com o hash por vblank na PPC)
+#   BT3_GS_ATE=imagens: com IMG, o GS (BT3_GS=1) roda só até a última imagem da lista; dali em diante nenhuma das duas
+#               builds o processa (port/x360/headless/imagens.c). O resumo da rodada diz onde foi o corte, e que depois
+#               dele a memória e os quadros não incluem o estado do GS. GS_CORTE=0 desliga (o GS roda até o fim)
+#   PIPE=1 (padrão): as rodadas da x86 que não dependem da PPC (a, b, gdb, x86r) correm juntas; com ISO= a PPC e a x86
+#               da memória (e os donos) começam assim que o rastro da x86 (a) existe, em vez de esperar o resto da x86.
+#               Sem ISO= a PPC espera a conversão (que vem da x86r). Tudo dentro da mesma vaga do emulador.
+#               PIPE=0 volta a uma coisa de cada vez. PARALELO=N: no máximo N rodadas do jogo juntas (padrão 6).
 set -uo pipefail
 # Toda simbolização usa o DWARF da build local, sem consultar servidores de depuração do host.
 export DEBUGINFOD_URLS=
@@ -96,6 +107,8 @@ fi
 # A fonte dos arquivos da PPC sem mapa, para rodar num subshell antes do comando: sem ISO, a pasta do conv_tool --saida
 # com os convertidos (como sempre); com ISO, o leitor sobre a ISO convertida, a raiz que não existe e sem BT3_CONVERTIDOS.
 fonte_ppc() {
+    # (a coluna do hash da memória inteira: nenhuma etapa a compara; BT3_HASH_MEMORIA, port/src/gs/state.c)
+    export BT3_HASH_MEMORIA=$HASHMEM0
     if [ -n "${ISO:-}" ]; then
         unset BT3_CONVERTIDOS
         if [ -n "${ISO_BUSCA:-}" ]; then
@@ -228,16 +241,136 @@ roda_ppc() { [ "${REUSA:-}" != 1 ]; }
 timeout() {
     /usr/bin/time -a -o "$D/tempos.tsv" -f "${BT3_SAVES:-sem-cartao}\t%e" timeout "$@"
 }
-for n in "${NOMES[@]}"; do
+HASHMEM0=0; [ -z "${HASH_MEM:-}" ] || HASHMEM0=1
+GSATE=(BT3_GS_ATE=imagens); [ "${GS_CORTE:-1}" != 0 ] || GSATE=()
+# O corte do GS (BT3_GS_ATE=imagens, imagens.c): as duas builds cortam no mesmo quadro do roteiro; o resumo diz onde, e que
+# depois dele a memória e os quadros não incluem o estado do GS. Uma só cortou (a outra parou na guarda antes), ou os
+# dois em pontos diferentes, é falha.
+confere_corte() {
+    local cx cp
+    [ ${#GSATE[@]} -gt 0 ] || { echo "   corte do GS: desligado (GS_CORTE=0): o GS rodou até o fim nas duas"; return; }
+    cx=$(grep -a '^gs corte: ' "$1" | head -1); cp=$(grep -a '^gs corte: ' "$2" | head -1)
+    if [ -z "$cx" ] && [ -z "$cp" ]; then
+        echo "   corte do GS: nenhuma das duas chegou à última imagem (o GS rodou até o fim)"
+    elif [ -z "$cp" ] && ! grep -aq '^roteiro: .* fim ' "$2"; then
+        echo "   corte do GS: x86 $cx; a PPC parou antes (guarda), sem chegar a ele"
+    elif [ "$cx" = "$cp" ]; then
+        echo "   corte do GS: $cx (x86 e PPC iguais); depois dele a memória e os quadros não incluem o estado do GS"
+    else
+        falhou "corte do GS diferente: x86 \"${cx:-nenhum}\", PPC \"${cp:-nenhum}\""
+    fi
+}
+PIPE=${PIPE:-1}; PARALELO=${PARALELO:-6}
+# lanca NOME COMANDO...: com PIPE=1 roda em segundo plano (no máximo PARALELO juntos), com PIPE=0 na hora; o código de
+# saída vai para $D/.rc_NOME. espera NOME: espera o fim e devolve esse código (0 se NOME nunca foi lançado: REUSA).
+declare -A PIDS=() LAN=()
+lanca() {
+    local nome=$1; shift
+    rm -f "$D/.rc_$nome"; LAN[$nome]=1
+    if [ "$PIPE" = 1 ]; then
+        while [ "$(jobs -rp | wc -l)" -ge "$PARALELO" ]; do sleep 2; done
+        ( "$@"; echo $? > "$D/.rc_$nome" ) &
+        PIDS[$nome]=$!
+    else
+        "$@"; echo $? > "$D/.rc_$nome"
+    fi
+}
+espera() {
+    [ -z "${PIDS[$1]:-}" ] || { wait "${PIDS[$1]}"; unset "PIDS[$1]"; }
+    [ -n "${LAN[$1]:-}" ] && [ -s "$D/.rc_$1" ] && return "$(cat "$D/.rc_$1")"
+    return 0
+}
+# A PPC sem mapa, a x86 da memória e os donos (as três não dependem uma da outra: com PIPE=1 correm juntas, dentro da
+# mesma vaga do emulador). Precisa do telas_a.txt; com ISO= nada mais, sem ISO= também da conversão.
+ppc_sm_cmd() {
+    ( fonte_ppc; env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_LEU=1 \
+        BT3_ROTEIRO=$R BT3_SAVES=$D/sq BT3_HASH=$D/hq.txt BT3_HASH_AT=$V \
+        /usr/bin/time -a -o "$D/tempos.tsv" -f 'ppcsm\t%e' timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
+        > $D/ppcsm.txt 2>&1 )
+}
+x86mem_cmd() {
+    env "${COLETA[@]}" "${DESENHO[@]}" BT3_ROTEIRO=$R BT3_SAVES=$D/sm BT3_HASH=$D/hm.txt BT3_HASH_AT=$V \
+        /usr/bin/time -a -o "$D/tempos.tsv" -f 'x86mem\t%e' timeout 900 $B/x86/bt3_x86 > $D/x86mem.txt 2>&1
+}
+donos_cmd() {
+    BT3_ROTEIRO=$R BT3_SAVES=$D/sd BT3_HASH=$D/hd.txt timeout 1800 python3 port/x360/tools/campos.py --donos \
+        $B/x86/bt3_x86 $V --tipos $D/donos > $D/donos.txt 2>&1 < /dev/null
+}
+sem_mapa_inicio() {
+    INICIADO=1
+    mede ppc_sem_mapa
+    # (a memória das duas builds no último vblank antes do passo fim, o critério da etapa 5; com MEM=menu, no
+    # último vblank da primeira visita ao menu principal, o da etapa 5a)
+    if [ "${MEM:-fim}" = menu ]; then
+        V=$(python3 port/x360/tools/roteiros.py vblank_menu $D/telas_a.txt) || V=-1
+    else
+        V=$(python3 port/x360/tools/roteiros.py vblank_fim $D/telas_a.txt) || V=-1
+    fi
     JUNTA=0
+    if [ "${RAPIDO:-1}" = 1 ] && [ "${MEM:-fim}" != menu ]; then
+        JUNTA=1
+        PONTOS=(); [[ $n != f5_* && $n != f7_transformacao && $n != f7_dividido && $n != f7_elenco_* ]] || PONTOS=(--pontos)
+        python3 port/x360/tools/roteiros.py vblanks_mem $D/telas_a.txt "${PONTOS[@]}" > $D/mem_telas.txt ||
+            falhou "vblanks_mem sem as telas"
+    fi
+    COLETA=(); DESENHO=()
+    if [ "$JUNTA" = 1 ] && roda_ppc; then
+        : > $D/memorias_x86.txt; : > $D/memorias_ppc.txt
+        while read -r t VT; do
+            M=$D/mem_$t
+            rm -rf $M; mkdir -p $M
+            printf '%s %s/hm.txt\n' "$VT" "$M" >> $D/memorias_x86.txt
+            printf '%s %s/hq.txt\n' "$VT" "$M" >> $D/memorias_ppc.txt
+        done < $D/mem_telas.txt
+        if [ -n "${IMG:-}" ]; then
+            LUTAARG=(--luta); [ "$IMG" != menus ] || LUTAARG=()
+            python3 port/x360/tools/roteiros.py imagens $D/telas_a.txt "${LUTAARG[@]}" > $D/imagens.txt
+            DESENHO=(BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=${JANELA:-8} "${GSATE[@]}")
+            for b in x86 ppc; do
+                rm -rf $D/img/$b; mkdir -p $D/img/$b
+                cp $D/imagens.txt $D/img/$b/lista.txt
+            done
+        fi
+    fi
+    if roda_ppc; then
+        rm -rf $D/hm.txt* $D/hq.txt* $D/sq $D/sm
+        [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_ppc.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_ppc.txt)
+        [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/ppc/lista.txt)
+        lanca ppc ppc_sm_cmd
+        mede memoria
+        COLETA=()
+        [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_x86.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_x86.txt)
+        [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/x86/lista.txt)
+        lanca xmem x86mem_cmd
+    fi
+    # quem alocou cada bloco vivo nesse vblank e o tipo que pediu (Heap_Alloc(sizeof(T))): o memdiff compara esses
+    # blocos campo a campo (--donos). A x86 sob o gdb até o vblank; com REUSA=1, só se ainda não houver
+    if roda_ppc || [ ! -s $D/donos.tsv ]; then
+        rm -rf $D/sd $D/donos.*
+        lanca donos donos_cmd
+    fi
+}
+for n in "${NOMES[@]}"; do
+    JUNTA=0; LAN=(); INICIADO=0
     D=$O/$n; roda_x86 && { rm -rf $D; mkdir -p $D; }
     R=port/x360/roteiros/$n.txt
     echo "== $n"
     mede x86
+    # (as quatro rodadas da x86 que não dependem da PPC saem juntas, cada uma na sua pasta de cartão e de hash; os
+    # julgamentos abaixo seguem na ordem de sempre, esperando cada uma onde a usam)
+    if roda_x86; then
+        for v in a b; do
+            BT3_SOM=${SOM:+$D/som_$v.txt} BT3_ROTEIRO=$R BT3_SAVES=$D/s$v BT3_HASH=$D/h$v.txt \
+                lanca x$v timeout 900 $B/x86/bt3_x86 > $D/x86_$v.txt 2>&1
+        done
+        BT3_ROTEIRO=$R BT3_SAVES=$D/sg BT3_HASH=$D/hg.txt lanca gdb timeout 900 gdb -batch -nx -x $O/unpack.gdb \
+            --args $B/x86/bt3_x86 > $D/gdb.txt 2>&1
+        BT3_RASTREIO_BITS=24 BT3_ROTEIRO=$R BT3_SAVES=$D/sr BT3_HASH=$D/hr.txt \
+            BT3_CARGAS=$D/cargas.tsv BT3_RASTREIO=$D/rastreio.tsv lanca x86r timeout 3600 setarch -R $B/x86r/bt3_x86r > $D/x86r.txt 2>&1
+    fi
     for v in a b; do
         if roda_x86; then
-            BT3_SOM=${SOM:+$D/som_$v.txt} BT3_ROTEIRO=$R BT3_SAVES=$D/s$v BT3_HASH=$D/h$v.txt timeout 900 $B/x86/bt3_x86 > $D/x86_$v.txt 2>&1
-            r=$?
+            espera x$v; r=$?
         else
             r=$(grep -aq '^roteiro: .* fim ' $D/x86_$v.txt && echo 0 || echo "?")
         fi
@@ -245,6 +378,10 @@ for n in "${NOMES[@]}"; do
         { [ "$r" = 0 ] && grep -aq '^roteiro: .* fim ' $D/x86_$v.txt && ! grep -aq 'FALHA' $D/x86_$v.txt; } ||
             falhou "x86 ($v) sem chegar ao fim do roteiro"
         python3 port/x360/tools/roteiros.py telas $D/x86_$v.txt > $D/telas_$v.txt
+        # (com a ISO a PPC não depende de mais nada da x86: começa aqui, junto com a x86 da memória e os donos)
+        if [ $v = a ] && [ "$PIPE" = 1 ] && [ -n "${ISO:-}" ] && [ -n "${SEMMAPA:-}" ]; then
+            sem_mapa_inicio
+        fi
     done
     echo "   repetição: $(python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_b.txt | tr '\n' ' ')"
     python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_b.txt > /dev/null || falhou "repetição diferente"
@@ -289,14 +426,12 @@ for n in "${NOMES[@]}"; do
         [ $r = 0 ] || falhou "passos: a medida de tempo por passo incompleta (passos.py)"
     fi
     mede gdb
-    roda_x86 && BT3_ROTEIRO=$R BT3_SAVES=$D/sg BT3_HASH=$D/hg.txt timeout 900 gdb -batch -nx -x $O/unpack.gdb \
-        --args $B/x86/bt3_x86 > $D/gdb.txt 2>&1
+    espera gdb
     grep -aq '^roteiro: .* fim ' $D/gdb.txt || falhou "x86 sob o gdb sem chegar ao fim do roteiro"
     LOGS+=($D/gdb.txt)
     echo "   Sprite_Unpack alcançados:"; python3 port/x360/tools/roteiros.py chamadas $D/gdb.txt --prog $B/x86/bt3_x86
     mede x86r
-    roda_x86 && BT3_RASTREIO_BITS=24 BT3_ROTEIRO=$R BT3_SAVES=$D/sr BT3_HASH=$D/hr.txt \
-        BT3_CARGAS=$D/cargas.tsv BT3_RASTREIO=$D/rastreio.tsv timeout 3600 setarch -R $B/x86r/bt3_x86r > $D/x86r.txt 2>&1
+    espera x86r
     echo "   x86r: $(grep -a '^rastreio:' $D/x86r.txt)"
     python3 port/x360/tools/roteiros.py telas $D/x86r.txt > $D/telas_r.txt
     echo "   x86r contra x86: $(python3 port/x360/tools/roteiros.py compara $D/telas_a.txt $D/telas_r.txt | tr '\n' ' ')"
@@ -345,7 +480,7 @@ for n in "${NOMES[@]}"; do
         # anterior faria o boot carregá-lo, com outro rastro)
         roda_ppc && rm -rf $D/sp
         roda_ppc && BT3_MAPA=$D/mapa.tsv BT3_DATA=${DADOS_HIBRIDO:-$D/dados} BT3_CONVERTIDOS=$D/dados/mods/convertidos.txt \
-            BT3_GUARDA=anota BT3_ROTEIRO=$R BT3_SAVES=$D/sp BT3_HASH=$D/hp.txt timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
+            BT3_GUARDA=anota BT3_ROTEIRO=$R BT3_SAVES=$D/sp BT3_HASH=$D/hp.txt BT3_HASH_MEMORIA=$HASHMEM0 timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
             > $D/ppc.txt 2>&1
         echo "   ppc com mapa: $(grep -a '^roteiro: .* fim \|FALHA\|abort' $D/ppc.txt | head -1)"
         python3 port/x360/tools/roteiros.py telas $D/ppc.txt > $D/telas_p.txt
@@ -358,69 +493,16 @@ for n in "${NOMES[@]}"; do
         grep -a '^guarda: ' $D/ppc.txt | sed 's/ (retorno.*//' | sort | uniq -c | sed 's/^/   /'
     fi
     if [ -n "${SEMMAPA:-}" ]; then
-        mede ppc_sem_mapa
-        # (a memória das duas builds no último vblank antes do passo fim, o critério da etapa 5; com MEM=menu, no
-        # último vblank da primeira visita ao menu principal, o da etapa 5a)
-        if [ "${MEM:-fim}" = menu ]; then
-            V=$(python3 port/x360/tools/roteiros.py vblank_menu $D/telas_a.txt) || V=-1
-        else
-            V=$(python3 port/x360/tools/roteiros.py vblank_fim $D/telas_a.txt) || V=-1
-        fi
-        JUNTA=0
-        if [ "${RAPIDO:-1}" = 1 ] && [ "${MEM:-fim}" != menu ]; then
-            JUNTA=1
-            PONTOS=(); [[ $n != f5_* && $n != f7_transformacao && $n != f7_dividido && $n != f7_elenco_* ]] || PONTOS=(--pontos)
-            python3 port/x360/tools/roteiros.py vblanks_mem $D/telas_a.txt "${PONTOS[@]}" > $D/mem_telas.txt ||
-                falhou "vblanks_mem sem as telas"
-        fi
-        COLETA=(); DESENHO=()
-        if [ "$JUNTA" = 1 ] && roda_ppc; then
-            : > $D/memorias_x86.txt; : > $D/memorias_ppc.txt
-            while read -r t VT; do
-                M=$D/mem_$t
-                rm -rf $M; mkdir -p $M
-                printf '%s %s/hm.txt\n' "$VT" "$M" >> $D/memorias_x86.txt
-                printf '%s %s/hq.txt\n' "$VT" "$M" >> $D/memorias_ppc.txt
-            done < $D/mem_telas.txt
+        [ "$INICIADO" = 1 ] || sem_mapa_inicio
+        espera ppc; espera xmem; espera donos
+        if roda_ppc && [ "$JUNTA" = 1 ]; then
+            while read -r t VT; do cp $D/ppcsm.txt $D/mem_$t/ppc.txt; done < $D/mem_telas.txt
             if [ -n "${IMG:-}" ]; then
-                LUTAARG=(--luta); [ "$IMG" != menus ] || LUTAARG=()
-                python3 port/x360/tools/roteiros.py imagens $D/telas_a.txt "${LUTAARG[@]}" > $D/imagens.txt
-                DESENHO=(BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=${JANELA:-8})
-                for b in x86 ppc; do
-                    rm -rf $D/img/$b; mkdir -p $D/img/$b
-                    cp $D/imagens.txt $D/img/$b/lista.txt
-                done
+                cp $D/ppcsm.txt $D/img/ppc/output.txt
+                cp $D/x86mem.txt $D/img/x86/output.txt
             fi
         fi
-        if roda_ppc; then
-            rm -rf $D/hm.txt* $D/hq.txt* $D/sq $D/sm
-            [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_ppc.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_ppc.txt)
-            [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/ppc/lista.txt)
-            ( fonte_ppc; env "${COLETA[@]}" "${DESENHO[@]}" BT3_SOM=${SOM:+$D/som_p.txt} BT3_LEU=1 \
-                BT3_ROTEIRO=$R BT3_SAVES=$D/sq BT3_HASH=$D/hq.txt BT3_HASH_AT=$V \
-                /usr/bin/time -a -o "$D/tempos.tsv" -f 'ppcsm\t%e' timeout ${TP:-3600} "$O/ppc-hibrido.sh" $B/ppc/bt3_ppc \
-                > $D/ppcsm.txt 2>&1 )
-            mede memoria
-            COLETA=()
-            [ "$JUNTA" != 1 ] || [ ! -s $D/memorias_x86.txt ] || COLETA=(BT3_MEMORIAS=$D/memorias_x86.txt)
-            [ "$JUNTA" != 1 ] || [ -z "${IMG:-}" ] || COLETA+=(BT3_IMAGENS=$D/img/x86/lista.txt)
-            env "${COLETA[@]}" "${DESENHO[@]}" BT3_ROTEIRO=$R BT3_SAVES=$D/sm BT3_HASH=$D/hm.txt BT3_HASH_AT=$V \
-                /usr/bin/time -a -o "$D/tempos.tsv" -f 'x86mem\t%e' timeout 900 $B/x86/bt3_x86 > $D/x86mem.txt 2>&1
-            if [ "$JUNTA" = 1 ]; then
-                while read -r t VT; do cp $D/ppcsm.txt $D/mem_$t/ppc.txt; done < $D/mem_telas.txt
-                if [ -n "${IMG:-}" ]; then
-                    cp $D/ppcsm.txt $D/img/ppc/output.txt
-                    cp $D/x86mem.txt $D/img/x86/output.txt
-                fi
-            fi
-        fi
-        # quem alocou cada bloco vivo nesse vblank e o tipo que pediu (Heap_Alloc(sizeof(T))): o memdiff compara esses
-        # blocos campo a campo (--donos). A x86 sob o gdb até o vblank; com REUSA=1, só se ainda não houver
-        if roda_ppc || [ ! -s $D/donos.tsv ]; then
-            rm -rf $D/sd $D/donos.*
-            BT3_ROTEIRO=$R BT3_SAVES=$D/sd BT3_HASH=$D/hd.txt timeout 1800 python3 port/x360/tools/campos.py --donos \
-                $B/x86/bt3_x86 $V --tipos $D/donos > $D/donos.txt 2>&1 < /dev/null
-        fi
+        [ -z "${IMG:-}" ] || [ "$JUNTA" != 1 ] || confere_corte $D/x86mem.txt $D/ppcsm.txt
         # memdiff no vblank V: o heap em uso pareado pelos blocos, e cada bloco vivo que guarda um arquivo ou um
         # conteúdo lido na rodada (lidos.txt), número a número pela largura que o conversor deu (--marcas-vivas, o
         # bloco achado pelo conteúdo, o .orig ao lado das marcas); sem os bytes: o sed corta o hexa das linhas de
@@ -552,7 +634,7 @@ for n in "${NOMES[@]}"; do
         LUTAARG=(--luta); [ "$IMG" != menus ] || LUTAARG=()
         python3 port/x360/tools/roteiros.py imagens $D/telas_a.txt "${LUTAARG[@]}" > $D/imagens.txt
         [ -s $D/imagens.txt ] || falhou "imagens: lista vazia (o rastro da x86?)"
-        IMGENV=(BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=${JANELA:-8})
+        IMGENV=(BT3_GS=1 BT3_GS_FROM=1000000000 BT3_IMAGENS_JANELA=${JANELA:-8} "${GSATE[@]}")
         for b in x86 ppc; do
             if [ "${JUNTA:-0}" != 1 ] && { { [ $b = x86 ] && roda_x86; } || { [ $b = ppc ] && roda_ppc; }; }; then
                 rm -rf $I/$b; mkdir -p $I/$b; cp $D/imagens.txt $I/$b/lista.txt
@@ -574,6 +656,7 @@ for n in "${NOMES[@]}"; do
         r=$?
         sed 's/^/   /' $D/imagens_compara.txt
         [ $r = 0 ] || falhou "imagens das telas diferentes entre a x86 e a PPC"
+        [ "${JUNTA:-0}" = 1 ] || confere_corte $I/x86/output.txt $I/ppc/output.txt
     fi
     if [ -n "${ISO:-}" ]; then
         # (a PPC leu pela ISO: a linha do leitor em cada log da PPC sem mapa que a rodada produziu)
