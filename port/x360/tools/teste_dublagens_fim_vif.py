@@ -116,7 +116,7 @@ def main():
             b = (dados/nome).read_bytes()
             a, z, ps = malhas(b)
             vs = [x for x in ps if x[3]]
-            exigir(len(vs) == (0 if iso == 'usa' else casos[iso]['variantes'].get(str(id), 0)),
+            exigir(len(vs) == (0 if iso == 'usa' else casos[iso].get('variantes', {}).get(str(id), 0)),
                    'variantes mudaram')
             normal = bytearray(b)
             for _, _, f, k in vs:
