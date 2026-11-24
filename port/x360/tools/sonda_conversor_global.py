@@ -3,6 +3,15 @@
 
 Somente x86 nativa. O fread da sonda marca origem; só os módulos do jogo
 recebem instrumentação. Não repara, converte ou preenche a origem.
+
+  sonda_conversor_global.py --trabalho PASTA --dados ROTULO=PASTA [--dados ...] --casos CASOS.json
+
+Nada aqui sabe de ISO: as pastas de dados (arquivos extraídos de uma ISO, o ROTULO entra no nome de cada caso) e a
+lista de arquivos a sondar vêm por argumento. CASOS.json fica fora do repositório, com os ids da ISO que se estuda:
+  {"labios":    [{"dados": "ROTULO", "ids": [id, ...]}, ...],      lábios do modelo (pzs3us1/NNNNN.bin)
+   "cameras":   {"dados": "ROTULO", "ids": [id, ...]},             pacote de índices e cada câmera ativa
+   "conjuntos": {"dados": "ROTULO", "id": id},                     conjuntos de emissores, uma câmera e os índices
+   "compacto":  [{"dados": "ROTULO", "ids": [id, ...]}, ...]}      pacote compacto do personagem
 """
 import argparse
 import json
@@ -47,9 +56,22 @@ def conferir(casos):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--trabalho', type=Path, required=True)
-    p.add_argument('--dados-latino', type=Path, required=True)
-    p.add_argument('--dados-br', type=Path, required=True)
+    p.add_argument('--dados', action='append', required=True, metavar='ROTULO=PASTA',
+                   help='pasta de arquivos extraídos de uma ISO (repetível)')
+    p.add_argument('--casos', type=Path, required=True, help='JSON com os ids a sondar (fora do repositório)')
     a = p.parse_args()
+    pastas = {}
+    for item in a.dados:
+        rotulo, _, pasta = item.partition('=')
+        if not rotulo or not pasta:
+            raise ValueError('--dados é ROTULO=PASTA: ' + item)
+        pastas[rotulo] = Path(pasta)
+    casos_ids = json.loads(a.casos.read_text())
+
+    def dados(rotulo):
+        if rotulo not in pastas:
+            raise ValueError(f'os casos pedem os dados {rotulo!r}, e só há {sorted(pastas)}')
+        return pastas[rotulo]
     d = a.trabalho.resolve()
     if d.is_relative_to(RAIZ):
         raise ValueError('dados da sonda precisam ficar fora do repositório')
@@ -104,34 +126,34 @@ def main():
         print(nome, r.returncode, leitores, flush=True)
 
     # Mesmas famílias das r10 a r16; seleção de amostras não escolhe receita.
-    for iso, dados, ids in [('latino', a.dados_latino, [1476, 1765, 1769, 1680, 2348]),
-                           ('br-beta2', a.dados_br, [1483, 2153, 1635, 2446])]:
-        for id in ids:
-            caso(iso, id, 'labios', (dados / f'pzs3us1/{id:05d}.bin').read_bytes())
-    for id in [1772, 2112, 2422, 2532, 3002, 3012]:
-        b = (a.dados_br / f'pzs3us1/{id:05d}.bin').read_bytes()
+    for grupo in casos_ids['labios']:
+        for id in grupo['ids']:
+            caso(grupo['dados'], id, 'labios', (dados(grupo['dados']) / f'pzs3us1/{id:05d}.bin').read_bytes())
+    cam = casos_ids['cameras']
+    for id in cam['ids']:
+        b = (dados(cam['dados']) / f'pzs3us1/{id:05d}.bin').read_bytes()
         base = u(b, 24)
-        caso('br-beta2', id, 'indices', b[base:], base)
+        caso(cam['dados'], id, 'indices', b[base:], base)
         x = base + u(b, base + 32)
         ativos = [x + (u(b, x + j * 4) & ~3) for j in range(1, 4)
                   if u(b, x + j * 4) != u(b, x + (j + 1) * 4)]
         for k, ini in enumerate(ativos):
             fim = ativos[k + 1] if k + 1 < len(ativos) else len(b)
-            caso('br-beta2', id, 'camera', b[ini:fim], ini)
-    b = (a.dados_br / 'pzs3us1/01782.bin').read_bytes()
+            caso(cam['dados'], id, 'camera', b[ini:fim], ini)
+    conj = casos_ids['conjuntos']
+    b = (dados(conj['dados']) / f'pzs3us1/{conj["id"]:05d}.bin').read_bytes()
     base = u(b, 24)
     x, y, z = (base + u(b, base + k * 4) for k in (2, 3, 4))
     cam = base + u(b, base + 32)
     for ini, fim in [(x, y), (y, z)]:
-        caso('br-beta2', 1782, 'conjuntos', b[ini:fim], ini)
-    caso('br-beta2', 1782, 'camera', b[cam + 64:], cam + 64)
-    caso('br-beta2', 1782, 'indices', b[base:], base)
-    for iso, dados, ids in [('latino', a.dados_latino, [2012, 2022, 2212, 2242, 2532, 2922]),
-                           ('br-beta2', a.dados_br, [2142])]:
-        for id in ids:
-            b = (dados / f'pzs3us1/{id:05d}.bin').read_bytes()
+        caso(conj['dados'], conj['id'], 'conjuntos', b[ini:fim], ini)
+    caso(conj['dados'], conj['id'], 'camera', b[cam + 64:], cam + 64)
+    caso(conj['dados'], conj['id'], 'indices', b[base:], base)
+    for grupo in casos_ids['compacto']:
+        for id in grupo['ids']:
+            b = (dados(grupo['dados']) / f'pzs3us1/{id:05d}.bin').read_bytes()
             base, fim = u(b, 24), u(b, 28)
-            caso(iso, id, 'compacto', b[base:fim], base)
+            caso(grupo['dados'], id, 'compacto', b[base:fim], base)
     (d / 'tabela.json').write_text(json.dumps(casos, ensure_ascii=False, indent=2) + '\n')
     (d / 'recurso.bin').unlink()
     conferir(casos)

@@ -12,7 +12,7 @@ static void banco_som(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 inicio) 
     conv_u32 ent[8] = {0}, n, vagi, max, fim = (conv_u32)tam;
     conv_ofs hd, sq;
     if (inicio == 0x40) {
-        /* BT3 (dublagens): Snd_SetupBank delimita as três seções por bodyOfs/hdOfs/seqOfs/endOfs.
+        /* Banco com o início em 0x40 (BT3 de ISO modificada): Snd_SetupBank delimita as três seções por bodyOfs/hdOfs/seqOfs/endOfs.
            bank_parts segue os mesmos limites. A cauda externa não é sequência:
            preservar seus bytes sem ampliar o tamanho enviado ao tocador. Na USA, endOfs é o tamanho. */
         if (tam < 0x40) {

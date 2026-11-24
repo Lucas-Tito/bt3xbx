@@ -31,6 +31,13 @@ def fragmentos_antecipados(dados, inicio_minimo, referencias, avisos=None):
     arquivo dentro de outro, com saídas diferentes, não escolhe referência:
     o trecho fica com a comparação por palavra e o motivo vai para avisos.
     Referência com original e convertido de tamanhos diferentes é excluída.
+
+    Resto curto (conversor global, C2): um pedaço do mesmo arquivo que cabeçalhos de blocos antigos cortam em
+    pedaços de poucas palavras não tem âncora de 128 bytes. Ele vale pelo deslocamento de um fragmento ancorado
+    do mesmo bloco: dentro do trecho que vai do primeiro ao último fragmento ancorado de uma mesma referência e
+    deslocamento, cada sequência de ao menos duas palavras iguais ao original naquele deslocamento recebe a saída
+    convertida da mesma posição. Fora desse trecho, ou noutro deslocamento, nada muda: o pedaço continua pela
+    comparação por palavra.
     """
     avisos = [] if avisos is None else avisos
     validas = []
@@ -42,6 +49,7 @@ def fragmentos_antecipados(dados, inicio_minimo, referencias, avisos=None):
         validas.append((nome, original, convertido))
     saidas = {nome: convertido for nome, _, convertido in validas}
     candidatos = []  # (início, fim, saída esperada)
+    bases = {}  # (referência, deslocamento) -> [primeiro início, último fim] dos fragmentos ancorados aceitos
     for nome, original, convertido in validas:
         cobertos = {}
         for origem in range(0, len(original) - 127, 64):
@@ -74,7 +82,21 @@ def fragmentos_antecipados(dados, inicio_minimo, referencias, avisos=None):
                                 avisos.append(aviso)
                         else:
                             candidatos.append((inicio, fim, esperadas.pop(), {n for n, _ in copias}))
+                            faixa = bases.setdefault((nome, deslocamento), [inicio, fim])
+                            faixa[0], faixa[1] = min(faixa[0], inicio), max(faixa[1], fim)
                 pos = dados.find(ancora, pos + 1)
+    for (nome, deslocamento), (primeiro, ultimo) in sorted(bases.items()):
+        original, saida = next((o, c) for n, o, c in validas if n == nome)
+        inicio = None
+        for p in range(primeiro, ultimo + 4, 4):
+            igual = (p + 4 <= ultimo and 0 <= p - deslocamento and p - deslocamento + 4 <= len(original) and
+                     dados[p:p + 4] == original[p - deslocamento:p - deslocamento + 4])
+            if igual and inicio is None:
+                inicio = p
+            elif not igual and inicio is not None:
+                if p - inicio >= 8:
+                    candidatos.append((inicio, p, saida[inicio - deslocamento:p - deslocamento], {nome}))
+                inicio = None
     palavras, fontes, conflito = {}, {}, set()
     for inicio, fim, esperado, nomes in candidatos:
         for p in range(inicio, fim, 4):
@@ -101,3 +123,25 @@ def fragmentos_antecipados(dados, inicio_minimo, referencias, avisos=None):
 def restos_antecipados(dados, tamanho_atual, referencias, avisos=None):
     """Protege todos os setores da leitura atual antes de procurar os restos."""
     return fragmentos_antecipados(dados, (tamanho_atual + 0x7ff) & ~0x7ff, referencias, avisos)
+
+
+def palavra_de_resto_curto(x86, ppc, base, q, referencias):
+    """Resto curto sem âncora (conversor global, C2b): a palavra em dados+q de um buffer que a x86 guarda igual ao
+    original de uma referência na MESMA posição (o arquivo foi lido no começo do buffer e o resto sobrou ali) e que a
+    PPC guarda igual ao convertido dessa referência. Devolve os nomes das referências, ou None.
+
+    Só entra quem a comparação por palavra daria "diferente" (quem chama garante), então nada que passava passa a
+    ser exigido. A referência sai só da x86 e só vale se toda referência que coincide com a x86 naquela posição dá a
+    MESMA palavra convertida (mapeamento único, como em fragmentos_antecipados); palavra nula não conta (todo arquivo
+    tem zeros nas mesmas posições). A PPC nunca escolhe a referência: só confirma a saída esperada, byte a byte."""
+    palavra = bytes(x86[base + q:base + q + 4])
+    if len(palavra) < 4 or palavra == bytes(4):
+        return None
+    saidas, nomes = set(), set()
+    for nome, original, convertido in referencias:
+        if len(original) == len(convertido) and q + 4 <= len(original) and original[q:q + 4] == palavra:
+            saidas.add(bytes(convertido[q:q + 4]))
+            nomes.add(nome)
+    if len(saidas) == 1 and saidas == {bytes(ppc[base + q:base + q + 4])}:
+        return nomes
+    return None

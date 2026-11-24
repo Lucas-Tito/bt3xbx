@@ -81,9 +81,10 @@ int Hb_Abrir(HbManifesto *m, conv_u8 *b, unsigned n, const conv_u8 r[HB_RODAPE],
            (i && (p<part || (p==part && j!=id+1))) || (!i && (p || j)) ||
            (i && p!=part && (p!=part+1 || j)))return 0;
         /* Os AFS são disjuntos, mas podem estar em qualquer ordem física.
-           A sobreposição e a igualdade com os índices são conferidas no inventário. */
-        if(i && p!=part && ((part==0 && id!=0) ||
-           (part==1 && id!=3398 && id!=3399)))return 0;
+           A sobreposição e a igualdade com os índices são conferidas no inventário.
+           A mesma regra do inventário para as entradas extras: o AFS0 termina no índice 0 ou depois (extras cruas acima
+           dele), o AFS1 no 3398 ou depois (a USA tem 3399). */
+        if(i && p!=part && (part==1 && id<3398))return 0;
         part=p;id=j;
 
         sprintf(nome,"pzs3us%u/%05u.bin",p,j);tipo=Conv_FormatoDe(nome);
@@ -98,6 +99,6 @@ int Hb_Abrir(HbManifesto *m, conv_u8 *b, unsigned n, const conv_u8 r[HB_RODAPE],
             if(estado!=HB_OPACO || memcmp(e+48,e+80,32))return 0;
         }
     }
-    if(part!=2 || id!=65200)return 0;
+    if(part!=2 || id<65200)return 0;
     novo.b=b;novo.total=total;*m=novo;return 1;
 }

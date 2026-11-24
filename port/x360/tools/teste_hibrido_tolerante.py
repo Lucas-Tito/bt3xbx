@@ -14,11 +14,13 @@ recusa no modo da carga (rc != 1):
      contagens de pedaços do diário têm de bater com os da análise. Sem normalização aceita, a carga tem de parar;
   3. o uso dirigido do pedaço cru (os leitores reais dos lábios e das câmeras, sem luta): a x86 nos dados crus e a
      PPC na saída tolerante têm de dar a mesma saída e cair no mesmo endereço relativo (com --ppc).
-Controles: os arquivos aceitos da mesma lista e família saem da carga iguais à receita estrita e sem pedaço cru.
+Os tipos sem pedaço cru (textos fora de ordem, sentinela compartilhado) também têm de ser aceitos pela receita
+estrita, como vieram, com os mesmos bytes da carga. Controles: os arquivos aceitos da mesma lista e família saem da carga iguais à receita estrita e sem pedaço cru.
 Verificador visto falhando: cópias mutantes do produto (sem a tolerância; o lábio parcial inteiro cru; o início do
 último lábio fora do arquivo recusado; a câmera fora do pacote convertida; os textos sem a união; a tabela do
-sentinela compartilhado sem o último início), cada uma recusada em algum arquivo do tipo que estraga, e duas saídas
-adulteradas recusadas pelo comparador.
+sentinela compartilhado sem o último início; a cauda do lábio aceita mesmo não nula), cada uma recusada em algum
+arquivo do tipo que estraga, e duas saídas adulteradas recusadas pelo comparador. A cauda do lábio só fica crua se for
+nula: um arquivo com chaves fora da área e um byte não nulo na cauda (depois do sentinela) tem de parar (cauda_nao_nula).
 
 Executar pela vez (usa o qemu-ppc com --ppc). Nada aqui sabe de ISO: a lista e os dados vêm por argumento.
   teste_hibrido_tolerante.py --trabalho PASTA --dados PASTA_CRU --lista CUSTO.tsv [--ppc] [--controles N]
@@ -54,6 +56,17 @@ MUTANTES = {
     'textos_sem_uniao': ('port/x360/conv/personagem.c',
                          'if (i == 44 && ent[53] != ent[44]) Conv_Texto(c, base + ent[44], base + ent[53]);', '',
                          TEXTO),
+    'cauda_nao_nula_aceita': ('port/x360/conv/personagem.c',
+                              '    for (p = x; p < e && p < fimarq; p++) {\n        if (c->buf[p] != 0) return 0;\n    }\n',
+                              '', LABIO_CHAVES),
+    # a receita estrita volta a recusar o que não deixa nada cru (A3): a verificação direta pela estrita acusa
+    'textos_so_tolerante': ('port/x360/conv/personagem.c',
+                            '        textos = !c->erro && textos_fora_de_ordem(ent) > 0;\n',
+                            '        textos = !c->erro && c->tolerante && textos_fora_de_ordem(ent) > 0;\n', TEXTO),
+    'sentinela_so_tolerante': ('port/x360/conv/personagem.c',
+                               '    if (b < a || b - a < 8) return 0;\n    m = Conv_Ler32(c, a);',
+                               '    if (!c->tolerante || b < a || b - a < 8) return 0;\n    m = Conv_Ler32(c, a);',
+                               SENTINELA),
     'sentinela_sem_inicio': ('port/x360/conv/personagem.c', 'Conv_U32s(c, a, m + 1); /* a contagem',
                              'Conv_U32s(c, a, m); /* a contagem', SENTINELA),
 }
@@ -294,6 +307,14 @@ def verificar(exes, d, dados, rel, fmt, ppc, ler=None):
     exigir(erro is None, erro or '')
     exigir(tipos_do_diario(linhas, rel) == tipos, f'diário {linhas} contra a análise {tipos}')
     res['desfecho'] = 'carrega'
+    if set(tipos) <= {TEXTO, SENTINELA}:
+        # nada fica cru: a receita estrita (Conv_Formato, o conversor de PC e o do console) aceita o arquivo como
+        # veio e dá os mesmos bytes da carga tolerante (a USA e o BT4 normal não têm essas formas)
+        sai = Path(str(base)+'-estrita-direta.bin')
+        r = rodar(exes['x86'], 'x86', 'estrita', arq, rel, fmt, sai)
+        exigir(r.returncode == 0, f'a receita estrita recusou um arquivo sem pedaço cru ({", ".join(tipos)})')
+        exigir(sai.read_bytes() == tol, 'a receita estrita e a carga tolerante divergem num arquivo sem pedaço cru')
+        res['estrita'] = 'igual'
     if ppc and ler:
         res['leitores'] = usar_pedaco(ler, d, original, tol, rel, tipos)
     return res
@@ -330,6 +351,33 @@ def usar_pedaco(ler, d, original, tol, rel, tipos):
             fim = rx.stdout.decode().strip().splitlines()[-1]
             feitos.append(f'câmera {j}: {fim[:40]} nas duas, dois gerenciadores')
     return feitos
+
+
+def alvo_da_cauda(resultados):
+    """Um arquivo de lábios com chaves fora da área que carrega com bytes crus (a cauda depois do sentinela)."""
+    for r in resultados:
+        if r['desfecho'] != 'carrega' or LABIO_CHAVES not in r.get('analise', {}):
+            continue
+        for l in r['diario']:
+            m = PARCIAL.match(l)
+            if m and m.group(2) == LABIO_CHAVES and int(m.group(3)) > 0:
+                return r
+    return None
+
+
+def cauda_nao_nula(exes, d, dados, alvo):
+    """A cauda do lábio só fica crua se for nula: com um byte não nulo logo depois do sentinela, a carga tem de parar.
+    Devolve None se parou (certo) ou a razão se aceitou. O arquivo sem o byte estragado já carrega (verificar)."""
+    original = bytearray((dados/alvo['rel']).read_bytes())
+    fim = u32(original, 253*4)
+    exigir(fim < len(original) and not any(original[fim:]), f'{alvo["rel"]}: sem cauda nula depois do sentinela')
+    original[fim] = 1
+    arq = d/'cauda-estragada.bin'
+    arq.write_bytes(bytes(original))
+    rc, linhas, _ = carga(exes, 'x86', arq, alvo['rel'], alvo['formato'], d/'cauda-estragada-saida.bin')
+    if rc == 0:
+        return f'aceitou a cauda não nula: {linhas}'
+    return None
 
 
 def main():
@@ -380,9 +428,27 @@ def main():
           ', '.join(f'{f} {k}' for f, k in n.items())+(f' (até {a.controles} por família também na PPC)'
                                                          if a.ppc else ''), flush=True)
     (d/'resultados.json').write_text(json.dumps(resultados, ensure_ascii=False, indent=1)+'\n')
+    alvo = alvo_da_cauda(resultados)
+    if alvo:
+        exigir(cauda_nao_nula(exes, d, a.dados, alvo) is None, f'cauda não nula aceita em {alvo["rel"]}')
+        print(f"cauda do lábio não nula (um byte depois do sentinela de {alvo['rel']}): a carga para", flush=True)
+    else:
+        print('cauda do lábio: nenhum arquivo com chaves fora da área e cauda crua nesta lista', flush=True)
     # verificador visto falhando
     for nome, (arquivo, de, para, tipo) in MUTANTES.items():
         texto = (RAIZ/arquivo).read_text()
+        if nome == 'cauda_nao_nula_aceita':
+            exigir(texto.count(de) == 1, f'mutante {nome} sem alvo único')
+            alvo = alvo_da_cauda(resultados)
+            if alvo is None:
+                print(f'mutante {nome}: nenhum arquivo com {tipo} e cauda crua nesta lista', flush=True)
+                continue
+            mexes = compilar(d, nome, {arquivo: texto.replace(de, para)})
+            (d/nome).mkdir()
+            exigir(cauda_nao_nula(mexes, d/nome, a.dados, alvo) is not None,
+                   f'mutante {nome} aceitou a cauda não nula de {alvo["rel"]}')
+            print(f'mutante {nome}: aceitou a cauda não nula de {alvo["rel"]} e o teste acusou', flush=True)
+            continue
         exigir(texto.count(de) == 1, f'mutante {nome} sem alvo único')
         alvos = [r for r in resultados if r['desfecho'] == 'carrega' and (tipo is None or tipo in r['analise'])]
         if not alvos:

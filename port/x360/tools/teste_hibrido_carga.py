@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """BPE, geração, carga e ligação repetida de modelos, com consumidores reais.
 
+Uso: teste_hibrido_carga.py --trabalho PASTA --dados PASTA [--dados PASTA ...] [--ppc]
+Cada --dados é a pasta de arquivos extraídos de uma ISO (qualquer uma, repetível; o número e o nome da pasta rotulam a saída):
+o modelo pzs3us1/01473.bin de cada uma passa pela carga. Nada aqui sabe de ISO.
+
 Com --ppc, executar exclusivamente pelo ~/vez.sh. O verificador deve recusar
 uma cópia adulterada, além de conferir os casos positivos.
 """
@@ -50,14 +54,15 @@ def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--trabalho', type=Path, required=True)
-    p.add_argument('--dados-latino', type=Path, required=True)
-    p.add_argument('--dados-br', type=Path, required=True)
+    p.add_argument('--dados', type=Path, action='append', required=True,
+                   help='pasta de arquivos extraídos de uma ISO (repetível)')
     p.add_argument('--ppc', action='store_true')
     a = p.parse_args()
     a.trabalho.mkdir(parents=True, exist_ok=True)
     x = compilar(a.trabalho, 'x86')
     pp = compilar(a.trabalho, 'ppc') if a.ppc else None
-    for tag, dados in [('latino', a.dados_latino), ('br-beta2', a.dados_br)]:
+    for i, dados in enumerate(a.dados):
+        tag = f'{i}-{dados.resolve().name}'
         nome = 'pzs3us1/01473.bin'
         bruto = dados/nome
         r = subprocess.run([str(x), str(bruto), nome], capture_output=True)

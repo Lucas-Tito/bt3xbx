@@ -120,10 +120,12 @@ void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[10] = {0, 0, 0, 19, 2, 0, 0, 0, 8, 4};
     conv_u32 ent[14], i;
     conv_ofs fim = tam;
-    /* MPACK_AT só usa o início da entrada 12. A BR ampliou seus textos sem
-       atualizar o sentinela externo: a última seção vai até o fim real do BPE.
-       Seu próprio índice de textos continua limitado por esse fim. */
-    if (tam >= 56 && Conv_Ler32(c, base) == 12 && Conv_Ler32(c, base + 4) == 0x40) {
+    /* MPACK_AT só usa o início da entrada 12. Quando a tabela passa da palavra 13 (o primeiro início cai em 56 ou
+       depois, alinhado), a palavra 13 é o sentinela externo, que um mod pode deixar antes do fim real do BPE (textos
+       ampliados sem atualizar o sentinela): a última seção vai até o fim real. É a estrutura da tabela, não um
+       valor (0x40 é o da USA e o da primeira ISO modificada que mostrou o sentinela atrasado). Seu próprio índice de
+       textos continua limitado por esse fim. Com o primeiro início antes de 56 a palavra 13 é dado de seção. */
+    if (tam >= 56 && Conv_Ler32(c, base) == 12 && Conv_Ler32(c, base + 4) >= 56 && !(Conv_Ler32(c, base + 4) & 3)) {
         fim = Conv_Ler32(c, base + 52);
         if (fim > tam) {
             Conv_Erro(c, "Disc Fusion: fim fora do pacote");

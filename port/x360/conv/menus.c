@@ -28,12 +28,14 @@ int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32
     return !c->erro;
 }
 
-/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. A Latino
-   declara 30, mas mantém o fim em 28 e três palavras zero, sem novos recursos.
-   Conferir essa variante inteira, preservando inclusive a contagem original. */
+/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. Uma tabela pode declarar mais seções do que as 27
+   (29 a 31 cabem na tabela de 32 palavras) e mesmo assim manter o fim em 28 e as palavras seguintes zero, sem novos
+   recursos: a declaração maior não muda o que o jogo lê. É uma forma, não uma contagem: vale para qualquer
+   declaração de 29 a 31 com essa estrutura (a de 30 foi a primeira vista). Conferir essa variante inteira,
+   preservando inclusive a contagem original. */
 int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, const char *oque) {
-    conv_u32 i;
-    if (Conv_Ler32(c, base) != 30 || c->erro)
+    conv_u32 i, declaradas = Conv_Ler32(c, base);
+    if (declaradas < 29 || declaradas > 31 || c->erro)
         return Conv_Secoes(c, base, tam, ent, 27, oque);
     for (i = 1; i <= 28 && !c->erro; i++) {
         ent[i] = Conv_Ler32(c, base + i * 4);
@@ -41,7 +43,7 @@ int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, co
             Conv_Erro(c, "menu de 27 seções: deslocamento %lu inválido", (unsigned long)i);
     }
     if (!c->erro && (ent[1] != 0x80 || ent[28] != tam))
-        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem 30 inválidos");
+        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem %lu inválidos", (unsigned long)declaradas);
     for (i = 29; i <= 31 && !c->erro; i++)
         if (Conv_Ler32(c, base + i * 4) != 0)
             Conv_Erro(c, "menu de 27 seções: índice extra %lu não vazio", (unsigned long)i);
@@ -72,11 +74,17 @@ static conv_u32 pacote_ler32(const conv_u8 *p, int big) {
     return (conv_u32)p[3] << 24 | (conv_u32)p[2] << 16 | (conv_u32)p[1] << 8 | p[0];
 }
 
+/* Arquivo de menu com a tabela de 32 palavras (início das seções em 128) que declara várias seções mas só traz a
+   primeira: o fim dela em ent[2] e todas as palavras seguintes zero. Uma tabela de N seções de verdade não tem zero
+   depois do fim da segunda (os inícios não decrescem), então a forma só atinge um arquivo que a receita normal
+   recusaria. É a forma, não o arquivo nem a contagem: vale para qualquer declaração de 3 a 31 (a 28 foi a primeira
+   vista, num arquivo de ISO modificada). Devolve 1 nessa forma; senão, a contagem declarada. */
 conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, int big) {
     conv_u32 i, n;
+    (void)nome;
     if (tam < 4) return 0;
     n = pacote_ler32(buf, big);
-    if (strcmp(nome, "pzs3us1/00463.bin") || tam < 128 || n != 28 ||
+    if (n < 3 || n > 31 || tam < 128 ||
         pacote_ler32(buf + 4, big) != 128 || pacote_ler32(buf + 8, big) <= 128 ||
         pacote_ler32(buf + 8, big) > tam) return n;
     for (i = 3; i < 32; i++)
@@ -87,7 +95,7 @@ conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, in
 void Conv_MenuPacote(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[0x40 + 2], n, i;
     n = Conv_MenuPacoteN(c->nome, c->buf + base, tam, 0);
-    if (n == 1 && Conv_Ler32(c, base) == 28) {
+    if (n == 1 && Conv_Ler32(c, base) > 1) {
         ent[1] = 128; ent[2] = Conv_Ler32(c, base + 8);
         Conv_U32s(c, base, 32);
         Conv_Zeros(c, base + ent[2], base + tam, "cauda depois da tabela");

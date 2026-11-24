@@ -20,6 +20,7 @@ import bt4_censo_formatos as censo
 import imagem_bt4 as im
 from referencia_imagem_bt4 import CAB, REG, TRECHO, projetar
 from teste_imagem_bt4 import Partes
+from teste_leitor_bt4 import apoio
 
 RAIZ = Path(__file__).resolve().parents[3]
 RECURSOS = ('pzs4us1/00003.bin', 'pzs4us2/00750.bin', 'pzs4us0/50002.bin',
@@ -58,6 +59,10 @@ def ensaiar(a):
 #include <stdlib.h>
 #include <string.h>
 #include "plat_game.h"
+/* o iso360.c e o plat_game.c pedem, de fora, o gancho do 360 para o complemento corrompido e as receitas do
+   conversor (as mesmas que o teste_leitor_bt4.py liga); aqui o gancho nunca é chamado */
+void Port_X360ComplementoBT4Corrompido(void) { abort(); }
+void Port_HbCarga(const char *nome, void *b, unsigned n, unsigned e) { (void)nome; (void)b; (void)n; (void)e; abort(); }
 const char *Port_FileRoot(void) { return getenv("BT3_DATA"); }
 void *Port_LowAlloc(size_t n) { return malloc(n); }
 int MenuLabels_MusicIds(const char *p, int *ids, int n) { (void)p; (void)ids; (void)n; return 0; }
@@ -80,7 +85,9 @@ int main(int argc, char **argv) {
             n = fread(x,1,sizeof(x),f); m = fread(y,1,sizeof(y),r);
             if (n != m || memcmp(x,y,n)) return 5;
         } while (n);
-        if (!feof(f)) return 6;
+        /* (o fread da imagem vai direto ao leitor, como no 360, sem passar pelo FILE: o fim se confere por outra
+           leitura vazia, não pelo feof) */
+        if (fread(x,1,1,f) != 0) return 6;
         for (pos = 0; pos < tam; pos += 4093) {
             if (fseek(f,pos,SEEK_SET) || fseek(r,pos,SEEK_SET)) return 7;
             n = fread(x,1,23,f); m = fread(y,1,23,r);
@@ -102,12 +109,15 @@ int main(int argc, char **argv) {
 }
 ''')
     exe = a.saida/'prova'
+    # (o iso_stdio.c já inclui o iso_sha.c: ligá-lo de novo dá definição repetida)
     subprocess.run(['gcc','-m32','-std=gnu99','-O2','-DPORT_TEST_X360','-D_FILE_OFFSET_BITS=64',
                     '-Wall','-Wextra','-Werror','-Wno-stringop-truncation',
                     '-I/usr/include/x86_64-linux-gnu','-Iport/x360/src/som/teste/xtl',
                     '-Iport/x360/conv','-Iport/include',str(fonte),
-                    'port/x360/headless/iso_stdio.c','port/src/plat_game.c',
-                    '-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-lpthread','-o',str(exe)], cwd=RAIZ, check=True)
+                    'port/x360/headless/iso_stdio.c','port/src/plat_game.c']+
+                   [f for f in apoio(RAIZ) if not f.endswith(('mods_ausentes.c', 'iso_sha.c'))]+
+                   ['-Wl,--wrap=fopen','-Wl,--wrap=fopen64','-Wl,--wrap=fread','-Wl,--wrap=fseek',
+                    '-Wl,--wrap=ftell','-Wl,--wrap=fclose','-lpthread','-o',str(exe)], cwd=RAIZ, check=True)
     p = Partes(a.imagem)
     o = im.Origem(a.iso)
     negativos = []

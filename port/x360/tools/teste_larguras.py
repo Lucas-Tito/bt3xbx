@@ -108,5 +108,32 @@ finally:
     roteiros.CLASSES_LARGURA[:] = guardadas
 confere(not ok and bool(erros), "falha: a lista de classes vazia faz o caso da USA acusar")
 
+# --- A4: o frame do lábio lido no resto do buffer depois do fim de um arquivo parcial (BtlObj_SetSubState, u16 sobre
+# byte ou sobre outro número): só na rodada com lábio parcial, só por esse leitor
+SUBSTATE = {"BtlObj_SetSubState"}
+lab = "pzs3us1/02183.bin"
+posicoes = [(0xA760C, 2, 4)] + [(0xA764C + 0x40 * k, 2, 1) for k in range(9)]
+leit = {(lab, p): SUBSTATE for p, _, _ in posicoes}
+roteiros.PARCIAL_LABIO = True
+erros, ok = julga(conv_txt(lab, posicoes), leit)
+confere(ok and not erros, "passa: o lábio de um parcial lido por BtlObj_SetSubState (1 sobre outro número, 9 sobre byte)")
+erros, ok = julga(conv_txt(lab, posicoes), {k: {"Flash_ClipSetUv"} for k in leit})
+confere(not ok, "falha: o mesmo caso lido por outra função")
+erros, ok = julga(conv_txt(lab, posicoes), {k: SUBSTATE | {"Font_ReadChar"} for k in leit})
+confere(not ok, "falha: o mesmo caso com um leitor a mais")
+erros, ok = julga(conv_txt(lab, posicoes + [(0xB0000, 4, 1)]), {**leit, (lab, 0xB0000): SUBSTATE})
+confere(not ok, "falha: uma posição de outra classe junto (4 lidos sobre byte, outro leitor) não passa")
+roteiros.PARCIAL_LABIO = False
+erros, ok = julga(conv_txt(lab, posicoes), leit)
+confere(not ok and bool(erros), "falha: sem arquivo com lábio parcial na rodada o mesmo caso é defeito da receita")
+with tempfile.TemporaryDirectory() as t:
+    sem, com = Path(t) / "sem.txt", Path(t) / "com.txt"
+    sem.write_text("pzs3us1/00005.bin: convertido; cobertura 100 de 100 bytes (100.0%), 5 em números trocados\n")
+    com.write_text("pzs3us1/02004.bin: parcial: lábio com chaves fora da área, 1 bytes crus em 0xA3C80 (67 pedaços)\n")
+    confere(roteiros.definir_parcial(com) is True and roteiros.definir_parcial(sem) is False and
+            roteiros.definir_parcial(Path(t) / "nao_existe.txt") is False,
+            "definir_parcial liga só com 'parcial: lábio' no conv-parcial.txt")
+roteiros.PARCIAL_LABIO = False
+
 print("tudo certo" if not falhas else f"{len(falhas)} falhas")
 sys.exit(1 if falhas else 0)

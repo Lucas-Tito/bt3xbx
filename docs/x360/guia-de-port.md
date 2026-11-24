@@ -6899,9 +6899,9 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   danificados, 8 o file[1], 9 o file[2]) e a contagem de trajes do ChrTbl, 23 dos 48 só aparecem pelo traje
   danificado ou por um traje além da contagem (79/2 da BR): roteiro de luta não os alcança; a prova deles é o teste
   da carga e o leitor real.
-- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL e entra na worktree da rodada
-  como link em `port/x360/roteiros/`, com o padrão no `info/exclude` do clone (a árvore continua limpa para o
-  `roteiros.sh`); o link sai no fim da rodada.
+- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL. Desde a pós-junção o
+  `roteiros.sh` lê `ROTEIROS_DIR` (`ROTEIROS_DIR=$HOME/roteiros-mods`) e nada se liga em `port/x360/roteiros/`; antes
+  era um link ali com o padrão no `info/exclude` do clone (que é compartilhado entre as worktrees do clone).
 - **O `roteiro.c` lê cada linha num buffer de 300 bytes** (em UTF-8, os acentos contam dois): um comentário longo
   no cabeçalho de um roteiro gerado vira um passo com o resto da linha ("passo desconhecido: pacote") e a x86 para na
   linha 2. Quebrar os comentários gerados em linhas curtas (custou os dois roteiros de luta de uma rodada).
@@ -6933,3 +6933,88 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   principal voltar, o serviço terminou e o systemd matou, junto, o `roteiros.sh` do `f5_duelo` que seguia órfão (horas
   de rodada perdidas). Para rebalancear as vagas, lançar a parte adiantada como outro serviço (`systemd-run --user`) e
   parar o serviço inteiro só quando a corrente que sobra estiver entre dois itens, ou reduzir o script antes.
+
+### Conversor global, pós-junção: B, C, D e A2 a A4 (20/11/2026)
+
+- **A guarda dos buffers fixos do `btl_obj.c` passou a valer e mostrou dois arquivos que não cabem.** A capacidade do
+  modelo (0xCE000, 0xE6800 no BT4), da anim0 (0x160800) e da anim1 (0xCE800, 0xD3800 no BT4) vai agora ao
+  `File_Request`, no lugar do `File_GetSize` (que devolve o tamanho em setores, o mesmo que a guarda mede: ela nunca
+  disparava). Numa varredura da AFS1 (chara x 10 + 1423 + k, k 0..7 modelo, 8 anim0, 9 anim1) a USA, a Latino e a
+  PT-BR enchem a capacidade exatamente e não passam; a BR BETA2 tem dois modelos (trajes danificados, k 5) de 0xCF800 e
+  0xD0000, acima dos 0xCE000. No PS2 eles passavam por cima do buffer vizinho; no 360 a carga agora para com a
+  mensagem da guarda. Decisão do mantenedor (ampliar o buffer do spare ou aceitar a parada).
+- **`PORT_TEST_X360` vale também na x86 sem janela.** Mudança de produto só no 360 e na PPC vai em `PORT_BIG_ENDIAN`
+  (onde o `File_Request` tem o terceiro parâmetro); com `PORT_TEST_X360` a `.text` da x86 muda.
+- **Teste de um `.c` do jogo no host** (`teste_btl_res_cabe.py`): compila o arquivo real com as flags do
+  `teste_carga_cabe.py`, liga um `main` com stubs e `-Wl,--unresolved-symbols=ignore-all` (o que não é chamado não
+  precisa existir); o bloco de trabalho do `BtlObjWork` do port é bem maior que os 0x6B740 do original (16 MB de
+  sobra). `gcc -m32` só funciona no WSL (o Linux daqui não tem a libc de 32 bits).
+- **O manifesto híbrido recusava extra no AFS0 e mais de uma no AFS1.** A prova é a instalação inteira sobre a imagem
+  sintética do `teste_afs_extras.py --conversor` (de zeros, esparsa: cada arquivo conhecido sai CRU_LE e o resto
+  OPACO; uns 4 minutos por caso): o `Hb_Abrir` do fim da instalação dava "contrato interno inválido".
+- **`conv_tool --mapa` aceita 4 bytes sobre byte pelo valor, não pelo leitor ou pela posição.** Quatro bytes
+  palíndromos (b0 igual a b3, b1 igual a b2) dão o mesmo u32 nas duas ordens: o 0xFFFFFFFF do `Flash_ClipSetUv` e do
+  `TeamSel_Draw` (USA também) deixa de ser divergência, e a posição em outro arquivo ou ISO entra pelos mesmos bytes.
+  Valor assimétrico continua erro (`teste_mapa_simetrica.py`).
+- **O `memdiff` aceita o resto curto pelo deslocamento de um fragmento ancorado.** Pedaços de poucas palavras entre os
+  cabeçalhos de blocos antigos não têm âncora de 128 bytes; valem pelo deslocamento de arquivo de um fragmento
+  ancorado da mesma referência, dentro do trecho dele e com duas palavras ao menos.
+- **O teste do conversor tolerante prova a cauda nula e a receita estrita.** Um byte não nulo logo depois do sentinela
+  de um arquivo de lábios com chaves fora da área faz a carga parar; os tipos sem pedaço cru são aceitos também pela
+  receita estrita (mutantes que restauram o `c->tolerante` são acusados).
+- **`git stash pop` no clone compartilhado aplica o stash de OUTRA frente** (a lista de stashes é do clone): uma
+  worktree limpa ficou com oito arquivos em conflito. Nunca usar stash aqui; commitar. E `git commit -a` leva junto
+  uma mudança que ainda não era para aquele commit: adicionar por caminho.
+- **Serviço de rodada parado no meio deixa saída parcial que a ferramenta recusa** (`imagem_bt4.py`: "a saída já
+  existe: ....imagem.tmp"): ao reiniciar, apagar a pasta de saída do serviço parado.
+- **Testes e sondas com ids de uma ISO de mod recebem os ids por argumento** (B4). `sonda_conversor_global.py` e o
+  `teste_hibrido_carga.py` já não trazem Latino, BR nem um id no código: `--dados ROTULO=PASTA` (repetível) e, na
+  sonda, `--casos CASOS.json` (fora do repositório, em `~/sondas-mods/` no WSL). A prova do refator é a mesma sonda
+  antes e depois sobre os mesmos dados: `tabela.json` igual byte a byte. Os 21 `teste_dublagens_*.py` seguem como
+  estavam (ver a entrega: cada um é a prova de um defeito achado num arquivo específico).
+
+
+### Conversor global, pós-junção, segunda parte: B3, A4, C2b e o rastreio de oito leitores (23/11/2026)
+
+- **Forma, não arquivo** (B3). O pacote de menu que declara 3 a 31 seções e traz só a primeira (tabela de 32 palavras,
+  início em 128, o resto zero) vale para qualquer nome, porque só atinge um arquivo que a receita normal recusaria
+  (`teste_menu_pacote.py`). O sentinela externo atrasado do Disc Fusion vale pela tabela passar da palavra 13 (primeiro
+  início em 56 ou depois, alinhado), não pelo valor 0x40 (`teste_disc_fusion_sentinela.py`). Os cenários de 24 entradas
+  (R5) não são regra de mod: são a forma de 24 posições que o BT4 B14 e a Latino compartilham, e a entrada 25 não tem
+  leitor; ficaram como estão. R13 já tinha saído com a classe por leitor (a posição do 00531 só aparece num teste).
+- **Leitura de lábio atribuída a um arquivo que não é o dono do buffer** (A4). O rastreio marca a origem de cada byte
+  pelo arquivo que o escreveu por último com `Port_FileReadAt`; um modelo de lábio parcial da carga tolerante (contagem
+  absurda das chaves) lê `keys[count-1].frame` depois do fim do arquivo, no resto do buffer, e o rastreio atribui a
+  leitura ao arquivo que esteve ali antes (o 02183 da BR). Para achar isso: `gdb` sobre a x86 com um `break` em
+  `BtlObj_SetSubState` imprimindo `slot->file[0].buf/id` e `mdl.lip[arg]` (as variáveis de ambiente do roteiro, as de
+  `roteiros.sh:131`, têm de estar todas; sem `BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0
+  BT3_DESBLOQUEIO=1` o roteiro de mod para na TeamSel e parece que o gdb atrapalha). Vira classe por leitor e só vale
+  na rodada com lábio parcial (`--parcial conv-parcial.txt`).
+- **Resto curto sem âncora** (C2b). Nos buffers de 0x16800 o arquivo velho sobra cortado em pedaços de uma a poucas
+  palavras, sem âncora de 128 bytes nem fragmento ancorado no bloco (a C2 não alcança). Conferido byte a byte nas
+  rodadas `tol_luta_br` e `tol_luta_latino`: x86 igual ao original e PPC igual ao convertido do mesmo arquivo na mesma
+  posição do buffer. O `memdiff` só reclassifica palavra que seria "diferente", exige a x86 igual ao original de uma
+  referência (palavra não nula, saída convertida única) e a PPC igual ao convertido: a PPC nunca escolhe.
+- **O rastreio guarda oito pontos de leitura por posição** (eram quatro). O id de item do GSDT é lido por mais de quatro
+  chamadas das mesmas duas funções; com a lista cheia o veredito por leitor recusava posição de classe conhecida (o rc 1
+  do `tol_historia_br`). "Cheia" passou a ser "nenhuma vaga vazia" (vale para a rodada antiga de quatro e a nova de oito).
+- **Para ler com o `python3 -` pelo `ssh` ao WSL**: um script Python com heredoc dentro de outro heredoc é recusado pelo
+  gancho da máquina; escrever o `.py` num arquivo e mandar pelo `ssh ... python3 - < arquivo`.
+- **Diferença de memória com dono: `watch` do gdb no endereço da x86** (C3). O endereço do trecho que o `memdiff` lista
+  (coluna `x86`, a segunda palavra da linha original) é o mesmo em toda rodada do mesmo roteiro; um `break` num ponto
+  depois da alocação, `watch -l *(int*)ENDEREÇO` com `commands` que imprimem `bt 3` e continuam, dá o escritor em dois
+  minutos (as mesmas variáveis de ambiente do `roteiros.sh:131`). Assim saíram os dois casos do ponto do resultado do
+  cenário: o +0x28f4 do `BtlMgrChr` é o w do `savedRot` (`Vec4_Copy` de um `rot` local sem w em
+  `BtlActSwitch_SaveEntryPlacement`; vale como diferença conhecida, só aqueles quatro bytes e só com o dono), e o
+  heap#412 é um anel de pontos de lâmina (`EftBlade_AddPoint`/`EftBlade_Spline`, `eft_aa.c`): os valores são iguais bit a
+  bit nas duas máquinas e **a PPC está uma amostra à frente da x86** (`ppc[i] == x86[i+1]`). Isso **não é** lacuna do
+  validador: a quantidade de pontos inseridos difere, e a hipótese é o limiar `Vec3_Length(d) <= 1.0f` do
+  `EftBlade_AddPoint` (arredondamento de ponto flutuante). Sem provar a causa não se amplia o verificador.
+- **O ponto do resultado só roda nos roteiros com `--pontos`** (`f5_*`, `f7_elenco_*`, `f7_dividido`,
+  `f7_transformacao`): um roteiro de mod com outro nome passa sem o `mem_ponto_resultado`. Para provar o ponto de um
+  roteiro de fora, copiá-lo como `f7_elenco_99.txt` no `ROTEIROS_DIR`, e a rodada guardada para uma pasta com esse
+  nome (`REUSA=x86` roda só a PPC e os dumps); o `.git` de uma cópia `cp -a` de worktree aponta para o HEAD do original:
+  `DESENVOLVIMENTO=1`.
+- **Os roteiros `f5_*` não admitem `REUSA=1` depois de mudar de commit**: o `roteiros.py f5` e o `passos.py` recusam o
+  log de x86 de outra build ("log de outra build: origem ..."). Rejulgar só vale para o que não depende do carimbo; o
+  `f5` pede a rodada inteira de novo.

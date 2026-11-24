@@ -124,7 +124,7 @@ CONHECIDOS = {
 # Casos do --mapa "com outra largura" (ou "não trocadas") que estão certos, reconhecidos pelo LEITOR e não pela posição
 # (conversor global, frente C): cada classe é uma largura lida pelo rastreio, a largura que o conversor marcou e as
 # funções do jogo que leem os bytes. Uma posição só é aceita se o rastreio da rodada mostrar que TODO leitor dela está
-# na classe (e a lista de leitores do rastreio não encheu: 4 pcs, pode haver um leitor não anotado). Assim o veredito
+# na classe (e a lista de leitores do rastreio não encheu: 8 pcs, pode haver um leitor não anotado). Assim o veredito
 # vale para qualquer ISO, a USA ou uma modificada que desloque os arquivos, sem uma posição na lista. Cada classe foi
 # provada pelo rastreio como o caso da USA: o mesmo leitor, o mesmo campo, a mesma largura.
 #   (nome, lidos, trocados, leitores, porquê)
@@ -150,12 +150,35 @@ CLASSES_LARGURA = [
     # as metades
     ("ShenWish", 8, 4, {"ShenList_Fill"},
      "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct"),
+    # Lábio de um arquivo parcial (carga tolerante, conversor global, A4): quando os índices de lábio de um modelo
+    # apontam para depois do fim dele, BtlObj_SetSubState lê count e keys[count-1].frame (u16) no resto do buffer, que
+    # guarda bytes de outro arquivo carregado antes no mesmo lugar (a leitura "como no PS2"; no 02183 da BR, texturas
+    # que a receita marca como byte ou como outro número). O valor é lixo nas duas máquinas (a PPC lê o u16 grande
+    # da mesma sequência de bytes), e só mexe na duração da boca. Só vale na rodada que carregou algum arquivo com
+    # lábio parcial (conv-parcial.txt, --parcial): sem ele um SetSubState lendo byte é defeito da receita
+    ("lábio além do fim de arquivo parcial", 2, 1, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
+    ("lábio além do fim de arquivo parcial", 2, 4, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
 ]
+
+PARCIAL_LABIO = False  # a rodada carregou arquivo com lábio parcial (definir_parcial)
+
+
+def definir_parcial(caminho):
+    """liga as classes que exigem lábio parcial se o conv-parcial.txt da rodada tem "parcial: lábio" """
+    global PARCIAL_LABIO
+    try:
+        PARCIAL_LABIO = any(": parcial: lábio" in l for l in pathlib.Path(caminho).read_text(errors="replace").splitlines())
+    except OSError:
+        PARCIAL_LABIO = False
+    return PARCIAL_LABIO
 
 
 def classe_largura(lidos, trocados):
-    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor"""
-    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados]
+    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor (as que exigem lábio parcial, só
+    na rodada que o tem)"""
+    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados and (len(c) < 6 or not c[5] or PARCIAL_LABIO)]
 
 
 NOTAS_CONV = []  # (conv(): as posições de CLASSES_LARGURA achadas pela largura, para o confere dizer)
@@ -288,12 +311,13 @@ def classe(nome, dados):
 
 def leitores(rastreio, prog, chaves):
     """{(arquivo, deslocamento): (funções que leram, cheia)} das posições dadas, pelos pcs que o rastreio da x86r gravou
-    (port/x360/headless/rastreio.c: até 4 pcs diferentes por posição, a coluna 6; com os 4 ocupados pode haver outro
-    leitor que ele não anotou). Posição que o rastreio não tem fica de fora."""
+    (port/x360/headless/rastreio.c: até 8 pcs diferentes por posição, a coluna 6, as vagas vazias com zero; com todas as vagas
+    ocupadas pode haver outro leitor que ele não anotou, e o mesmo vale para as rodadas antigas, de 4 vagas). Posição que o rastreio não tem fica de fora."""
     padroes = "".join(f"{a}\t{o}\t\n" for a, o in chaves)
     linhas = subprocess.run(["grep", "-aF", "-f", "-", rastreio], input=padroes, capture_output=True,
                             text=True).stdout.splitlines()
     pcs_de = {}
+    cheias = {}
     for l in linhas:
         c = l.split("\t")
         k = (c[0], int(c[1])) if len(c) > 5 and c[1].isdigit() else None
@@ -301,18 +325,23 @@ def leitores(rastreio, prog, chaves):
             col = 5
             if int(c[2]) == 0 and len(c) > 10 and int(c[6]) > 0:
                 col = 10  # só copiada como vetor (atribuição de struct): as funções que copiaram
-            pcs_de[k] = pcs_de.get(k, []) + [[int(p, 16) for p in c[col].split(",") if int(p, 16)]]
+            # (o rastreio grava todas as vagas da lista, as vazias com zero: a lista encheu quando nenhuma vaga ficou vazia,
+            # seja com 4 vagas, nas rodadas antigas, seja com 8)
+            vagas = [int(p, 16) for p in c[col].split(",")]
+            pcs_de[k] = pcs_de.get(k, []) + [[pc for pc in vagas if pc]]
+            cheias.setdefault(k, False)
+            cheias[k] = cheias[k] or 0 not in vagas
     todos = sorted({pc for ls in pcs_de.values() for pcs in ls for pc in pcs})
     # (o nome pelo addr2line, como em chamadas(); o rastreio.py não se importa: ele roda o main() ao carregar)
     a2l = subprocess.run(["addr2line", "-f", "-e", prog] + [hex(pc) for pc in todos], capture_output=True, text=True,
                          stdin=subprocess.DEVNULL).stdout.split("\n") if todos else []
     nome = {pc: a2l[2 * i] for i, pc in enumerate(todos)}
-    return {k: ({nome[pc] for pcs in ls for pc in pcs}, any(len(pcs) >= 4 for pcs in ls)) for k, ls in pcs_de.items()}
+    return {k: ({nome[pc] for pcs in ls for pc in pcs}, cheias[k]) for k, ls in pcs_de.items()}
 
 
 def confere_leitores(rastreio, prog):
     """As posições achadas pela largura (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se cada uma
-    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio não encheu."""
+    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio (8 pcs) não encheu."""
     chaves = {(k[0], k[1]) for k in NOTAS_CONV}
     vistos = leitores(rastreio, prog, chaves)
     ok = True
@@ -327,7 +356,7 @@ def confere_leitores(rastreio, prog):
             erros.append(f"lida por {', '.join(sorted(fs))}, e a classe da largura ({k[2]} lidos, {k[3]} trocados) só aceita "
                          f"{', '.join(previstos)}: confira se o leitor usa a largura e a posição certas no big-endian")
         if cheia:
-            erros.append("a lista de leitores do rastreio encheu (4 pcs): pode haver um leitor não anotado")
+            erros.append("a lista de leitores do rastreio encheu (8 pcs): pode haver um leitor não anotado")
         for e in erros:
             print(f"  DIFERENÇA: {k[0]} 0x{k[1]:X}: {e}")
         if not erros:
@@ -690,6 +719,17 @@ def conhecida(regiao, desl, tam, tela=None, estado=""):
     if (regiao == "heap:0x470" and desl == 0x428 and tam == 4 and
             re.search(r", SndMgr de Snd_Init@snd\.c:\d+ <", estado)):
         return "SndMgr.iopBuf: ponteiro sceSifAllocIopHeap do host, fora da memória do jogo"
+    # (C3, o +0x28f4 do BtlMgrChr) O w do Vec4 savedRot do lutador (fighter + 0x12BC, include/battle/btl_char_ctl.h): o
+    # BtlActSwitch_SaveEntryPlacement monta `rot` na pilha com x, y e z e passa por BtlChar_SetSavedPlacement, que copia
+    # o Vec4 inteiro (Vec4_Copy), então o w é lixo de pilha, outro em cada build. Visto no gdb da x86 (watch no
+    # endereço: o único escritor é esse Vec4_Copy, w = 0x31 na x86 e um ponteiro de heap na PPC). Só x, y e z são lidos
+    # (BtlChar_Place usa rot->y, e nenhum código lê o w de uma rotação de lutador: grep de rot.w e rot->w só acha
+    # gravações). Só esses quatro bytes, no roster (BtlMgrChr de BtlChar_AllocAll, um bloco de n * 0x1600): nem outro
+    # campo, nem outro dono do mesmo tamanho.
+    m = re.fullmatch(r"heap:0x([0-9a-f]+)", regiao)
+    if (m is not None and int(m.group(1), 16) % 0x1600 == 0 and tam == 4 and desl % 0x1600 == 0x12BC and
+            re.search(r", BtlMgrChr \(de gBtlChars->chars\) de BtlChar_AllocAll@", estado)):
+        return "BtlMgrChr.savedRot.w: lixo de pilha copiado por Vec4_Copy (BtlChar_SetSavedPlacement), nunca lido"
     # Só esses ponteiros de 4 bytes (o owner; e o overArg com o owner ao lado, 8 bytes, nas telas com caixas de
     # texto), na tela da tabela, com o tipo e a cadeia de alocação conferidos por --donos. Nem slots/frames, nem os
     # números vizinhos, nem outro dono do mesmo tamanho recebem a explicação.
@@ -1417,6 +1457,7 @@ def main():
     ap.add_argument("arqs", nargs="*")
     ap.add_argument("--prog")
     ap.add_argument("--conv")
+    ap.add_argument("--parcial", help="conv-parcial.txt da rodada: liga as classes que exigem lábio parcial")
     ap.add_argument("--dados", default="gamedata")
     ap.add_argument("--hash", nargs=2)
     ap.add_argument("--mem")
@@ -1446,6 +1487,8 @@ def main():
         return semmapa(a)
     if a.acao == "save":
         return confere_saves(*a.arqs[:3])
+    if a.parcial:
+        definir_parcial(a.parcial)
     if a.acao == "larguras":
         if len(a.arqs) < 2 or not a.prog:
             print("larguras CONV RASTREIO --prog X86R: sem o rastreio e o programa os leitores não se conferem")
@@ -1454,7 +1497,7 @@ def main():
         for n, r in sorted(erros.items()):
             print(f"  {n}: {r}")
         for k in NOTAS_CONV:
-            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {classe_largura(k[2], k[3])[0][4]}")
+            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
         ok = not erros and NOTAS_CONV and confere_leitores(a.arqs[1], a.prog)
         print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de CLASSES_LARGURA")
         return 0 if ok else 1
@@ -1558,7 +1601,7 @@ def main():
             erros += 1
     for k in NOTAS_CONV:
         print(f"  NOTA: {k[0]} 0x{k[1]:X} contra o mapa com outra largura ({k[2]} lidos, {k[3]} trocados), conhecida: "
-              f"{classe_largura(k[2], k[3])[0][4]}")
+              f"{' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
     # o que não é de menu e saiu sem conversor (fora do disc/, que o jogo lê por outro caminho): só as exceções
     # conhecidas, uma a uma
     for nome, r in sorted(resultado.items()):
