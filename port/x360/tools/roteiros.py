@@ -1486,7 +1486,7 @@ def main():
         for n, r in sorted(erros.items()):
             print(f"  {n}: {r}")
         for k in NOTAS_CONV:
-            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {classe_largura(k[2], k[3])[0][4]}")
+            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
         ok = not erros and NOTAS_CONV and confere_leitores(a.arqs[1], a.prog)
         print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de CLASSES_LARGURA")
         return 0 if ok else 1
@@ -1590,7 +1590,7 @@ def main():
             erros += 1
     for k in NOTAS_CONV:
         print(f"  NOTA: {k[0]} 0x{k[1]:X} contra o mapa com outra largura ({k[2]} lidos, {k[3]} trocados), conhecida: "
-              f"{classe_largura(k[2], k[3])[0][4]}")
+              f"{' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
     # o que não é de menu e saiu sem conversor (fora do disc/, que o jogo lê por outro caminho): só as exceções
     # conhecidas, uma a uma
     for nome, r in sorted(resultado.items()):
