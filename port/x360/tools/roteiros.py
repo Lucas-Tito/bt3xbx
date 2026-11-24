@@ -719,6 +719,17 @@ def conhecida(regiao, desl, tam, tela=None, estado=""):
     if (regiao == "heap:0x470" and desl == 0x428 and tam == 4 and
             re.search(r", SndMgr de Snd_Init@snd\.c:\d+ <", estado)):
         return "SndMgr.iopBuf: ponteiro sceSifAllocIopHeap do host, fora da memória do jogo"
+    # (C3, o +0x28f4 do BtlMgrChr) O w do Vec4 savedRot do lutador (fighter + 0x12BC, include/battle/btl_char_ctl.h): o
+    # BtlActSwitch_SaveEntryPlacement monta `rot` na pilha com x, y e z e passa por BtlChar_SetSavedPlacement, que copia
+    # o Vec4 inteiro (Vec4_Copy), então o w é lixo de pilha, outro em cada build. Visto no gdb da x86 (watch no
+    # endereço: o único escritor é esse Vec4_Copy, w = 0x31 na x86 e um ponteiro de heap na PPC). Só x, y e z são lidos
+    # (BtlChar_Place usa rot->y, e nenhum código lê o w de uma rotação de lutador: grep de rot.w e rot->w só acha
+    # gravações). Só esses quatro bytes, no roster (BtlMgrChr de BtlChar_AllocAll, um bloco de n * 0x1600): nem outro
+    # campo, nem outro dono do mesmo tamanho.
+    m = re.fullmatch(r"heap:0x([0-9a-f]+)", regiao)
+    if (m is not None and int(m.group(1), 16) % 0x1600 == 0 and tam == 4 and desl % 0x1600 == 0x12BC and
+            re.search(r", BtlMgrChr \(de gBtlChars->chars\) de BtlChar_AllocAll@", estado)):
+        return "BtlMgrChr.savedRot.w: lixo de pilha copiado por Vec4_Copy (BtlChar_SetSavedPlacement), nunca lido"
     # Só esses ponteiros de 4 bytes (o owner; e o overArg com o owner ao lado, 8 bytes, nas telas com caixas de
     # texto), na tela da tabela, com o tipo e a cadeia de alocação conferidos por --donos. Nem slots/frames, nem os
     # números vizinhos, nem outro dono do mesmo tamanho recebem a explicação.
