@@ -87,7 +87,9 @@ with origem.open('rb') as f,copia.open('w+b') as g:
   g.seek(a);g.write(pc.ler(f,a,t))
 rodar([inv,copia],p/'copia-valida.log',contem=f"entradas={m2['entradas']}")
 with copia.open('rb') as f:pc.inventario(f)
-for nome,pos,novo in [('contagem',afs[1]+4,struct.pack('<I',ic['contagem'])),
+# A contagem acima da da USA passou a valer (entradas extras cruas, 959ca933); a que recusa é a abaixo dela: o AFS1 da USA
+# tem 3399 entradas e uma tabela menor não alcança os ids que o executável pede.
+for nome,pos,novo in [('contagem',afs[1]+4,struct.pack('<I',3398)),
                        ('extra-limite',afs[1]+8+ic['extra']*8,struct.pack('<I',0xffffffff)),
                        ('extra-sobreposta',afs[1]+8+ic['extra']*8,struct.pack('<II',16,32))]:
  with copia.open('r+b') as f:f.seek(pos);velho=f.read(len(novo));f.seek(pos);f.write(novo)
@@ -107,7 +109,9 @@ ruim=compilar(p/'mutante',adaptador=m);dest=p/'mutante-saida';dest.mkdir()
 try:
  rodar([ruim,args.isos/'mod1.iso'],p/'mutante-limite.log',m1['retorno'],dict(os.environ,TESTE_GAME=str(dest)), m1['contem'])
 except ValueError:
- exigir('resultado: 4' in (p/'mutante-limite.log').read_text(), 'o mutante falhou por motivo inesperado')
+ # Sem a guarda, a Latino (mais de 4 GiB) já não para na conversão: o híbrido a converte (resultado 0) e grava as
+ # partes. Foi só a guarda que a recusou com 7 no caso normal, e é isso que o mutante prova.
+ exigir('resultado: 0' in (p/'mutante-limite.log').read_text(), 'o mutante falhou por motivo inesperado')
  print('verificador de tamanho viu o mutante sem guarda falhar',flush=True)
 else:raise ValueError('ensaio aceitou mutante sem guarda')
 print('limites e recusas: tudo certo',flush=True)
