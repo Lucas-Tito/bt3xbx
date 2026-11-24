@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Limites de AFS, origem FATX e avisos multilíngues, com mutantes em cópias privadas."""
 from pathlib import Path
+import hashlib
 import os
 import subprocess
 import struct
@@ -51,7 +52,22 @@ for iso,m in [('mod1',m1),('mod2',m2)]:
  dest=p/iso;dest.mkdir()
  texto=rodar([exe,origem],p/(iso+'-host.log'),m['retorno'],dict(os.environ,TESTE_GAME=str(dest)),
              m['contem'])
- exigir(not list(dest.iterdir()),'recusa deixou saída')
+ if m['retorno']:
+  exigir(not list(dest.iterdir()),'recusa deixou saída')
+ else:
+  # A origem cabe no arquivo do console (menos de 4 GiB) e não é a USA: o instalador híbrido converte e publica uma
+  # imagem só, com o rodapé do piloto no fim e o hash gravado igual ao do arquivo publicado.
+  saida=sorted(x.name for x in dest.iterdir())
+  exigir(saida==['bt3-x360.iso'],f'{iso}: a conversão devia publicar só bt3-x360.iso, e saiu {saida}')
+  img=dest/'bt3-x360.iso';tam=img.stat().st_size
+  exigir(tam%2048==0 and tam>origem.stat().st_size,f'{iso}: tamanho da imagem híbrida inválido: {tam}')
+  with img.open('rb') as f:
+   f.seek(tam-512);exigir(f.read(16)==b'BT3HIB-PILOTO\0\0\0','rodapé do piloto ausente')
+  h=hashlib.sha256()
+  with img.open('rb') as f:
+   while blk:=f.read(8<<20):h.update(blk)
+  exigir(f'SHA256 saída {h.hexdigest()}' in texto,f'{iso}: o hash do diário não é o do arquivo publicado')
+  img.unlink()
 # A cópia esparsa só guarda os metadados necessários: não é uma ISO utilizável.
 origem=args.isos/(ic['iso']+'.iso');copia=p/'indices.iso'
 with origem.open('rb') as f,copia.open('w+b') as g:
