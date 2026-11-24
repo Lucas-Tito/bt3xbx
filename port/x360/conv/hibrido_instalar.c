@@ -1,34 +1,87 @@
 /* Instalação híbrida: somente a igualdade com o catálogo autoriza a receita
-   legada. Os demais arquivos conservam todos os bytes da origem. */
+   legada. Os demais arquivos conservam todos os bytes da origem.
+   E/S no contrato do DMA do 360 (guia, "A passagem única que autenticou errado no console"): a origem é lida em
+   janelas que começam e terminam em múltiplo de 2048, num buffer de io->alocar, e as entradas saem dessa janela; a
+   saída passa por um acumulador alinhado, descarregado em múltiplos de 2048. A imagem gerada é a mesma de antes
+   (a saída é um fluxo contínuo de 0 a total); só o jeito de ler e gravar mudou. */
 #include "hibrido.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define HB_BLOCO (8U*1024U*1024U)
+#define HB_JAN (4U*1024U*1024U)
+#define HB_SETOR 2048U
 
 static int ordem(const void *a,const void *b) {
     const ImEntrada *x=(const ImEntrada *)a,*y=(const ImEntrada *)b;
     return x->pos<y->pos?-1:x->pos>y->pos;
 }
-static int escrever(IsoConvIO *io, IsoSha *sha, conv_u64 p,const void *b,unsigned n) {
-    if(!n)return 1;
-    IsoSha_Atualizar(sha,b,n);
-    return io->enviar(io->ctx,p,b,n) && io->esperar_gravacao(io->ctx);
+typedef struct HbEs {
+    IsoConvIO *io;
+    IsoSha *conjunto;
+    conv_u8 *jan,*acc;
+    conv_u64 tamanho,jpos,jlen,wpos;
+    unsigned fill;
+} HbEs;
+/* Aponta pos dentro da janela de leitura, recarregando-a (setor inteiro, no início da janela) quando pos sai dela;
+   disp é quanto sobra até o fim da janela. A leitura é sequencial: a janela só avança. */
+static const conv_u8 *janela(HbEs *s,conv_u64 pos,unsigned *disp) {
+    if(pos>=s->tamanho)return NULL;
+    if(pos<s->jpos || pos>=s->jpos+s->jlen) {
+        conv_u64 ini=pos&~(conv_u64)(HB_SETOR-1),resta=s->tamanho-ini;
+        unsigned z=resta>HB_JAN?HB_JAN:(unsigned)resta;
+        s->jlen=0;
+        if(z%HB_SETOR || !s->io->ler(s->io->ctx,0,ini,s->jan,z))return NULL;
+        s->jpos=ini;s->jlen=z;
+    }
+    *disp=(unsigned)(s->jpos+s->jlen-pos);
+    return s->jan+(pos-s->jpos);
+}
+static int copiar(HbEs *s,conv_u64 pos,conv_u8 *dst,unsigned n) {
+    while(n) {
+        unsigned disp,z;
+        const conv_u8 *q=janela(s,pos,&disp);
+        if(!q)return 0;
+        z=n>disp?disp:n;memcpy(dst,q,z);
+        pos+=z;dst+=z;n-=z;
+    }
+    return 1;
+}
+/* O acumulador só vai ao disco cheio ou no fim, sempre em múltiplo de 2048 e a partir de um buffer alinhado. */
+static int descarregar(HbEs *s) {
+    if(!s->fill)return 1;
+    if(s->fill%HB_SETOR || s->wpos%HB_SETOR)return 0;
+    IsoSha_Atualizar(s->conjunto,s->acc,s->fill);
+    if(!s->io->enviar(s->io->ctx,s->wpos,s->acc,s->fill) || !s->io->esperar_gravacao(s->io->ctx))return 0;
+    s->wpos+=s->fill;s->fill=0;return 1;
+}
+static int saida(HbEs *s,const void *b,unsigned n) {
+    const conv_u8 *p=(const conv_u8 *)b;
+    while(n) {
+        unsigned z=HB_JAN-s->fill;
+        if(z>n)z=n;
+        memcpy(s->acc+s->fill,p,z);s->fill+=z;p+=z;n-=z;
+        if(s->fill==HB_JAN && !descarregar(s))return 0;
+    }
+    return 1;
 }
 int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *erro,unsigned nmsg) {
     IsoImagem im;
     conv_u8 *b=NULL,*feito=NULL,*m=NULL,r[HB_RODAPE],h[32],esperado[32];
     ImEntrada *e=NULL;
     IsoSha fonte,payload,conjunto,releitura;
+    HbEs es;
     conv_u64 pos=0,total,tam_saida;
     unsigned n=0,i,z,part,id;
     int codigo=IC_IO,criado=0;
     const char *msg="instalação híbrida: falha de E/S ou memória";
     char detalhe[512];
-    memset(&im,0,sizeof(im));
+    memset(&im,0,sizeof(im));memset(&es,0,sizeof(es));
     e=(ImEntrada *)malloc(HB_MAX*sizeof(*e));b=(conv_u8 *)io->alocar(HB_BLOCO);
     feito=(conv_u8 *)malloc(HB_BLOCO+1);
-    if(!e || !b || !feito)goto fim;
+    es.io=io;es.conjunto=&conjunto;es.tamanho=tamanho;
+    es.jan=(conv_u8 *)io->alocar(HB_JAN);es.acc=(conv_u8 *)io->alocar(HB_JAN);
+    if(!e || !b || !feito || !es.jan || !es.acc || tamanho%HB_SETOR)goto fim;
     im.ctx=io->ctx;im.ler=io->ler;im.tamanho=tamanho;im.entradas=e;im.todos=1;
     codigo=IC_ORIGEM;
     if(!IsoImagem_Inventariar(&im,detalhe,sizeof(detalhe))) {msg=detalhe;goto fim;}
@@ -64,10 +117,11 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
         if(i<im.n && !resto)continue;
         if(ate<pos)goto fim;
         while(pos<ate) {
-            z=ate-pos>HB_BLOCO?HB_BLOCO:(unsigned)(ate-pos);
-            if(!io->ler(io->ctx,0,pos,b,z))goto fim;
-            IsoSha_Atualizar(&fonte,b,z);IsoSha_Atualizar(&payload,b,z);
-            if(!escrever(io,&conjunto,pos,b,z))goto fim;
+            const conv_u8 *q=janela(&es,pos,&z);
+            if(!q)goto fim;
+            if(ate-pos<z)z=(unsigned)(ate-pos);
+            IsoSha_Atualizar(&fonte,q,z);IsoSha_Atualizar(&payload,q,z);
+            if(!saida(&es,q,z))goto fim;
             pos+=z;
         }
         IsoSha_Iniciar(&arq);
@@ -75,7 +129,7 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
             conv_u32 inicio;
             int estado,outra;
             ImEntrada receita;
-            if(resto>HB_BLOCO || !io->ler(io->ctx,0,pos,b,resto))goto fim;
+            if(resto>HB_BLOCO || !copiar(&es,pos,b,resto))goto fim;
             IsoSha_Atualizar(&fonte,b,resto);Hb_Hash(b,resto,a+80);
             /* Pelo hash: a entrada da USA com esses bytes, na mesma posição ou em outra do mesmo formato,
                dá a receita; nada mais autoriza a conversão. */
@@ -93,13 +147,14 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
                 if(outra)io->realocadas_cruas++;
             }
             Hb_Hash(b,resto,a+48);IsoSha_Atualizar(&payload,b,resto);
-            if(!escrever(io,&conjunto,pos,b,resto))goto fim;
+            if(!saida(&es,b,resto))goto fim;
             pos+=resto;
         } else while(resto) {
-            z=resto>HB_BLOCO?HB_BLOCO:resto;
-            if(!io->ler(io->ctx,0,pos,b,z))goto fim;
-            IsoSha_Atualizar(&fonte,b,z);IsoSha_Atualizar(&arq,b,z);IsoSha_Atualizar(&payload,b,z);
-            if(!escrever(io,&conjunto,pos,b,z))goto fim;
+            const conv_u8 *q=janela(&es,pos,&z);
+            if(!q)goto fim;
+            if(resto<z)z=resto;
+            IsoSha_Atualizar(&fonte,q,z);IsoSha_Atualizar(&arq,q,z);IsoSha_Atualizar(&payload,q,z);
+            if(!saida(&es,q,z))goto fim;
             pos+=z;resto-=z;
             if(!resto) {
                 IsoSha_Final(&arq,a+48);memcpy(a+80,a+48,32);Hb_Gravar32(a+20,HB_OPACO);
@@ -116,12 +171,13 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
     codigo=IC_CONFERE;msg="instalação híbrida: contrato interno inválido";
     { HbManifesto teste;if(!Hb_Abrir(&teste,m,n,r,total))goto fim; }
     codigo=IC_IO;
-    if(!escrever(io,&conjunto,pos,m,n))goto fim;
+    if(es.wpos+es.fill!=pos)goto fim;
+    if(!saida(&es,m,n))goto fim;
     pos+=n;
     z=(unsigned)(total-HB_RODAPE-pos);memset(b,0,z);
-    if(!escrever(io,&conjunto,pos,b,z))goto fim;
+    if(!saida(&es,b,z))goto fim;
     pos+=z;
-    if(!escrever(io,&conjunto,pos,r,sizeof(r)))goto fim;
+    if(!saida(&es,r,sizeof(r)) || !descarregar(&es) || es.wpos!=total)goto fim;
     IsoSha_Final(&conjunto,esperado);io->hash_saida(io->ctx,io->sha_saida);
     codigo=IC_CONFERE;msg="instalação híbrida: hash da gravação diverge";
     if(memcmp(esperado,io->sha_saida,32) || !io->reabrir(io->ctx) ||
@@ -142,6 +198,8 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
 fim:
     if(criado)io->descartar(io->ctx);
     if(b)io->liberar(b);
+    if(es.jan)io->liberar(es.jan);
+    if(es.acc)io->liberar(es.acc);
     free(feito);free(m);free(e);
     if(nmsg) {strncpy(erro,msg,nmsg-1);erro[nmsg-1]=0;}
     return codigo;
