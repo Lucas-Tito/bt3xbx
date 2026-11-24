@@ -115,7 +115,7 @@ def main():
             print(f'{iso}/{i:05d}: {n} conteúdos iguais por leitor independente', flush=True)
     menu = casos['mod1']['menu_controle']
     b = arquivo(args.dados_mod1, menu)
-    for x, valor in ((12, 128), (8, len(b) + 4), (0, 27)):
+    for x, valor in ((12, 128), (8, len(b) + 4), (0, 32)):
         ruim = bytearray(b); struct.pack_into('<I', ruim, x, valor)
         converter(f'pzs3us1/{menu:05d}.bin', ruim, motivo='fora de ordem ou do arquivo')
     converter('inativo', bytes(casos['tamanho_inativo']), formato='menu_inativo', motivo='extensão desconhecida')
