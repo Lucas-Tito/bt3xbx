@@ -7106,3 +7106,16 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   Módulo `dublagens_casos.py`: sem o JSON ou sem a seção o teste diz "PULADO" e sai 0 (nunca "tudo certo"); JSON
   ilegível sai com erro; chave faltando na seção dá `KeyError`. Visto falhando com a seção adulterada. Cuidado: a
   conversão foi feita sem os dados do jogo, então rodar os 22 contra as ISOs (no WSL) é a prova que falta.
+- **Os 22 `teste_dublagens_*` contra as ISOs (24/11, no WSL): 12 não rodavam, por podridão e não por regressão do
+  produto.** Nada os tinha exercitado desde 5/11 e a árvore mudou em volta: (1) os fontes de `src/` que eles compilam
+  sem o port inteiro passaram a pedir `PORT_FIGHTER_CAPACITY` (modos de equipe), `PortGame_*` (BT4) e `Port_HbBpe`
+  (carga híbrida), e o `btl_script.c` ganhou `for (int ...)`: `headless/teste_dublagens_compat.h` (por `-include`) e
+  `.c` (funções fracas, perdem para quem já define a sua) entram nas compilações, e o `bocas` compila em gnu99;
+  (2) os dois que espelham o `ConvCtx` em ctypes (`cameras`, `movimentos`) morriam com SIGSEGV porque a estrutura ganhou
+  `medidas` no começo e campos no fim (folga de 4 KB no espelho). **Todo espelho ctypes de struct do produto precisa de
+  teste que o confira ou de folga**; (3) o argumento `--conv-anterior` é um `conv_tool` **por teste**: o do commit pai do
+  que criou o teste (a mensagem "slot: fim fora do arquivo" nem existe antes de 203d7307 e some do 1.2.0), nunca um
+  só; (4) dois negativos deixaram de valer por decisão do produto (menu com 27 seções declaradas pela estrutura, textos
+  fora de ordem aceitos pela receita estrita) e viraram positivos ou outra contagem; (5) o `.get` da seção de
+  variantes só da ISO que as tem (o `KeyError` que só aparece depois de abrir os dados). Visto falhando com o JSON
+  adulterado depois de compilar e abrir os dados (`fim_vif`: variantes 6 para 7; `fins`: chave `sentinela_vif` removida).

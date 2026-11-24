@@ -4,6 +4,7 @@
 #   LUTA_ROTEIROS  pasta com CASO.txt, o roteiro do caso (obrigatória; o roteiro marca as imagens com "marca NOME")
 #   LUTA_SAIDA     pasta de saída (padrão $HOME/luta/out)
 #   LUTA_ARVORE    árvore com port/build/x86/bt3_x86 e port/build/ppc/bt3_ppc (padrão: a deste script)
+#   LUTA_TP_PPC    segundos de limite da PPC (padrão 14000; a técnica 0x11F do 122 passa de 6 h no qemu)
 # Quem compara depois é o compara_luta_caso.py (mesma LUTA_SAIDA). Difere do compara.py (F1): aquele compara dois
 # hash.txt de duas builds; este compara a x86 crua com a PPC tolerante de um caso, pela coluna 3 e pelas imagens.
 set -u
@@ -24,6 +25,6 @@ if [ "$ALVO" != ppc ]; then
 fi
 if [ "$ALVO" != x86 ]; then
   rm -rf "$O/sp"; mkdir -p "$O/ppc"
-  BT3_ISO=$IDX BT3_DATA="$O/raiz-inexistente" BT3_SAVES="$O/sp" BT3_HASH="$O/hp.txt" timeout 14000 qemu-ppc port/build/ppc/bt3_ppc > "$O/ppc.txt" 2>&1 < /dev/null
+  BT3_ISO=$IDX BT3_DATA="$O/raiz-inexistente" BT3_SAVES="$O/sp" BT3_HASH="$O/hp.txt" timeout ${LUTA_TP_PPC:-14000} qemu-ppc port/build/ppc/bt3_ppc > "$O/ppc.txt" 2>&1 < /dev/null
   echo "ppc rc $?" >> "$O/rc.txt"
 fi
