@@ -12,4 +12,7 @@ void Port_HbRelocar(void *buf);
 unsigned Port_HbGeracao(void *buf);
 int Port_HbExigirGeracao(void *buf, unsigned geracao);
 void Port_HbRegiao(const char *nome, int inicio);
+/* A cópia que o jogo lê no lugar de um recurso emprestado do vizinho (conv.h, ConvAlias), ou NULL: o gancho de
+   BtlScene_GetPackEntry, só big-endian. */
+void *Port_HbAliasPacote(void *base, int idx);
 #endif

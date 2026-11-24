@@ -41,18 +41,26 @@ LABIO_CHAVES = 'lábio com chaves fora da área'
 CAMERA = 'câmera com início fora do pacote'
 TEXTO = 'índice de texto fora de ordem'
 SENTINELA = 'sentinela da tabela na subentrada 3'
+VIF = 'pacote VIF sem a etiqueta end'
+NULO = 'pacote de técnica nulo'
+SOBREPOSTA = 'câmera sobreposta à seguinte'
+EMPRESTADO = 'recurso que começa no fim do pacote'
+IMAGEM = 'pacote de imagem incoerente: o ponteiro passa para o de outro registro'
+IMAGEM_EFEITO = 'pacote de imagem incoerente de efeito: tamanho 0, nada enviado'
+END = 0x70000000
 PARCIAL = re.compile(r'^híbrido: parcial (\S+): (.+), (\d+) bytes crus em 0x([0-9A-F]+) \((\d+) pedaços, (\d+) bytes além')
 MUTANTES = {
     # (arquivo, de, para, tipo de pedaço que o mutante tem de estragar)
     'sem_tolerancia': ('port/x360/src/hibrido_carga.c', 'if(Conv_FormatoCarga(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),'
-                       'medir()?&medidas:NULL,crus,&ncrus)!=1)erro(msg);',
-                       'ncrus=0;(void)crus;if(Conv_FormatoMedido(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),'
+                       'medir()?&medidas:NULL,crus,&ncrus,alias,&nalias)!=1)erro(msg);',
+                       'ncrus=0;nalias=0;(void)crus;(void)alias;if(Conv_FormatoMedido(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),'
                        'medir()?&medidas:NULL)!=1)erro(msg);', None),
     'labio_parcial_cru': ('port/x360/conv/personagem.c', '            if (a > fim || fim - a < 10) continue;\n',
                           '            continue;\n', LABIO_CHAVES),
     'slot_estrito': ('port/x360/conv/personagem.c', '!(c->tolerante && max == 0xFC && n == 0xFC)', '1', LABIO_SEM),
-    'camera_fora_convertida': ('port/x360/conv/personagem.c', 'if (sub[j] == sub[j + 1] || fora[j]) continue;',
-                               'if (sub[j] == sub[j + 1]) continue;', CAMERA),
+    'camera_fora_convertida': ('port/x360/conv/personagem.c',
+                               'if (sub[j] == sub[j + 1] || fora[j] || sobre[j]) continue;',
+                               'if (sub[j] == sub[j + 1] || sobre[j]) continue;', CAMERA),
     'textos_sem_uniao': ('port/x360/conv/personagem.c',
                          'if (i == 44 && ent[53] != ent[44]) Conv_Texto(c, base + ent[44], base + ent[53]);', '',
                          TEXTO),
@@ -69,6 +77,23 @@ MUTANTES = {
                                SENTINELA),
     'sentinela_sem_inicio': ('port/x360/conv/personagem.c', 'Conv_U32s(c, a, m + 1); /* a contagem',
                              'Conv_U32s(c, a, m); /* a contagem', SENTINELA),
+    'vif_estrito': ('port/x360/conv/personagem.c', 'if (!end && malha && c->tolerante && !c->erro) {',
+                    'if (0) {', VIF),
+    'nulo_estrito': ('port/x360/conv/personagem.c', 'if (!c->tolerante || c->erro || b < a || b - a < 4) return 0;',
+                     'return 0;', NULO),
+    'sobreposta_estrita': ('port/x360/conv/personagem.c',
+                           'if (c->tolerante && limite > x + inicio[j] && limite - (x + inicio[j]) < 0x24) {',
+                           'if (0) {', SOBREPOSTA),
+    'imagem_estrita': ('port/x360/conv/personagem.c', 'if (!c->tolerante || c->tex_modo == 0 || c->erro) return;',
+                       'return;', IMAGEM),
+    'imagem_sem_doador': ('port/x360/conv/personagem.c', 'if (oj != 0 && tj == tam && imagem_boa(c, base, oj, tj)) {',
+                          'if (0) {', IMAGEM),
+    'imagem_efeito_sem_zero': ('port/x360/conv/personagem.c', '                    poe32(c, e + k * 4, 0);\n',
+                               '', IMAGEM_EFEITO),
+    'imagem_efeito_sem_tamanho': ('port/x360/conv/personagem.c', '                    poe32(c, e + 8 + k * 4, 0);\n',
+                                  '', IMAGEM_EFEITO),
+    'alias_negado': ('port/x360/conv/conv.c', 'if (!c->tolerante || !c->alias_ok || c->erro ||', 'if (1 ||', EMPRESTADO),
+    'alias_sem_troca': ('port/x360/conv/conv.c', 'd[i] = c->buf[ofs + i + 3];', 'd[i] = c->buf[ofs + i];', EMPRESTADO),
 }
 
 
@@ -140,8 +165,8 @@ def rodar(exe, alvo, *args):
     return subprocess.run(cmd, capture_output=True, timeout=600)
 
 
-def carga(exes, alvo, arq, rel, fmt, saida):
-    r = rodar(exes[alvo], alvo, 'carga', arq, rel, fmt, saida)
+def carga(exes, alvo, arq, rel, fmt, saida, aliases=()):
+    r = rodar(exes[alvo], alvo, 'carga', arq, rel, fmt, saida, *aliases)
     linhas = [l for l in r.stderr.decode('utf-8', 'replace').splitlines() if l.startswith('híbrido: ')]
     return r.returncode, linhas, (saida.read_bytes() if r.returncode == 0 else None)
 
@@ -167,6 +192,9 @@ def analisar_modelo(b):
                 norm[i] = t[53]
                 palavras.add(i*4)
         tipos[TEXTO] = fora
+    vifs = vif_sem_end(b, t[3], t[4])
+    if vifs:
+        tipos[VIF] = len(vifs)
     ini, fim = t[53], min(t[253], len(b))
     semcab = chaves = 0
     campos = set()
@@ -192,6 +220,12 @@ def analisar_modelo(b):
         tipos[LABIO_SEM] = semcab
     if chaves:
         tipos[LABIO_CHAVES] = chaves
+    imagens = {}
+    for i in range(1, 53):
+        if t[i] < t[i+1] <= len(b):
+            imagens.update(texfile_incoerente(b, t[i], t[i+1], 'modelo'))
+    if imagens:
+        tipos[IMAGEM] = len(imagens)
     oraculo = bytearray(b[ini:])
     for p in campos:
         if p >= ini:
@@ -200,19 +234,111 @@ def analisar_modelo(b):
     c = bytearray(b[:ini])+bytes(max(len(b), t[253])-ini)
     for i in palavras:
         struct.pack_into('<I', c, i, norm[i//4])
-    return bytes(c), palavras, tipos, (ini, bytes(oraculo))
+    for pos, v in imagens.items():
+        struct.pack_into('<I', c, pos, v)
+    for pk, qwc in vifs:
+        # o fluxo VIF que continua depois do QWC: a etiqueta ret passa a cobrir até o rodapé END (a receita estrita
+        # então aceita), e a palavra da etiqueta tem de sair com o valor original trocado
+        struct.pack_into('<I', c, pk, (u32(b, pk) & ~0xFFFF) | qwc)
+        palavras.add(pk)
+    return bytes(c), palavras, tipos, (ini, bytes(oraculo)), {'alias': [], 'ignorar': []}
+
+
+def imagem_boa(b, base, ofs, tam, vistos=()):
+    """O pacote de imagem de ofs palavras (de base) e tam bytes fecha como a receita estrita exige."""
+    p = base+ofs*4
+    return (tam >= 0x80 and tam % 16 == 0 and p+tam <= len(b) and (u32(b, p+12) & 0xFFFF) == tam//16-1)
+
+
+def texfile_incoerente(b, a, z, modo):
+    """Arquivo de textura em [a, z) (a análise é independente do conversor): os registros cujo pacote de imagem não
+    fecha. modo 'modelo': o ponteiro passa para o de outro registro com o mesmo tamanho que fecha; modo 'efeito':
+    deslocamento e tamanho viram 0. Devolve {posição da palavra: valor novo} (o contador de pedaços é o tamanho)."""
+    if z-a < 0x48 or u32(b, a+4) != 8 or not 1 <= u32(b, a) <= 64:
+        return {}
+    n = u32(b, a)
+    e0 = a+32
+    if e0+n*0x40 > z:
+        return {}
+    reg = [[(u32(b, e0+i*0x40+4*k), u32(b, e0+i*0x40+8+4*k)) for k in (0, 1)] for i in range(n)]
+    novo = {}
+    visto = []
+    for i in range(n):
+        for k in (0, 1):
+            ofs, tam = reg[i][k]
+            if ofs == 0:
+                continue
+            repetido = ofs in visto
+            visto.append(ofs)
+            if repetido or imagem_boa(b, a, ofs, tam):
+                continue
+            e = e0+i*0x40
+            if modo == 'efeito':
+                novo[e+4*k] = 0
+                novo[e+8+4*k] = 0
+                continue
+            for j in range(n):
+                oj, tj = reg[j][k]
+                if j != i and oj and tj == tam and imagem_boa(b, a, oj, tj):
+                    novo[e+4*k] = oj
+                    break
+    return novo
+
+
+def vif_sem_end(b, a, z):
+    """Os pacotes VIF do modelo (entrada 3, [a, z)) cujo rodapé END não está no quadword depois do QWC da etiqueta ret
+    mas vem adiante e fecha exatamente com o próximo registro de malha. Devolve [(início do pacote, novo QWC)]."""
+    achados = []
+    if z-a < 0x74 or z > len(b):
+        return achados
+    malhas = u32(b, a+0x6C)
+    r = a+malhas
+    while r+0x40 <= z:
+        prox, ultimo, ligado = u32(b, r), u16(b, r+6), u16(b, r+8)
+        if ligado:
+            pk = r+0x60
+            tag = u32(b, pk)
+            fp = pk+16+(tag & 0xFFFF)*16
+            quad = [u32(b, fp+4*k) for k in range(4)] if fp+16 <= z else None
+            ok = False
+            if quad is not None:
+                if quad[0] == END:
+                    ok = True
+                elif END in quad:
+                    i = quad.index(END)
+                    ok = all(v in (0, 0x17000000) for v in quad[:i]) and all(v == 0 for v in quad[i+1:])
+            if not ok and (tag >> 28) & 7 == 6:
+                q = fp
+                while q+16 <= z and [u32(b, q+4*k) for k in range(4)] != [END, 0, 0, 0]:
+                    q += 16
+                if q+16 <= z and q+16 == r+prox and (q-pk-16)//16 <= 0xFFFF:
+                    achados.append((pk, (q-pk-16)//16))
+        if ultimo:
+            break
+        r += prox
+    return achados
 
 
 def analisar_efeitos(b):
-    """file[2] do BT3 (6 entradas). Câmeras com início além do pacote e o sentinela compartilhado das técnicas."""
+    """file[2] do BT3 (6 entradas). Câmeras com início além do pacote, o sentinela compartilhado das técnicas, o pacote
+    de técnica nulo, as câmeras sobrepostas e o último recurso de um conjunto que começa no fim do pacote."""
     if len(b) < 0x40 or u32(b, 0) != 6:
         return None
     t = struct.unpack_from('<8I', b)
     c = bytearray(b)
     tipos, palavras = {}, set()
+    extra = {'alias': [], 'ignorar': []}
     for k in range(1, 6):
         a, z = t[k], t[k+1]
         if z < a or z-a < 16 or z > len(b):
+            continue
+        if not any(b[a:z]):
+            # pacote todo de zeros: a receita estrita recusa a contagem 0. A cópia normalizada tem um pacote de uma
+            # entrada vazia (contagem 1, início 12, fim 12), que ela aceita
+            for i, v in ((0, 1), (1, 12), (2, 12)):
+                struct.pack_into('<I', c, a+4*i, v)
+                palavras.add(a+4*i)
+            tipos[NULO] = tipos.get(NULO, 0)+1
             continue
         m = u32(b, a)
         if not 3 <= m <= 256 or z-a < (m+2)*4:
@@ -244,10 +370,52 @@ def analisar_efeitos(b):
             if CAMERA in tipos:
                 s = [None]+[u32(c, x+4*j) for j in range(1, 6)]
                 exigir(all(s[j] <= s[j+1] for j in (1, 2, 3)), 'normalização das câmeras fora de ordem')
-    return bytes(c), palavras, tipos, None
+            else:
+                # câmeras sobrepostas: o início da seguinte cai dentro do cabeçalho (0x24) da câmera j. A cópia
+                # normalizada esvazia a seguinte (o início dela passa a ser o fim), e a câmera j cobre o trecho
+                for j in (1, 2, 3):
+                    if s[j] < s[j+1] < s[j]+0x24 and s[j+1] != s[j+2]:
+                        for k in range(j+1, 4):
+                            if s[k] != s[k+1] and s[k] < s[j]+0x24:
+                                struct.pack_into('<I', c, x+4*k, s[k+1])
+                                palavras.add(x+4*k)
+                        tipos[SOBREPOSTA] = tipos.get(SOBREPOSTA, 0)+1
+                        break
+        # o último recurso de um conjunto (as chaves tipo 18) que começa exatamente no fim do pacote: sem cópia
+        # estrita possível (o pacote do sentinela e da subentrada seguinte é o mesmo); a referência é a receita estrita
+        # com o pacote da subentrada 2 fundido à 1 (os mesmos bytes sem o conjunto), e a cópia que o jogo lê é conferida
+        # por uma troca de u32 independente
+        s2a, s2b = p+e[2], p+e[3]
+        if s2b-s2a >= 0x100 and s2b <= len(b):
+            n2 = u32(b, s2a)
+            if 2 < n2 <= 0x100 and s2b-s2a >= (n2+2)*4:
+                e2 = [None]+[u32(b, s2a+4*i) for i in range(1, n2+2)]
+                if (e2[n2] == s2b-s2a and e2[1] == (n2+1)*4 and e2[n2+1] > s2b-s2a+0x114 and
+                        s2b+0x114 <= len(b) and all(e2[i-1] <= e2[i] for i in range(2, n2+1))):
+                    struct.pack_into('<I', c, p+8, e[3])
+                    palavras.add(p+8)
+                    extra['ignorar'].append((s2a, s2b))
+                    extra['alias'].append((s2a, n2, bytes(b[s2b+i+3-k] for i in range(0, 0x114, 4) for k in range(4))))
+                    tipos[EMPRESTADO] = tipos.get(EMPRESTADO, 0)+1
+    # os conjuntos de efeitos (subentrada 2 do pacote 6) com imagens que não fecham: tamanho 0
+    if p+0x40 <= len(b) and 2 <= u32(b, p) <= 64:
+        m6 = u32(b, p)
+        s2a, s2b = p+u32(b, p+8), p+u32(b, p+12)
+        if s2a < s2b <= len(b) and s2b-s2a > 0x20 and 2 < u32(b, s2a) <= 0x100:
+            n2 = u32(b, s2a)
+            e2 = [None]+[u32(b, s2a+4*i) for i in range(1, n2+2)]
+            imagens = {}
+            for i in range(1, n2+1):
+                if s2a+e2[i] < s2a+e2[i+1] <= s2b:
+                    imagens.update(texfile_incoerente(b, s2a+e2[i], s2a+e2[i+1], 'efeito'))
+            if imagens:
+                for pos, v in imagens.items():
+                    struct.pack_into('<I', c, pos, v)
+                tipos[IMAGEM_EFEITO] = len(imagens)//2
+    return bytes(c), palavras, tipos, None, extra
 
 
-def comparar(tol, ref, original, palavras, oraculo):
+def comparar(tol, ref, original, palavras, oraculo, ignorar=()):
     """None se a saída tolerante bate com a referência normalizada; senão a razão."""
     limite = oraculo[0] if oraculo else len(original)
     if len(tol) != len(original):
@@ -256,7 +424,7 @@ def comparar(tol, ref, original, palavras, oraculo):
         if tol[i:i+4] != original[i:i+4][::-1]:
             return f'palavra normalizada 0x{i:X} sem o valor original trocado'
     for i in range(limite):
-        if tol[i] != ref[i] and not any(w <= i < w+4 for w in palavras):
+        if tol[i] != ref[i] and not any(w <= i < w+4 for w in palavras) and not any(x <= i < y for x, y in ignorar):
             return f'byte 0x{i:X} diferente da receita estrita normalizada'
     if oraculo and tol[limite:] != oraculo[1]:
         i = next(k for k in range(len(oraculo[1])) if tol[limite+k] != oraculo[1][k])
@@ -280,17 +448,22 @@ def verificar(exes, d, dados, rel, fmt, ppc, ler=None):
     arq = dados/rel
     original = arq.read_bytes()
     base = d/rel.replace('/', '_')
-    rc, linhas, tol = carga(exes, 'x86', arq, rel, fmt, Path(str(base)+'-x86.bin'))
-    if ppc:
-        rc2, linhas2, tol2 = carga(exes, 'ppc', arq, rel, fmt, Path(str(base)+'-ppc.bin'))
-        exigir((rc == 0) == (rc2 == 0) and linhas == linhas2 and tol == tol2,
-               f'x86 e PPC divergem: {linhas} {linhas2}')
     analise = (analisar_modelo if fmt == 'personagem' else analisar_efeitos if fmt == 'personagem_efeitos'
                else lambda b: None)(original)
+    extra = analise[4] if analise else {'alias': [], 'ignorar': []}
+    aliases = [f'{b0}:{i}:{len(v)}' for b0, i, v in extra['alias']]
+    rc, linhas, tol = carga(exes, 'x86', arq, rel, fmt, Path(str(base)+'-x86.bin'), aliases)
+    if ppc:
+        rc2, linhas2, tol2 = carga(exes, 'ppc', arq, rel, fmt, Path(str(base)+'-ppc.bin'), aliases)
+        exigir((rc == 0) == (rc2 == 0) and linhas == linhas2 and tol == tol2,
+               f'x86 e PPC divergem: {linhas} {linhas2}')
+        for b0, i, v in extra['alias']:
+            exigir(Path(f'{base}-x86.bin.alias-{b0}-{i}').read_bytes() ==
+                   Path(f'{base}-ppc.bin.alias-{b0}-{i}').read_bytes(), 'alias da x86 e da PPC divergem')
     res = dict(rel=rel, formato=fmt, diario=linhas)
     aceita = False
     if analise:
-        norm, palavras, tipos, oraculo = analise
+        norm, palavras, tipos, oraculo, extra = analise
         nref = Path(str(base)+'-norm.bin')
         nref.write_bytes(norm)
         r = rodar(exes['x86'], 'x86', 'estrita', nref, rel, fmt, Path(str(base)+'-ref.bin'))
@@ -303,8 +476,11 @@ def verificar(exes, d, dados, rel, fmt, ppc, ler=None):
         return res
     exigir(rc == 0, f'carga parou num arquivo delimitado: {linhas[-1:]}')
     ref = Path(str(base)+'-ref.bin').read_bytes()
-    erro = comparar(tol, ref[:len(original)], original, palavras, oraculo)
+    erro = comparar(tol, ref[:len(original)], original, palavras, oraculo, extra['ignorar'])
     exigir(erro is None, erro or '')
+    for b0, i, v in extra['alias']:
+        exigir(Path(f'{base}-x86.bin.alias-{b0}-{i}').read_bytes() == v,
+               f'alias do pacote 0x{b0:X} entrada {i}: não é a cópia crua do vizinho trocada como u32')
     exigir(tipos_do_diario(linhas, rel) == tipos, f'diário {linhas} contra a análise {tipos}')
     res['desfecho'] = 'carrega'
     if set(tipos) <= {TEXTO, SENTINELA}:
@@ -315,6 +491,8 @@ def verificar(exes, d, dados, rel, fmt, ppc, ler=None):
         exigir(r.returncode == 0, f'a receita estrita recusou um arquivo sem pedaço cru ({", ".join(tipos)})')
         exigir(sai.read_bytes() == tol, 'a receita estrita e a carga tolerante divergem num arquivo sem pedaço cru')
         res['estrita'] = 'igual'
+    if extra['alias']:
+        res['aliases'] = [f'pacote 0x{b0:X} entrada {i}, {len(v)} bytes' for b0, i, v in extra['alias']]
     if ppc and ler:
         res['leitores'] = usar_pedaco(ler, d, original, tol, rel, tipos)
     return res
@@ -334,7 +512,7 @@ def usar_pedaco(ler, d, original, tol, rel, tipos):
                f'leitor dos lábios: x86 cru rc {rx.returncode} e PPC tolerante rc {rp.returncode} diferentes')
         ultima = rx.stdout.decode().strip().splitlines()[-1] if rx.stdout.strip() else ''
         feitos.append(f'lábios: {ultima if rx.returncode else "sem queda"} nas duas')
-    if CAMERA in tipos:
+    if CAMERA in tipos or SOBREPOSTA in tipos:
         p = u32(original, 24)
         x = p+u32(original, p+32)
         for j in (1, 2, 3):
@@ -472,13 +650,14 @@ def main():
         base = d/alvo['rel'].replace('/', '_')
         tol = bytearray(Path(str(base)+'-x86.bin').read_bytes())
         ref = Path(str(base)+'-ref.bin').read_bytes()[:len(original)]
-        norm, palavras, _, oraculo = (analisar_modelo if alvo['formato'] == 'personagem'
-                                      else analisar_efeitos)(original)
-        exigir(comparar(bytes(tol), ref, original, palavras, oraculo) is None, 'comparação de base falhou')
+        norm, palavras, _, oraculo, extra = (analisar_modelo if alvo['formato'] == 'personagem'
+                                             else analisar_efeitos)(original)
+        exigir(comparar(bytes(tol), ref, original, palavras, oraculo, extra['ignorar']) is None,
+               'comparação de base falhou')
         for i in (len(tol)//3, len(tol)-1):
             ruim = bytearray(tol)
             ruim[i] ^= 0x40
-            exigir(comparar(bytes(ruim), ref, original, palavras, oraculo) is not None,
+            exigir(comparar(bytes(ruim), ref, original, palavras, oraculo, extra['ignorar']) is not None,
                    f'comparador aceitou a saída adulterada em 0x{i:X}')
         print(f"comparador recusou duas saídas adulteradas de {alvo['rel']}", flush=True)
     c = sum(r['desfecho'] == 'carrega' for r in resultados)

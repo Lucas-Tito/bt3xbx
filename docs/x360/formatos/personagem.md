@@ -2071,16 +2071,30 @@ da carga, e só a carga híbrida anota o tipo no diário. A USA e o BT4 normal n
 Um início fora de ordem dentro do pacote de câmeras, a câmera sobreposta à seguinte e os outros defeitos continuam
 recusados: o pedaço ficaria cru com bytes que outro leitor lê com outra largura, e o dado errado passaria calado.
 
-Continuam parando (sem limite seguro):
-- pacote de imagem com DIRECT incoerente (entrada 13 do file[0], olhos; e técnica de efeito): o registro aponta
-  para fora da própria entrada, sobre os bytes de outra; `Res_RelocateOffsets` reloca, o upload manda à GS por
-  DMA o que estiver lá como códigos VIF, e `BtlObjMdl_CopyTexAlpha` grava o alfa por byte em +0x60 + j x 4 + 3 da
-  paleta, dentro do recurso vizinho, que no 360 já está convertido com outras larguras;
-- pacote VIF de malha sem a etiqueta end no fim do QWC (a malha continua noutro pacote, e o rebase procura a
-  palavra END adiante): sem fim pela estrutura, e a malha é desenhada a cada quadro;
-- recurso do conjunto de emissores que começa exatamente no fim do pacote (o sentinela do conjunto aponta muito
-  além): o leitor das chaves tipo 18 leria o começo do pacote seguinte, com outras larguras;
-- câmera cujo cabeçalho de 0x24 bytes atravessa o início da seguinte (depois de um pacote de técnica nulo).
+Quatro tipos acrescentados em 20/11/2026 (os 10 arquivos que ainda paravam; nenhum deixa byte cru, o diário diz
+"0 bytes crus"):
+
+| Tipo (diário) | Forma | O que se faz | O leitor |
+|---|---|---|---|
+| pacote VIF sem a etiqueta end | malha do modelo (4.2.1) cujo quadword depois do QWC da etiqueta ret não traz o END; o END vem adiante, num quadword alinhado (END e três palavras nulas) que fecha exatamente com o próximo registro de malha | tudo até o rodapé, inclusive o trecho depois do QWC, é u32 | `MdlTex_RebaseChain` lê palavra a palavra até a primeira palavra END; o DMA devolve o controle no QWC |
+| pacote de técnica nulo | entrada de técnica (7.4) toda de zeros (contagem 0) | nada a trocar (zero vale em qualquer largura) | `BtlScene_GetPackEntry` lê só palavras do pacote (zero) e as primeiras do seguinte, u32 |
+| câmera sobreposta à seguinte | o espaço da câmera j é menor que o cabeçalho (0x24) porque a seguinte começa dentro dele | a câmera j cobre até a próxima que começa depois do cabeçalho (ou o fim do pacote) e só vale se `camera_cabe`; as que começam dentro do cabeçalho são o mesmo trecho lido por outro ponteiro (as mesmas palavras u32) | o leitor segue o ponteiro de cada câmera sobre as mesmas palavras |
+| recurso que começa no fim do pacote | último recurso de um conjunto (7.6, as chaves f32 do tipo 18, 0x114 bytes) que começa exatamente no fim do pacote, com o sentinela muito além; a tabela pode não ter sentinela próprio (a palavra depois do último início é a máscara da entrada 1, u32 nos dois papéis) | `Conv_Alias`: cópia crua dos 0x114 bytes do pacote vizinho (tirada antes de ele ser convertido), trocada como u32 e entregue ao jogo; `BtlScene_GetPackEntry` devolve a cópia para (pacote, entrada) | o PS2 lê os bytes do vizinho como f32; o vizinho já os converteu com outra largura (campos de 1 byte, tabela de grupos), então não há conversão única que sirva aos dois: o jogo lê a cópia |
+
+Um início fora de ordem dentro do pacote de câmeras e os outros defeitos continuam recusados: o pedaço ficaria cru com
+bytes que outro leitor lê com outra largura, e o dado errado passaria calado.
+
+Um quinto tipo, de 23/11/2026 (pacote de imagem com DIRECT incoerente; só em arquivo de textura de personagem,
+`ConvCtx.tex_modo` 1 no modelo e 2 no pacote de efeitos):
+
+| Tipo (diário) | Forma | O que se faz | O leitor |
+|---|---|---|---|
+| pacote de imagem incoerente: o ponteiro passa para o de outro registro | registro do TexFile (olhos, entrada 13 do file[0]) cujo pixel ou paleta cai sobre bytes de outras entradas (o arquivo foi cortado: o quadro de olho 2 cobre 32 bytes zerados, o parâmetro e a lista de golpes) | o deslocamento do registro passa para o pacote de outro registro do mesmo arquivo com o mesmo tamanho que fecha (o do quadro 1); o parâmetro e os golpes convertem pela receita deles | o upload e o `BtlObjMdl_CopyTexAlpha` usam o pacote do quadro 1. A escrita de alfa que no PS2 cai nos registros 169 e 170 da lista de golpes não acontece, e esses registros nunca são lidos: `BtlAtk_GetRecord` e `GetRecordOf` limitam o id a `BTL_ATK_COUNT` (163) |
+| pacote de imagem incoerente de efeito: tamanho 0, nada enviado | registro de conjunto de efeitos (subentrada 2 do pacote 6) com a imagem sobre as entradas seguintes | deslocamento e tamanho viram 0 | `EftVram_Upload` pula imagem de tamanho 0 |
+
+Sem pacote de outro registro com o mesmo tamanho (modelo) a conversão para, como antes.
+O envio da imagem estragada à GS deixa de existir no 360: o quadro de olho 2 sai como o 1, e a imagem de efeito
+incoerente não é enviada.
 
 Provas: `port/x360/tools/teste_hibrido_tolerante.py` (cópia normalizada contra a receita estrita, oráculo dos
 lábios, x86 e PPC, leitores reais dos lábios e das câmeras na x86 crua e na PPC tolerante, mutantes).

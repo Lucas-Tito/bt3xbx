@@ -85,9 +85,55 @@ static HbBuffer *achar(void *buf,unsigned n) {
     }
     return NULL;
 }
+/* Recursos emprestados do vizinho (conv.h, ConvAlias): a cópia que o jogo lê no lugar do vizinho, por (pacote, entrada).
+   Só a carga tolerante de um CRU_LE os registra; sem eles (a USA, o BT4 normal) a tabela está vazia e
+   Port_HbAliasPacote é um teste e nada mais. */
+#define HB_ALIASES 16
+typedef struct HbAlias {
+    void *base;
+    unsigned idx,n;
+    conv_u8 *dados;
+} HbAlias;
+static HbAlias sAlias[HB_ALIASES];
+static unsigned sNAlias;
+static void alias_liberar(unsigned i) {
+    free(sAlias[i].dados);
+    sAlias[i]=sAlias[--sNAlias];
+}
+void *Port_HbAliasPacote(void *base,int idx) {
+    unsigned i;
+    for(i=0;i<sNAlias;i++)
+        if(sAlias[i].base==base && sAlias[i].idx==(unsigned)idx)return sAlias[i].dados;
+    return NULL;
+}
+#ifdef PORT_BIG_ENDIAN
+extern void *(*gBtlPackAlias)(void *base,int idx); /* src/battle/btl_scene.c */
+#endif
+static void alias_registrar(void *base,unsigned idx,unsigned n,conv_u8 *dados) {
+    unsigned i;
+#ifdef PORT_BIG_ENDIAN
+    gBtlPackAlias=Port_HbAliasPacote;
+#endif
+    for(i=0;i<sNAlias;i++)
+        if(sAlias[i].base==base && sAlias[i].idx==idx) {free(sAlias[i].dados);break;}
+    if(i==sNAlias) {
+        if(sNAlias==HB_ALIASES)erro("sem lugar para recurso emprestado do vizinho");
+        sNAlias++;
+    }
+    sAlias[i].base=base;sAlias[i].idx=idx;sAlias[i].n=n;sAlias[i].dados=dados;
+}
+static void alias_invalidar(void *buf,unsigned n) {
+    unsigned i=0;
+    size_t a=(size_t)buf;
+    while(i<sNAlias) {
+        size_t p=(size_t)sAlias[i].base;
+        if(p>=a && p-a<n)alias_liberar(i);else i++;
+    }
+}
 void Port_HbInvalidar(void *buf,unsigned n) {
     unsigned i;size_t a=(size_t)buf;
     if(!sGeracao)return;
+    alias_invalidar(buf,n);
     for(i=0;i<HB_DESCRITORES;i++) {
         HbBuffer *b=sBuf+i;size_t p=(size_t)b->b;
         if(b->geracao && a<p+b->n && p<a+n)b->geracao=0;
@@ -129,11 +175,13 @@ static void parcial(const char *nome,const ConvCru *crus,unsigned n) {
 static void materializar(HbBuffer *b,const char *tipo,const char *nome) {
     char msg[240];ConvMedidas medidas;conv_u64 inicio=medir()?agora():0;
     ConvCru crus[CONV_CRUS];unsigned ncrus;
+    ConvAlias alias[CONV_ALIASES];unsigned nalias,i;
     if(b->nativo) {if(medir())sAcertos++;return;}
     if(b->n>CONV_JOGO_MAX)erro("recurso acima da reserva de conversão");
     if(!sBits) {sBits=(conv_u8 *)malloc(CONV_JOGO_MAX/8);if(!sBits)erro("sem mapa da conversão");}
     memset(sBits,0,(b->n+7)/8);
-    if(Conv_FormatoCarga(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),medir()?&medidas:NULL,crus,&ncrus)!=1)erro(msg);
+    if(Conv_FormatoCarga(tipo,nome,b->b,b->n,sBits,msg,sizeof(msg),medir()?&medidas:NULL,crus,&ncrus,alias,&nalias)!=1)erro(msg);
+    for(i=0;i<nalias;i++)alias_registrar(b->b+alias[i].base,alias[i].idx,(unsigned)alias[i].tam,alias[i].dados);
     if(ncrus)parcial(nome,crus,ncrus);
     b->nativo=1;
     conta(tipo,medir()?medidas.u16+medidas.u32+medidas.u64:0,inicio);

@@ -249,8 +249,22 @@ s32 *BtlScene_GetCommonEntry(s32 idx) {
     return (s32 *)((u8 *)base + ((u32)base[idx] >> 2 << 2));
 }
 
+#ifdef PORT_BIG_ENDIAN /* set by hibrido_carga.c when a modified disc borrows a pack entry from its neighbour (ConvAlias): the
+                          converted copy of the raw bytes the PS2 reads there. NULL on the USA and the normal BT4 */
+void *(*gBtlPackAlias)(void *base, int idx);
+#endif
+
 /* Returns entry idx of a pack: base + (offset table word idx, rounded down to 4). */
 s32 *BtlScene_GetPackEntry(s32 *base, s32 idx) {
+#ifdef PORT_BIG_ENDIAN
+    if (gBtlPackAlias != NULL) {
+        void *alias = gBtlPackAlias(base, idx);
+
+        if (alias != NULL) {
+            return (s32 *)alias;
+        }
+    }
+#endif
     return (s32 *)((u8 *)base + ((u32)base[idx] >> 2 << 2));
 }
 

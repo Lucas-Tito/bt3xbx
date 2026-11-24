@@ -436,11 +436,18 @@ static int um(const char *dados, const char *rel) {
         /* --tolerante (rodada híbrida): a carga do CRU_LE que a receita recusa usa o modo tolerante
            (hibrido_carga.c, materializar); o mapa, as marcas e a saída seguem o que o jogo de fato recebe */
         ConvCru crus[CONV_CRUS];
-        unsigned ncrus, i;
+        ConvAlias alias[CONV_ALIASES];
+        unsigned ncrus, nalias, i;
         memcpy(buf, copia, (size_t)tam);
         memset(feito, 0, (size_t)tam + 1);
         r = Conv_FormatoTolerante(f ? f : Conv_FormatoDe(rel), rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg),
-                                  crus, &ncrus);
+                                  crus, &ncrus, alias, &nalias);
+        for (i = 0; r == 1 && i < nalias; i++) {
+            /* a cópia vai ao jogo pelo hibrido_carga.c; aqui só se diz que existe (o arquivo sai sem ela) */
+            fprintf(stderr, "%s: alias: pacote 0x%lX entrada %lu, %lu bytes\n", rel, (unsigned long)alias[i].base,
+                    (unsigned long)alias[i].idx, (unsigned long)alias[i].tam);
+            free(alias[i].dados);
+        }
         for (i = 0; r == 1 && i < ncrus; i++) {
             /* no stderr: o conv.txt (stdout) é lido linha a linha pelo roteiros.py confere e larguras */
             fprintf(stderr, "%s: parcial: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n", rel,
