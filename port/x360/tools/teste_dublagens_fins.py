@@ -182,9 +182,13 @@ def main():
                                (args.dados_mod2, casos['mod2']['inicio_fora'], 'início fora')]:
         for i in ids:
             converter((dados/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo=motivo)
-    # O fim externo escondia outras incompatibilidades, ainda não resolvidas.
+    # Textos fora de ordem na tabela: eram recusados aqui; a receita estrita passou a aceitá-los (conversor global, item
+    # dos textos fora de ordem), com a cobertura inteira, nos dois modos de marca.
     for i in casos['mod2']['fora_de_ordem']:
-        converter((args.dados_mod2/f'pzs3us1/{i:05d}.bin').read_bytes(), motivo='fora de ordem')
+        original = (args.dados_mod2/f'pzs3us1/{i:05d}.bin').read_bytes()
+        convertido = converter(original)
+        exigir(converter(original, bits=True) == convertido, 'mapas de bytes/bits diferentes')
+        print(f'{i:05d}: textos fora de ordem aceitos pela receita estrita', flush=True)
     # A posição do sentinela destas malhas tem prova integral própria.
     # O fim externo ausente não pode voltar a esconder sua aceitação.
     for i in casos['mod2']['sentinela_vif']:
