@@ -7114,9 +7114,16 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
 ### Conversor global, junção 3: a prova de luta na PPC (24/11/2026)
 
 - **`luta_caso.sh` e `compara_luta_caso.py` (`port/x360/tools`)** rodam o roteiro curto de um caso na x86 crua e na PPC
-  pela imagem híbrida e comparam a coluna 3 do `BT3_HASH` e as imagens. Não substituem o `compara.py` (F1), que compara
-  dois `hash.txt` de duas builds por quadro de luta. Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`,
-  `LUTA_ARVORE`), nunca no código. Visto falhando: coluna 3 diferente, arquivo ausente e hash vazio saem com 1 ou 2.
+  pela imagem híbrida e comparam os valores de luta do `BT3_HASH` (hp, posições, relógio e `rnd`, as colunas 4 a 16 das
+  linhas de 17 campos) e as imagens. **Os checksums das colunas 2 e 3 não servem entre x86 e PPC** (dependem da ordem dos
+  bytes) e o `rnd` da PPC vem com as metades de 32 bits trocadas. A primeira versão só lia linhas de 3 campos (as de
+  fora da luta), dizia "com valor de luta 0" em todo caso e nunca aprovaria uma luta real: o verificador tinha sido
+  visto falhando, mas nunca visto passando num caso real. **Todo verificador também se vê passando num caso real
+  conhecido, e "zero itens comparados" tem de ser falha.** A versão nova exige linhas de luta nos dois lados, diz quantos
+  vblanks são comuns e quantos um lado tem a mais (a PPC pára no teto `LUTA_TP_PPC`) e olha o `rc.txt`. Não substitui o
+  `compara.py` (F1). Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`, `LUTA_ARVORE`), nunca no código. Visto falhando: `hp`
+  trocado numa cópia, PPC sem linhas de luta, `rnd` sem a troca de metades, arquivo ausente; passando: 2746 de 2746 no 70
+  da BR e 14858 de 14858 no 122.
 - **Os testes `teste_dublagens_*` leem ids e resultados esperados de um JSON fora do repositório** (R10, opção a):
   `BT3_DUBLAGENS_CASOS` ou `~/.config/bt3xbx/dublagens_casos.json`, uma seção por teste, rótulos `mod1` e `mod2`
   (argumentos `--dados-mod1`, `--dados-mod2`; o `teste_dublagens_limites` procura `mod1.iso` e `mod2.iso` em `--isos`).
