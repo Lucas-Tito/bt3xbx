@@ -1191,3 +1191,16 @@ nenhum comparador lê essa coluna (`HASH_MEM=1` devolve); o GS cortado depois da
 do roteiro nos dois lados e dito no resumo (`GS_CORTE=0` desliga); e a x86 em paralelo com a PPC (`PIPE=1`). A prova de
 equivalência é a comparação rodada a rodada (veredito, rastro, leituras, saves, imagens, quadros da luta) entre a
 árvore antes e depois, que deu igual; o resumo tem de conferir que os dois lados cortaram no mesmo ponto.
+
+## 49. Conversor global depois da junção 3 (25/11/2026)
+
+1. **O instalador híbrido usa 8 MiB a mais de memória** (uma janela de leitura e um acumulador de escrita de 4 MiB cada)
+   para ler e gravar só em múltiplos de 2048 bytes, com buffer alinhado a 128, como o DMA do console exige (a falha de
+   29/10). O ganho de velocidade da conversão com buffers maiores ou leitura e escrita sobrepostas no híbrido fica de
+   fora: não se propõe.
+2. **O C3 fica como pendência conhecida na 1.3.0-alpha, sem entrar no verificador.** A diferença do anel de pontos do
+   rastro da lâmina (`EftBlade`, a PPC uma amostra à frente da x86) já existia na 1.2.0, não muda vida, posições,
+   relógio nem sorteios da luta, e só mexe no desenho do rastro. Como a causa não está provada (hipótese: o limiar
+   `Vec3_Length(d) <= 1.0f` do `EftBlade_AddPoint` arredondando diferente), o verificador não a aceita como conhecida.
+   Depois da alpha, uma investigação curta prova a causa; aí se escolhe entre a classe conhecida e fazer a PPC arredondar
+   igual naquela função.
