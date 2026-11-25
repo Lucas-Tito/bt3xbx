@@ -1809,8 +1809,11 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
     nunca menos de 3,9 GB livres no WSL com as outras frentes na máquina.
   - **A `duelo` da USA pela ISO convertida reprova a memória das telas, antes e depois destas mudanças** (os dois
     `base-duelo-iso` e `novo-duelo-iso` com o mesmo veredito: `pzs3us1_00004.bin.marcas fora-do-formato 9321` e trechos do
-    heap#29). É um problema da ISO do USA nessa ponta, não do roteiro nem dos cortes: não use `duelo` com `ISO=` como critério
-    sem antes explicar isso.
+    heap#29). **Explicado em 25/11 (junção 3): é a troca dos ícones.** A ISO que o console usa leva `--icones360` em
+    `pzs3us1/00004.bin`, e a x86 crua lê o arquivo do PS2: a memória dessa região difere por construção. Com a ISO
+    `--sem-icones360` o `duelo` com `ISO=` dá "tudo certo pela ISO" (memória igual, 9 de 9 imagens) tanto no conv-global
+    quanto na 1.2.0, e com a ISO com ícones reprova igual nos dois (mesmo `fora-do-formato 9321`, heap#29). Não é regressão
+    do conv-global. Critério: roteiro com `ISO=` compara contra a x86 crua só com a ISO `--sem-icones360`.
   - Worktree nova no WSL: além do `gen_data.py` acima, `BT3_LIBSTDCXX32` para a build da x86 e o `gen_data.py` de novo
     antes do primeiro `roteiros.sh` (sem ele o `campos.py --globais` recusa: "tabelas das globais ausentes").
 
@@ -7124,6 +7127,20 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   `compara.py` (F1). Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`, `LUTA_ARVORE`), nunca no código. Visto falhando: `hp`
   trocado numa cópia, PPC sem linhas de luta, `rnd` sem a troca de metades, arquivo ausente; passando: 2746 de 2746 no 70
   da BR e 14858 de 14858 no 122.
+- **A imagem de PPC pela imagem híbrida sempre leva a troca dos ícones** (o `hibrido_instalar.c` chama `IsoConv_Entrada`,
+  que troca `pzs3us1/00004.bin`, sem chave para desligar): nos casos de luta (`luta_caso.sh`) as imagens com botão na tela
+  (HUD de técnica e de golpes) diferem da x86 crua só dentro da caixa do ícone (70 e 122 da BR: x 38..73, y 386..423;
+  133 da BR: 27 x 35 px em x 432..458, y 367..401; o recorte mostra o círculo do PS2 contra o B do 360). Todo o resto da
+  imagem e todos os valores de luta são iguais. O controle sem ícones é o mesmo roteiro na USA com a ISO `--sem-icones360`
+  (caso `c58_usa`: 2600 de 2600 vblanks de luta iguais e 4 de 4 imagens iguais). Os roteiros de personagem escolhem
+  por linha e coluna da grade da TeamSel, que muda de ISO para ISO (o 70 da BR não cabe na USA: "300 quadros sem time 0
+  chara"): o roteiro da USA parte das posições do `rot-usa2`.
+- **Nunca reescrever um script que um serviço de shell ainda está executando.** O bash lê o arquivo aos pedaços pelo
+  deslocamento: trocar o texto no meio fez o serviço seguir para um pedaço errado (um `teste_hash_memoria.sh` virou
+  `este_hash_memoria.sh`). Um arquivo por tarefa, e arquivo novo para mudar.
+- `teste_hash_memoria.sh` precisa do `dados/` (com `disc/`) de uma rodada do `roteiros.sh` que ainda exista: o da
+  `usa-f5_duelo` some; o do `duelo` serve. Visto passando e o mutante visto falhando (rc 1).
+- O C3 (anel do EftBlade, heap#412 de +0x1334 a +0x25c0, e `BtlMgrChr+0x28f4`) sai **igual na 1.2.0**: não é do conv-global.
 - **Os testes `teste_dublagens_*` leem ids e resultados esperados de um JSON fora do repositório** (R10, opção a):
   `BT3_DUBLAGENS_CASOS` ou `~/.config/bt3xbx/dublagens_casos.json`, uma seção por teste, rótulos `mod1` e `mod2`
   (argumentos `--dados-mod1`, `--dados-mod2`; o `teste_dublagens_limites` procura `mod1.iso` e `mod2.iso` em `--isos`).
