@@ -119,6 +119,11 @@ da rede de quem desenvolve, que não entram no repositório público.
   tarefa `bt3-wsl-sempre` (senão ela religa o WSL em até 15 min), `wsl --shutdown`, `diskpart /s` com as quatro linhas
   acima, reabilitar e iniciar a tarefa, conferir `wsl -l -v` e `/home/codex/vagas`. O vhdx foi de 502 para 394 GB
   (405 GB usados por dentro) e o C: de 63 para 173 GB livres. A sessão ssh do Windows já é de administrador.
+  Compactação de 26/11 (~10 min de `diskpart`): vhdx de 489 para 166 GB (152 GB usados por dentro), C: de 25 para
+  347 GB livres. O `fstrim` precisa de root (`wsl -u root -- fstrim -v /`; como codex dá "Operation not permitted").
+  PowerShell pelo ssh: o cmd do Windows quebra aspas e pipes e o `-Command -` ou `-EncodedCommand` voltaram vazios;
+  o que funciona é mandar um `.ps1` por `scp` e rodar `powershell -NoProfile -ExecutionPolicy Bypass -File`, com a
+  tarefa reabilitada num `finally` (se o `diskpart` falhar, o WSL ainda volta).
 
 ### 1.2b Steam Deck: a segunda fila de emulador (16/10/2026)
 
