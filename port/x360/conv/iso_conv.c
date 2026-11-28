@@ -394,7 +394,7 @@ static int hibrido(IsoConvIO *io, conv_u64 tamanho, char *erro, unsigned nmsg) {
     im.entradas = (Entrada *)malloc(MAX_ENTRADAS * sizeof(Entrada));
     if (!buf || !im.entradas)
         goto fim;
-    progresso(io, IC_IDENTIFICAR, 0, 1);
+    Hb_Progresso(io, IC_IDENTIFICAR, 0, 0, tamanho);
     r = IC_ORIGEM;
     msg = "origem ou índices incompatíveis com o BT3 USA";
     if (tamanho % SETOR || tamanho < 18 * SETOR || tamanho > ((conv_u64)32 << 30))
@@ -414,6 +414,8 @@ static int hibrido(IsoConvIO *io, conv_u64 tamanho, char *erro, unsigned nmsg) {
             goto fim;
         IsoSha_Atualizar(&origem, buf, z);
         pos += z;
+        /* A conferência da origem é a primeira terça parte da barra (era a que ficava em 0% por minutos). */
+        Hb_Progresso(io, IC_IDENTIFICAR, 0, pos, tamanho);
     }
     IsoSha_Final(&origem, hash);
     im.ctx = io->ctx; im.ler = io->ler; im.tamanho = tamanho;

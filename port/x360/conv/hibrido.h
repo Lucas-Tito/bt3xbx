@@ -37,5 +37,9 @@ int Hb_Decidir(unsigned part, unsigned id, const char *tipo, conv_u32 tam, const
 /* 0: sem rodapé; -1: corrompido/incompatível; 1: autenticado integralmente.
    No sucesso, liberar m->b depois de fechar todos os arquivos. */
 int Hb_Carregar(void *ctx, ImagemLer ler, conv_u64 total, HbManifesto *m);
+/* O progresso do caminho híbrido, um só para o núcleo e o instalador: três partes iguais ao tamanho da origem (conferir
+   a origem, copiar e converter, reler a saída), em KiB. parte 0, 1 ou 2; pos é o quanto da parte já passou (acima do
+   tamanho da origem, como o rodapé da saída, vale o tamanho). Sempre chamado com a fase da etapa em andamento. */
+void Hb_Progresso(IsoConvIO *io, int fase, unsigned parte, conv_u64 pos, conv_u64 tamanho);
 int Hb_Instalar(IsoConvIO *io, const conv_u8 origem[32], conv_u64 tamanho, char *erro, unsigned nmsg);
 #endif

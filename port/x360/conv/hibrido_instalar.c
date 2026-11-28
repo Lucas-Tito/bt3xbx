@@ -12,6 +12,12 @@
 #define HB_JAN (4U*1024U*1024U)
 #define HB_SETOR 2048U
 
+void Hb_Progresso(IsoConvIO *io,int fase,unsigned parte,conv_u64 pos,conv_u64 tamanho) {
+    conv_u32 terco=(conv_u32)(tamanho>>10);
+    if(!io->progresso)return;
+    if(pos>tamanho)pos=tamanho;
+    io->progresso(io->ctx,fase,parte*terco+(conv_u32)(pos>>10),3*terco);
+}
 static int ordem(const void *a,const void *b) {
     const ImEntrada *x=(const ImEntrada *)a,*y=(const ImEntrada *)b;
     return x->pos<y->pos?-1:x->pos>y->pos;
@@ -123,6 +129,7 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
             IsoSha_Atualizar(&fonte,q,z);IsoSha_Atualizar(&payload,q,z);
             if(!saida(&es,q,z))goto fim;
             pos+=z;
+            Hb_Progresso(io,IC_CONVERTER,1,pos,tamanho);
         }
         IsoSha_Iniciar(&arq);
         if(a && a[24]) {
@@ -156,11 +163,12 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
             IsoSha_Atualizar(&fonte,q,z);IsoSha_Atualizar(&arq,q,z);IsoSha_Atualizar(&payload,q,z);
             if(!saida(&es,q,z))goto fim;
             pos+=z;resto-=z;
+            Hb_Progresso(io,IC_CONVERTER,1,pos,tamanho);
             if(!resto) {
                 IsoSha_Final(&arq,a+48);memcpy(a+80,a+48,32);Hb_Gravar32(a+20,HB_OPACO);
             }
         }
-        if(io->progresso)io->progresso(io->ctx,IC_CONVERTER,(conv_u32)(pos>>10),(conv_u32)(2*total>>10));
+        Hb_Progresso(io,IC_CONVERTER,1,pos,tamanho);
     }
     IsoSha_Final(&fonte,h);codigo=IC_ORIGEM;
     msg="instalação híbrida: origem mudou durante a passagem";if(memcmp(h,origem,32))goto fim;
@@ -187,12 +195,12 @@ int Hb_Instalar(IsoConvIO *io,const conv_u8 origem[32],conv_u64 tamanho,char *er
         z=total-pos>HB_BLOCO?HB_BLOCO:(unsigned)(total-pos);
         if(!io->ler(io->ctx,1,pos,b,z))goto fim;
         IsoSha_Atualizar(&releitura,b,z);io->relidos+=z;
-        if(io->progresso)io->progresso(io->ctx,IC_VERIFICAR,(conv_u32)((total+pos+z)>>10),(conv_u32)(2*total>>10));
+        Hb_Progresso(io,IC_VERIFICAR,2,pos+z,tamanho);
     }
     IsoSha_Final(&releitura,h);msg="instalação híbrida: releitura integral diverge";
     if(memcmp(h,esperado,32) || !io->conferir_indices(io->ctx,&io->relidos))goto fim;
     codigo=IC_DESTINO;msg="instalação híbrida: publicação recusada";
-    if(io->progresso)io->progresso(io->ctx,IC_PUBLICAR,1,1);
+    Hb_Progresso(io,IC_PUBLICAR,2,tamanho,tamanho);
     if(!io->publicar(io->ctx))goto fim;
     criado=0;codigo=IC_OK;msg="tudo certo";
 fim:
