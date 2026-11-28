@@ -127,8 +127,11 @@ static void telaLinha(char *out, const char *rotulo, const char *contador) {
 static void telaMarca(D3DDevice *dev, int linha, const char *s, unsigned cor) {
     texto(dev, s, TELA_X + (TELA_COLUNA + 1) * 6 * TELA_ESCALA, TELA_Y + linha * TELA_PASSO, TELA_ESCALA, cor);
 }
-/* O giro avança uma posição por batida (entrada convertida), nunca por tempo: se o conversor travar, ele para. */
-static char telaGiro(unsigned batidas) { return "|/-\\"[batidas & 3]; }
+/* O giro anda pelo relógio da tela (oito posições por segundo), quadro a quadro, com ou sem a porcentagem andar:
+   mostra que a tela está viva, não que o conversor avança (quem diz isso é a barra). Antes andava por entrada
+   convertida ou lote gravado, e no caminho híbrido, que não conta nenhum dos dois, ficava parado em pé. */
+#define TELA_GIRO_MS 125
+static char telaGiro(unsigned ms) { return "|/-\\"[(ms / TELA_GIRO_MS) & 3]; }
 static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao) {
     char buf[64], cnt[24], gira[2];
     int i, l = 0, falha = e.falhou ? telaEtapaAtual(e) : -1;
@@ -144,24 +147,22 @@ static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao
         const char *rotulo = i == 0 ? ISO_CONV_T_CONFERINDO : i == TELA_L_COPIA ? ISO_CONV_T_COPIANDO
                            : i == TELA_L_VERIF ? ISO_CONV_T_VERIFICANDO : ISO_CONV_T_CATEGORIAS[i - TELA_L_CAT];
         bool ok = false, gira_agora = false;
-        unsigned giro = e.c.batidas;
         cnt[0] = 0;
         if (i == 0) {
             ok = e.fase >= IC_COPIAR;
+            gira_agora = !ok;
         } else if (i == TELA_L_COPIA) {
-            /* MiB gravados na passagem; gira por lote gravado quando nenhuma categoria está convertendo. */
+            /* MiB gravados na passagem; gira quando nenhuma categoria está convertendo. */
             if (e.c.passe_total_mb)
                 sprintf(cnt, "%u/%u MB", (unsigned)e.c.passe_mb, (unsigned)e.c.passe_total_mb);
             ok = e.fase >= IC_VERIFICAR;
             gira_agora = !ok && e.fase == IC_CONVERTER && telaCategoriaAtual(e) < 0;
-            giro = e.c.passe_blocos;
         } else if (i == TELA_L_VERIF) {
-            /* MiB relidos da ISO convertida; o giro avança um por bloco relido. */
+            /* MiB relidos da ISO convertida. */
             if (e.c.verif_total_mb)
                 sprintf(cnt, "%u/%u MB", (unsigned)e.c.verif_mb, (unsigned)e.c.verif_total_mb);
             ok = e.fase >= IC_PUBLICAR;
             gira_agora = !ok && e.fase == IC_VERIFICAR;
-            giro = e.c.verif_blocos;
         } else {
             unsigned total = e.c.total[i - TELA_L_CAT], feito = e.c.feito[i - TELA_L_CAT];
             if (total)
@@ -176,7 +177,7 @@ static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao
         else if (ok)
             telaMarca(dev, l, ISO_CONV_T_OK, TELA_OK);
         else if (gira_agora) {
-            gira[0] = telaGiro(giro);
+            gira[0] = telaGiro(e.ms);
             telaMarca(dev, l, gira, TELA_TEXTO);
         }
     }

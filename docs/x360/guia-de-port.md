@@ -7165,3 +7165,14 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   fora de ordem aceitos pela receita estrita) e viraram positivos ou outra contagem; (5) o `.get` da seção de
   variantes só da ISO que as tem (o `KeyError` que só aparece depois de abrir os dados). Visto falhando com o JSON
   adulterado depois de compilar e abrir os dados (`fim_vif`: variantes 6 para 7; `fins`: chave `sentinela_vif` removida).
+- **Tela de progresso da conversão: porcentagem em 0% por minutos e indicador parado em pé (console, 28/11).** O
+  caminho híbrido (BR BETA2 crua, 4,19 GB) lia a origem inteira para conferir (uns 2 minutos) sem chamar o progresso
+  nenhuma vez, e o giro andava por entrada convertida ou lote gravado, contadores que o híbrido nunca atualiza: ficava
+  em `|` o tempo todo. **O giro de uma tela de espera anda pelo relógio, a cada quadro; o que diz se o trabalho avança é
+  a barra**, e esta tem de cobrir todas as etapas (no híbrido, três terços iguais em bytes: conferir a origem, copiar e
+  converter, reler, em `Hb_Progresso`) e nunca voltar (`IsoContas_Porcento` guarda o maior já mostrado, e a USA
+  recusada no fim da passagem que cai no híbrido não puxa a barra para trás). Prova sem o jogo:
+  `teste_progresso_hibrido.py` roda o núcleo real sobre uma origem sintética de zeros, com E/S em memória e o inventário
+  trocado por uma tabela (o manifesto exige a sequência de índices da família, quase toda de arquivos vazios), e
+  `prova_tela.py` confere o giro pelo relógio; as duas vistas falhando no código de antes. Sem a ISO, o caminho da USA
+  fica provado só pelo `teste_iso_console.py` (WSL), que já exigia 101 valores, de 0 a 100, sem retrocesso.

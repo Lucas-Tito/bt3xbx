@@ -261,8 +261,10 @@ verde; na falha, a linha da etapa em andamento termina em `FAILED` vermelho e a 
   personagem_efeitos, rosto), `stages` (cenario), `menus` (todo `menu_*`), `sounds` (som) e `battle data` (o resto).
   O total sai do inventário, no planejamento; os feitos, do laço. O adaptador publica por Interlocked os feitos, os
   totais, a categoria em conversão e as **batidas** (uma por entrada convertida).
-- **Giro** `| / - \` no fim da linha da categoria atual: avança por batida, nunca por tempo, para parar se o conversor
-  travar. O tempo decorrido anda sozinho, então "tempo andando e giro parado" denuncia um conversor preso.
+- **Giro** `| / - \` no fim da linha da etapa em andamento (conferência, categoria, cópia ou verificação): anda pelo
+  relógio da tela, oito posições por segundo, a cada quadro (28/11/2026). Antes andava por batida ou lote gravado, e no
+  caminho híbrido, que não conta nenhum dos dois, ficava parado em pé o tempo todo. Quem diz se o conversor avança é a
+  barra, que no híbrido é pelos bytes: conferir a origem, copiar e converter, reler (um terço cada, `Hb_Progresso`).
 - **Barra pesada pelo trabalho**: unidades em KiB como antes (3 x ISO) mais `IC_PESO_MENU` (12, provisório até a
   calibração pela medida no console de 31/10) por KiB de cada entrada `menu_*`. O progresso é publicado a cada peça
   convertida, não só a cada lote, e continua monótono de 0 a 100 com a fase final de publicação.
@@ -276,9 +278,10 @@ Prova local, sem console nem WSL:
 python3 port/x360/tools/prova_tela.py --png DIR   # desenho real num D3D falso: giro, cores, falha, limites; 6 PNGs
 python3 port/x360/tools/teste_iso_contas.py        # contas e peso com inventário sintético (sem bytes do jogo)
 python3 port/x360/tools/teste_iso_tela.py          # fluxo C++ das caixas
+python3 port/x360/tools/teste_progresso_hibrido.py # a porcentagem do híbrido (origem sintética), com mutantes
 ```
 
-Os dois primeiros veem cópias estragadas falharem com saída 1 (giro por tempo, giro parado, giro em toda linha, FAILED
+Os dois primeiros veem cópias estragadas falharem com saída 1 (giro por batida, giro parado, conferência sem giro, giro em toda linha, FAILED
 sem vermelho, OK antes da conferência, sem peso de menu, total sem o extra, contagem que não fecha, batida que não
 avança, categoria errada, verificação que retrocede). `teste_iso_console.py` (WSL, com a ISO) passou a exigir que as
 categorias fechem em 3.366 entradas, com uma batida por entrada.
