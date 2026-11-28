@@ -42,6 +42,7 @@ typedef struct Instalar {
     Operacao leitora, escritora;
 } Instalar;
 static volatile LONG sFase, sPorcento, sHibrido;
+static conv_u32 sMaximo; /* o maior já mostrado; só a thread da conversão escreve */
 int IsoInstalar_Hibrido(void) {return (int)InterlockedCompareExchange(&sHibrido,0,0);}
 static char sRecusado[32];
 const char *IsoInstalar_Recusado(void) {return sRecusado;}
@@ -275,7 +276,7 @@ static void etapa(int fase) {
 }
 /* Uma porcentagem só: o núcleo informa o processo inteiro, pesado por bytes. */
 static void progresso(void *ctx, int fase, conv_u32 p, conv_u32 n) {
-    unsigned porcento = p >= n ? 100U : (unsigned)((double)p * 100.0 / n);
+    unsigned porcento = IsoContas_Porcento(&sMaximo, p, n);
     (void)ctx;
     if (fase != sEtapa)
         etapa(fase);
@@ -360,6 +361,8 @@ int IsoInstalar_Executar(const char *origem) {
     char erro[240], hash[65];
     DWORD inicio = GetTickCount();
     sEtapa = -1;
+    sMaximo = 0;
+    InterlockedExchange(&sPorcento, 0);
     sRecusado[0]=0;InterlockedExchange(&sHibrido,0);
     memset(&c, 0, sizeof(c));
     c.origem = CreateFile(origem, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
