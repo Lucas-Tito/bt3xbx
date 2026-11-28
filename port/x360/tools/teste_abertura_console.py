@@ -181,6 +181,19 @@ def main():
         rc, out, err = roda(srv, ["confere", "environment.txt", rodada2 + "/environment_cgdi1o.txt"]); confere(rc == 0 and "IGUAIS" in out, "confere: iguais")
         open(rodada2 + "/outro.txt", "w").write("x")
         rc, out, err = roda(srv, ["confere", "environment.txt", rodada2 + "/outro.txt"]); confere(rc == 1 and "DIFERENTES" in out, "confere: diferentes sai 1")
+        import hashlib
+        grande = os.urandom(3 << 20)
+        open(jogo + "/grande.bin", "wb").write(grande)
+        rc, out, err = roda(srv, ["md5", "grande.bin"])
+        confere(rc == 0 and out.split()[0] == hashlib.md5(grande).hexdigest() and f"{len(grande)} bytes" in out, "md5: em fluxo, igual ao local")
+        rc, out, err = roda(srv, ["renomeia", "grande.bin", "guardada.dat"])
+        confere(rc == 0 and os.path.isfile(jogo + "/guardada.dat") and not os.path.exists(jogo + "/grande.bin"), "renomeia: só o nome muda")
+        rc, out, err = roda(srv, ["renomeia", "grande.bin", "outro.dat"])
+        confere(rc != 0 and "não existe" in err and not os.path.exists(jogo + "/outro.dat"), "renomeia: recusa origem que falta")
+        open(jogo + "/ocupado.dat", "w").write("x")
+        rc, out, err = roda(srv, ["renomeia", "guardada.dat", "ocupado.dat"])
+        confere(rc != 0 and "já existe" in err and open(jogo + "/ocupado.dat").read() == "x" and os.path.isfile(jogo + "/guardada.dat"),
+                "renomeia: recusa destino que existe, sem mexer em nada")
 
         # 5. comandos recebidos
         print("5. comandos recebidos pelo servidor (sessões 1 a 4)")

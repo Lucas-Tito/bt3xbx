@@ -9,7 +9,10 @@ Subcomandos:
                                             com --capturas, as pastas de captura para PASTA/capturas/<pasta>
   proxima ATUAL PROXIMO --pasta RODADA      coleta ATUAL em RODADA/logs, põe RODADA/environment_PROXIMO.txt como
                                             environment.txt e confere o log baixado (só avisa; quem julga é você)
-  confere REMOTO LOCAL                      compara o md5 de um arquivo da pasta do jogo com o local
+  confere REMOTO LOCAL                      compara o md5 de um arquivo da pasta do jogo com o local (em fluxo)
+  md5 REMOTO                                md5 e bytes de um arquivo da pasta do jogo, lido em fluxo (serve a 4 GB)
+  renomeia ANTIGO NOVO                      RNFR/RNTO na pasta do jogo; recusa se ANTIGO faltar ou NOVO já existir,
+                                            e confere pela lista que só o nome mudou (mesmo tamanho)
   --autoteste                               roda teste_abertura_console.py (servidor FTP local, falhas de propósito)
 
 O IP do console não fica no arquivo: vem de --ip ou da chave BT3_CONSOLE_IP de ~/.config/bt3xbx/maquinas.env
@@ -275,13 +278,78 @@ def cmd_proxima(s, a):
     return rc
 
 
-def cmd_confere(s, remoto, local):
+def md5_remoto(s, remoto):
+    """(md5, bytes) de um arquivo da pasta do jogo, em fluxo: nada do arquivo fica na memória (a ISO tem 4 GB)."""
     if "/" in remoto:
         raise SystemExit("ERRO: ARQUIVO_REMOTO é um nome da pasta do jogo, sem caminho (RETR só depois de CWD)")
-    dados = s.tenta(f"confere {remoto}", lambda f: baixa_bytes(f, remoto))
+
+    def op(f):
+        h, n = hashlib.md5(), [0]
+        def bloco(b):
+            h.update(b); n[0] += len(b)
+        f.retrbinary(f"RETR {remoto}", bloco, blocksize=1 << 16)
+        return h.hexdigest(), n[0]
+    return s.tenta(f"md5 {remoto}", op)
+
+
+def md5_local(local):
+    h = hashlib.md5()
     with open(local, "rb") as a:
-        l = md5(a.read())
-    r = md5(dados)
+        for b in iter(lambda: a.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def cmd_md5(s, remoto):
+    r, n = md5_remoto(s, remoto)
+    print(f"{r}  {n} bytes  {remoto}")
+    return 0
+
+
+def tamanhos(f):
+    """{nome: bytes} dos arquivos da pasta atual, pelo LIST."""
+    linhas = []
+    f.retrlines("LIST", linhas.append)
+    t = {}
+    for l in linhas:
+        p = l.split(None, 8)
+        if len(p) >= 9 and not l.startswith("d") and p[8] not in (".", ".."):
+            t[p[8]] = int(p[4])
+    return t
+
+
+def cmd_renomeia(s, antigo, novo):
+    for n in (antigo, novo):
+        if "/" in n:
+            raise SystemExit(f"ERRO: {n}: só nomes da pasta do jogo, sem caminho")
+    if len(novo) > 42:
+        raise SystemExit(f"ERRO: {novo}: o FATX aceita nome de até 42 caracteres")
+
+    def op(f):
+        antes = tamanhos(f)
+        nomes = {k.lower() for k in antes}
+        if antigo.lower() not in nomes:
+            raise SystemExit(f"RECUSADO: {antigo} não existe na pasta do jogo")
+        if novo.lower() in nomes:
+            raise SystemExit(f"RECUSADO: {novo} já existe na pasta do jogo (nada foi mudado)")
+        tam = next(v for k, v in antes.items() if k.lower() == antigo.lower())
+        f.sendcmd(f"RNFR {antigo}")
+        f.sendcmd(f"RNTO {novo}")
+        depois = tamanhos(f)
+        ok = (antigo.lower() not in {k.lower() for k in depois}
+              and next((v for k, v in depois.items() if k.lower() == novo.lower()), None) == tam)
+        return tam, ok
+    tam, ok = s.tenta(f"renomeia {antigo}", op)
+    if not ok:
+        avisar(f"ERRO: depois do RNTO a lista não mostra {novo} com {tam} bytes no lugar de {antigo}")
+        return 1
+    print(f"renomeado  {antigo} -> {novo}  ({tam} bytes, conferido pela lista)")
+    return 0
+
+
+def cmd_confere(s, remoto, local):
+    r, _ = md5_remoto(s, remoto)
+    l = md5_local(local)
     print(f"remoto {r}\nlocal  {l}\n{'IGUAIS' if r == l else 'DIFERENTES'}")
     return 0 if r == l else 1
 
@@ -302,12 +370,14 @@ def main(argv=None):
     p = sub.add_parser("proxima"); p.add_argument("atual"); p.add_argument("proximo")
     p.add_argument("--pasta", required=True); p.add_argument("--capturas"); p.add_argument("--sobrescreve", action="store_true")
     p = sub.add_parser("confere"); p.add_argument("remoto"); p.add_argument("local")
+    p = sub.add_parser("md5"); p.add_argument("remoto")
+    p = sub.add_parser("renomeia"); p.add_argument("antigo"); p.add_argument("novo")
     a = ap.parse_args(argv)
     if a.autoteste:
         aqui = os.path.dirname(os.path.abspath(__file__))
         return subprocess.call([sys.executable, os.path.join(aqui, "teste_abertura_console.py")])
     if not a.cmd:
-        ap.error("diga um subcomando (lista, poe, coleta, proxima, confere) ou --autoteste")
+        ap.error("diga um subcomando (lista, poe, coleta, proxima, confere, md5, renomeia) ou --autoteste")
     ip = a.ip or os.environ.get("BT3_CONSOLE_IP") or ler_maquinas_env().get("BT3_CONSOLE_IP")
     if not ip:
         raise SystemExit("ERRO: sem IP do console: passe --ip ou ponha BT3_CONSOLE_IP em ~/.config/bt3xbx/maquinas.env")
@@ -317,6 +387,8 @@ def main(argv=None):
     if a.cmd == "coleta": return cmd_coleta(s, a)
     if a.cmd == "proxima": return cmd_proxima(s, a)
     if a.cmd == "confere": return cmd_confere(s, a.remoto, a.local)
+    if a.cmd == "md5": return cmd_md5(s, a.remoto)
+    if a.cmd == "renomeia": return cmd_renomeia(s, a.antigo, a.novo)
 
 
 if __name__ == "__main__":
