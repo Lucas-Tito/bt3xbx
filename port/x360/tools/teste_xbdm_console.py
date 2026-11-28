@@ -79,6 +79,17 @@ threading.Timer(1.0, lambda: setattr(x, "titulo", FS)).start()
 caso("espera volta 0 quando volta à dashboard", xc.espera(ip, 0.2, 0.2, p, saida_inicial=0.5) == 0)
 x.titulo = JOGO
 caso("espera dá 2 no limite", xc.espera(ip, 0.02, 0.2, p, saida_inicial=0.2) == 2)
+x.titulo = FS
+caso("espera dá 3 quando o título nunca sai da dashboard", xc.espera(ip, 0.05, 0.1, p, saida_inicial=0.3) == 3)
+try:
+    xc.abre(ip, xex="DeviceHarddisk0Partition1Jogosbt3xbxdefault.xex", porta=p); caso("abre recusa caminho sem barras", False)
+except SystemExit as e:
+    caso("abre recusa caminho sem barras", "barras invertidas" in str(e))
+LOG_NOVO = "versão: x\nambiente: BT3_SAVES=game:\\sv_cg2tag120\n"
+LOG_VELHO = "versão: 1.1.0\nambiente: BT3_SAVES=game:\\sv_v8ref\n"
+caso("log desta abertura aceito", xc.log_e_da_abertura(LOG_NOVO, "game:\\sv_cg2tag120"))
+caso("log velho recusado", not xc.log_e_da_abertura(LOG_VELHO, "game:\\sv_cg2tag120"))
+caso("log sem a linha de saves recusado", not xc.log_e_da_abertura("versão: x\n", "game:\\sv_cg2tag120"))
 x.titulo = FS; x.boot_ok = False
 try:
     xc.abre(ip, porta=p); caso("magicboot recusado vira erro", False)

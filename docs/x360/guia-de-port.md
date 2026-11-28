@@ -249,6 +249,11 @@ O que o xbdm abre e ainda não foi testado aqui (cada item pede a sua prova ante
   travada sem ir até ele. **O `magicboot` sem título não serve** (14/11/2026): mandado com o FTP da dashboard travado e o
   xbdm vivo, não respondeu e o xbdm sumiu até o console ser desligado e ligado (o FTP voltou sozinho uns 5 minutos
   depois). Não tentar de novo sem o mantenedor ao lado do console; o `reboot` segue não testado.
+  **Nunca carregar o `maquinas.env` no bash** (`set -a; . maquinas.env`, 28/11/2026): o caminho do `.xex` sem aspas
+  perde as barras invertidas, o `magicboot` responde 200 com o caminho quebrado, o console fica na dashboard e a `fila`
+  coletava o `bt3xbx.log` antigo (de outra versão) como se fosse da abertura, três vezes seguidas, sem acusar. As
+  ferramentas leem o arquivo sozinhas. Agora o `abre` recusa caminho sem barras, o `espera` dá 3 quando o título nunca
+  sai da dashboard e a `fila` para se o log coletado não traz a linha `ambiente: BT3_SAVES=` do ambiente posto.
 - **Custo do xbdm em memória e em tempo:** ele roda junto com tudo. Uma abertura de referência com e sem ele
   (comparando com uma de antes do xbdm) diz se as medidas antigas continuam comparáveis.
 

@@ -123,6 +123,11 @@ def na_freestyle(ip, porta=PORTA):
 
 def abre(ip, xex=None, forca=False, porta=PORTA):
     xex = xex or config("BT3_CONSOLE_XEX")
+    if not xex.startswith("\\") or "\\" not in xex[1:]:
+        # 28/11: o maquinas.env carregado no bash (set -a; .) comeu as barras invertidas; o magicboot aceitou o caminho
+        # quebrado, o título não abriu e a fila coletou o log velho como se fosse da abertura.
+        raise SystemExit("ERRO: caminho do .xex sem barras invertidas (%s): não carregue o maquinas.env no shell; "
+                         "a ferramenta o lê sozinha" % xex)
     atual = rodando(ip, porta)
     if not na_dash(atual) and not forca:
         raise SystemExit("RECUSADO: o console não está na dashboard (rodando %s); alguém jogando ou uma abertura em "
@@ -135,15 +140,21 @@ def abre(ip, xex=None, forca=False, porta=PORTA):
 
 
 def espera(ip, limite_min=60.0, intervalo=30.0, porta=PORTA, saida_inicial=20.0):
-    """Espera sair da dashboard (até saida_inicial s) e voltar a ela. 0 = voltou, 2 = limite."""
+    """Espera sair da dashboard (até saida_inicial s) e voltar a ela. 0 = voltou, 2 = limite, 3 = nunca saiu."""
     t0 = time.time()
+    saiu = False
     while time.time() - t0 < saida_inicial:  # o magicboot leva uns segundos para trocar de título
         try:
             if not na_freestyle(ip, porta):
+                saiu = True
                 break
         except (OSError, RuntimeError):
-            pass  # trocando de título: o xbdm some por um instante
+            saiu = True  # trocando de título: o xbdm some por um instante
+            break
         time.sleep(min(2.0, intervalo))
+    if not saiu:
+        print("espera: o console não saiu da dashboard em %.0f s: o título não abriu" % saida_inicial, flush=True)
+        return 3
     falhas = 0
     while time.time() - t0 < limite_min * 60:
         try:
@@ -172,6 +183,22 @@ def pasta_capturas(ambiente):
     return None
 
 
+def saves_do_ambiente(ambiente):
+    with open(ambiente, encoding="utf-8") as f:
+        for linha in f:
+            if linha.startswith("BT3_SAVES="):
+                return linha.split("=", 1)[1].strip()
+    return None
+
+
+def log_e_da_abertura(texto, saves):
+    """O log coletado é desta abertura: tem a linha 'ambiente: BT3_SAVES=' com a pasta de saves do ambiente posto.
+    Sem BT3_SAVES no ambiente não há como saber: aceita."""
+    if not saves:
+        return True
+    return any(l.strip().endswith("BT3_SAVES=" + saves) for l in texto.splitlines() if "ambiente: BT3_SAVES=" in l)
+
+
 def fila(ip, nomes, rodada, limite_min, intervalo, porta=PORTA, ftp=None):
     ftp = ftp or [sys.executable, os.path.join(AQUI, "abertura_console.py"), "--ip", ip]
     for nome in nomes:
@@ -186,13 +213,21 @@ def fila(ip, nomes, rodada, limite_min, intervalo, porta=PORTA, ftp=None):
             raise SystemExit("PAROU em %s: o envio do ambiente falhou" % nome)
         abre(ip, porta=porta)
         print("fila: %s aberta" % nome, flush=True)
-        if espera(ip, limite_min, intervalo, porta):
+        e = espera(ip, limite_min, intervalo, porta)
+        if e == 3:
+            raise SystemExit("PAROU em %s: o título não abriu (o console não saiu da dashboard)" % nome)
+        if e:
             raise SystemExit("PAROU em %s: não voltou à dashboard no limite" % nome)
         cap = pasta_capturas(amb)
         cmd = ftp + ["coleta", nome, "--destino", os.path.join(rodada, "logs")] + (["--capturas", cap] if cap else [])
         r = subprocess.run(cmd)
         if r.returncode:
             raise SystemExit("PAROU em %s: a coleta falhou" % nome)
+        log = os.path.join(rodada, "logs", "%s_bt3xbx.log" % nome)
+        with open(log, encoding="utf-8", errors="replace") as f:
+            if not log_e_da_abertura(f.read(), saves_do_ambiente(amb)):
+                raise SystemExit("PAROU em %s: o bt3xbx.log coletado não é desta abertura (sem 'ambiente: BT3_SAVES=%s')"
+                                 % (nome, saves_do_ambiente(amb)))
         print("fila: %s coletada" % nome, flush=True)
     print("fila: fim (%d aberturas)" % len(nomes))
     return 0
