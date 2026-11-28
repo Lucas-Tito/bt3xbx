@@ -254,6 +254,11 @@ O que o xbdm abre e ainda não foi testado aqui (cada item pede a sua prova ante
   coletava o `bt3xbx.log` antigo (de outra versão) como se fosse da abertura, três vezes seguidas, sem acusar. As
   ferramentas leem o arquivo sozinhas. Agora o `abre` recusa caminho sem barras, o `espera` dá 3 quando o título nunca
   sai da dashboard e a `fila` para se o log coletado não traz a linha `ambiente: BT3_SAVES=` do ambiente posto.
+  **Duas quedas da FreeStyle numa sessão (28/11/2026), com operação saída do PC de quem orquestra, no Wi-Fi:** um
+  `estado` do xbdm que ficou sem resposta e o `md5` em fluxo do `abertura_console.py`, que caiu no meio do `RETR` de uma
+  parte de 1,9 GB (o `.idx` pequeno tinha passado). A mesma releitura grande (a conferência do `poe`, até 4,2 GB) saiu
+  do WSL, no cabo, cinco vezes na mesma sessão sem problema. Suspeita, não prova: até provar, tudo que fala com o
+  console sai do WSL, uma conexão por vez, e colher log de abertura à mão é só FTP (`coleta`), nunca xbdm.
 - **Custo do xbdm em memória e em tempo:** ele roda junto com tudo. Uma abertura de referência com e sem ele
   (comparando com uma de antes do xbdm) diz se as medidas antigas continuam comparáveis.
 
