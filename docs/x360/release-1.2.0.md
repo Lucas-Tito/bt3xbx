@@ -159,9 +159,11 @@ enviado em 15/11 por volta das 8h, antes do `030dee28` (12:04), do `308dba3e` (1
 de `bt4_fluxos.c` e o `mkdir` do `conv_tool.c` no Windows; o caminho da imagem normal sem `environment.txt` continua sem
 prova.
 
-- [ ] **(a) Tag Team no BT3** com a ISO convertida da release (a conversão pelo conversor de PC desta versão).
-- [ ] **(b) BT4 sem `environment.txt`**: abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
+- [x] **(a) Tag Team no BT3** com a ISO convertida da release (a conversão pelo conversor de PC desta versão): feito pelo
+  mantenedor no console em 29/11, build 472aac4c (o mesmo código desta ponta), "tá ótimo".
+- [x] **(b) BT4 sem `environment.txt`**: abrir direto no BT4, com save novo em `saves\bt4`; conferir o desbloqueio inicial,
   o Dragon History e a primeira saga. É a prova da pendência 40 (correção em `src/menu/menu_b_d.c`, commit `5ca4b0f0`),
-  que no WSL só tem o teste no host.
+  que no WSL só tem o teste no host. Feito pelo mantenedor no console em 29/11 (build 472aac4c, sem `environment.txt`,
+  `saves\bt4` novo, USA e BT4 na pasta): abriu direto no BT4, desbloqueio inicial, Dragon History e primeira saga, "tudo ok".
 - [x] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
   `Port_GsMarker(PORT_2D_LOADING)`): aprovada pelo mantenedor em 20/11.
