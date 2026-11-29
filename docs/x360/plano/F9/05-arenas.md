@@ -182,6 +182,6 @@ Legenda: Duelo/Equipes = grade (secao 1.1); Missoes(def) = tabela de 100 missoes
 ## 4. Tempo e ferramentas
 
 - Tempo: cerca de duas horas de relogio.
-- Acesso: `ssh -o LogLevel=ERROR -o HostName=192.168.0.2 bt3win "wsl -d Ubuntu-24.04 -u root bash -s"` com heredoc.
+- Acesso: o ssh do WSL (`BT3_WSL_HOST` e `BT3_WSL_IP` no `maquinas.env`), como root, com heredoc.
 - Desmontador: `capstone` 5.x instalado em `/tmp/cap` no WSL (`pip install --target`), modo MIPS64 little-endian (mnemonicos do R5900 como `daddu`, `movz`, `ldl/ldr` saem corretos; MMI nao apareceu nos trechos lidos). `mips-linux-gnu-objdump` e `objdump -m mips` nao existem no WSL. Scripts temporarios em `/tmp/mx.py` (leitor de imagem SLUS+DBZP, `callers()` varre `jal`/`j`, `dis()`), `/tmp/gsc.py` (leitor GSCF), `/tmp/uni.py` (uniao dos stages), `/tmp/gen.py` (tabela). Nada versionado foi alterado.
 - Conferencias rapidas: `callers(B,0x12A058)` lista os 11 chamadores; `dis(B,0x25F380,...)` e `dis(B,0x3BEC10,...)` mostram o corte 0x24/0x27; `dis(B,0x243470,...)` mostra `lb v0,0xd(a1)`; leitura de `pzs4us1/01522..01620.bin`: env = `a + u32(a+0x14)` com `a = u32(arq+8)`, `env.id` confere com o id original do BT3.
