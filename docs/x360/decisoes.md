@@ -1223,3 +1223,17 @@ equivalência é a comparação rodada a rodada (veredito, rastro, leituras, sav
    origem, com OK e Cancel (Cancel volta à dashboard sem converter); ou, no mínimo, título próprio e botão OK depois
    da conversão. Texto novo espera o mantenedor.
 6. O teste do caminho real do usuário sem `environment.txt` (o título achando a ISO crua sozinho) foi dispensado.
+
+## 51. Textos da 1.3.0-alpha (29/11/2026)
+
+1. Nenhum nome de mod, lutador, id ou autor nos textos públicos: "two modified ISOs (translation and dubbing mods)".
+2. A triagem das issues não muda nesta versão: relato de ISO modificada segue fechado com `modded-setup`.
+3. As mensagens da conversão no console ficam como estão. O aviso de ISO de origem acima de 4 GB fica, embora o
+   FATX não deixe um arquivo desse tamanho chegar à pasta do jogo.
+4. Fica para depois da alpha: a divergência entre `mods.md` (a pasta solta conserva a conversão na abertura) e a
+   decisão 45 (mods soltos sem conversão na carga). O README da alpha só diz que os soltos não são verificados e que os
+   desconhecidos não são convertidos, e encurtou a parte da pasta `mods` para essa frase.
+5. A decisão 46 vale como está: a alpha sai antes, como pre-release, e a 1.2.0 logo depois, como Latest.
+6. Ficam fora dos problemas conhecidos o rastro da lâmina (C3, decisão 49 item 2) e os 8 MiB do instalador híbrido.
+   O README abre com "THIS VERSION IS AN ALPHA" em caixa alta. A frase sobre a abertura mais lenta de uma ISO
+   modificada sai, por não ter sido medida.
