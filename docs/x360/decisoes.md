@@ -1204,3 +1204,22 @@ equivalência é a comparação rodada a rodada (veredito, rastro, leituras, sav
    `Vec3_Length(d) <= 1.0f` do `EftBlade_AddPoint` arredondando diferente), o verificador não a aceita como conhecida.
    Depois da alpha, uma investigação curta prova a causa; aí se escolhe entre a classe conhecida e fazer a PPC arredondar
    igual naquela função.
+
+## 50. Sessão de console do conversor global (28/11/2026)
+
+1. A sessão `convglobal2` passou no console: a build nova igual à 1.2.0 dentro do ruído na USA e no BT4; a Latino em
+   partes por roteiro e à mão; o console converteu sozinho uma ISO modificada crua de 4,19 GB (18 minutos, saída
+   byte a byte igual à do conversor de PC) e o jogo abriu com ela.
+2. Mod que redesenha os ícones dos botões (o `pzs3us1/00004.bin` fora do catálogo da USA vai cru e a carga não troca a
+   arte) fica com os botões do PS2. Não se corrige; as notas da release explicam.
+3. A tela de progresso da conversão passa a contar a checagem da origem na porcentagem, que nunca volta, e o indicador
+   gira pelo relógio (no caminho híbrido ele ficava parado e a checagem ficava em 0% por minutos). O texto "até 15
+   minutos" fica, e a barra continua dividida pelos bytes. A 1.2.0 não tem o defeito (só converte a USA) e não recebe a
+   correção. As notas da 1.3 avisam que a conversão de ISO modificada é mais lenta.
+4. O aviso por lutador e traje para os arquivos que ainda param (proposta da junção 2) não entra: fica a caixa
+   genérica de falha.
+5. O aviso "Unsupported ISO detected..." continua na alpha como está: depois da conversão, com o título "Convert ISO"
+   e um botão só, "Convert". Trabalho futuro, aceito como direção: o aviso antes da cópia, depois da checagem da
+   origem, com OK e Cancel (Cancel volta à dashboard sem converter); ou, no mínimo, título próprio e botão OK depois
+   da conversão. Texto novo espera o mantenedor.
+6. O teste do caminho real do usuário sem `environment.txt` (o título achando a ISO crua sozinho) foi dispensado.
