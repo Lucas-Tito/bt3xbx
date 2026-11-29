@@ -55,7 +55,8 @@ LISTA = {
 RAIZ_PC = "pc-converter/"
 SISTEMAS = ("windows", "linux")
 CONV = re.compile(r"tools/port/x360/conv/[a-z0-9_]{1,40}\.[ch]")
-TETO_CONV = 512 * KIB
+# 1 MiB desde a 1.3.0-alpha: o iso_originais.h (id, tamanho e SHA256 de cada arquivo da USA, sem dado do jogo) tem 577 KiB.
+TETO_CONV = 1 * MIB
 # Os scripts do conversor, relativos à raiz da árvore (o empacotador copia byte a byte, no mesmo leiaute).
 PC_SCRIPTS = ["port/x360/tools/" + n for n in (
     "converter_pc.py", "convert_iso.py", "imagem_bt4.py", "bt4_censo_formatos.py", "bt4_sonda_formatos.py",
