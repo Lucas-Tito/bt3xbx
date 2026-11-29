@@ -167,3 +167,22 @@ prova.
   `saves\bt4` novo, USA e BT4 na pasta): abriu direto no BT4, desbloqueio inicial, Dragon History e primeira saga, "tudo ok".
 - [x] **(c) A diferença de `marca_ponto_carga` contra a 1.1.0** vem do upstream (`src/sys/loading.c`,
   `Port_GsMarker(PORT_2D_LOADING)`): aprovada pelo mantenedor em 20/11.
+
+## Publicação (29/11/2026)
+
+Pela decisão 46, a alpha saiu primeiro, como pre-release, e a 1.2.0 logo depois, como Latest.
+
+| Release | Tag (commit) | Zip | SHA256 do zip |
+|---|---|---|---|
+| BT3 Xbox 360 1.3.0-alpha | `bt3-x360-v1.3.0-alpha` (19eeba82, ramo `conv-global`) | `bt3-x360-1.3.0-alpha.zip`, 200 arquivos | `a82ddcaf587680a3c057388d8dfa34ac7489379d9d1a4fc95a9c3317ebc7e636` |
+| BT3 Xbox 360 1.2.0 | `bt3-x360-v1.2.0` (f3d92353, ramo `rel-1.2.0`) | `bt3-x360-1.2.0.zip`, 154 arquivos | `361194451dcba353dc2e38f3260c928e41d77089187e6c7da3a223a2db4c8bab` |
+
+- Os dois `default.xex` finais abriram no console até a primeira luta (mantenedor, 29/11). O da 1.2.0 tem o código do
+  472aac4c testado; o dump do `imagexex` só muda no carimbo e nos checksums.
+- O conversor de PC de dentro de cada zip (Linux) converteu no WSL: BT4 igual nas duas versões e igual ao do console;
+  USA igual, menos os 64 bytes da identificação do conversor na marca; Latino e BR da alpha iguais às imagens que
+  rodaram no console.
+- Os zips baixados da página pública deram o mesmo SHA256, e os `SHA256SUMS.txt` conferiram (153 e 199 arquivos).
+- Uma linha do plano F9 com o IP do WSL na rede de casa e o apelido do ssh ficou no histórico dos dois ramos (IP
+  privado, sem alcance de fora); o mantenedor preferiu publicar assim a reescrever as releases, e a linha saiu da ponta
+  num commit logo depois das tags.
