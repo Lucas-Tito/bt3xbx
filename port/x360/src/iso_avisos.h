@@ -32,7 +32,7 @@ static const wchar_t *const ISO_CONV_ARQUIVO = L"Unsupported file: ";
 static const wchar_t *const ISO_CONV_FALHA = L"This ISO contains unsupported or damaged data. Check your source ISO and storage, then try again.";
 static const wchar_t *const ISO_CONV_DESTINO = L"Converted files already exist or temporary files could not be created. Keep your original and free the reserved output names.";
 /* Proposta para revisão: a Latino excede o limite do arquivo de origem no console. */
-static const wchar_t *const ISO_CONV_TAMANHO = L"This source ISO exceeds the console file size limit. Convert it on your PC with conversor-bt3, then copy all converted parts and bt3-x360.idx next to default.xex.";
+static const wchar_t *const ISO_CONV_TAMANHO = L"This source ISO exceeds the console file size limit. Convert it with the PC converter (pc-converter folder), then copy all converted parts and bt3-x360.idx next to default.xex.";
 static const char *const ISO_CONV_PROGRESSO[] = { "Checking ISO...", "Copying ISO...", "Converting ISO...", "Verifying ISO...", "Finishing..." };
 static const char *const ISO_CONV_AGUARDE = "Please wait. Do not turn off the console.";
 /* Tela de progresso em estilo de terminal (só maiúsculas: a fonte 5x7 do port não tem minúsculas).
@@ -93,12 +93,12 @@ static void Iso_Aviso(int motivo, const wchar_t **titulo, const wchar_t **texto)
     *texto = L"The ISO in the game folder is unreadable, incomplete or damaged.";
     if (motivo == ISO_ORIGINAL) {
         *titulo = L"ISO conversion required";
-        *texto = L"Convert this BT3 USA based ISO on your PC with conversor-bt3. "
+        *texto = L"Convert this BT3 USA based ISO with the PC converter (pc-converter folder). "
                  L"Copy all converted files to the root of the game folder, next to default.xex.";
     } else if (motivo == ISO_NAO_SUPORTADA) {
         *titulo = L"Unsupported game version";
         *texto = L"This ISO must use the BT3 USA SLUS-21678 executable and supported data formats. "
-                 L"Use conversor-bt3 on your PC. Copy all converted files to the root of the game folder, next to default.xex.";
+                 L"Use the PC converter (pc-converter folder). Copy all converted files to the root of the game folder, next to default.xex.";
     } else if (motivo == ISO_AUSENTE) {
         *titulo = L"ISO not found";
         *texto = L"No ISO in the game folder. Copy your source ISO or all converted files next to default.xex.";

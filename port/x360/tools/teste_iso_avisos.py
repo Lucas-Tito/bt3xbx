@@ -366,7 +366,7 @@ int main(void) {
         if (wcsstr(texto, L"ambiente.txt") || wcsstr(texto, L"environment.txt") || wcsstr(texto, L"BT3_ISO")) return 1;
         /* A original e a versão não suportada ensinam a conversão no PC e o nome da convertida. */
         if ((i == 1 || i == 3) && (!wcsstr(texto, L"all converted files") || !wcsstr(texto, L"root of the game folder") ||
-                                   !wcsstr(texto, L"conversor-bt3"))) return 1;
+                                   !wcsstr(texto, L"pc-converter folder"))) return 1;
         /* A ausente e a ilegível (1/11/2026) nunca citam o nome reservado da convertida. */
         if ((i == 2 || i == 4) && wcsstr(texto, L"bt3-x360")) return 1;
     }
@@ -401,7 +401,7 @@ int main(void) {
                                   ("next to default.xex.\";", "next to default.xex as bt3-x360.iso.\";"),
                                   ("unreadable, incomplete or damaged.", "damaged. Copy bt3-x360.iso again."),
                                   ("ISO conversion required", "Unsupported converted ISO version"),
-                                  ("conversor-bt3", "instalador-antigo"),
+                                  ("pc-converter folder", "instalador-antigo"),
                                   ('L"Convert ISO"', 'L"Prepare ISO"'),
                                   ("Free space must exceed the ISO size,", "It needs 3 GB,"),
                                   ("This ISO contains unsupported or damaged data.", "The ISO failed."),

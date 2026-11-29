@@ -407,7 +407,7 @@ int IsoInstalar_Executar(const char *origem) {
     /* A origem deste adaptador é um arquivo FATX. Partes de origem exigem o PC;
        o núcleo portátil conserva posições de 64 bits para produzir a saída. */
     if(c.total>((conv_u64)0xffffffffU)) {
-        Diario_Escrever("conversão: origem acima do limite de arquivo do console; usar conversor-bt3 no PC");
+        Diario_Escrever("conversão: origem acima do limite de arquivo do console; usar o pc-converter no PC");
         CloseHandle(c.origem);
         return IC_ORIGEM_GRANDE;
     }
