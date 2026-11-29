@@ -143,6 +143,16 @@ SETORES = [(b"\x01CD001", "ISO 9660"), (b"\x02CD001", "ISO 9660"), (b"\xffCD001"
            (b"AFS\x00", "AFS"), (b"\x7fELF", "ELF"), (b"\x00\x00\x01\xba", "MPEG (PSS)")]
 # Nomes do desenvolvimento que nenhum texto do usuário cita.
 TEXTO_DEV = re.compile(r"environment\.txt|ambiente|BT3_[A-Z]|bt3xbx\.log|output\.txt|/home/|wsl\.sh", re.I)
+# A única exceção, aprovada pelo mantenedor em 23/11/2026: o trecho do README que ensina a escolher o BT3 com o BT4 na
+# pasta. Sai do texto só nesta forma exata, e uma vez; qualquer outra menção a esses nomes continua recusada.
+README_ESCOLHA = (
+    "To play BT3 while the BT4 files are in the folder, create a text file named environment.txt in\n"
+    "the game folder with this single line:\n"
+    "\n"
+    "    BT3_ISO=game:\\bt3-x360.iso\n"
+    "\n"
+    "Delete that file (or the line) to open BT4 again. The same file with BT3_ISO=game:\\bt4-x360.idx\n"
+    "chooses BT4 explicitly.")
 TRAVESSAO = re.compile("[\\u2013\\u2014]")
 
 
@@ -296,7 +306,7 @@ class Conferencia:
         usuario = rel in ("README.txt", "THIRD-PARTY.txt") or (
             pc is not None and pc[1] in ("THIRD-PARTY.txt", "converter.bat", "converter.sh"))
         if usuario:
-            m = TEXTO_DEV.search(t)
+            m = TEXTO_DEV.search(t.replace(README_ESCOLHA, "", 1) if rel == "README.txt" else t)
             if m:
                 self.falha(nome, f"texto do usuário cita nome de desenvolvimento: {m.group(0)!r}")
             if TRAVESSAO.search(t):
