@@ -1230,10 +1230,12 @@ equivalência é a comparação rodada a rodada (veredito, rastro, leituras, sav
 2. A triagem das issues não muda nesta versão: relato de ISO modificada segue fechado com `modded-setup`.
 3. As mensagens da conversão no console ficam como estão. O aviso de ISO de origem acima de 4 GB fica, embora o
    FATX não deixe um arquivo desse tamanho chegar à pasta do jogo.
-4. Fica para depois da alpha: a divergência entre `mods.md` (a pasta solta conserva a conversão na abertura) e a
-   decisão 45 (mods soltos sem conversão na carga). O README da alpha só diz que os soltos não são verificados e que os
-   desconhecidos não são convertidos, e encurtou a parte da pasta `mods` para essa frase.
-5. A decisão 46 vale como está: a alpha sai antes, como pre-release, e a 1.2.0 logo depois, como Latest.
-6. Ficam fora dos problemas conhecidos o rastro da lâmina (C3, decisão 49 item 2) e os 8 MiB do instalador híbrido.
+4. A parte da pasta `mods` do README encurtou para uma frase: os soltos não são verificados e os desconhecidos não
+   são convertidos. Segue sem decisão a divergência entre `mods.md` (a pasta solta conserva a conversão na abertura) e a
+   decisão 45 (mods soltos sem conversão na carga).
+5. A issue #6 do GitHub (Goku criança contra Nam no modo História: na cena, o Goku derrubado desliza para a direita e
+   some ao levantar, relatada na 1.1.0) não se resolve nesta versão; a investigação fica para depois das releases.
+6. A decisão 46 vale como está: a alpha sai antes, como pre-release, e a 1.2.0 logo depois, como Latest.
+7. Ficam fora dos problemas conhecidos o rastro da lâmina (C3, decisão 49 item 2) e os 8 MiB do instalador híbrido.
    O README abre com "THIS VERSION IS AN ALPHA" em caixa alta. A frase sobre a abertura mais lenta de uma ISO
    modificada sai, por não ter sido medida.
