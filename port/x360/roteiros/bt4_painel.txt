@@ -1,0 +1,27 @@
+# BT4, do menu principal ao painel de equipamentos do Broly Super Saiyan 3 no Duelo e de volta ao menu (sem "fim":
+# incluído pelos bt4_save_*.txt). O Broly SSJ3 (personagem 209) é a célula 113 da grade (linha 16, coluna 1), portanto o
+# slot 113, que está acima dos 97 do save do BT3: abrir o painel (CHARSEL_ST_ITEMS) é o que carrega o complemento
+# native-bt4-custom.bin (PortGame_CustomSlot). Passos: Duelo, grade, BAIXO 13 (as linhas 13 a 15 não existem), DIREITA,
+# X (escolhe; vai ao quadro de conjuntos), BAIXO (conjunto 1), DIREITA (para o meio da tela, lado 0: abre o painel).
+quadros 90
+aperta BAIXO 3
+aperta X ate tela 38
+quadros 120
+aperta X
+quadros 40
+aperta X
+espera tela 39 max 600
+quadros 150
+aperta BAIXO 13
+quadros 30
+aperta DIREITA
+quadros 30
+aperta X
+quadros 60
+aperta BAIXO
+quadros 40
+aperta DIREITA
+quadros 90
+marca painel
+aperta TRIANGULO ate tela 4
+quadros 90

@@ -8,6 +8,8 @@
  */
 #include "conv.h"
 #include "conv_pecas.h"
+#include <stdlib.h>
+#include <string.h>
 
 /* entrada n de uma tabela já lida; b == a quando vazia */
 #define ENT(n) (base + ent[n]), (base + ent[(n) + 1])
@@ -23,6 +25,64 @@ static void vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n) {
     }
 }
 
+/* Modo de bits (a carga híbrida: hibrido_carga.c, Conv_FormatoMedido). O mapa de bits só diz "marcado", sem a
+   largura que ja() confere nos aliases; sem isto, a receita recusava até os cenários da USA. Cada lugar que ja()
+   acha livre fica anotado com a marca pedida (o chamador o converte em seguida com essa largura). Um alias depois só
+   vale com a mesma marca; um lugar marcado sem anotação (convertido por outro caminho) é "outra coisa". A conversão
+   em si não muda: só a conferência. Tabela de espalhamento aberta, criada e liberada por Conv_Cenario só no modo de
+   bits do BT3 (o do B14 troca o mapa por larguras e roda no modo de bytes). */
+typedef struct CenarioVisto {
+    conv_ofs p;
+    conv_u8 marca, usado;
+} CenarioVisto;
+static CenarioVisto *sVistos;
+static conv_u32 sVistosCap, sVistosN, sVistosPico;
+
+static CenarioVisto *visto_achar(conv_ofs p) {
+    conv_u32 i = (conv_u32)(p * 2654435761UL) & (sVistosCap - 1);
+    while (sVistos[i].usado && sVistos[i].p != p) {
+        i = (i + 1) & (sVistosCap - 1);
+    }
+    return &sVistos[i];
+}
+
+static int visto_anotar(ConvCtx *c, conv_ofs p, conv_u8 marca) {
+    CenarioVisto *e;
+    if ((sVistosN + 1) * 2 > sVistosCap) {
+        CenarioVisto *velho = sVistos;
+        conv_u32 cap = sVistosCap, i;
+        sVistos = (CenarioVisto *)calloc((size_t)cap * 2, sizeof(CenarioVisto));
+        if (sVistos == NULL) {
+            sVistos = velho;
+            Conv_Erro(c, "cenário: sem memória para os aliases do modo de bits (%lu lugares)", (unsigned long)sVistosN);
+            return 0;
+        }
+        sVistosCap = cap * 2;
+        for (i = 0; i < cap; i++) {
+            if (velho[i].usado) {
+                *visto_achar(velho[i].p) = velho[i];
+            }
+        }
+        free(velho);
+    }
+    if (sVistosCap > sVistosPico) {
+        sVistosPico = sVistosCap;
+    }
+    e = visto_achar(p);
+    if (!e->usado) {
+        e->usado = 1;
+        e->p = p;
+        sVistosN++;
+    }
+    e->marca = marca;
+    return 1;
+}
+
+/* o maior número de lugares da tabela desde o início do programa (a medida da memória, teste_hibrido_luta) */
+unsigned long Conv_CenarioAliasesPico(void) {
+    return (unsigned long)sVistosPico * (unsigned long)sizeof(CenarioVisto);
+}
+
 /* 1 se a estrutura em p já foi convertida por outro caminho (o primeiro byte tem a marca de começo esperada);
    se p cai no meio de outra coisa, é erro (devolve 1 para o chamador não converter) */
 static int ja(ConvCtx *c, conv_ofs p, conv_u8 marca, const char *oque) {
@@ -31,7 +91,15 @@ static int ja(ConvCtx *c, conv_ofs p, conv_u8 marca, const char *oque) {
         return 1;
     }
     if (m == CONV_LIVRE) {
-        return 0;
+        return c->bits && sVistos != NULL && !visto_anotar(c, p, marca);
+    }
+    if (c->bits && sVistos != NULL) {
+        CenarioVisto *e = visto_achar(p);
+        if (!e->usado || e->marca != marca) {
+            Conv_Erro(c, "%s em 0x%lX: o lugar já foi convertido como outra coisa (modo de bits, marca %u)", oque,
+                      (unsigned long)p, e->usado ? (unsigned)e->marca : 0U);
+        }
+        return 1;
     }
     if (m != marca) {
         Conv_Erro(c, "%s em 0x%lX: o lugar já foi convertido como outra coisa (marca %u)", oque, (unsigned long)p,
@@ -60,6 +128,7 @@ typedef struct Ent1 {
     conv_ofs ini, fim;
     conv_ofs timers;  /* §4.4: os temporizadores, para conferir o `anim` dos materiais */
     conv_u32 ntimers;
+    int bt4;
 } Ent1;
 
 /* deslocamento em palavras -> posição de n registros de tam bytes dentro da entrada 1; ini com erro se não cabe */
@@ -85,7 +154,41 @@ static void cadeia(ConvCtx *c, const Ent1 *e, conv_u32 desl) {
     }
     p = em1(c, e, desl, 1, 16, "cadeia VIF");
     if (!ja(c, p, 4, "cadeia VIF")) {
-        Conv_PacoteVif(c, p, e->fim);
+        if (e->bt4) {
+            conv_u32 tag = Conv_Ler32(c, p);
+            conv_ofs tam = 16 + (conv_ofs)(tag & 0xFFFF) * 16;
+            conv_ofs q = p + 8, fim = p + tam;
+            /* A chamada DMA retorna no RET. O cenário não passa pelo
+               MdlTex_RebaseChain, que exige a palavra END nos modelos. */
+            if (((tag >> 28) & 7) != 6 || tam > e->fim - p) {
+                Conv_Erro(c, "cadeia VIF B14: RET ausente ou fluxo fora da seção");
+                return;
+            }
+            while (q < fim && !c->erro) {
+                conv_u32 v = Conv_Ler32(c, q), op = (v >> 24) & 0x7F;
+                q += 4;
+                if (op == 0x6C) {
+                    conv_ofs dados = ((v >> 16) & 0xFF) * 16;
+                    if (!dados) dados = 256 * 16;
+                    if (dados > fim - q) {
+                        Conv_Erro(c, "cadeia VIF B14: UNPACK passa do RET");
+                        return;
+                    }
+                    q += dados;
+                } else if (op != 0 && op != 0x17) {
+                    Conv_Erro(c, "cadeia VIF B14: comando fora de NOP, MSCNT e V4-32");
+                    return;
+                }
+            }
+            Conv_U32s(c, p, tam / 4);
+            p += tam;
+            if (e->fim - p >= 16 && Conv_Ler32(c, p) == 0x70000000u &&
+                Conv_Ler32(c, p + 4) == 0 && Conv_Ler32(c, p + 8) == 0 && Conv_Ler32(c, p + 12) == 0) {
+                Conv_U32s(c, p, 4);
+            }
+        } else {
+            Conv_PacoteVif(c, p, e->fim);
+        }
     }
 }
 
@@ -164,6 +267,30 @@ static void parte(ConvCtx *c, const Ent1 *e, conv_u32 desl) {
     }
 }
 
+/* MODO TESTE (so as receitas *_teste ligam): aceita a lista de partes de uma celula que cai sobre cabecalhos de parte
+   ja convertidos, desde que cada entrada (4 bytes) ja esteja marcada como dois u16 e as duas metades sejam iguais
+   (o valor original e 0x00010001, que troca igual como u32 ou como dois u16). Sem prova de equivalencia com o
+   leitor do jogo: decisao pendente do Lucas. Fora do modo teste nada muda. */
+static int sTesteBT4 = 0;
+
+static int lista_aliasada_teste(ConvCtx *c, conv_ofs l, conv_u32 n) {
+    conv_u32 i;
+    for (i = 0; i < n; i++) {
+        conv_ofs p = l + (conv_ofs)i * 4;
+        if (p + 4 > c->tam) {
+            return 0;
+        }
+        if (Conv_Marca(c, p) != 2 || Conv_Marca(c, p + 1) != CONV_CONT || Conv_Marca(c, p + 2) != 2 ||
+            Conv_Marca(c, p + 3) != CONV_CONT) {
+            return 0;
+        }
+        if (c->buf[p] != c->buf[p + 2] || c->buf[p + 1] != c->buf[p + 3]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* §4.7: célula da árvore de recorte (StgMCell, 0x40), recursiva */
 static void celula(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
     conv_ofs p, l;
@@ -185,7 +312,15 @@ static void celula(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
     partes = Conv_U32(c, p + 0x3C);
     if (POSITIVO(n) && partes != 0) {
         l = em1(c, e, partes, n, 4, "lista de partes da célula");
-        if (!ja(c, l, 4, "lista de partes da célula")) {
+        if (sTesteBT4 && !c->erro && Conv_Marca(c, l) == 2 && lista_aliasada_teste(c, l, n)) {
+            /* modo teste: já convertida como dois u16; não converte de novo nem segue as entradas. Nas arenas
+               11 e 46 do B14 a lista verdadeira (o deslocamento de uma parte) ficou logo depois da célula, sem
+               referência: o jogo não a lê; preserva os bytes, como nos dados órfãos */
+            conv_ofs prox = p + 0x40;
+            if (prox <= e->fim && (conv_ofs)n <= (e->fim - prox) / 4 && Conv_Marca(c, prox) == CONV_LIVRE) {
+                Conv_Bytes(c, prox, (conv_ofs)n * 4);
+            }
+        } else if (!ja(c, l, 4, "lista de partes da célula")) {
             for (i = 0; i < n && !c->erro; i++) {
                 conv_u32 x = Conv_U32(c, l + i * 4);
                 if (x != 0 && x != 0xFFFFFFFFu) { /* 0 e -1 = nenhuma */
@@ -197,6 +332,25 @@ static void celula(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
     for (i = 0; i < 8 && !c->erro; i++) {
         if (filhos[i] != 0) {
             celula(c, e, filhos[i], prof + 1);
+        }
+    }
+}
+
+/* B14: malhas de objetos removidos que a receita com rebase esvaziou (contagem de nós 0, como o
+   Port_TagStageRepair faz na carga). O resto delas (vértices, polígonos e nós) o jogo não lê mais: fica como
+   bytes, como nas malhas órfãs. [ini, fim) de cada uma, só durante Conv_CenarioRebaseBT4. */
+#define REMOVIDAS_MAX 512
+static conv_ofs sRemovidaIni[REMOVIDAS_MAX], sRemovidaFim[REMOVIDAS_MAX];
+static conv_u32 sRemovidas = 0;
+
+static void cauda_removida_bt4(ConvCtx *c, conv_ofs ini) {
+    conv_u32 i;
+    for (i = 0; i < sRemovidas; i++) {
+        if (sRemovidaIni[i] == ini) {
+            if (Conv_Marca(c, ini) == CONV_LIVRE) {
+                Conv_Bytes(c, ini, sRemovidaFim[i] - ini);
+            }
+            return;
         }
     }
 }
@@ -217,6 +371,9 @@ static void colisao(ConvCtx *c, const Ent1 *e, conv_u32 desl) {
     ovtx = Conv_U32(c, p + 0x14);
     Conv_U32s(c, p + 0x18, 6); /* caixa (sem leitor) */
     if (!POSITIVO(nos)) {
+        if (e->bt4 && sRemovidas != 0) {
+            cauda_removida_bt4(c, p + 0x30);
+        }
         return; /* o código só testa nodeCount <= 0 e não anda */
     }
     if (npol >= 0x80000000u) {
@@ -313,7 +470,106 @@ static void objeto(ConvCtx *c, const Ent1 *e, conv_ofs p) {
     }
 }
 
-static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b) {
+/* palavra que celula() já trocou: no buffer ela está em big-endian */
+static conv_u32 trocada32(ConvCtx *c, conv_ofs p) {
+    const conv_u8 *q;
+    if (!Conv_Cabe(c, p, 4, "célula")) {
+        return 0;
+    }
+    q = c->buf + p;
+    return (conv_u32)q[0] << 24 | (conv_u32)q[1] << 16 | (conv_u32)q[2] << 8 | (conv_u32)q[3];
+}
+
+/* B14: StgModel_CullCell e StgModel_CullCellNarrow (SLUS 0x1156E0..0x115950,
+   iguais ao BT3) leem partCount palavras da lista da célula. O B14 deixa uma
+   palavra antiga no alinhamento de 16 depois da lista; nenhum leitor a vê. */
+static void vaos_arvore_bt4(ConvCtx *c, const Ent1 *e, conv_u32 desl, int prof) {
+    conv_ofs p, fim, lim;
+    conv_u32 n, partes, i;
+    if (c->erro || prof > 64 || desl > (e->fim - e->ini) / 4 || e->fim - e->ini - desl * 4 < 0x40) {
+        return; /* celula() já recusou ou conferiu estes limites */
+    }
+    p = e->ini + (conv_ofs)desl * 4;
+    n = trocada32(c, p + 0x38);
+    partes = trocada32(c, p + 0x3C);
+    if (POSITIVO(n) && partes != 0 && partes <= (e->fim - e->ini) / 4 &&
+        n <= (e->fim - e->ini - (conv_ofs)partes * 4) / 4) {
+        fim = e->ini + (conv_ofs)partes * 4 + (conv_ofs)n * 4;
+        lim = (fim + 15) & ~(conv_ofs)15;
+        Conv_RestoBytes(c, fim, lim < e->fim ? lim : e->fim);
+    }
+    for (i = 0; i < 8 && !c->erro; i++) {
+        conv_u32 f = trocada32(c, p + 4 + i * 4);
+        if (f != 0) {
+            vaos_arvore_bt4(c, e, f, prof + 1);
+        }
+    }
+}
+
+/* B14: malhas de colisão sem referência (nenhuma palavra do arquivo tem o
+   deslocamento delas). Uma malha só é alcançada pelo ponteiro de uma zona ou
+   registro (§4.8), relocado por BtlStage_Relocate (SLUS 0x114C60..0x115170,
+   igual ao BT3); nós, polígonos e vértices vêm dela com gColMeshBase. Aceita
+   só a forma exata da §4.9 (cabeçalho, vértices, polígonos e nós contíguos,
+   nós = 2 x polígonos - 1, índices dentro) e preserva os bytes. */
+static conv_ofs colisao_orfa_bt4(ConvCtx *c, const Ent1 *e, conv_ofs p) {
+    conv_u32 h[6], nv, maior = 0, i, k;
+    conv_ofs pv, pp, pn, fim, q;
+    for (i = 0; i < 6; i++) {
+        h[i] = Conv_Ler32(c, p + i * 4);
+    }
+    pv = p + 0x30;
+    pp = e->ini + (conv_ofs)h[4] * 4;
+    pn = e->ini + (conv_ofs)h[3] * 4;
+    if (c->erro || h[1] == 0 || h[1] >= 0x10000000u || h[0] != 2 * h[1] - 1 || h[2] != 0 ||
+        h[5] != (pv - e->ini) / 4 || h[4] < h[5] || h[4] > (e->fim - e->ini) / 4 || (pp - pv) % 0x10 != 0 ||
+        h[3] != h[4] + h[1] * 8 || h[3] > (e->fim - e->ini) / 4 || h[0] > (e->fim - pn) / 0x20) {
+        Conv_Erro(c, "entrada 1: byte 0x%lX não reconhecido (não é enchimento nem malha de colisão órfã)",
+                  (unsigned long)p);
+        return p;
+    }
+    nv = (conv_u32)((pp - pv) / 0x10);
+    fim = pn + (conv_ofs)h[0] * 0x20;
+    for (i = 0; i < h[1] && !c->erro; i++) {
+        q = pp + i * 0x20;
+        for (k = 0; k < 3; k++) {
+            conv_u32 v = Conv_Ler32(c, q + 4 + k * 4);
+            if (v >= nv) {
+                Conv_Erro(c, "malha de colisão órfã em 0x%lX: vértice %lu de %lu", (unsigned long)p,
+                          (unsigned long)v, (unsigned long)nv);
+            } else if (v + 1 > maior) {
+                maior = v + 1;
+            }
+        }
+    }
+    for (i = 0; i < h[0] && !c->erro; i++) {
+        conv_u32 esq = Conv_Ler32(c, pn + i * 0x20 + 0x18), dir = Conv_Ler32(c, pn + i * 0x20 + 0x1C);
+        if (dir == 0xFFFFFFFFu ? esq >= h[1] : esq >= h[0] || dir >= h[0]) {
+            Conv_Erro(c, "malha de colisão órfã em 0x%lX: nó %lu fora", (unsigned long)p, (unsigned long)i);
+        }
+    }
+    if (!c->erro && maior != nv) {
+        Conv_Erro(c, "malha de colisão órfã em 0x%lX: %lu vértices, %lu usados", (unsigned long)p,
+                  (unsigned long)nv, (unsigned long)maior);
+    }
+    if (!c->erro) {
+        Conv_Bytes(c, p, fim - p);
+    }
+    return fim;
+}
+
+static void colisoes_orfas_bt4(ConvCtx *c, const Ent1 *e) {
+    conv_ofs p = (e->ini + 15) & ~(conv_ofs)15;
+    while (!c->erro && p < e->fim && e->fim - p >= 0x30) {
+        if (Conv_Marca(c, p) == CONV_LIVRE && Conv_Ler32(c, p) != 0) {
+            p = (colisao_orfa_bt4(c, e, p) + 15) & ~(conv_ofs)15;
+        } else {
+            p += 16;
+        }
+    }
+}
+
+static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     Ent1 e;
     conv_u32 h[24], i, j;
     conv_ofs p, l;
@@ -321,6 +577,7 @@ static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b) {
     e.fim = b;
     e.timers = a;
     e.ntimers = 0;
+    e.bt4 = bt4;
     if (b - a < 0x60) {
         Conv_Erro(c, "entrada 1 em 0x%lX: menor que o cabeçalho", (unsigned long)a);
         return;
@@ -463,7 +720,14 @@ static void entrada1(ConvCtx *c, conv_ofs a, conv_ofs b) {
     /* §4.11: o arquivo de textura, com os deslocamentos a partir do início da entrada 1. Por último: o
        Conv_Zeros dele vai até o fim da entrada */
     p = em1(c, &e, h[21], 1, 0x14, "texturas do cenário");
-    if (!c->erro) {
+    if (!c->erro && bt4) {
+        /* No B14 a árvore e as zonas vêm depois das texturas: os vãos e as
+           malhas órfãs só se reconhecem com tudo o mais já marcado. */
+        Conv_TexFileRegistros(c, a, p, b, 0);
+        Conv_Onde(c, "texturas", 0);
+        vaos_arvore_bt4(c, &e, h[20], 0);
+        colisoes_orfas_bt4(c, &e);
+    } else if (!c->erro) {
         Conv_TexFileEm(c, a, p, b, 0);
         Conv_Onde(c, "texturas", 0);
     }
@@ -482,17 +746,33 @@ static const conv_u8 sTamLista[20] = {
     0x20, 0x18, 0x18, 0x04, 0x0C, 0x08, 0x04, 0x08, 0x04, 0x18,
 };
 
-static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r) {
+static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r, int bt4) {
     switch (k) {
     case 0: Conv_U32s(c, r, 16); break;                  /* objDefs (0x10..0x1B sem leitor: palavras) */
-    case 1: Conv_U32s(c, r, 4); break;                   /* env */
+    case 1: /* env; (13/11/2026) o B14 guarda o destino da troca de cenário como byte em +0xD (src/battle/stg_b.c,
+               BtlStage_GetChangeTarget) e não lê +0xC como palavra, que o BT3 lê (changeKind) */
+        if (bt4) {
+            Conv_U32s(c, r, 3);
+            Conv_Bytes(c, r + 0xC, 4);
+        } else {
+            Conv_U32s(c, r, 4);
+        }
+        break;
     case 2: Conv_U32s(c, r, 8); break;                   /* light */
     case 3: Conv_U32s(c, r, 4); break;                   /* points */
     case 4: case 5: case 6: Conv_U32s(c, r, 8); break;   /* starts, altStarts, places */
     case 7: Conv_U32(c, r); Conv_Bytes(c, r + 4, 10); break;            /* StgDepthTintParam */
     case 8: Conv_U32s(c, r, 2); Conv_Bytes(c, r + 8, 4); break;         /* StgGlareParam */
     case 9: Conv_U32(c, r); Conv_Bytes(c, r + 4, 6); break;             /* StgFogParams */
-    case 10: Conv_U32s(c, r, 5); Conv_U16(c, r + 0x14); Conv_Bytes(c, r + 0x16, 9); break; /* StgSurfRec */
+    case 10: /* StgSurfRec */
+        Conv_U32s(c, r, 5);
+        Conv_U16(c, r + 0x14);
+        Conv_Bytes(c, r + 0x16, 9);
+        /* modo teste: na arena 11 do B14 o enchimento +0x1F (sem leitor) não é zero; preserva o byte */
+        if (sTesteBT4 && Conv_Marca(c, r + 0x1F) == CONV_LIVRE) {
+            Conv_Bytes(c, r + 0x1F, 1);
+        }
+        break;
     case 11: Conv_U32s(c, r, 5); Conv_U16s(c, r + 0x14, 2); break;      /* StgWeatherRec */
     case 12: /* EftGndDustStage */
         Conv_U32(c, r);
@@ -511,7 +791,7 @@ static void registro2(ConvCtx *c, conv_u32 k, conv_ofs r) {
 }
 
 /* §5: StgDataA, cabeçalho de 0xA8 (unk0, unk4, 20 pares contagem / deslocamento em bytes a partir de a) */
-static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 n[20], o[20], k, i;
     if (b - a < 0xA8) {
         Conv_Erro(c, "entrada 2 em 0x%lX: menor que o cabeçalho", (unsigned long)a);
@@ -532,7 +812,7 @@ static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
             return;
         }
         for (i = 0; i < n[k] && !c->erro; i++) {
-            registro2(c, k, a + o[k] + i * sTamLista[k]);
+            registro2(c, k, a + o[k] + i * sTamLista[k], bt4);
         }
     }
     Conv_Zeros(c, a, b, "entrada 2");
@@ -541,7 +821,7 @@ static void entrada2(ConvCtx *c, conv_ofs a, conv_ofs b) {
 /* ------------------------------------------------------------------ entradas de efeito (§7) */
 
 /* §7.2: entrada 7, quatro s32 e EftMeshData (deslocamentos em bytes a partir do EftMeshData) */
-static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_ofs d = a + 0x10;
     conv_u32 ng, tris, vtx, g, nt = 0, nv = 0, i, k;
     if (b - a < 0x20) {
@@ -556,6 +836,14 @@ static void entrada7(ConvCtx *c, conv_ofs a, conv_ofs b) {
     if (c->erro || !cabem(c, d + 0x10, ng, 0x10, b, "grupos da malha rolante") || tris > b - d || vtx > b - d) {
         Conv_Erro(c, "entrada 7: %lu grupos, triângulos em +0x%lX, vértices em +0x%lX", (unsigned long)ng,
                   (unsigned long)tris, (unsigned long)vtx);
+        return;
+    }
+    if (bt4 && ng == 0) {
+        /* EftMesh_Init e as quatro rotinas de desenho, SLUS
+           0x1A7608..0x1A8720, iguais ao BT3: somente os grupos levam
+           aos triângulos e vértices. 01560 guarda uma malha antiga
+           depois do cabeçalho, mas numGroups=0 não a alcança. */
+        Conv_RestoBytes(c, d + 0x10, b);
         return;
     }
     for (g = 0; g < ng; g++) {
@@ -914,29 +1202,37 @@ static void palavras(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, const char 
 
 /* ------------------------------------------------------------------ o arquivo (§2, §3) */
 
-void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void cenario_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[N_ENTRADAS + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, N_ENTRADAS);
-    if (!c->erro && n != N_ENTRADAS) {
-        Conv_Erro(c, "cenário com %lu entradas (esperado %d)", (unsigned long)n, N_ENTRADAS);
+    /* A entrada 25 não tem leitor (stg_a..stg_c; cenario.md 11). Na
+       variante com 24, a palavra 25 já é o fim, sem deslocar os recursos. */
+    if (!c->erro && n != 24 && n != N_ENTRADAS) {
+        Conv_Erro(c, "cenário com %lu entradas (esperado 24 ou %d)", (unsigned long)n, N_ENTRADAS);
     }
-    if (!c->erro && ent[1] != 0x80) {
-        Conv_Erro(c, "cenário com a entrada 1 em 0x%lX (esperado 0x80)", (unsigned long)ent[1]);
+    if (!c->erro && ent[1] != (n == 24 ? 0x70 : 0x80)) {
+        Conv_Erro(c, "cenário com a entrada 1 em 0x%lX (esperado 0x70 ou 0x80 conforme a contagem)", (unsigned long)ent[1]);
     }
     if (c->erro) {
         return;
     }
-    for (i = 1; i <= N_ENTRADAS && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         conv_ofs a = base + ent[i], b = base + ent[i + 1];
         if (a == b) {
             continue;
         }
         switch (i) {
-        case 1: entrada1(c, a, b); break;
-        case 2: entrada2(c, a, b); break;
+        case 1: entrada1(c, a, b, bt4); break;
+        case 2: entrada2(c, a, b, bt4); break;
         case 3: case 4: case 5: Conv_Camera(c, a, b); break; /* §6: DemoCamAnim */
-        case 6: case 10: case 11: case 14: case 18: case 20: case 21: Conv_TexFile(c, a, b, 0); break; /* §7.1 */
-        case 7: entrada7(c, a, b); break;
+        case 6: case 10: case 11: case 14: case 18: case 20: case 21: /* §7.1 */
+            if (bt4) {
+                Conv_TexFileBT4(c, a, b); /* EftStageScroll_Load 0x135420 e EftTexSet_Load*, iguais ao BT3 */
+            } else {
+                Conv_TexFile(c, a, b, 0);
+            }
+            break;
+        case 7: entrada7(c, a, b, bt4); break;
         case 9: entrada9(c, a, b); break;
         case 13: entrada13(c, a, b); break;
         case 16: entrada16(c, a, b); break;
@@ -948,4 +1244,373 @@ void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
+}
+
+void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    if (!c->bits) {
+        cenario_versao(c, base, tam, 0);
+        return;
+    }
+    /* a carga híbrida (modo de bits): a tabela dos aliases no lugar das larguras, só durante esta conversão */
+    sVistosCap = 4096;
+    sVistosN = 0;
+    sVistos = (CenarioVisto *)calloc(sVistosCap, sizeof(CenarioVisto));
+    if (sVistos == NULL) {
+        Conv_Erro(c, "cenário: sem memória para os aliases do modo de bits");
+        return;
+    }
+    if (sVistosCap > sVistosPico) {
+        sVistosPico = sVistosCap;
+    }
+    cenario_versao(c, base, tam, 0);
+    free(sVistos);
+    sVistos = NULL;
+}
+
+void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u8 *bits, *larguras;
+    conv_ofs p;
+    if (!c->bits) {
+        cenario_versao(c, base, tam, 1);
+        return;
+    }
+    /* Só preparo offline: ja() precisa das larguras, ausentes nos bits.
+       A mesma validação por byte decide aliases nas duas interfaces. */
+    if (base != 0 || tam != c->tam) {
+        Conv_Erro(c, "cenário B14 em bits: esperado arquivo inteiro");
+        return;
+    }
+    larguras = (conv_u8 *)calloc(tam, 1);
+    if (!larguras) {
+        Conv_Erro(c, "cenário B14: memória para as larguras");
+        return;
+    }
+    bits = c->feito;
+    c->feito = larguras;
+    c->bits = 0;
+    cenario_versao(c, base, tam, 1);
+    for (p = 0; p < tam; p++) {
+        if (larguras[p]) bits[p >> 3] |= (conv_u8)(1u << (p & 7));
+    }
+    c->feito = bits;
+    c->bits = 1;
+    free(larguras);
+}
+
+
+/* Antecipação no PC de um caso já existente em Port_TagStageRepair
+   (port/src/gs/stage_scale.cpp, Tag Team nativo integrado, AGPL-3.0).
+   Não é um comportamento deduzido do MIPS original: a referência é a
+   normalização que a build x86 atual faz antes de BtlStage_Relocate.
+   Só o caso de malha autocontida com três offsets antigos é aceito;
+   não esvazia polígonos nem substitui malha de zona distante. */
+static int coord_rebase_bt4(ConvCtx *c, conv_ofs p, conv_u32 n) {
+    conv_u32 i;
+    for (i = 0; i < n; i++) {
+        /* Bits IEEE-754 de abs(x) <= 10000000.0f; exclui NaN/Inf. */
+        if ((Conv_Ler32(c, p + i * 4) & 0x7FFFFFFFu) > 0x4B189680u) return 0;
+    }
+    return !c->erro;
+}
+
+static void rebase_gravar32_bt4(ConvCtx *c, conv_ofs p, conv_u32 x) {
+    c->buf[p] = (conv_u8)x;
+    c->buf[p + 1] = (conv_u8)(x >> 8);
+    c->buf[p + 2] = (conv_u8)(x >> 16);
+    c->buf[p + 3] = (conv_u8)(x >> 24);
+}
+
+static int rebase_malha_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ofs) {
+    conv_ofs p, vp, pp, pn, novo_vp, novo_pp, novo_pn, q;
+    conv_u32 nc, nt, nv, i, j, ono, opol, ovtx, negativo = 0;
+    if (ofs > (b - a) / 4 || b - a - (conv_ofs)ofs * 4 < 0x30) return 0;
+    p = a + (conv_ofs)ofs * 4;
+    nc = Conv_Ler32(c, p);
+    nt = Conv_Ler32(c, p + 4);
+    if (!nc || nc >= 100000 || !nt || nt > nc || nc != 2 * nt - 1) return 0;
+    ono = Conv_Ler32(c, p + 12);
+    opol = Conv_Ler32(c, p + 16);
+    ovtx = Conv_Ler32(c, p + 20);
+    if (ono > (b - a) / 4 || opol > (b - a) / 4 || ovtx > (b - a) / 4) return 0;
+    pn = a + (conv_ofs)ono * 4;
+    pp = a + (conv_ofs)opol * 4;
+    vp = a + (conv_ofs)ovtx * 4;
+    if (vp == p + 0x30 || pp <= vp || pp > b || pn > b ||
+        (pp - vp) % 16 || nt > (b - pp) / 32 || pn != pp + (conv_ofs)nt * 32) return 0;
+    /* Um índice negativo basta para o parser nativo recusar a malha
+       antiga. Sem isso, não antecipar seu reparo por aproximação. */
+    for (i = 0; i < nt && !negativo; i++) {
+        for (j = 0; j < 3; j++) {
+            if (Conv_Ler32(c, pp + (conv_ofs)i * 32 + 4 + j * 4) >= 0x80000000u) negativo = 1;
+        }
+    }
+    if (!negativo) return 0;
+    nv = (conv_u32)((pp - vp) / 16);
+    novo_vp = p + 0x30;
+    if (pp - vp > b - novo_vp) return 0;
+    novo_pp = novo_vp + pp - vp;
+    if ((conv_ofs)nt * 32 > b - novo_pp) return 0;
+    novo_pn = novo_pp + (conv_ofs)nt * 32;
+    if (nc > (b - novo_pn) / 32 || memcmp(c->buf + p + 24, c->buf + novo_pn, 24)) return 0;
+    if (!coord_rebase_bt4(c, p + 24, 6)) return 0;
+    for (i = 0; i < nc && !c->erro; i++) {
+        conv_u32 esq, dir;
+        q = novo_pn + (conv_ofs)i * 32;
+        if (!coord_rebase_bt4(c, q, 6)) return 0;
+        esq = Conv_Ler32(c, q + 24);
+        dir = Conv_Ler32(c, q + 28);
+        if (dir == 0xFFFFFFFFu ? esq >= nt : esq >= nc || dir >= nc) return 0;
+    }
+    for (i = 0; i < nt && !c->erro; i++) {
+        q = novo_pp + (conv_ofs)i * 32;
+        for (j = 0; j < 3; j++) {
+            conv_u32 v = Conv_Ler32(c, q + 4 + j * 4);
+            if (v >= nv || !coord_rebase_bt4(c, novo_vp + (conv_ofs)v * 16, 3)) return 0;
+        }
+        if (!coord_rebase_bt4(c, q + 28, 1)) return 0;
+    }
+    if (c->erro) return 0;
+    /* Ainda little-endian e sem marcas. O conversor normal valida e
+       troca o grafo final; os mesmos offsets já são usados na x86. */
+    rebase_gravar32_bt4(c, p + 12, (conv_u32)((novo_pn - a) / 4));
+    rebase_gravar32_bt4(c, p + 16, (conv_u32)((novo_pp - a) / 4));
+    rebase_gravar32_bt4(c, p + 20, (conv_u32)((novo_vp - a) / 4));
+    return 1;
+}
+
+/* Antecipação do outro caso do Port_TagStageRepair (port/src/gs/stage_scale.cpp, Tag Team nativo, AGPL-3.0):
+   objeto removido do mapa pelo exportador do B14, com o marcador inválido 0xFFFF4785, 0xFFFF4786 e 0xFFFF4787 em
+   todo triângulo. Os índices negativos caem em dados sem relação; o reparo nativo zera a contagem de nós e a malha
+   nunca é percorrida (ColMesh.nodeCount <= 0). Mesmas condições do reparo, mais os nós dentro da seção (para
+   preservar a cauda inteira). */
+static int removida_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ofs) {
+    conv_ofs p, vp, tp, np;
+    conv_u32 nc, tc, i, j;
+    if (ofs > (b - a) / 4 || b - a - (conv_ofs)ofs * 4 < 0x30) return 0;
+    p = a + (conv_ofs)ofs * 4;
+    nc = Conv_Ler32(c, p);
+    tc = Conv_Ler32(c, p + 4);
+    if (!nc || nc >= 100000 || !tc) return 0;
+    if (Conv_Ler32(c, p + 12) > (b - a) / 4 || Conv_Ler32(c, p + 16) > (b - a) / 4 ||
+        Conv_Ler32(c, p + 20) > (b - a) / 4) return 0;
+    np = a + (conv_ofs)Conv_Ler32(c, p + 12) * 4;
+    tp = a + (conv_ofs)Conv_Ler32(c, p + 16) * 4;
+    vp = a + (conv_ofs)Conv_Ler32(c, p + 20) * 4;
+    if (vp != p + 0x30 || tp <= vp || (tp - vp) % 16 || tc > (b - tp) / 32 || np != tp + (conv_ofs)tc * 32 ||
+        nc > (b - np) / 32) return 0;
+    for (i = 0; i < tc; i++) {
+        for (j = 0; j < 3; j++) {
+            if (Conv_Ler32(c, tp + (conv_ofs)i * 32 + 4 + j * 4) != 0xFFFF4785u + j) return 0;
+        }
+    }
+    if (c->erro) return 0;
+    if (sRemovidas >= REMOVIDAS_MAX) {
+        Conv_Erro(c, "rebase B14: mais de %u malhas removidas", (unsigned)REMOVIDAS_MAX);
+        return 0;
+    }
+    sRemovidaIni[sRemovidas] = vp;
+    sRemovidaFim[sRemovidas] = np + (conv_ofs)nc * 32;
+    sRemovidas++;
+    rebase_gravar32_bt4(c, p, 0);
+    return 1;
+}
+
+/* Validade de uma malha de colisão como o Plan::collider do Port_TagStageRepair a julga (deslocamentos em bytes a
+   partir de a, limites da entrada 1, coordenadas finitas e de módulo até 1e7). 1: válida (contagem de nós <= 0
+   também é válida: o jogo não anda). */
+static int tabela_nativa_bt4(conv_ofs a, conv_ofs b, conv_ofs p, conv_ofs n, conv_ofs tam) {
+    if (n > 1000000) return 0;
+    return p <= b - a && n * tam <= b - a - p;
+}
+
+static int malha_valida_bt4(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ofs) {
+    conv_ofs at = (conv_ofs)ofs * 4, np, tp, vp, q;
+    conv_u32 nc, tc, i, k;
+    if (at > b - a || 24 > b - a - at) return 0;
+    nc = Conv_Ler32(c, a + at);
+    if (nc == 0 || nc >= 0x80000000u) return 1;
+    tc = Conv_Ler32(c, a + at + 4);
+    np = (conv_ofs)Conv_Ler32(c, a + at + 12) * 4;
+    tp = (conv_ofs)Conv_Ler32(c, a + at + 16) * 4;
+    vp = (conv_ofs)Conv_Ler32(c, a + at + 20) * 4;
+    if (!tc || !tabela_nativa_bt4(a, b, np, nc, 32) || !tabela_nativa_bt4(a, b, tp, tc, 32)) return 0;
+    if (!tabela_nativa_bt4(a, b, at + 24, 6, 4) || !coord_rebase_bt4(c, a + at + 24, 6)) return 0;
+    for (i = 0; i < nc; i++) {
+        conv_u32 esq, dir;
+        q = a + np + (conv_ofs)i * 32;
+        if (!coord_rebase_bt4(c, q, 6)) return 0;
+        esq = Conv_Ler32(c, q + 24);
+        dir = Conv_Ler32(c, q + 28);
+        if (dir == 0xFFFFFFFFu ? esq >= tc : esq >= nc || dir >= nc) return 0;
+    }
+    for (i = 0; i < tc; i++) {
+        q = a + tp + (conv_ofs)i * 32;
+        for (k = 0; k < 3; k++) {
+            conv_u32 v = Conv_Ler32(c, q + 4 + k * 4);
+            if (v >= 0x80000000u || !tabela_nativa_bt4(a, b, vp + (conv_ofs)v * 16, 3, 4) ||
+                !coord_rebase_bt4(c, a + vp + (conv_ofs)v * 16, 3)) return 0;
+        }
+        if (!coord_rebase_bt4(c, q + 28, 1)) return 0;
+    }
+    return !c->erro;
+}
+
+static float float_de_bt4(ConvCtx *c, conv_ofs p) {
+    conv_u32 w = Conv_Ler32(c, p);
+    float f;
+    memcpy(&f, &w, 4);
+    return f;
+}
+
+static int finito_bt4(float f) {
+    conv_u32 w;
+    memcpy(&w, &f, 4);
+    return (w & 0x7F800000u) != 0x7F800000u;
+}
+
+/* std::max(0.0f, x) do reparo nativo: (0 < x) ? x : 0 (NaN dá 0) */
+static float fora_bt4(float centro, float meio) {
+    float x = (centro < 0 ? -centro : centro) - meio;
+    return (0.0f < x) ? x : 0.0f;
+}
+
+/* malha referenciada por algum registro (objeto) de zona? o caso 3 só vale para malhas só estáticas */
+static int malha_de_objeto_bt4(ConvCtx *c, conv_ofs a, conv_ofs zonas, conv_u32 nz, conv_u32 malha) {
+    conv_u32 i, j;
+    for (i = 0; i < nz; i++) {
+        conv_ofs z = zonas + (conv_ofs)i * 64;
+        conv_u32 nr = Conv_Ler32(c, z + 20), regs = Conv_Ler32(c, z + 24);
+        for (j = 0; j < nr; j++) {
+            if (Conv_Ler32(c, a + (conv_ofs)regs * 4 + (conv_ofs)j * 16 + 8) == malha) return 1;
+        }
+    }
+    return 0;
+}
+
+/* Antecipa o Port_TagStageRepair inteiro (port/src/gs/stage_scale.cpp, Tag Team nativo, AGPL-3.0), tudo ou nada:
+   toda malha referenciada que o colisor nativo recusa tem de ser reparada por um dos três casos dele (objeto
+   removido, deslocamentos antigos, zona estática inteira fora do cilindro jogável apontada para a primeira malha
+   vazia); senão o reparo nativo não muda nada e aqui o cenário é recusado. Grava little-endian, sem marcas. */
+static int reparo_nativo_bt4(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_ofs *pa, conv_ofs *pb) {
+    conv_ofs a, b, zonas, z, r, limites;
+    conv_u32 n, nz, i, j, mudancas = 0, vazia = 0, malha;
+    float raio;
+    sRemovidas = 0;
+    if (!Conv_Cabe(c, base, tam, "cenário B14 para rebase")) return 0;
+    if (tam < 12) {
+        Conv_Erro(c, "rebase B14: cabeçalho ausente");
+        return 0;
+    }
+    n = Conv_Ler32(c, base);
+    a = base + Conv_Ler32(c, base + 4);
+    b = base + Conv_Ler32(c, base + 8);
+    if ((n != 24 && n != 25) || a < base + (n + 2) * 4 || a > b || b > base + tam || b - a < 0x60) {
+        Conv_Erro(c, "rebase B14: cabeçalho ou primeira seção inválidos");
+        return 0;
+    }
+    nz = Conv_Ler32(c, a + 56);
+    zonas = Conv_Ler32(c, a + 60);
+    if (zonas > (b - a) / 4 || nz > (b - a - (conv_ofs)zonas * 4) / 64) {
+        Conv_Erro(c, "rebase B14: zonas fora da seção");
+        return 0;
+    }
+    zonas = a + zonas * 4;
+    for (i = 0; i < nz; i++) {
+        conv_u32 regs, nr;
+        z = zonas + (conv_ofs)i * 64;
+        nr = Conv_Ler32(c, z + 20);
+        regs = Conv_Ler32(c, z + 24);
+        if (regs > (b - a) / 4 || nr > (b - a - (conv_ofs)regs * 4) / 16) {
+            Conv_Erro(c, "rebase B14: registros fora da seção");
+            return 0;
+        }
+        /* a primeira malha vazia (menor deslocamento), lida antes de qualquer reparo, como no nativo */
+        for (j = 0; j <= nr; j++) {
+            malha = j == 0 ? Conv_Ler32(c, z + 4) : Conv_Ler32(c, a + (conv_ofs)regs * 4 + (conv_ofs)(j - 1) * 16 + 8);
+            if (malha && (conv_ofs)malha * 4 <= b - a && 24 <= b - a - (conv_ofs)malha * 4 &&
+                Conv_Ler32(c, a + (conv_ofs)malha * 4) == 0 && (vazia == 0 || malha < vazia)) {
+                vazia = malha;
+            }
+        }
+    }
+    for (i = 0; i < nz && !c->erro; i++) {
+        conv_u32 regs, nr;
+        z = zonas + (conv_ofs)i * 64;
+        nr = Conv_Ler32(c, z + 20);
+        regs = Conv_Ler32(c, z + 24);
+        for (j = 0; j <= nr && !c->erro; j++) {
+            r = j == 0 ? z + 4 : a + (conv_ofs)regs * 4 + (conv_ofs)(j - 1) * 16 + 8;
+            malha = Conv_Ler32(c, r);
+            if (!malha || malha_valida_bt4(c, a, b, malha)) continue;
+            if (removida_bt4(c, a, b, malha) || rebase_malha_bt4(c, a, b, malha)) {
+                mudancas++;
+                continue;
+            }
+            /* caso 3: só malha estática (ponteiro de zona, nenhum registro), com malha vazia e raio válidos */
+            if (j != 0 || !vazia || malha_de_objeto_bt4(c, a, zonas, nz, malha)) {
+                Conv_Erro(c, "rebase B14: malha de colisão em +0x%lX inválida e sem reparo nativo",
+                          (unsigned long)malha * 4);
+                return 0;
+            }
+            limites = (conv_ofs)Conv_Ler32(c, a + 64) * 4;
+            if (limites > b - a || 4 > b - a - limites) {
+                Conv_Erro(c, "rebase B14: limites fora da seção");
+                return 0;
+            }
+            raio = float_de_bt4(c, a + limites);
+            if (!finito_bt4(raio) || !(raio > 0.0f)) {
+                Conv_Erro(c, "rebase B14: raio dos limites inválido");
+                return 0;
+            }
+            {
+                float x = fora_bt4(float_de_bt4(c, z + 32), float_de_bt4(c, z + 48));
+                float y = fora_bt4(float_de_bt4(c, z + 40), float_de_bt4(c, z + 56));
+                if (!finito_bt4(x + y) || x * x + y * y <= raio * raio) {
+                    Conv_Erro(c, "rebase B14: zona %lu com malha inválida dentro do cilindro jogável",
+                              (unsigned long)i);
+                    return 0;
+                }
+            }
+            rebase_gravar32_bt4(c, z + 4, vazia);
+            mudancas++;
+        }
+    }
+    if (c->erro) return 0;
+    if (!mudancas) {
+        Conv_Erro(c, "rebase B14: nenhuma malha autocontida com offsets antigos");
+        return 0;
+    }
+    *pa = a;
+    *pb = b;
+    return 1;
+}
+
+void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_ofs a, b;
+    if (reparo_nativo_bt4(c, base, tam, &a, &b)) {
+        Conv_CenarioBT4(c, base, tam);
+    }
+    sRemovidas = 0;
+}
+
+/* DIAGNÓSTICO (prova contra a ferramenta nativa, nunca release): só o reparo, little-endian, sem converter */
+void Conv_CenarioReparoDiagBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_ofs a, b;
+    if (reparo_nativo_bt4(c, base, tam, &a, &b)) {
+        Conv_Bytes(c, base, tam);
+    }
+    sRemovidas = 0;
+}
+
+/* Receitas de TESTE (nunca release): ligam o modo teste, rodam a receita de sempre e desligam, mesmo com erro. */
+void Conv_CenarioTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    sTesteBT4 = 1;
+    Conv_CenarioBT4(c, base, tam);
+    sTesteBT4 = 0;
+}
+
+void Conv_CenarioRebaseTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    sTesteBT4 = 1;
+    Conv_CenarioRebaseBT4(c, base, tam);
+    sTesteBT4 = 0;
 }

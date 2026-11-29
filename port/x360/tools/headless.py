@@ -47,9 +47,11 @@ import argparse, bisect, collections, concurrent.futures, os, pathlib, re, subpr
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "port/tools"))
+from fontes import JOGO_PC, PORT_PC
 import eeconst, portsrc  # noqa: E402
 sys.path.insert(0, str(ROOT / "port/x360/tools"))
 import bitfields  # noqa: E402
+import teto_jobs  # noqa: E402
 
 # Sem janela: desenho na GPU, controle, rede e a janela de opções ficam de fora, trocados por
 # port/x360/headless/sem_janela.c (o que eles devolvem rodando sem janela). O som e o checksum de estado
@@ -66,10 +68,11 @@ SEM_RASTREIO = {"state", "namefont"}
 
 class Alvo:
     def __init__(self, nome, rastreio, chamadas=False, gpu=False, vu1=False, gravador=False, teste_som=False, fluxo=False,
-                 alfa=False, lotes=False):
+                 alfa=False, lotes=False, cargas=False):
         self.desfoque = os.environ.get("BT3_TESTE_DESFOQUE") == "1"
         self.nome, self.rastreio, self.chamadas, self.gpu, self.vu1, self.alfa = nome, rastreio, chamadas, gpu, vu1, alfa
         self.gravador, self.teste_som, self.fluxo = gravador, teste_som, fluxo
+        self.cargas = cargas
         self.be = nome == "ppc"  # big-endian: campos de bits na ordem do PS2 (bitfields.py)
         # -O2 nas duas (em -O0 o jogo se comporta diferente: há comportamento indefinido no código e a luta
         # diverge no quadro 2755).
@@ -81,7 +84,7 @@ class Alvo:
         if self.vu0_conta and not self.vu0_nativo:
             raise ValueError("BT3_VU0_CONTA exige BT3_TESTE_VU0_NATIVO=1")
         pasta = nome + ("b" if self.desfoque else "") + ("r" if rastreio else "") + ("c" if chamadas else "") + ("g" if gpu else "") + ("v" if vu1 else "") + \
-            ("a" if gravador else "") + ("t" if teste_som else "") + ("f" if fluxo else "") + ("l" if alfa else "") + ("e" if lotes else "")
+            ("a" if gravador else "") + ("t" if teste_som else "") + ("f" if fluxo else "") + ("l" if alfa else "") + ("e" if lotes else "") + ("q" if cargas else "")
         if self.vu0_conta: pasta += "vc"
         self.b = ROOT / "port/build" / pasta
         self.obj = self.b / "obj"
@@ -107,6 +110,8 @@ class Alvo:
             if vu1:  # (F5, etapa 8) a otimização da gravação da VU1, que na PPC já vem com o PORT_BIG_ENDIAN
                 self.soft += ["-DBT3_TESTE_VU1"]
                 self.hard += ["-DBT3_TESTE_VU1"]
+        self.soft += ["-DPORT_TEST_X360"]
+        self.hard += ["-DPORT_TEST_X360"]
         # (F7, a matemática igual nas três plataformas: docs/x360/pesquisa/06-libm.md) BT3_SEM_DOBRA=1: o compilador do
         # host não dobra conta de float inexata na compilação (-frounding-math), nas fontes de float em software (o
         # jogo, a newlib do PS2 e a camada do port). Sem ela o clang da x86 dobra, ao mais próximo, contas que só
@@ -176,6 +181,8 @@ def jogo(args):
     cmd = alvo.cc + ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-eliminate-unused-debug-types", "-fno-strict-aliasing", "-ffp-contract=off", "-fcommon", "-w",
                      "-fno-pic", "-fno-builtin"] + alvo.soft + alvo.instr + (["-finstrument-functions"] if alvo.chamadas else []) + \
         ["-include", "port_libm.h", "-Iinclude", "-Iport/include", "-include", "port_compat.h", f"-I{f.parent}"]
+    if f.name == "menu_a.c":
+        cmd.append("-DPORT_X360")  # o menu sem as telas de PC, também na referência x86
     return o, f, compile_ee(cmd, src, o, be=alvo.be)
 
 
@@ -220,8 +227,8 @@ def construir(alvo):
     if alvo.teste_som:
         return construir_teste_som(alvo)
     alvo.obj.mkdir(parents=True, exist_ok=True)
-    with concurrent.futures.ProcessPoolExecutor(os.cpu_count()) as ex:
-        res = list(ex.map(jogo, [(alvo, f) for f in portsrc.sources()]))
+    with concurrent.futures.ProcessPoolExecutor(teto_jobs.jobs()) as ex:
+        res = list(ex.map(jogo, [(alvo, f) for f in portsrc.sources() if f.name not in JOGO_PC]))
     falhas = [(f, r) for o, f, r in res if r.returncode]
     objs = [o for o, f, r in res if not r.returncode]
 
@@ -235,7 +242,7 @@ def construir(alvo):
     # (esqueleto(), depois da ligação).
     dados = alvo.b / "obj_data"
     dados.mkdir(exist_ok=True)
-    origem = ROOT / ("port/data" if alvo.be else "port/build/gen/data")
+    origem = ROOT / "port/data"
     if alvo.be:  # restos de quando a PowerPC retipava gen/data pelo rastreio (elfdados.py)
         import shutil
         shutil.rmtree(alvo.b / "gen_data", ignore_errors=True)
@@ -259,7 +266,7 @@ def construir(alvo):
         # (--gpu: o gs_draw.c de verdade, com o pedaço de SDL do 360 que o compila sem janela, como o c89.py faz)
         if f.stem in GS_SEM_SDL or (alvo.gpu and f.stem == "gs_draw"):
             o = alvo.obj / ("gs_" + f.stem + ".o")
-            sdl360 = ["-Iport/x360/src/gs/sdl"] if f.stem == "gs_draw" else []
+            sdl360 = ["-Iport/x360/src/gs/sdl", "-include", "port/x360/headless/gpu_pivos.h"] if f.stem == "gs_draw" else []
             fonte_gs = f
             if alvo.desfoque and f.stem == "gs_draw":
                 fonte_gs = alvo.b / "diagnostico" / f.name
@@ -283,6 +290,8 @@ def construir(alvo):
         conta = Contador(ROOT, alvo.b)
     # a camada do port: aritmética do PS2 em software, menos as duas pontes com a FPU (interface só de inteiros)
     for f in [ROOT / "src/port/vu0_a.c", ROOT / "src/port/vu0_b.c"] + sorted((ROOT / "port/src").glob("*.c")):
+        if f.stem in PORT_PC:
+            continue
         o = alvo.obj / ("pc_" + f.stem + ".o")
         nomes = ["-include", "vu0_names.h", "-DREF_VU0_EXTERN_ARITH"] if f.parent.name == "port" and f.parent.parent.name == "src" else []
         ponte = f.name in ("plat_libm.c", "plat_fastvec.c")
@@ -315,7 +324,7 @@ def construir(alvo):
             cmd += ["-Iport/x360/headless"]
         junta(f, o, run(cmd + [f, "-o", o]))
 
-    extras = (["desfoque"] if alvo.desfoque else []) + ["sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som"] + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
+    extras = (["desfoque"] if alvo.desfoque else []) + ["sem_pc", "sem_janela", "roteiro", "receitas", "imagens", "ponte_pow", "passos", "memoria", "som", "compat_bt3", "compat_stage_bank", "iso_stdio"] + (["cargas"] if alvo.cargas else []) + (["rastreio"] if alvo.rastreio else []) + (["inverter"] if alvo.nome == "ppc" else []) + \
         (["chamadas"] if alvo.chamadas else []) + (["gpu_falso"] if alvo.gpu else []) + (["gravador"] if alvo.gravador else [])
     if conta:
         conta.escrever()
@@ -324,12 +333,16 @@ def construir(alvo):
         o = alvo.obj / f"x360_{nome}.o"
         # (o roteiro lê o save do jogo pela estrutura dele, include/sys/save.h, com os tipos do jogo: port_compat.h)
         # (F7, etapa 2: as receitas de cartão, receitas.c, também: escrevem no save pelos setters do jogo)
-        tipos_jogo = ["-Iinclude", "-Iport/include", "-include", "port_compat.h"] if nome in ("roteiro", "receitas") else []
+        tipos_jogo = ["-Iinclude", "-Iport/include", "-include", "port_compat.h"] if nome in ("roteiro", "receitas", "memoria", "compat_bt3", "compat_stage_bank") else []
         # (F5, etapa 3: a medida de tempo diz no log de que commit a build saiu, o mesmo CARIMBO desta pasta)
         if nome == "passos":
             tipos_jogo = [f'-DBT3_CARIMBO="{carimbo().strip()}"']
         # (--gpu: o sem_janela.c sem as entradas GsGpu_* vazias, que vêm do gs_draw.c, como na build do 360)
         gpu_def = ["-DX360_GS_D3D"] if alvo.gpu and nome == "sem_janela" else []
+        if nome == "iso_stdio":
+            gpu_def += ["-D_FILE_OFFSET_BITS=64", "-Iport/x360/src/som/teste/xtl", "-Iport/x360/conv"]
+            if not alvo.be:
+                gpu_def += ["-I/usr/include/x86_64-linux-gnu"]
         if alvo.vu0_nativo and nome == "sem_janela": gpu_def += ["-DBT3_TESTE_VU0_NATIVO"]
         if conta: gpu_def += ["-DBT3_VU0_CONTA", "-I"+str(conta.pasta)]
         # (F6, rede 4: o rastro de som com o relógio do gravador e os estragos de propósito; o gravador com a SDL de teste)
@@ -337,8 +350,32 @@ def construir(alvo):
             gpu_def = ["-DBT3_GRAVADOR", "-Iport/x360/headless"]
         junta(nome, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-w"] + alvo.hard + gpu_def + tipos_jogo +
                            [f"port/x360/headless/{nome}.c", "-o", o]))
+    junta("sessao_local", alvo.obj / "local_sessao.o", compile_ee(alvo.cc +
+        ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-pic", "-w"] + alvo.soft +
+        ["-Iinclude", "-Iport/include", "-include", "port_compat.h"],
+        ROOT / "port/x360/src/tag/sessao_local.c", alvo.obj / "local_sessao.o", be=alvo.be))
+    junta("local", alvo.obj / "local_local.o", compile_ee(alvo.cc +
+        ["-std=gnu89", "-c", alvo.opt, "-g", "-fno-pic", "-w"] + alvo.soft +
+        ["-Iinclude", "-Iport/include", "-include", "port_compat.h"],
+        ROOT / "port/x360/src/tag/local.c", alvo.obj / "local_local.o", be=alvo.be))
+    # O leitor de cenários nativo só recebe ponteiros e inteiros na fronteira.
+    from tag_cxx03 import preparar as preparar_cenario
+    cpp = alvo.b / "stage_scale.cpp"
+    cpp.write_text(preparar_cenario())
+    cxx = ["powerpc-linux-gnu-g++"] if alvo.be else ["g++", "-m32", "-I/usr/include/x86_64-linux-gnu/c++/13"]
+    junta("stage_scale", alvo.obj / "local_stage_scale.o", run(cxx +
+        ["-std=c++03", "-O2", "-g", "-fno-pic", "-fno-strict-aliasing", "-ffp-contract=off", "-c", cpp,
+         "-o", alvo.obj / "local_stage_scale.o"]))
     # big-endian: a conversão por formato (port/x360/conv), que o jogo chama em tempo de jogo (Port_ConvertAnim)
     if alvo.be:
+        apoio = ROOT / "port/x360/headless/hibrido_teste.c"
+        o = alvo.obj / "x360_hibrido_teste.o"
+        junta(apoio, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                     "-Iport/x360/conv"] + alvo.hard + [apoio, "-o", o]))
+        hb = ROOT / "port/x360/src/hibrido_carga.c"
+        o = alvo.obj / "x360_hibrido_carga.o"
+        junta(hb, o, run(alvo.cc + ["-std=gnu99", "-c", "-O2", "-g", "-fno-pic", "-Wall",
+                                  "-Iport/x360/conv"] + alvo.hard + [hb, "-o", o]))
         for f in sorted((ROOT / "port/x360/conv").glob("*.c")):
             if f.stem == "conv_tool":
                 continue
@@ -353,6 +390,50 @@ def construir(alvo):
     if falhas:
         sys.exit(1)
     ligar(alvo, objs)
+
+
+def flags_ligacao(alvo):
+    # As mesmas opções servem à ligação do banco de carga, sem duplicar a lista.
+    resto = ["-lm", "-lpthread", "-Wl,-Ttext-segment=0x20000000", "-Wl,--defsym=D_3BE71C=0x3BE71C",
+             "-Wl,--wrap=BtlPool_Alloc", "-Wl,--wrap=BtlPool_Free", "-Wl,--wrap=BtlPool_Reset", "-Wl,--wrap=BtlPool_Init",
+             "-Wl,--wrap=BtlPool_Term", "-Wl,--wrap=Port_StateLog",
+             "-Wl,--wrap=Progress_Main", f"-Wl,-Map={alvo.exe}.map",
+             # as imagens das telas (port/x360/headless/imagens.c, F4 etapa 6): a lista de cada quadro e as cargas fora
+             # dela passam por lá, que desenha só as janelas antes de cada imagem e grava a imagem
+             "-Wl,--wrap=Port_GsVif1Chain", "-Wl,--wrap=Port_GsGifChannel",
+             # o golpe do passo "termina luta" dos roteiros (port/x360/headless/roteiro.c, F4 etapa 9a): no quadro da
+             # luta, depois do giro dos eventos e antes do Battle_Update, onde o jogo dá os seus
+             "-Wl,--wrap=BtlChars_SampleInput", "-Wl,--wrap=BtlMember_SubBlast",
+             # as ações do roteiro de evento da luta que começam, no rastro dos roteiros (roteiro.c, F4 etapa 9b): os
+             # gatilhos do btl_script.c, a ação principal do battle_work.c e a da carga do battle_load.c
+             "-Wl,--wrap=Gsc_StartAction", "-Wl,--wrap=Gsc_StartMain", "-Wl,--wrap=Gsc_RunAction"]
+    cxxlib = pathlib.Path(os.environ.get("BT3_LIBSTDCXX32", "/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a"))
+    # (iso_stdio.c) os FILE da imagem leem como o shim do 360: fread, fseek, ftell e fclose embrulhados
+    resto += ["-Wl,--wrap=Pad_Update", "-Wl,--wrap=fopen", "-Wl,--wrap=fopen64", "-Wl,--wrap=fread", "-Wl,--wrap=fseek",
+              "-Wl,--wrap=ftell", "-Wl,--wrap=fclose"]
+    if not alvo.be:
+        resto += ["-Wl,--wrap=BtlTask_CreateChildList", "-Wl,--wrap=File_Request"]
+    if alvo.be:
+        resto += ["-lstdc++"]
+    else:
+        if not cxxlib.exists():
+            sys.exit("falta libstdc++ estática de 32 bits; indique BT3_LIBSTDCXX32")
+        resto += [cxxlib]
+    # o rastro de som (port/x360/headless/som.c, F6 etapa 2, rede 2): as chamadas do jogo à CRI e ao SOUNDS.IRX que o
+    # snd_adx.c e o snd_se.c atendem, e o fim de cada vblank
+    resto += [f"-Wl,--wrap={s}" for s in ("ADXT_Create", "ADXT_StartAfs", "ADXT_StartFname", "ADXT_Stop", "ADXT_Pause",
+                                          "ADXT_SetOutVol", "ADXT_SetOutPan", "ADXT_SetOutputMono", "ADXT_GetStat",
+                                          "sceSifCallRpc", "sceSifSetDma", "func_002967C0", "Port_AdxTick",
+                                          "IopHeap_Free")]
+    if alvo.gpu:  # a medida da VU1 (gpu_falso.c, BT3_PERFIL): passam por lá o GsVu1_Call, o Unpack, os três desenhos e o Gs_PageHash
+        resto += [f"-Wl,--wrap={s}" for s in ("GsVu1_Call", "GsVu1_Unpack", "GsGpu_Draw", "GsGpu_DrawVu0", "GsGpu_DrawVu4", "GsGpu_DrawVu6", "Gs_PageHash")]
+    if alvo.rastreio:
+        resto += ["-Wl,--wrap=memcpy", "-Wl,--wrap=memmove", "-Wl,--wrap=memset"]
+    if alvo.rastreio or alvo.nome == "ppc":  # o rastreio marca a origem; a PowerPC inverte os bytes (inverter.c)
+        resto += ["-Wl,--wrap=Port_FileReadAt", "-Wl,--wrap=Bpe_Decode"]
+    if alvo.cargas:
+        resto += [f"-Wl,--wrap={s}" for s in ("Port_FileReadAt", "Bpe_Decode", "Load_RunBlocking", "Load_RunFileQueue")]
+    return resto
 
 
 def ligar(alvo, objs):
@@ -372,31 +453,7 @@ def ligar(alvo, objs):
         objs = [copia if o == za else o for o in objs]
     # 0x20000000: longe das regiões do PS2 (0x100000.., 0x10000000, 0x12000000, 0x70000000), como a build de 64 bits.
     base = alvo.ld + ["-no-pie", "-w", "-o", alvo.exe] + objs
-    resto = ["-lm", "-lpthread", "-Wl,-Ttext-segment=0x20000000", "-Wl,--defsym=D_3BE71C=0x3BE71C",
-             "-Wl,--wrap=BtlPool_Alloc", "-Wl,--wrap=BtlPool_Free", "-Wl,--wrap=BtlPool_Reset", "-Wl,--wrap=BtlPool_Init",
-             "-Wl,--wrap=BtlPool_Term", "-Wl,--wrap=Port_StateLog",
-             "-Wl,--wrap=Progress_Main", f"-Wl,-Map={alvo.exe}.map",
-             # as imagens das telas (port/x360/headless/imagens.c, F4 etapa 6): a lista de cada quadro e as cargas fora
-             # dela passam por lá, que desenha só as janelas antes de cada imagem e grava a imagem
-             "-Wl,--wrap=Port_GsVif1Chain", "-Wl,--wrap=Port_GsGifChannel",
-             # o golpe do passo "termina luta" dos roteiros (port/x360/headless/roteiro.c, F4 etapa 9a): no quadro da
-             # luta, depois do giro dos eventos e antes do Battle_Update, onde o jogo dá os seus
-             "-Wl,--wrap=BtlChars_SampleInput", "-Wl,--wrap=BtlMember_SubBlast",
-             # as ações do roteiro de evento da luta que começam, no rastro dos roteiros (roteiro.c, F4 etapa 9b): os
-             # gatilhos do btl_script.c, a ação principal do battle_work.c e a da carga do battle_load.c
-             "-Wl,--wrap=Gsc_StartAction", "-Wl,--wrap=Gsc_StartMain", "-Wl,--wrap=Gsc_RunAction"]
-    # o rastro de som (port/x360/headless/som.c, F6 etapa 2, rede 2): as chamadas do jogo à CRI e ao SOUNDS.IRX que o
-    # snd_adx.c e o snd_se.c atendem, e o fim de cada vblank
-    resto += [f"-Wl,--wrap={s}" for s in ("ADXT_Create", "ADXT_StartAfs", "ADXT_StartFname", "ADXT_Stop", "ADXT_Pause",
-                                          "ADXT_SetOutVol", "ADXT_SetOutPan", "ADXT_SetOutputMono", "ADXT_GetStat",
-                                          "sceSifCallRpc", "sceSifSetDma", "func_002967C0", "Port_AdxTick",
-                                          "IopHeap_Free")]
-    if alvo.gpu:  # a medida da VU1 (gpu_falso.c, BT3_PERFIL): passam por lá o GsVu1_Call, o Unpack, os três desenhos e o Gs_PageHash
-        resto += [f"-Wl,--wrap={s}" for s in ("GsVu1_Call", "GsVu1_Unpack", "GsGpu_Draw", "GsGpu_DrawVu0", "GsGpu_DrawVu4", "GsGpu_DrawVu6", "Gs_PageHash")]
-    if alvo.rastreio:
-        resto += ["-Wl,--wrap=memcpy", "-Wl,--wrap=memmove", "-Wl,--wrap=memset"]
-    if alvo.rastreio or alvo.nome == "ppc":  # o rastreio marca a origem; a PowerPC inverte os bytes (inverter.c)
-        resto += ["-Wl,--wrap=Port_FileReadAt", "-Wl,--wrap=Bpe_Decode"]
+    resto = flags_ligacao(alvo)
     r = run(base + resto)
     faltam = sorted(set(re.findall(r"undefined reference to `(\w+)'", r.stderr)) - {"__real_memcpy", "__real_memmove", "__real_memset"})
     stubs = alvo.b / "stubs.c"
@@ -422,8 +479,7 @@ def ligar(alvo, objs):
         if int(m.group(3), 16):
             faixas.append(f"{m.group(4)}{m.group(1)} {m.group(2)} {m.group(3)}")
     pathlib.Path(str(alvo.exe) + ".elfdata").write_text("\n".join(faixas) + "\n")
-    if alvo.be:
-        esqueleto(alvo)
+    esqueleto(alvo)
     # as variáveis globais do jogo no programa, para o checksum e o dump de estado (state.c)
     r = run([sys.executable, ROOT / "port/x360/tools/mem.py", alvo.exe])
     if r.returncode:
@@ -497,19 +553,22 @@ def esqueleto(alvo):
     dat = pathlib.Path(str(alvo.exe) + ".dat")
     dat.write_bytes(struct.pack("<4sIQ", b"BT3D", len(regs), checksum) + b"".join(struct.pack("<IIII", *r) for r in regs))
     # a marca, na ordem do host (big-endian)
-    secs, linhas = [], run(["powerpc-linux-gnu-objdump", "-h", alvo.exe]).stdout.splitlines()
+    prefixo = "powerpc-linux-gnu-" if alvo.be else ""
+    secs, linhas = [], run([prefixo + "objdump", "-h", alvo.exe]).stdout.splitlines()
     for k, l in enumerate(linhas):
         m = re.match(r"\s*\d+\s+(\S+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)", l)
         if m and k + 1 < len(linhas) and "CONTENTS" in linhas[k + 1]:
             secs.append((int(m.group(3), 16), int(m.group(5), 16), int(m.group(2), 16)))
-    marca = next((int(l.split()[0], 16) for l in run(["powerpc-linux-gnu-nm", alvo.exe]).stdout.splitlines()
+    marca = next((int(l.split()[0], 16) for l in run([prefixo + "nm", alvo.exe]).stdout.splitlines()
                   if l.endswith(" gPortDataStripped")), None)
     pos = next((o + marca - va for va, o, t in secs if marca is not None and va <= marca < va + t), None)
     if pos is None:
         sys.exit("gPortDataStripped não está nos dados do programa")
     img = bytearray(alvo.exe.read_bytes())
-    img[pos:pos + 4] = struct.pack(">I", 1)
+    img[pos:pos + 4] = struct.pack(">I" if alvo.be else "<I", 1)
     alvo.exe.write_bytes(img)
+    if not alvo.be:
+        return
     # o mapa das trocas: do código (a build x86 dá os .i e os símbolos que o port usa), sem disco
     x86 = ROOT / "port/build/x86"
     if not any((x86 / "obj").glob("*.i")):
@@ -570,6 +629,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--alvo", choices=["ppc", "x86"], required=True)
     ap.add_argument("--rastreio", action="store_true")
+    ap.add_argument("--cargas", action="store_true", help="pesquisa 05: x86q com volume e tempo de cargas, BT3_CARGAS=arquivo")
     ap.add_argument("--chamadas", action="store_true", help="registra a sequência de funções do jogo (BT3_CHAMADAS)")
     ap.add_argument("--gpu", action="store_true", help="GS em modo gpu com backend falso (F5, etapa 8: custo da VU1)")
     ap.add_argument("--vu1", action="store_true", help="(x86 com --gpu) liga na x86 a otimização da gravação da VU1 que a PPC já tem (BT3_TESTE_VU1)")
@@ -579,6 +639,8 @@ def main():
     ap.add_argument("--alfa", action="store_true", help="(F5, seção 36, com --gpu) o alfa exato na origem (BT3_ALFA_ORIGEM)")
     ap.add_argument("--lotes", action="store_true", help="(com --gpu e PPC ou --vu1) envio durante a gravação")
     a = ap.parse_args()
+    if a.cargas and (a.alvo != "x86" or any((a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes))):
+        sys.exit("--cargas exige somente --alvo x86")
     if a.lotes and not (a.gpu and (a.alvo == "ppc" or a.vu1)):
         sys.exit("--lotes exige --gpu e PPC ou --vu1")
     if a.fluxo and not a.teste_som:
@@ -593,7 +655,7 @@ def main():
         sys.exit("--vu1 só vale com --alvo x86 --gpu (na PPC a otimização já vem com o PORT_BIG_ENDIAN)")
     if a.alfa and not (a.gpu and (a.alvo == "ppc" or a.vu1)):
         sys.exit("--alfa só vale com --gpu (e --vu1 na x86): o alfa mora na gravação da VU1 otimizada")
-    construir(Alvo(a.alvo, a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes))
+    construir(Alvo(a.alvo, a.rastreio, a.chamadas, a.gpu, a.vu1, a.gravador, a.teste_som, a.fluxo, a.alfa, a.lotes, a.cargas))
 
 
 if __name__ == "__main__":

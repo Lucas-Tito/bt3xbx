@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include "diario.h"
 #include "diagnostico360.h"
+#include "mods360.h"
 
 /* ------------------------------------------------------------------ ambiente */
 
@@ -165,7 +166,7 @@ int Iso_Caractere(void *f);
 /* (F6) A pasta mods/ sob a raiz, vista uma vez no boot (depois do ambiente, antes das threads): sem ela, o fopen de um
    caminho de mods/ (o primeiro de cada Port_FilePath, a cada ADXT_Start* na thread do jogo) volta NULL sem uma busca no
    FATX. Uma pasta mods/ criada com o jogo rodando só vale na abertura seguinte. */
-static int sSemMods;
+static int sSemMods=1;
 
 static void mods_no_boot(void) {
     const char *raiz;
@@ -190,6 +191,7 @@ FILE *Port_X360Saida(void);
 static void depois_do_ambiente(void) {
     diario_ambiente();
     mods_no_boot();
+    Mods360_NoBoot(sSemMods);
     /* (F6) o game:\output.txt criado aqui, na main antes das threads: o primeiro fprintf(stderr) do jogo o criava na
        thread do jogo (o do dispositivo de som, snd_adx.c, dentro de um RPC; o suspeito do RPC de 54 ms da rodada do
        console, plano/F6/05.md) */
@@ -266,6 +268,14 @@ int Port_X360Fseek(FILE *f, long desl, int origem) {
 
 long Port_X360Ftell(FILE *f) {
     return Iso_Eh(f) ? Iso_Posicao(f) : ftell(f);
+}
+
+void Port_X360Rewind(FILE *f) {
+    if (Iso_Eh(f)) {
+        Iso_Posicionar(f, 0, SEEK_SET);
+    } else {
+        rewind(f);
+    }
 }
 
 int Port_X360Fclose(FILE *f) {
@@ -355,6 +365,18 @@ int Port_X360Fprintf(FILE *f, const char *formato, ...) {
     va_start(ap, formato);
     n = vfprintf(f, formato, ap);
     va_end(ap);
+    return n;
+}
+/* snprintf para o código que passa pelo c89.py (o cl em C89 só tem _vsnprintf, que não termina a cadeia quando
+   corta): sempre termina, devolve o que _vsnprintf devolveu. */
+int Port_X360Snprintf(char *out, unsigned size, const char *formato, ...) {
+    va_list ap;
+    int n;
+    if (out == NULL || size < 1) return -1;
+    va_start(ap, formato);
+    n = _vsnprintf(out, size - 1, formato, ap);
+    va_end(ap);
+    out[size - 1] = 0;
     return n;
 }
 int Port_X360Fputs(const char *s, FILE *f) { return f == NULL ? 0 : fputs(s, f); }

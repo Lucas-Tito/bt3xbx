@@ -4,6 +4,7 @@
  * logos, recursos do cartão, título), com as peças de dentro: arquivo de diálogo, filme Flash ("FOD") e tabela de
  * textos. Especificação: docs/x360/formatos/menus.md (as seções citadas abaixo).
  */
+#include <string.h>
 #include "conv.h"
 #include "conv_pecas.h"
 #include "conv_menus.h"
@@ -19,11 +20,35 @@ void Conv_Vazia(ConvCtx *c, const conv_u32 *ent, conv_u32 n) {
 
 /* tabela de seções com exatamente `n` entradas (§2.1, a de personagem.md 2) */
 int Conv_Secoes(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, conv_u32 n, const char *oque) {
-    conv_u32 lidas = Conv_Tabela(c, base, tam, ent, n);
+    conv_u32 lidas = Conv_TabelaMpack(c, base, tam, ent, n);
     if (!c->erro && lidas != n) {
         Conv_Erro(c, "%s com %lu seções (esperado %lu)", oque, (unsigned long)lidas, (unsigned long)n);
     }
     Conv_Onde(c, oque, 0); /* o nome do pacote vai junto com o erro (oque não tem formato) */
+    return !c->erro;
+}
+
+/* DuelMenu_Init e TourMenu_Init usam somente 1..27 por MPACK_AT. Uma tabela pode declarar mais seções do que as 27
+   (29 a 31 cabem na tabela de 32 palavras) e mesmo assim manter o fim em 28 e as palavras seguintes zero, sem novos
+   recursos: a declaração maior não muda o que o jogo lê. É uma forma, não uma contagem: vale para qualquer
+   declaração de 29 a 31 com essa estrutura (a de 30 foi a primeira vista). Conferir essa variante inteira,
+   preservando inclusive a contagem original. */
+int Conv_SecoesMenu27(ConvCtx *c, conv_ofs base, conv_ofs tam, conv_u32 *ent, const char *oque) {
+    conv_u32 i, declaradas = Conv_Ler32(c, base);
+    if (declaradas < 29 || declaradas > 31 || c->erro)
+        return Conv_Secoes(c, base, tam, ent, 27, oque);
+    for (i = 1; i <= 28 && !c->erro; i++) {
+        ent[i] = Conv_Ler32(c, base + i * 4);
+        if (ent[i] > tam || (i > 1 && ent[i] < ent[i - 1]))
+            Conv_Erro(c, "menu de 27 seções: deslocamento %lu inválido", (unsigned long)i);
+    }
+    if (!c->erro && (ent[1] != 0x80 || ent[28] != tam))
+        Conv_Erro(c, "menu de 27 seções: limites da variante com contagem %lu inválidos", (unsigned long)declaradas);
+    for (i = 29; i <= 31 && !c->erro; i++)
+        if (Conv_Ler32(c, base + i * 4) != 0)
+            Conv_Erro(c, "menu de 27 seções: índice extra %lu não vazio", (unsigned long)i);
+    if (!c->erro) Conv_U32s(c, base, 32);
+    Conv_Onde(c, oque, 0);
     return !c->erro;
 }
 
@@ -44,9 +69,37 @@ static void contem_bpe(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 /* §2: arquivo de menu (00449, 00473): tabela de seções, cada uma um contêiner BPE (MPACK_AT) */
+static conv_u32 pacote_ler32(const conv_u8 *p, int big) {
+    if (big) return (conv_u32)p[0] << 24 | (conv_u32)p[1] << 16 | (conv_u32)p[2] << 8 | p[3];
+    return (conv_u32)p[3] << 24 | (conv_u32)p[2] << 16 | (conv_u32)p[1] << 8 | p[0];
+}
+
+/* Arquivo de menu com a tabela de 32 palavras (início das seções em 128) que declara várias seções mas só traz a
+   primeira: o fim dela em ent[2] e todas as palavras seguintes zero. Uma tabela de N seções de verdade não tem zero
+   depois do fim da segunda (os inícios não decrescem), então a forma só atinge um arquivo que a receita normal
+   recusaria. É a forma, não o arquivo nem a contagem: vale para qualquer declaração de 3 a 31 (a 28 foi a primeira
+   vista, num arquivo de ISO modificada). Devolve 1 nessa forma; senão, a contagem declarada. */
+conv_u32 Conv_MenuPacoteN(const char *nome, const conv_u8 *buf, conv_ofs tam, int big) {
+    conv_u32 i, n;
+    (void)nome;
+    if (tam < 4) return 0;
+    n = pacote_ler32(buf, big);
+    if (n < 3 || n > 31 || tam < 128 ||
+        pacote_ler32(buf + 4, big) != 128 || pacote_ler32(buf + 8, big) <= 128 ||
+        pacote_ler32(buf + 8, big) > tam) return n;
+    for (i = 3; i < 32; i++)
+        if (pacote_ler32(buf + i * 4, big)) return n;
+    return 1;
+}
+
 void Conv_MenuPacote(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     conv_u32 ent[0x40 + 2], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 0x40);
+    n = Conv_MenuPacoteN(c->nome, c->buf + base, tam, 0);
+    if (n == 1 && Conv_Ler32(c, base) > 1) {
+        ent[1] = 128; ent[2] = Conv_Ler32(c, base + 8);
+        Conv_U32s(c, base, 32);
+        Conv_Zeros(c, base + ent[2], base + tam, "cauda depois da tabela");
+    } else n = Conv_TabelaMpack(c, base, tam, ent, 0x40);
     for (i = 1; i <= n && !c->erro; i++) {
         if (ent[i] != ent[i + 1]) {
             contem_bpe(c, ENT(i));
@@ -300,10 +353,10 @@ static conv_u32 cabecalho(ConvCtx *c, conv_ofs o, conv_ofs fim, conv_u32 *cont) 
 }
 
 /* §7: filme Flash ("FOD" 0x11 "LIT") em [a, b) */
-void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void flash_versao(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     static const conv_u8 magia[8] = {'F', 'O', 'D', 0x11, 'L', 'I', 'T', 0};
     conv_ofs o, r, fimtag;
-    conv_u32 cod, cont, tam, i, rcont, rtam;
+    conv_u32 cod, cont, tam, i, rcont, rtam, vistas = 0, ultima = 0;
     if (!Conv_Cabe(c, a, 8, "Flash") || b - a < 16) {
         Conv_Erro(c, "Flash em 0x%lX: seção curta", (unsigned long)a);
         return;
@@ -317,6 +370,13 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Bytes(c, a, 8);
     for (o = a + 8; !c->erro; o = fimtag) {
         if (o + 8 > b) {
+            /* Flash_FindTag só procura 2,3,4,6,7. A seleção B14 tem um
+               filme que termina após a raiz, sem os oito bytes da tag 0.
+               Exigir todas as listas, raiz por último e só zeros de sobra. */
+            if (bt4 && vistas == 0xDCu && ultima == 7) {
+                Conv_Zeros(c, o, b, "Flash B14 depois da raiz");
+                break;
+            }
             Conv_Erro(c, "Flash em 0x%lX: sem a tag de fim", (unsigned long)a);
             break;
         }
@@ -386,7 +446,19 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
             Conv_Erro(c, "Flash em 0x%lX: registros da tag %lu terminam em 0x%lX, a tag em 0x%lX", (unsigned long)a,
                       (unsigned long)cod, (unsigned long)r, (unsigned long)fimtag);
         }
+        if (!c->erro) {
+            vistas |= 1u << cod;
+            ultima = cod;
+        }
     }
+}
+
+void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    flash_versao(c, a, b, 0);
+}
+
+void Conv_FlashBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    flash_versao(c, a, b, 1);
 }
 
 /* ------------------------------------------------------------------ diálogo (§6) */
@@ -395,7 +467,7 @@ void Conv_Flash(ConvCtx *c, conv_ofs a, conv_ofs b) {
 void Conv_Textos(ConvCtx *c, conv_ofs a, conv_ofs b) {
     static conv_u32 ent[0x400 + 2]; /* os textos de item têm um por item (SAVE_ITEM_COUNT = 350; menus-pecas.md 5.1) */
     conv_u32 n, i;
-    n = Conv_Tabela(c, a, b - a, ent, 0x400);
+    n = Conv_TabelaMpack(c, a, b - a, ent, 0x400);
     for (i = 1; i <= n && !c->erro; i++) {
         Conv_Texto(c, a + ent[i], a + ent[i + 1]);
         Conv_Onde(c, "texto %lu", (unsigned long)i);
@@ -461,6 +533,22 @@ void Conv_MenuMcFlow(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Vazia(c, ent, 3);
 }
 
+/* No port os ícones PS2 são bytes opacos. B14 substitui os dois arquivos;
+   os tamanhos BT3 de McFlow_SetupRequest não descrevem estes recursos. */
+void Conv_MenuMcFlowBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    static const conv_ofs tamanhos[2] = {0x6640, 0x66B0};
+    conv_u32 ent[6], i;
+    if (!Conv_Secoes(c, base, tam, ent, 3, "recursos do cartão BT4")) return;
+    for (i = 1; i <= 2 && !c->erro; i++) {
+        if (ent[i + 1] - ent[i] != tamanhos[i - 1]) {
+            Conv_Erro(c, "ícone BT4 %lu: tamanho diferente do B14 Rev2", (unsigned long)i);
+            return;
+        }
+        Conv_Bytes(c, base + ent[i], tamanhos[i - 1]);
+    }
+    Conv_Vazia(c, ent, 3);
+}
+
 /* §5.4: título (Title_Init, seção 1 de 00449): 1..3, 5..10 e 14 relocadas por Title_Init, 4 sem leitor (TexFile pela
    forma), 11 o filme, 12 o diálogo */
 void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -482,12 +570,18 @@ void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 /* menus-pecas.md 6: menu principal (MainMenu_Init, src/menu/menu_a.c:45, seção 2 de 00449): 1..19 e 23..26 TexFile
    relocadas por MainMenu_Init (MM_RES; a 23 são os ícones da janela de ícone), 20 o filme, 21 a janela de mensagem,
    22 a de ícone, 27 as legendas com a boca, 28 os textos da janela de mensagem */
-void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[30], i;
-    if (!Conv_Secoes(c, base, tam, ent, 28, "menu principal")) {
+static void menu_principal(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
+    conv_u32 ent[36], i, n = bt4 ? 34 : 28;
+    if (!Conv_Secoes(c, base, tam, ent, n, "menu principal")) {
         return;
     }
-    for (i = 1; i <= 28 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
+        /* MainMenu_Init usa os bancos 29/31/33 e 30/32/34 no B14.
+           As antigas imagens 14 e 26 ficam vazias nesse perfil. */
+        if (bt4 && (i == 14 || i == 26)) {
+            Conv_Vazia(c, ent, i);
+            continue;
+        }
         switch (i) {
         case 20: Conv_Flash(c, ENT(20)); break;
         case 21: Conv_JanelaMsg(c, ENT(21)); break;
@@ -498,6 +592,14 @@ void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu do menu principal", (unsigned long)i);
     }
+}
+
+void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_principal(c, base, tam, 0);
+}
+
+void Conv_MenuPrincipalBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_principal(c, base, tam, 1);
 }
 
 /* ================================================================== as telas do resto do caminho essencial (F4, 5b)
@@ -511,7 +613,7 @@ void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u32 minimo[25] = {0, 8, 3, 4, 4, 6, 3, 3, 4, 1, 3, 2, 3, 2, 2, 2, 2, 6, 2, 0, 0, 0, 0, 0, 1};
     conv_u32 ent[29], i;
-    if (!Conv_Secoes(c, base, tam, ent, 27, "Duelo")) {
+    if (!Conv_SecoesMenu27(c, base, tam, ent, "Duelo")) {
         return;
     }
     for (i = 1; i <= 27 && !c->erro; i++) {
@@ -536,36 +638,78 @@ void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    lista de estágios, 42 células, 43 e 44 textos de nomes, 45 fichas, 46 ícones de estágio, 51 ItemHelp, 53
    ItemPanel, 54 janela de ícone, 56 lista de músicas. 40, 41 e 52 sem leitor (menus-telas.md 3.3): a 41 tem a forma
    de células e se converte como tal; a 40 e a 52 não têm a forma de nenhuma peça e ficam em bytes */
-void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* MIPS B14 0x269778, pelo bloco de nomes instalado da seção 57:
+   tabela por personagem, depois tabela de oito textos u16 por traje.
+   O arquivo tem 249 entradas. Não inventar a ausente nem estender a tabela. */
+static void nomes_trajes_bt4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    conv_u32 ent[251], i;
+    if (!Conv_Secoes(c, a, b - a, ent, 249, "nomes de traje B14")) return;
+    for (i = 1; i <= 249 && !c->erro; i++) {
+        conv_ofs x = a + ent[i], y = a + ent[i + 1];
+        if (x == y || Conv_Ler32(c, x) != 8) {
+            Conv_Erro(c, "nomes de traje B14: oito textos por personagem esperados");
+            return;
+        }
+        Conv_Textos(c, x, y);
+    }
+}
+
+/* A mesma peça nas outras telas B14 que a instalam pelo salto para 0x36C9A8: EntrySel (seção 40) e SoloSel e
+   UbTeamSel (seção 35) */
+void Conv_NomesTrajesBT4(ConvCtx *c, conv_ofs a, conv_ofs b) {
+    nomes_trajes_bt4(c, a, b);
+}
+
+static void menu_selecao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[57] = {
         0, 2, 2, 1, 1, 2, 1, 1, 5, 2, 1, 4, 2, 2, 2, 0, 3, 2, 2, 5, 5, 1, 1, 2, 0, 0, 2, 2, 2, 2, 2, 2, 0, 0,
         1, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1, 0, 0, 0, 0, 1, 0};
-    conv_u32 ent[58], i;
-    if (!Conv_Secoes(c, base, tam, ent, 56, "seleção")) {
+    conv_u32 ent[59], i, n = bt4 ? 57 : 56;
+    if (!Conv_Secoes(c, base, tam, ent, n, "seleção")) {
         return;
     }
-    for (i = 1; i <= 56 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         switch (i) {
         case 15: case 24: case 25: case 32: case 33: case 37: case 38:
-            Conv_Flash(c, ENT(i));
+            if (bt4) Conv_FlashBT4(c, ENT(i));
+            else Conv_Flash(c, ENT(i));
             break;
-        case 39: Conv_ListaEstagios(c, ENT(39)); break;
+        case 39: if (bt4) Conv_ListaIdsFaixa(c, ENT(39), 36, 98);
+                 else Conv_ListaEstagios(c, ENT(39));
+            break;
         case 40: case 52: /* sem leitor e sem forma conhecida (menus-telas.md 3.3): ficam em bytes */
             Conv_RestoBytes(c, ENT(i));
             break;
         case 41: /* sem leitor, com a forma de células (menus-telas.md 3.3) */
-        case 42: Conv_Celulas(c, ENT(i)); break;
+        case 42: if (bt4) Conv_CelulasBT4(c, ENT(i));
+                 else Conv_Celulas(c, ENT(i));
+            break;
         case 43: case 44: Conv_Textos(c, ENT(i)); break;
-        case 45: Conv_FichasPersonagem(c, ENT(45)); break;
-        case 46: Conv_IconesEstagio(c, ENT(46)); break;
+        case 45: if (bt4) Conv_SubpacoteTexN(c, ENT(45), 250);
+                 else Conv_FichasPersonagem(c, ENT(45));
+            break;
+        case 46: if (bt4) Conv_SubpacoteTexN(c, ENT(46), 99);
+                 else Conv_IconesEstagio(c, ENT(46));
+            break;
         case 51: Conv_ItemHelp(c, ENT(51)); break;
         case 53: Conv_ItemPanel(c, ENT(53)); break;
         case 54: Conv_JanelaIcone(c, ENT(54)); break;
-        case 56: Conv_ListaMusicas(c, ENT(56)); break;
+        case 56: if (bt4) Conv_ListaIdsFaixa(c, ENT(56), 5, 255);
+                 else Conv_ListaMusicas(c, ENT(56));
+            break;
+        case 57: nomes_trajes_bt4(c, ENT(57)); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu da seleção", (unsigned long)i);
     }
+}
+
+void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_selecao(c, base, tam, 0);
+}
+
+void Conv_MenuSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_selecao(c, base, tam, 1);
 }
 
 /* §6: uma imagem única (o arquivo inteiro é um contêiner BPE, e o conteúdo, um TexFile): retratos (0x2F9 +
@@ -655,7 +799,7 @@ void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    18 os ícones da janela de ícone), 8 o filme, 31 a janela de mensagem, 32 a de ícone, 33 os textos dela, 35 o
    diálogo do cartão (McFlow), 36 as legendas com a boca, 37 a lista de músicas do teste de som, 38 os textos do
    diálogo; 7 sem leitor e sem forma conhecida (menus-telas.md 5.3) */
-void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void menu_opcoes(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[35] = {0, 2, 1, 2, 1, 1, 3, 0, 0, 1, 3, 2, 1, 2, 3, 3, 3, 3, 1, 10, 1, 4, 1, 4, 1, 1, 1,
                                        2, 1, 1, 8, 0, 0, 0, 2};
     conv_u32 ent[40], i;
@@ -671,11 +815,26 @@ void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 33: case 38: Conv_Textos(c, ENT(i)); break;
         case 35: Conv_Dialogo(c, ENT(35)); break;
         case 36: Conv_LipPack(c, ENT(36)); break;
-        case 37: Conv_ListaMusicasOpcoes(c, ENT(37)); break;
+        case 37:
+            if (bt4) Conv_ListaIdsFaixa(c, ENT(37), 11, 255);
+            else Conv_ListaMusicasOpcoes(c, ENT(37));
+            break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu das Opções", (unsigned long)i);
     }
+}
+
+void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_opcoes(c, base, tam, 0);
+}
+
+void Conv_MenuOpcoesBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    menu_opcoes(c, base, tam, 1);
+}
+
+void Conv_MenuFundoHistoriaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    Conv_TexFileMin(c, base, base + tam, 2);
 }
 
 /* ================================================================== a História (F4, etapa 9a)
@@ -688,7 +847,9 @@ void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    7 * 0x40), 10 o filme, 11 os ícones da janela de ícone, 13 a janela de ícone, 14 a de mensagem, 15..23 os textos da
    janela de mensagem (um por fala do guia), 24..32 as legendas com a boca (uma por fala), 33..40 os ícones de cada
    saga (registros 0, 1 e 3) */
-void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14: HistSel_Init (DBZP 0x33D9E4) virou addu $3, $zero, $6 no lugar de addu $3, $16, $6: o laço das oito sagas
+   lê sempre res[33] (lw 0x84), nunca 34..40. O B14 grava essas sete seções vazias; exige-se que continuem vazias */
+static void hist_sagas(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[13] = {0, 8, 4, 4, 6, 23, 4, 1, 9, 9, 0, 1, 2};
     conv_u32 ent[42], i;
     if (!Conv_Secoes(c, base, tam, ent, 40, "seleção de saga")) {
@@ -705,6 +866,8 @@ void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
             Conv_Textos(c, ENT(i));
         } else if (i >= 24 && i <= 32) {
             Conv_LipPack(c, ENT(i));
+        } else if (bt4 && i >= 34) {
+            Conv_Vazia(c, ent, i);
         } else if (i >= 33) {
             Conv_TexFileMin(c, ENT(i), 4);
         } else {
@@ -712,6 +875,14 @@ void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu da seleção de saga", (unsigned long)i);
     }
+}
+
+void Conv_MenuHistSagas(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    hist_sagas(c, base, tam, 0);
+}
+
+void Conv_MenuHistSagasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    hist_sagas(c, base, tam, 1);
 }
 
 /* §3: a lista de episódios e o fim da saga (ModeMenu_Init, src/menu/menu_a_d.c:119; HistOutro_Init,

@@ -1,0 +1,172 @@
+# BT4: Duelo 1x1 pesado, do boot ao fim, para a medida no console. Gogeta Blue (a forma Super Saiyan God SS do Gogeta, personagem 139) contra o
+# Zamasu (Fused) (personagem 76), no lugar do Goku Black, que não está no elenco da imagem de teste (nenhuma das 140 células da grade nem
+# as formas do Goku e do Gogeta o têm). Golpe de meteoro (rush segurado com o direcional para baixo, as ações 0x47 a 0x4C) e Ultimate
+# (L2 + BAIXO + TRIANGULO, a técnica 4 do BT4, com o ki e o estoque de Blast cheios e o Sparking!), de uns 2 minutos (3300 quadros a 30 por
+# segundo) e sai limpo (passo sai). Pede BT3_DESBLOQUEIO=1, o cartão vazio e a imagem do BT4 (BT3_IMAGEM_TESTE=1, BT3_ISO).
+inclui boot.txt
+quadros 150
+marca duelo menu principal
+aperta BAIXO 3
+aperta X ate tela 38
+quadros 120
+aperta X
+quadros 40
+aperta X
+espera tela 39 max 1500
+quadros 150
+marca duelo selecao de personagens
+# a grade tem sete colunas e vinte linhas: percorre em cobra (seis à direita, desce, seis à esquerda, desce) até o personagem
+repete ate selecao 0 85 max 4000
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta BAIXO
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta BAIXO
+    quadros 3
+volta
+marca duelo Gogeta
+aperta X
+quadros 60
+# a forma: a roda de formas do Gogeta tem Gogeta (85), Super Saiyan (53) e Super Saiyan God SS (139), o Gogeta Blue
+aperta DIREITA ate selecao 0 139 max 300
+marca duelo Gogeta Blue
+quadros 30
+aperta X
+quadros 60
+aperta X
+quadros 60
+aperta X
+quadros 60
+repete ate selecao 1 76 max 4000
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta DIREITA
+    quadros 3
+    aperta BAIXO
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta ESQUERDA
+    quadros 3
+    aperta BAIXO
+    quadros 3
+volta
+marca duelo Zamasu (Fused)
+aperta X
+quadros 60
+aperta X
+quadros 60
+aperta X
+quadros 60
+# o estágio: South City, o 24 da lista do BT4 (sem isto a seleção aceita o estágio que vem marcado)
+# (a grade de estágios tem seis colunas e o 24 está na coluna 1 da sexta linha: uma vez à direita e desce até ele)
+quadros 100
+aperta DIREITA
+quadros 10
+repete ate arena 24 max 600
+    aperta BAIXO
+    quadros 10
+volta
+marca duelo South City
+# confirmações que a seleção do BT4 ainda pede até a luta começar
+repete ate luta max 4000
+    aperta X
+    quadros 60
+volta
+espera seq 3 max 3000
+marca duelo luta começou
+confere membro 0 139 0 0 0 100000
+confere membro 1 76 0 0 0 100000
+rastreia luta
+ritmo 4 8
+# golpes até um acertar o adversário, e o ki e o estoque de Blast enchem com o que o Gogeta Blue acerta
+repete ate dano 1 max 1800
+    aperta DIREITA+QUADRADO 3
+    aperta QUADRADO 4
+volta
+marca duelo golpe acertou
+# meteoro: QUADRADO segurado com BAIXO (a ação 0x47 a 0x4C)
+repete ate acao 0 0x47-0x4C max 2400
+    aperta QUADRADO
+    quadros 6
+    segura QUADRADO+BAIXO 14
+    quadros 24
+volta
+marca duelo meteoro
+quadros 120
+# Sparking!: o estoque de Blast cheio com os golpes, e a carga de ki até o poder máximo
+ritmo 4 8
+repete ate blast 0 100000 max 6000
+    aperta DIREITA+QUADRADO 3
+    aperta QUADRADO 4
+volta
+marca duelo blast cheio
+ritmo 20 2
+aperta L2 ate acao 0 0x37 max 300
+ritmo 200 2
+aperta L2 ate poder 0 30000 max 3000
+marca duelo poder cheio
+quadros 200
+# em South City o adversário fica longe depois do poder cheio e o Ultimate não sai: chega perto antes
+segura DIREITA 90
+quadros 30
+# Ultimate: L2 + BAIXO + TRIANGULO (técnica 4, as ações 0x105 a 0x12F)
+ritmo 6 6
+aperta L2+BAIXO+TRIANGULO ate acao 0 0x105-0x12F max 600
+marca duelo Ultimate
+quadros 600
+# o resto por tempo fixo ou até a luta acabar: meteoro, golpes e esferas
+marca duelo luta livre
+repete ate seq 4 por 1800
+    aperta DIREITA+QUADRADO 3
+    aperta QUADRADO 4
+    segura QUADRADO+BAIXO 14
+    quadros 24
+    aperta TRIANGULO 3
+    segura L2 40
+    quadros 2
+    aperta DIREITA+QUADRADO 3
+    aperta QUADRADO 4
+    quadros 20
+volta
+marca duelo fim da luta livre
+quadros 30
+sai

@@ -123,6 +123,47 @@ float4 afiado_le(float2 uv0, float2 dx, float2 dy, float4 caixa) {
     return lerp(lerp(t00, t10, w.x), lerp(t01, t11, w.x), w.y);
 }
 
+// (Pendência 27, 13/11/2026) A arte 2D reduzida da vista do Tag Team com a tela dividida: o HUD de cada vista é o do jogo
+// levado a 0,5 pelo gs_draw.c (tagHudViewport), dois texels por pixel do GS, e o gs_draw.c (sob PORT_X360) marca esses
+// desenhos com a escala da vista no orig.z (reduzida_usa no gs_d3d.cpp). O jogo pede o filtro linear no HUD; o bilinear no
+// pixel da borda da peça lia a linha ou a coluna da folha de fora dela (a peça vizinha), com ou sem o afiado: a linha
+// embaixo da barra de vida e do retrato. Aqui o filtro do jogo (o c8, como no ps_gs_af: o sampler fica no ponto) com as
+// leituras presas aos centros dos texels da peça, a caixa do afiado_eixo (lo - fr a hi - fr). afiado: t no centro do pixel
+// de saída levado à grade do GS pela fração, como no afiado_eixo; sem ele, t no canto do pixel do GS, como o gs_pixel na
+// arte 2D. As quatro leituras no nível 0 (tex2Dlod), como no afiado_le; a mistura é a conta daqui, em float (o bilinear do
+// hardware tinha os pesos dele: no miolo a cor pode mudar no último bit). O modelo é o reduzida_eixo do
+// port/x360/tools/teste_afiado.c.
+void reduzida_eixo(float t, float lo, float hi, uniform bool afiado, out float a, out float b, out float w) {
+    bool lin = afiadoJogo.x != 0.0f;
+    float fr = lo - floor(lo + 1.0f / 64.0f);
+    float e0 = lo - fr + 0.5f;
+    float e1 = max(hi - fr - 0.5f, e0);
+    float te = afiado ? t - fr : t;
+    float il = floor(te - 0.5f);
+    a = clamp((lin ? il : floor(te)) + 0.5f, e0, e1);
+    b = lin ? clamp(il + 1.5f, e0, e1) : a;
+    w = lin ? te - 0.5f - il : 0.0f;
+}
+float4 reduzida_le(float2 uv0, float2 dx, float2 dy, float2 f, float4 caixa, uniform bool afiado) {
+    float2 tam = alvo.zw;
+    float2 uv = uv0;
+    if (!afiado) {
+        float s = abs(misc.w);
+        float2 g = floor(f / s) * s;
+        uv = uv0 - (dx * (f.x - g.x) + dy * (f.y - g.y));
+    }
+    float2 t = uv * tam;
+    float4 cx = caixa * tam.xyxy;
+    float2 a, b, w;
+    reduzida_eixo(t.x, cx.x, cx.z, afiado, a.x, b.x, w.x);
+    reduzida_eixo(t.y, cx.y, cx.w, afiado, a.y, b.y, w.y);
+    a /= tam;
+    b /= tam;
+    float4 t00 = tex2Dlod(tex, float4(a.x, a.y, 0.0f, 0.0f)), t10 = tex2Dlod(tex, float4(b.x, a.y, 0.0f, 0.0f));
+    float4 t01 = tex2Dlod(tex, float4(a.x, b.y, 0.0f, 0.0f)), t11 = tex2Dlod(tex, float4(b.x, b.y, 0.0f, 0.0f));
+    return lerp(lerp(t00, t10, w.x), lerp(t01, t11, w.x), w.y);
+}
+
 // F8/14: tradução do GS_BLOCK do PC, em uv lógico do GS. Cada vizinho
 // é preso ao centro extremo do CLAMP antes das leituras internas do bloco.
 // Só ps_gs_bloco inclui estas leituras. DATE continua no gs_pixel comum.
@@ -153,7 +194,10 @@ float4 desfoque_bilinear(float2 uv) {
 // com ele, a listagem tem o mul e o mad do geral. O DATE, o teste de alfa e o FBA são o mesmo texto. Falso nos outros,
 // cujo microcódigo sai igual ao de antes.
 float4 mipAlfa : register(c12); // (BT3_MIPMAP_ALFA) x: a fração dos gradientes da cor no alfa da folhagem
-float4 gs_pixel(float4 cor, float3 stq, float2 vpos, float4 caixa, uniform bool afiado, uniform bool semTex, uniform bool blocos) {
+// (pendência 27) reduz: a arte 2D reduzida da vista (reduzida_le, com a caixa; afiado escolhe o centro do pixel de saída),
+// só no ps_gs_red e no ps_gs_red_af; o gs_pixel de sempre é este com reduz falso.
+float4 gs_pixel_r(float4 cor, float3 stq, float2 vpos, float4 caixa, uniform bool afiado, uniform bool semTex, uniform bool blocos,
+                  uniform bool reduz) {
     float k = 255.0f / 128.0f;
     // o centro do pixel em qualquer convenção do VPOS (inteiro ou com o meio pixel): o gl_FragCoord do GL
     float2 f = floor(vpos) + 0.5f;
@@ -171,7 +215,9 @@ float4 gs_pixel(float4 cor, float3 stq, float2 vpos, float4 caixa, uniform bool 
     float2 dx = ddx(uv0), dy = ddy(uv0);
     float2 uv = uv0;
     float4 t;
-    if (afiado) {
+    if (reduz) {
+        t = reduzida_le(uv0, dx, dy, f, caixa, afiado);
+    } else if (afiado) {
         t = afiado_le(uv0, dx, dy, caixa);
     } else {
         if (misc.w != 0.0f) {
@@ -234,6 +280,10 @@ float4 gs_pixel(float4 cor, float3 stq, float2 vpos, float4 caixa, uniform bool 
     return float4(saturate(rgb), saturate(a));
 }
 
+float4 gs_pixel(float4 cor, float3 stq, float2 vpos, float4 caixa, uniform bool afiado, uniform bool semTex, uniform bool blocos) {
+    return gs_pixel_r(cor, stq, vpos, caixa, afiado, semTex, blocos, false);
+}
+
 float4 ps_gs(GsPixel e) : COLOR0 {
     return gs_pixel(e.cor, e.stq, e.vpos, float4(0.0f, 0.0f, 0.0f, 0.0f), false, false, false);
 }
@@ -244,6 +294,14 @@ float4 ps_gs_bloco(GsPixel e) : COLOR0 {
 
 float4 ps_gs_af(GsPixelAf e) : COLOR0 {
     return gs_pixel(e.cor, e.stq, e.vpos, e.caixa, true, false, false);
+}
+
+// (pendência 27) a arte 2D reduzida da vista: sem o afiado (o canto do pixel do GS) e com ele (o centro do pixel de saída)
+float4 ps_gs_red(GsPixelAf e) : COLOR0 {
+    return gs_pixel_r(e.cor, e.stq, e.vpos, e.caixa, false, false, false, true);
+}
+float4 ps_gs_red_af(GsPixelAf e) : COLOR0 {
+    return gs_pixel_r(e.cor, e.stq, e.vpos, e.caixa, true, false, false, true);
 }
 
 // F5, etapa 7 (segunda parte): o pixel shader dos programas da VU1 com o recorte pelo w (ver vu_pos abaixo). A
@@ -643,4 +701,106 @@ VuSaida vs_vu6(Vu0Entrada e) {
     s.cor = clamp(floor(e.nrm), 0.0f, 255.0f) / 255.0f;
     s.stq = float3(st * texScale.xy, 1.0f);
     return s;
+}
+
+// ---- (pendência 28, BT3_TOON_UNICO) as duas camadas do programa 0 num desenho só (toon_par e desenha_vu_toon no
+// gs_d3d.cpp; o modelo das contas e do critério: port/x360/tools/teste_toon.c). Uma parte do lutador sai em dois desenhos
+// com a mesma geometria: A (camada 0, a textura do modelo, contexto 1) escreve a cor da fonte e B (camada 1, a rampa do
+// toon endereçada pela luz, contexto 2) a subtrai do que A deixou (ALPHA_2 0x62: Cd - Cs). O vs_vu0_toon dá as entradas
+// das duas: a posição, a cor e o uv de A pelo vs_vu0 com o uniforme de A (misc.w 0; o de B só difere no misc.w, e a posição
+// do vs_vu0 não depende dele entre 0 e 1), e a cor e o uv de B pelo texto do ramo da camada 1. O ps_gsz_toon calcula cada camada como o
+// ps_gsz_tex (o gs_rapido) a calcularia e devolve o que a sequência deixaria no alvo de 8 bits: A quantizado como o alvo
+// o guarda, menos B quantizado, preso em 0 (o REVSUBTRACT de fator 1 do D3D), com o alfa de A (B não escreve alfa).
+// O vs_vu0, o ps_gsz_tex e o resto do arquivo ficam como estavam.
+struct VuSaidaToon { float4 pos : POSITION; float4 cor : COLOR0; float3 stq : TEXCOORD0; float2 zw : TEXCOORD1;
+                     float4 corB : COLOR1; float3 stqB : TEXCOORD2; };
+VuSaidaToon vs_vu0_toon(Vu0Entrada e) {
+    // (o vs_vu0 inteiro, com o uniforme de A: o fxc dá a posição e as saídas de A com as mesmas instruções do vs_vu0, conferido
+    // na listagem do microcódigo; escrita à parte, a posição saía com as somas em outra ordem)
+    VuSaida s = vs_vu0(e);
+    VuSaidaToon o;
+    float4 light = vu0c[14], color1 = vu0c[16], misc = vu0c[17];
+    float w = misc.w == 4.0f ? 1.0f : e.pos.w;
+    o.pos = s.pos;
+    o.cor = s.cor;
+    o.stq = s.stq;
+    o.zw = s.zw;
+    // camada 1 (B): o ramo misc.w == 1 do vs_vu0
+    float na = dot(light.xyz, VU0_M3(VU0_BONEA, e.nrm.xyz)), nb = dot(light.xyz, VU0_M3(VU0_BONEB, e.nrm.xyz));
+    o.corB = color1 / 255.0f;
+    o.stqB = float3((lerp(nb, na, w) + light.w) * 0.5f + 0.5f, 0.0f, 1.0f);
+    return o;
+}
+
+// As constantes e a textura da camada B (as de A são as do gs_pixel: c0, c1 e s0). Só o ps_gsz_toon as lê.
+float4 modoB : register(c10); // o modo (c0) de B
+float4 miscB : register(c11); // o misc (c1) de B
+sampler2D texB : register(s5);
+
+// O gs_rapido com textura (o texto dele), lendo a camada B
+float4 gs_rapido_b(float4 cor, float3 stq) {
+    float k = 255.0f / 128.0f;
+    float3 rgb = cor.rgb;
+    float a = cor.a * k;
+    float4 t = tex2D(texB, stq.xy / stq.z);
+    t.a *= k;
+    if (modoB.y == 0.0f) {
+        rgb = t.rgb * cor.rgb * k;
+        if (modoB.z != 0.0f) a = t.a * a;
+    } else if (modoB.y == 1.0f) {
+        rgb = t.rgb;
+        if (modoB.z != 0.0f) a = t.a;
+    } else {
+        rgb = t.rgb * cor.rgb * k + cor.aaa;
+        if (modoB.z != 0.0f) a = (modoB.y == 2.0f) ? t.a + a : t.a;
+    }
+    if (miscB.z != 0.0f) {
+        a = 1.0f;
+    }
+    return float4(saturate(rgb), saturate(a));
+}
+
+// A composição (a mesma conta no ps_gsz_toon e no autoteste, ps_toon_f): o alvo guarda o byte mais perto (x * 255 + 0,5
+// truncado, a regra do D3D para UNORM); B sai da cor guardada, presa em 0. O resultado é um byte exato sobre 255.
+float4 toon_compoe(float4 a, float4 b) {
+    float3 qa = floor(a.rgb * 255.0f + 0.5f);
+    float3 qb = floor(b.rgb * 255.0f + 0.5f);
+    return float4(max(qa - qb, 0.0f) / 255.0f, a.a);
+}
+
+struct GsPixelToon { float4 cor : COLOR0; float3 stq : TEXCOORD0; float2 zw : TEXCOORD1; float4 corB : COLOR1; float3 stqB : TEXCOORD2; };
+GsSaidaZ ps_gsz_toon(GsPixelToon e) {
+    GsSaidaZ s;
+    s.cor = toon_compoe(gs_rapido(e.cor, e.stq, true), gs_rapido_b(e.corB, e.stqB));
+    s.z = saturate(e.zw.x / e.zw.y);
+    return s;
+}
+
+// O autoteste do BT3_TOON_UNICO (toon_autoteste no gs_d3d.cpp): num quadrado de 256 x 256, o valor de A e o de B de cada
+// pixel; o par varre o intervalo de dois jeitos (R e G) e, no azul, fica perto do meio de um byte (a 1/4096 de byte por
+// coluna; a coluna 128 é o meio exato). O ps_toon_a e o ps_toon_b vão com as misturas de verdade de A e de B; o ps_toon_q
+// é A quantizado pela conta do shader (a regra do arredondamento sozinha); o ps_toon_f é a composição.
+float4 toon_ta(float2 vpos) {
+    float2 p = floor(vpos);
+    float i = p.y * 256.0f + p.x;
+    return saturate(float4(i / 65535.0f, (p.x * 256.0f + p.y + 0.5f) / 65536.0f, (p.y + 0.5f + (p.x - 128.0f) / 4096.0f) / 255.0f,
+                           i / 65535.0f));
+}
+float4 toon_tb(float2 vpos) {
+    float2 p = floor(vpos);
+    return saturate(float4((p.x * 256.0f + p.y) / 65535.0f, (p.y * 256.0f + p.x + 0.5f) / 65536.0f,
+                           (p.x + 0.5f + (p.y - 128.0f) / 4096.0f) / 255.0f, 1.0f));
+}
+float4 ps_toon_a(float2 vpos : VPOS) : COLOR0 {
+    return toon_ta(vpos);
+}
+float4 ps_toon_b(float2 vpos : VPOS) : COLOR0 {
+    return toon_tb(vpos);
+}
+float4 ps_toon_q(float2 vpos : VPOS) : COLOR0 {
+    float4 a = toon_ta(vpos);
+    return float4(floor(a.rgb * 255.0f + 0.5f) / 255.0f, a.a);
+}
+float4 ps_toon_f(float2 vpos : VPOS) : COLOR0 {
+    return toon_compoe(toon_ta(vpos), toon_tb(vpos));
 }

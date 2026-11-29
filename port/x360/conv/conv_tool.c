@@ -1,7 +1,12 @@
+#include "mods_pasta.h"
 /*
  * Ferramenta de PC da conversão (e o teste dos conversores na F1).
  *
- *   conv_tool [--formato F] [--mapa MAPA.tsv] [--icones360] [--saida DIR] [--marcas DIR] [--detalhe N] DADOS ARQUIVO...
+ *   conv_tool [--formato F] [--mapa MAPA.tsv] [--icones360] [--saida DIR] [--marcas DIR] [--detalhe N] [--tolerante]
+ *             DADOS ARQUIVO...
+ *                                  (--tolerante: rodada híbrida; o arquivo que a receita recusa sai pelo modo
+ *                                  tolerante da carga, Conv_FormatoTolerante, com uma linha "parcial" por tipo no
+ *                                  stderr)
  *   conv_tool --disco DADOS        todos os arquivos que algum conversor conhece (pzs3us0..2), sem gravar: a
  *                                  validação estrutural (contagens, deslocamentos, enchimento) no disco inteiro;
  *                                  depois, o conteúdo descomprimido que o jogo converte em tempo de jogo (folhas da
@@ -32,6 +37,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+/* O conv_tool.exe do pacote de Windows (conv_windows.sh): o mkdir do MinGW não leva o modo. */
+#include <direct.h>
+#define mkdir(caminho, modo) _mkdir(caminho)
+#endif
 
 #include "conv.h"
 #include "icones360_arte.h"
@@ -81,6 +91,7 @@ static void criar_pastas(char *caminho) {
 static const char *formato, *mapa, *saida, *marcas;
 static int icones;
 static int detalhe = 10;
+static int tolerante; /* --tolerante: a rodada híbrida; o arquivo que a receita recusa é convertido como a carga o faz */
 static long sMaiorJogo; /* o maior conteúdo descomprimido convertido (o que o jogo converte em tempo de jogo) */
 static char sMaiorJogoNome[96];
 
@@ -190,11 +201,13 @@ static conv_u8 *descomprimir(const conv_u8 *arq, long tam, unsigned long ofs, lo
             }
         }
     }
-    if (in != fimin || out != (unsigned long)n) {
+    if (in != fimin || out == 0) {
         free(res);
         return NULL;
     }
-    *bruto = n;
+    /* Como Bpe_Decode: n é a reserva, o fim do fluxo vem de packSize.
+       O formato e o rastreio só podem consultar os bytes produzidos. */
+    *bruto = (long)out;
     return res;
 }
 
@@ -248,13 +261,31 @@ static int cadeia_lida(const conv_u8 *buf, const conv_u8 *feito, unsigned long t
     return 1;
 }
 
+/* Uma leitura de 4 bytes sobre quatro bytes que o conversor deixou em byte, com o mesmo valor nas duas ordens: os quatro
+   bytes são palíndromos (b0 == b3 e b1 == b2), então o u32 que o PS2 lê (little-endian) e o que o 360 lê (big-endian)
+   é o mesmo número, tenha o conversor trocado ou não. É o caso do Flash_ClipSetUv e do TeamSel_Draw lendo 0xFFFFFFFF
+   num campo que a receita marca como byte (existe também na USA). Contado à parte na linha "contra o mapa", e só pelo
+   valor: um campo com valor assimétrico lido assim continua sendo erro. */
+static int mesmo_valor_nas_duas_ordens(const conv_u8 *buf, const conv_u8 *feito, unsigned long tam, unsigned long a) {
+    int k;
+    if (a + 4 > tam) {
+        return 0;
+    }
+    for (k = 0; k < 4; k++) {
+        if (feito[a + k] != CONV_BYTE) {
+            return 0;
+        }
+    }
+    return buf[a] == buf[a + 3] && buf[a + 1] == buf[a + 2];
+}
+
 /* confere a marcação contra o rastreio (--mapa): cada posição que o jogo leu como número de largura w, dentro de
    [ini, fim), tem de ter sido trocada com largura w (ou ser uma cadeia lida por inteiro, cadeia_lida). Imprime a linha
    "contra o mapa" e devolve 1 se discordou */
 static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito, unsigned long tam, unsigned long ini,
                        unsigned long fim) {
     unsigned n, t;
-    unsigned long certo = 0, outra = 0, sem = 0, vistos = 0, fora = 0, cadeias = 0, impares = 0;
+    unsigned long certo = 0, outra = 0, sem = 0, vistos = 0, fora = 0, cadeias = 0, impares = 0, simetricas = 0;
     int mostrados = 0;
     Trecho *tr = ler_mapa(mapa, rel, &n);
     for (t = 0; t < n; t++) {
@@ -285,6 +316,10 @@ static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito
                 cadeias++;
                 continue;
             }
+            if (tr[t].w == 4 && mesmo_valor_nas_duas_ordens(buf, feito, tam, a)) {
+                simetricas++;
+                continue;
+            }
             if (feito[a] == 2 || feito[a] == 4 || feito[a] == 8) {
                 outra++;
                 oque = "trocou com outra largura";
@@ -306,6 +341,9 @@ static int contra_mapa(const char *rel, const conv_u8 *buf, const conv_u8 *feito
     if (impares) {
         printf("; %lu leituras de 4 bytes em deslocamento ímpar sobre byte (rastreio)", impares);
     }
+    if (simetricas) {
+        printf("; %lu leituras de 4 bytes sobre byte com o mesmo valor nas duas ordens", simetricas);
+    }
     printf("\n");
     free(tr);
     return outra || sem;
@@ -319,7 +357,7 @@ static int um(const char *dados, const char *rel) {
     long tam;
     conv_u8 *buf, *feito, *copia = NULL, *bits = NULL;
     int r;
-    unsigned long k, cobertos = 0, trocados = 0;
+    unsigned long k, cobertos = 0, trocados = 0, limite;
     const char *arroba = strstr(rel, "@0x"), *f = formato;
     int bpe = arroba != NULL && strlen(arroba) > 4 && strcmp(rel + strlen(rel) - 4, "#bpe") == 0;
 
@@ -384,8 +422,43 @@ static int um(const char *dados, const char *rel) {
         }
         memcpy(copia, buf, (size_t)tam);
     }
+    if (tolerante && !bpe) {
+        copia = (conv_u8 *)malloc((size_t)tam + 1);
+        if (copia == NULL) {
+            printf("%s: sem memória para a cópia tolerante\n", rel);
+            return 1;
+        }
+        memcpy(copia, buf, (size_t)tam);
+    }
     r = f ? Conv_Formato(f, rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg))
           : Conv_Arquivo(rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg));
+    if (r < 0 && tolerante && !bpe && (f != NULL || Conv_FormatoDe(rel) != NULL)) {
+        /* --tolerante (rodada híbrida): a carga do CRU_LE que a receita recusa usa o modo tolerante
+           (hibrido_carga.c, materializar); o mapa, as marcas e a saída seguem o que o jogo de fato recebe */
+        ConvCru crus[CONV_CRUS];
+        ConvAlias alias[CONV_ALIASES];
+        unsigned ncrus, nalias, i;
+        memcpy(buf, copia, (size_t)tam);
+        memset(feito, 0, (size_t)tam + 1);
+        r = Conv_FormatoTolerante(f ? f : Conv_FormatoDe(rel), rel, buf, (conv_ofs)tam, feito, msg, sizeof(msg),
+                                  crus, &ncrus, alias, &nalias);
+        for (i = 0; r == 1 && i < nalias; i++) {
+            /* a cópia vai ao jogo pelo hibrido_carga.c; aqui só se diz que existe (o arquivo sai sem ela) */
+            fprintf(stderr, "%s: alias: pacote 0x%lX entrada %lu, %lu bytes\n", rel, (unsigned long)alias[i].base,
+                    (unsigned long)alias[i].idx, (unsigned long)alias[i].tam);
+            free(alias[i].dados);
+        }
+        for (i = 0; r == 1 && i < ncrus; i++) {
+            /* no stderr: o conv.txt (stdout) é lido linha a linha pelo roteiros.py confere e larguras */
+            fprintf(stderr, "%s: parcial: %s, %lu bytes crus em 0x%lX (%lu pedaços, %lu bytes além do arquivo)\n", rel,
+                   crus[i].tipo, (unsigned long)crus[i].cru, (unsigned long)crus[i].primeiro,
+                   (unsigned long)crus[i].pedacos, (unsigned long)crus[i].fora);
+        }
+    }
+    if (tolerante && !bpe) {
+        free(copia);
+        copia = NULL;
+    }
     if (r == 0) {
         printf("%s: sem conversor\n", rel);
         free(buf);
@@ -426,9 +499,10 @@ static int um(const char *dados, const char *rel) {
             sMaiorJogo = tam;
             sprintf(sMaiorJogoNome, "%.95s", rel);
         }
-        if ((unsigned long)tam > CONV_JOGO_MAX) {
+        limite = f && (!strcmp(f, "bt4_selecao") || !strcmp(f, "bt4_opcoes")) ? CONV_BT4_MENU_MAX : CONV_JOGO_MAX;
+        if ((unsigned long)tam > limite) {
             printf("%s: 0x%lX bytes descomprimidos, acima do mapa da conversão em jogo (CONV_JOGO_MAX 0x%lX, conv.h)\n",
-                   rel, (unsigned long)tam, (unsigned long)CONV_JOGO_MAX);
+                   rel, (unsigned long)tam, limite);
             falhas++;
         }
         free(copia);
@@ -770,6 +844,8 @@ static int pecas(const char *dados) {
 int main(int argc, char **argv) {
     const char *dados = NULL;
     int i, falhas = 0, disco = 0, so_pecas = 0;
+    if (argc == 5 && !strcmp(argv[1], "--mods"))
+        return Mod_Gerar(argv[2], argv[3], argv[4], MOD_LIMITE);
     if (!faixas_conferidas()) {
         return 1;
     }
@@ -799,6 +875,8 @@ int main(int argc, char **argv) {
             saida = argv[++i];
         } else if (strcmp(argv[i], "--marcas") == 0 && i + 1 < argc) {
             marcas = argv[++i];
+        } else if (strcmp(argv[i], "--tolerante") == 0) {
+            tolerante = 1;
         } else if (strcmp(argv[i], "--detalhe") == 0 && i + 1 < argc) {
             detalhe = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--disco") == 0) {

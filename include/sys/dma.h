@@ -12,7 +12,17 @@ typedef int s128 __attribute__((mode(TI)));
 typedef unsigned int u128 __attribute__((mode(TI)));
 #endif
 
+#ifdef PORT_X360
+/* (pendencia 37) Xbox 360: o pico medido do BT4 (Tag Team em quatro vistas) foi 0,9 MB em cada buffer; 4 MB cada,
+ * 4 vezes o pico, devolvem 24 MB as texturas. */
+#define DMA_BUF_SIZE 0x400000
+#elif defined(PORT)
+/* Ten fighters in four views emit substantially more geometry than the
+ * original two-fighter display lists. These are host allocations. */
+#define DMA_BUF_SIZE 0x1000000
+#else
 #define DMA_BUF_SIZE 0x100000
+#endif
 
 /* Source-chain DMA tag ids (bits 28-30 of the first word; the low 16 bits are the quadword count). */
 #define DMA_TAG_CNT 0x10000000  /* data follows the tag, next tag after the data */

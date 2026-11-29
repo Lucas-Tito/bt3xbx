@@ -168,6 +168,12 @@ void BtlObjMdl_BindFiles(ObjMdlObj *obj) {
     void *res = obj->res;
     s32 i;
 
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRelocar(void *);
+        Port_HbRelocar(mdl->file);
+    }
+#endif
     mdl->model = mdl->file;
     mdl->meshes = (ObjMdlMesh *)((u8 *)mdl->file + mdl->file->meshOfs);
     if (!mdl->file->bound) {
@@ -467,7 +473,7 @@ s32 ObjShadow_IsEnabled(ObjMdlObj *obj) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) {
         return 0;
     }
-    if (obj->flags & 0x10000000) {
+    if ((obj->flags & 0x10000000) && obj->shadow != NULL) {
         return 1;
     }
     return 0;

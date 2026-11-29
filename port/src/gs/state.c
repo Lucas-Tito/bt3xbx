@@ -18,6 +18,9 @@
  * addresses of functions and variables, which differ from build to build.
  */
 #include <SDL3/SDL.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h> /* _NSGetExecutablePath */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +32,7 @@
 #define XXH_INLINE_ALL
 #include "../../third_party/xxhash/xxhash.h"
 #include "gs_internal.h"
+#include "../port_addr.h"
 
 extern void Port_HeapRegion(uint8_t **base, uint32_t *size); /* plat_mem.c */
 
@@ -46,6 +50,9 @@ static void regions_init(void) {
     FILE *fp;
 #ifdef _WIN32
     long n = (long)GetModuleFileNameA(NULL, exe, sizeof(exe) - 1);
+#elif defined(__APPLE__)
+    uint32_t cap = sizeof(exe) - 1;
+    long n = _NSGetExecutablePath(exe, &cap) == 0 ? (long)strlen(exe) : -1;
 #else
     long n = (long)readlink("/proc/self/exe", exe, sizeof(exe) - 1);
 #endif
@@ -59,13 +66,38 @@ static void regions_init(void) {
         if (fp == NULL) {
             fprintf(stderr, "bt3: state: %s is missing (written by port/tools/make_state.py at link time)\n", path);
         } else {
+            /* The list's first two lines say which program it was made for: "0 <address of gPortResim>" and
+               "1 <address of gPortVBlanks>" there. A list of another release (seen on Windows: a new .exe put
+               next to the old files) names addresses that are something else here, code among them, and the
+               first state put back was written over that: a crash at the start of an online match. */
+            extern unsigned gPortVBlanks; /* plat_stub.c */
+            int marks = 0;
             while (sRegions < MAX_REGIONS - 2 && fscanf(fp, "%llx %llx", &a, &size) == 2) {
+                if (a < 2) {
+#ifdef __APPLE__ /* (the list holds game addresses: offsets in the window, port_addr.h) */
+                    marks += size == Port_Addr(a == 0 ? (const void *)&gPortResim : (const void *)&gPortVBlanks);
+#else
+                    marks += (uintptr_t)size == (a == 0 ? (uintptr_t)&gPortResim : (uintptr_t)&gPortVBlanks);
+#endif
+                    continue;
+                }
+#ifdef __APPLE__
+                sRegion[sRegions].p = (const uint8_t *)Port_Ptr((uint32_t)a);
+#else
                 sRegion[sRegions].p = (const uint8_t *)(uintptr_t)a;
+#endif
                 sRegion[sRegions].n = (size_t)size;
                 sRegion[sRegions].what = "globals";
                 sRegions++;
             }
             fclose(fp);
+            if (marks != 2) {
+                extern void Port_UiNotice(const char *text);
+                fprintf(stderr, "bt3: state: %s is not this program's (it is from another release). Online play starts the slow way and "
+                                "without rollback. Copy ALL the files of a release, not only the program.\n", path);
+                Port_UiNotice("Files of two different releases are mixed: copy all the files of the release, not only the program.");
+                sRegions = 0;
+            }
             sListed = sRegions > 0;
         }
     }
@@ -74,7 +106,7 @@ static void regions_init(void) {
     sRegion[sRegions].n = heapSize;
     sRegion[sRegions].what = "heap";
     sRegions++;
-    sRegion[sRegions].p = (const uint8_t *)(uintptr_t)0x70000000u;
+    sRegion[sRegions].p = (const uint8_t *)Port_Ptr(0x70000000u);
     sRegion[sRegions].n = 0x4000;
     sRegion[sRegions].what = "scratchpad";
     sRegions++;
@@ -94,6 +126,29 @@ uint64_t Port_StateHash(void) {
     return XXH3_64bits_digest(&st);
 }
 
+#ifdef PORT_BIG_ENDIAN
+/* A coluna do checksum da memória inteira de cada linha do BT3_HASH. No qemu o XXH3 dos ~89 MB leva uns 80 ms por
+   vblank (a maior parte de uma rodada de roteiro), e as rodadas do port (port/x360/tools/roteiros.sh) nunca comparam
+   essa coluna entre x86 e PPC (a memória é provada pelo .dump de BT3_HASH_AT e pelos pontos de BT3_MEMORIAS; o
+   compara.py lê só os valores da luta). BT3_HASH_MEMORIA=0 grava 0 nela e não calcula; sem a variável, ou com outro
+   valor, tudo como antes. As regiões continuam sendo montadas no primeiro blank, como o checksum as montava. */
+static uint64_t Port_StateHashLog(void) {
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("BT3_HASH_MEMORIA");
+        on = !(e != NULL && strcmp(e, "0") == 0);
+    }
+    if (!on) {
+        if (sRegions < 0) {
+            regions_init();
+        }
+        return 0;
+    }
+    return Port_StateHash();
+}
+#endif
+
 /* Called at every vertical blank (Port_Trace, headless.c). */
 void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
     static FILE *fp;
@@ -111,7 +166,11 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
         return;
     }
     /* blank, checksum of everything, checksum of the fight's own values (0 outside a fight) and those values */
+#ifdef PORT_BIG_ENDIAN
+    fprintf(fp, "%u %016llx %016llx", vblank, (unsigned long long)Port_StateHashLog(), fight != NULL ? (unsigned long long)XXH3_64bits(fight, fightSize) : 0ull);
+#else
     fprintf(fp, "%u %016llx %016llx", vblank, (unsigned long long)Port_StateHash(), fight != NULL ? (unsigned long long)XXH3_64bits(fight, fightSize) : 0ull);
+#endif
     if (fight != NULL) {
         const int *w = fight;
         fprintf(fp, " hp %d %d pos %08x %08x %08x  %08x %08x %08x clock %d rnd %08x%08x", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[11], w[10]);
@@ -174,8 +233,13 @@ void Port_StateLog(unsigned vblank, const void *fight, unsigned fightSize) {
  *                    one's checksum, restore, run the n again and compare each. What online play does when an
  *                    input arrives late: several frames are undone and replayed.
  * ------------------------------------------------------------------------------------------------------------- */
-#if defined(__x86_64__)
-#ifdef _WIN32
+#if defined(__x86_64__) || defined(__APPLE__)
+#ifdef __APPLE__
+/* macOS: as on Windows, the registers are kept with a setjmp (the C library's, without the signal mask: macOS has
+   no ucontext functions on arm64) and the copy back runs on another stack through the port's stack switch. */
+#include <setjmp.h>
+extern void Port_CallOnStack(void (*fn)(void), void *top);
+#elif defined(_WIN32)
 /* Windows: the registers are kept with the compiler's own minimal setjmp (frame, stack pointer and the place to
    continue; everything else counts as lost over it, which is what a restore is), and the copy back runs on another
    stack through the port's stack switch (plat_mem.c). */
@@ -193,7 +257,9 @@ extern void Port_PadPlaySeek(long pos);
 typedef struct Snapshot {
     struct { uint8_t *at; size_t n; uint8_t *copy; size_t cap; } part[MAX_PARTS];
     int parts;
-#ifdef _WIN32
+#ifdef __APPLE__
+    jmp_buf jb;
+#elif defined(_WIN32)
     void *jb[5];
 #else
     ucontext_t ctx;
@@ -242,7 +308,12 @@ static int __attribute__((noinline)) state_save(Snapshot *s) {
     s->padPos = Port_PadPlayPos();
     s->loaded = 0;
     part_save(s, sp, (size_t)(top - sp)); /* the stack last: this frame's own contents as they are now */
-#ifdef _WIN32
+#ifdef __APPLE__
+    if (_setjmp(s->jb) != 0) {
+        return 1;
+    }
+    return 0;
+#elif defined(_WIN32)
     if (__builtin_setjmp(s->jb) != 0) {
         return 1;
     }
@@ -254,7 +325,7 @@ static int __attribute__((noinline)) state_save(Snapshot *s) {
 }
 
 static Snapshot *sLoading;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 static ucontext_t sLoaderCtx;
 #endif
 
@@ -266,7 +337,9 @@ static void loader(void) {
     }
     Port_PadPlaySeek(s->padPos);
     s->loaded = 1;
-#ifdef _WIN32
+#ifdef __APPLE__
+    _longjmp(s->jb, 1);
+#elif defined(_WIN32)
     __builtin_longjmp(s->jb, 1);
 #else
     setcontext(&s->ctx);
@@ -282,7 +355,7 @@ static void state_load(Snapshot *s) {
     }
     roll_forget();
     sLoading = s;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     Port_CallOnStack(loader, stack + (1 << 20) - 64); /* (does not come back: the loader continues at the save) */
 #else
     getcontext(&sLoaderCtx);
@@ -325,7 +398,11 @@ static uint64_t parts_hash(void) {
  * A read() into a read-only page does not fault, it fails: whatever lets the system write file data straight
  * into the game's memory calls Port_StateTouch first.
  * ------------------------------------------------------------------------------------------------------------- */
+#ifdef __APPLE__
+#define PG 16384u /* the page size of Apple Silicon: what mprotect works in */
+#else
 #define PG 4096u
+#endif
 #define ROLL_MAX 64
 
 typedef struct Track { uint8_t *base, *shadow; uint32_t pages, first; } Track; /* first: its first global page number */
@@ -351,7 +428,11 @@ static uint32_t sRollId;
 static int tracked_part(const uint8_t *p) {
     int t;
     for (t = 0; t < sTracks; t++) {
+#ifdef __APPLE__
+        if (p >= sTrack[t].base && p < sTrack[t].base + PG) { /* (the heap starts inside its first tracked page) */
+#else
         if (p == sTrack[t].base) {
+#endif
             return 1;
         }
     }
@@ -374,6 +455,9 @@ static inline void dirty_note(uint32_t g) {
 #include <signal.h>
 #include <sys/mman.h>
 static struct sigaction sOldSegv;
+#ifdef __APPLE__
+static struct sigaction sOldBus; /* macOS reports a write to a read-only page as SIGBUS */
+#endif
 
 static void on_write_fault(int sig, siginfo_t *si, void *uc) {
     uintptr_t a = (uintptr_t)si->si_addr;
@@ -388,6 +472,16 @@ static void on_write_fault(int sig, siginfo_t *si, void *uc) {
         }
     }
     /* not ours: to whoever handled it before, or to the default (the write is tried again and ends the program) */
+#ifdef __APPLE__
+    struct sigaction *old = sig == SIGBUS ? &sOldBus : &sOldSegv;
+    if (old->sa_flags & SA_SIGINFO) {
+        old->sa_sigaction(sig, si, uc);
+    } else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN) {
+        old->sa_handler(sig);
+    } else {
+        sigaction(sig, old, NULL);
+    }
+#else
     if (sOldSegv.sa_flags & SA_SIGINFO) {
         sOldSegv.sa_sigaction(sig, si, uc);
     } else if (sOldSegv.sa_handler != SIG_DFL && sOldSegv.sa_handler != SIG_IGN) {
@@ -395,6 +489,7 @@ static void on_write_fault(int sig, siginfo_t *si, void *uc) {
     } else {
         sigaction(SIGSEGV, &sOldSegv, NULL);
     }
+#endif
 }
 
 static void *shadow_alloc(size_t n) {
@@ -446,6 +541,11 @@ static void track_start(void) {
         regions_init();
     }
     Port_HeapRegion(&heap, &heapSize);
+#ifdef __APPLE__
+    /* the heap starts inside a 16 KB page (0x003BE000); the mapping starts on that page, and so does the tracking */
+    heapSize += (uint32_t)((uintptr_t)heap & (PG - 1));
+    heap -= (uintptr_t)heap & (PG - 1);
+#endif
     sTrack[0].base = heap;
     sTrack[0].pages = heapSize / PG;
     sTrack[0].first = 0;
@@ -481,6 +581,9 @@ static void track_start(void) {
         sa.sa_flags = SA_SIGINFO | SA_NODEFER;
         sigemptyset(&sa.sa_mask);
         sigaction(SIGSEGV, &sa, &sOldSegv);
+#ifdef __APPLE__
+        sigaction(SIGBUS, &sa, &sOldBus);
+#endif
         mprotect(sTrack[0].base, (size_t)sTrack[0].pages * PG, PROT_READ);
         if (sTracks > 1 && sArenaPages != 0) {
             mprotect(sTrack[1].base, (size_t)sArenaPages * PG, PROT_READ);

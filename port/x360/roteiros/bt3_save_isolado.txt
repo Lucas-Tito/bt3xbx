@@ -1,0 +1,5 @@
+# BT3, do cartão vazio: New Game e menu principal (grava o save do BT3 em card1). Serve à prova de que o cartão do BT4
+# (bt4/card1 e native-bt4-custom.bin) fica intocado por uma sessão do BT3 (ensaio_save_bt4.py).
+inclui boot.txt
+quadros 90
+fim

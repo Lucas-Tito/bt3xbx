@@ -12,6 +12,11 @@ DiscFusion *gDiscFusion = NULL; /* 0x3B735C */
 
 /* Copies the two "recognised" bits of gProgress into the work area. */
 void DiscFusion_UpdateHave(void) {
+#ifdef PORT
+    /* On a PC there is no drive to put the earlier games' discs into, and the game takes nothing from them: it
+       only looks for their boot file and sets these two bits. Both discs count as recognised. */
+    UO_PROG->discFlags |= UB_DISC_0 | UB_DISC_1;
+#endif
     if (UO_PROG->discFlags & UB_DISC_0) {
         gDiscFusion->have[0] = 1;
     } else {
@@ -413,7 +418,7 @@ void DiscFusion_UpdateDisc(void) {
     case DISCFUSION_DLG_CLOSE:
         if (Dialog_IsClosed()) {
             Adx_StopAll();
-            Bgm_Play(UB_BGM);
+            Bgm_Play(DISC_RESOURCE(UB_BGM, 0x816));
             gDiscFusion->dlgStep = 0;
             if (gDiscFusion->chosen == 0) {
                 if (UO_PROG->discFlags & UB_DISC_0) {
@@ -540,13 +545,6 @@ void DiscFusion_Input(s32 *result) {
             gDiscFusion->idle = 0;
             gDiscFusion->talkStep = gDiscFusion->cursor[gDiscFusion->level] + 3;
         } else if (ok) {
-#ifdef PORT_X360
-            /* The 360 has no disc to swap in (the tray never opens, the swap dialog would hold the screen): the
-               plate fuses both discs, as the game does on finding the other disc (DISCFUSION_DLG_FOUND), and is
-               then chosen like a recognised one. */
-            UO_PROG->discFlags |= UB_DISC_0 | UB_DISC_1;
-            DiscFusion_UpdateHave();
-#endif
             if (gDiscFusion->have[gDiscFusion->cursor[0]]) {
                 gDiscFusion->flags |= UBRES_DONE;
                 gDiscFusion->flags |= UBRES_LEAVING;

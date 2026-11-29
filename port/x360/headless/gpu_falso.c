@@ -37,7 +37,11 @@
 
 extern unsigned gGsFrame;
 extern uint32_t gGsBytes[8]; /* gs_core.c (BT3_GPU_FALSO): os bytes que a cadeia do quadro leva */
-extern uint32_t gGsPivos[7]; /* gs_draw.c (BT3_GPU_FALSO): a arte 2D do quadro por pivô do 16:9 */
+#ifndef BT3_GS_ESPERAS
+uint32_t gGsPivos[7];
+#else
+extern uint32_t gGsPivos[7];
+#endif /* gs_draw.c (BT3_GPU_FALSO): a arte 2D do quadro por pivô do 16:9 */
 extern void __real_GsVu1_Call(int addr);
 extern void __real_GsVu1_Unpack(uint32_t cmd, uint32_t num, uint32_t imm, const uint32_t *data);
 struct GsVertex;

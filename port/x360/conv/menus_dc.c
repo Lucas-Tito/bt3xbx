@@ -117,7 +117,7 @@ void Conv_MenuDcLista(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 }
 
 /* DcPass_Init (menu_z_d.c): 459 s3, N = 21 */
-void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void dc_senha_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[22] = {0, 10, 7, 14, 4, 1, 0, 0, 0, 0, 8, 4, 0, 0, 0, 7, 3, 0, 0, 0, 0, 0};
     conv_u32 ent[23], i;
     if (!Conv_Secoes(c, base, tam, ent, 21, "senha do Data Center")) {
@@ -130,10 +130,12 @@ void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 8: Conv_TextosMin(c, SEC(i), DC_FALAS_SENHA); break;
         case 9: Conv_LegendasMin(c, SEC(i), DC_FALAS_SENHA); break;
         case 12: dc_itens(c, SEC(i)); break;
-        case 13: case 14: Conv_TextosMin(c, SEC(i), DC_PERSONAGENS); break;
+        case 13: case 14: Conv_TextosMin(c, SEC(i), bt4 ? 250 : DC_PERSONAGENS); break;
         case 17: case 18: Conv_Flash(c, SEC(i)); break;
         case 19: dc_passchk(c, base + ent[i], ent[i + 1] - ent[i]); break;
-        case 20: Conv_Celulas(c, SEC(i)); break;
+        case 20: if (bt4) Conv_CelulasBT4(c, SEC(i));
+                 else Conv_Celulas(c, SEC(i));
+                 break;
         case 21: Conv_TextosMin(c, SEC(i), 2); break; /* Dialog_SetMsg(0) e (1) */
         default: Conv_TexFileMin(c, SEC(i), minimo[i]); break;
         }
@@ -142,7 +144,7 @@ void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 }
 
 /* ReplayMenu_Init (menu_za_d.c): 459 s4, N = 9; a seção 9 não tem leitor */
-void Conv_MenuReplay(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void replay_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[10] = {0, 0, 1, 14, 7, 0, 8, 7, 0, 0};
     conv_u32 ent[11], i;
     if (!Conv_Secoes(c, base, tam, ent, 9, "replay")) {
@@ -152,10 +154,28 @@ void Conv_MenuReplay(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         switch (i) {
         case 1: Conv_Flash(c, SEC(i)); break;
         case 5: Conv_Dialogo(c, SEC(i)); break;
-        case 8: Conv_FichasPersonagem(c, SEC(i)); break;
+        case 8: if (bt4) Conv_SubpacoteTexN(c, SEC(i), 250);
+                else Conv_FichasPersonagem(c, SEC(i));
+                break;
         case 9: Conv_RestoBytes(c, SEC(i)); break; /* gReplayMenu->font: guardado, nunca lido */
         default: Conv_TexFileMin(c, SEC(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu do replay", (unsigned long)i);
     }
+}
+
+void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    dc_senha_versao(c, base, tam, 0);
+}
+
+void Conv_MenuDcSenhaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    dc_senha_versao(c, base, tam, 1);
+}
+
+void Conv_MenuReplay(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    replay_versao(c, base, tam, 0);
+}
+
+void Conv_MenuReplayBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    replay_versao(c, base, tam, 1);
 }

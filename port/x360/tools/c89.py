@@ -22,6 +22,9 @@ import concurrent.futures, json, os, pathlib, re, struct, subprocess, sys, tempf
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "port/tools"))
 import eeconst, portsrc  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import teto_jobs  # noqa: E402
+from fontes import JOGO_PC, PORT_PC
 
 CLANG = os.environ.get("CLANG", "clang")
 DEFS = ["-DPORT_BIG_ENDIAN", "-DPORT_X360", "-D_XBOX"]
@@ -63,6 +66,8 @@ def grupos():
     """[(nome do grupo, fonte, flags do clang, aplica eeconst)] da build sem janela do 360."""
     out = []
     for f in portsrc.sources():
+        if f.name in JOGO_PC:
+            continue
         out.append(("", f, ["-std=gnu89", "-include", "port_libm.h", I("include"), I("port/include"),
                             "-include", "port_compat.h", "-I" + str(f.parent)] + renomes(f), True))
     for f in sorted((ROOT / "port/third_party/newlib_libm").glob("*.c")):
@@ -76,7 +81,7 @@ def grupos():
                         False))
     vu0 = ["-include", "vu0_names.h", "-DREF_VU0_EXTERN_ARITH", I("port/x360/include")]
     for f in [ROOT / "src/port/vu0_a.c", ROOT / "src/port/vu0_b.c"] + sorted((ROOT / "port/src").glob("*.c")):
-        if f.stem in SUBSTITUIDOS:
+        if f.stem in SUBSTITUIDOS | PORT_PC:
             continue
         nomes = f.parent.name == "port" and f.parent.parent.name == "src"
         # port/x360/src/hw antes de port/src: o softfloat_ps2_inl.h do 360 faz a aritmética pela FPU
@@ -87,6 +92,12 @@ def grupos():
         out.append(("pc_", f, base + extra, not nomes))
     out.append(("hl_", ROOT / "port/x360/headless/sem_janela.c", ["-std=gnu99", "-DX360_GS_D3D", I("port/x360/headless")],
                 False))
+    out.append(("hl_", ROOT / "port/x360/headless/sem_pc.c",
+                ["-std=gnu99", I("port/src/gs"), I("port/x360/headless")], False))
+    out.append(("local_", ROOT / "port/x360/src/tag/sessao_local.c",
+                ["-std=gnu89", I("include"), I("port/include"), "-include", "port_compat.h"], True))
+    out.append(("local_", ROOT / "port/x360/src/tag/local.c",
+                ["-std=gnu89", I("include"), I("port/include"), "-include", "port_compat.h"], True))
     out.append(("hl_", ROOT / "port/x360/headless/desfoque.c", ["-std=gnu99"], False))
     # o roteiro de controle (F4, etapa 4): o mesmo leitor das builds sem janela
     # (com os tipos do jogo, port_compat.h, como os fontes dele: o roteiro lê o save pela estrutura, sys/save.h)
@@ -485,11 +496,25 @@ def rebaixar(texto):
     if m:
         raise ValueError("%s: o 360 não roda isso sozinho; chame do main (port/x360/src)" % m.group(1))
     for m in re.finditer(r"\b__attribute__\b", texto):
-        r.apaga(m.start(), fim_atributo(texto, m.start()))
+        fim = fim_atributo(texto, m.start())
+        r.apaga(m.start(), fim)
+        # noinline sobrevive como __declspec(noinline): o cl, com -Ox, embute a função estática e o código frio dela volta
+        # a custar registradores salvos no prólogo da quente (frente bt4-codigo-frio)
+        if re.search(r"\bnoinline\b", texto[m.start():fim]):
+            r.insere(m.start(), "__declspec(noinline)")
     for m in re.finditer(r'\b__asm__\s*\(\s*"[A-Za-z_]\w*"\s*\)', texto):
         r.apaga(m.start(), m.end())
     defs = "".join("#define %s ((unsigned char *)0x%X)\n" % (n, ABSOLUTOS[n]) for n in sorted(absolutos))
-    return PRELUDIO + defs + "\n".join(sorted(set(pragmas))) + "\n" + r.aplica().encode("latin-1").decode("utf-8")
+    # Alguns fontes já declaram memset com tamanho assinado. O prelúdio só
+    # precisa declará-lo para as inicializações que o rebaixamento introduz.
+    preludio = PRELUDIO
+    declaracao = re.search(r"\bvoid\s*\*\s*memset\s*\(([^;{}]+)\)\s*;", texto)
+    if declaracao:
+        parametros = declaracao[1]
+        for tipo,nativo in {"s32":"int", "u32":"unsigned int", "size_t":"unsigned int"}.items():
+            parametros = re.sub(r"\b"+tipo+r"\b",nativo,parametros)
+        preludio = preludio.replace("void *memset(void *, int, unsigned int);\n", "void *memset("+parametros+");\n")
+    return preludio + defs + "\n".join(sorted(set(pragmas))) + "\n" + r.aplica().encode("latin-1").decode("utf-8")
 
 
 FMAX_LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|(?<![\w.])(\d+\.\d*|\.\d+)[eE]\+?38[fF]\b')
@@ -539,7 +564,7 @@ def main():
     so = a[a.index("--grupo") + 1] if "--grupo" in a else None
     nomes = [x for x in a[1:] if not x.startswith("--") and x != so]
     todos = [g for g in grupos() if (so is None or g[0] == so) and (not nomes or str(g[1].relative_to(ROOT)) in nomes)]
-    with concurrent.futures.ProcessPoolExecutor(os.cpu_count()) as ex:
+    with concurrent.futures.ProcessPoolExecutor(teto_jobs.jobs()) as ex:
         res = list(ex.map(um, [g + (saida,) for g in todos]))
     falhas = [(f, e) for f, n, e in res if e]
     for f, e in falhas:

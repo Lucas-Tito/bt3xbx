@@ -158,6 +158,20 @@ int main(void) {
         if (ant > 100 || ultimo_pc >= ant || distintos < 90)
             FALHA("porcentagem mal distribuída: %u valores distintos, passagem termina em %u%%", distintos, ultimo_pc);
     }
+    /* A porcentagem única da tela nunca volta: uma etapa que recomeça (a USA recusada que cai no caminho híbrido) ou
+       um total que cresce não puxam a barra para trás; passa de 100 nunca; sem total, fica onde estava. */
+    {
+        conv_u32 max = 0;
+        if (IsoContas_Porcento(&max, 50, 100) != 50 || IsoContas_Porcento(&max, 10, 100) != 50)
+            FALHA("a porcentagem da tela voltou depois de um recomeço");
+        if (IsoContas_Porcento(&max, 60, 200) != 50 || IsoContas_Porcento(&max, 99, 100) != 99)
+            FALHA("a porcentagem da tela não segue o total novo");
+        if (IsoContas_Porcento(&max, 5, 0) != 99 || IsoContas_Porcento(&max, 300, 100) != 100)
+            FALHA("a porcentagem da tela não trata total zero ou feito acima do total");
+        max = 0;
+        if (IsoContas_Porcento(&max, 0, 100) != 0)
+            FALHA("a porcentagem da conversão nova não começa em zero");
+    }
     printf("teste_contas: tudo certo (peso %u, extra %u KiB de %u, %u valores de porcentagem)\n", (unsigned)peso,
            (unsigned)c.extra_total, (unsigned)total, distintos);
     return 0;

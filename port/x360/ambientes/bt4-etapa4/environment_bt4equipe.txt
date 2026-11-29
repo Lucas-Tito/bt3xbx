@@ -1,0 +1,7 @@
+# bt4equipe: o BT4 pela imagem de teste na luta em equipe com tela dividida (menu do Tag Team, botao Back). Sem roteiro.
+# Nenhuma chave BT3_TAG_* aqui: no console o Tag Team vem do menu (PORT_X360); as chaves do ensaio sao do jogo sem janela.
+BT3_LOG=1
+BT3_NOMOVIE=1
+BT3_IMAGEM_TESTE=1
+BT3_ISO=game:\bt4-x360.idx
+BT3_SAVES=game:\sv_b4e4bt4equipe

@@ -39,10 +39,20 @@
 extern unsigned Som360_Agora(void);                  /* port/x360/src/som/som360.cpp: microseconds */
 extern void Som360_Latencia(int tipo, unsigned us);  /* 0: from the command to the effect's first mix */
 extern void Som360_CustoJogo(int tipo, unsigned us); /* time spent on the game's thread */
+extern void Mem360_Reserva(int quem, unsigned bytes); /* (pendência 37) the peak of the sound RAM, port/x360/src/f2/memoria360.c */
+extern void Mem360_SpuEscrita(unsigned fim);
 #endif
+#include "../port_addr.h"
 
-#define SPU_SIZE 0x200000
-#define VOICES 48
+#ifdef PORT_X360
+#define SPU_SIZE 0x800000 /* (pendencia 37) 8 MB no 360, o pico escrito foi 2,8 MB; igual ao SPU_HEAP_SIZE de spu_heap.h */
+#else
+#define SPU_SIZE 0x1000000
+#endif
+#define BANK_COUNT 14
+/* The console's 48 voices covered two fighters. Ten native fighters can queue
+   several strikes, shouts and loops each without cutting one another off. */
+#define VOICES (24 * (BANK_COUNT - 4))
 #define OUT_RATE 48000
 /* Loudness of the effects against the music. 0.55 (a guess) was too loud by the user's ear. 0.25 follows the
    chain the console had: sequence volume, note velocity and timbre volume are each 100 of 127 ((100/127)^3 = 0.49)
@@ -55,8 +65,9 @@ static float se_gain(void) {
     }
     return g;
 }
-extern int gPortSePercent; /* the settings overlay's volume (snd_adx.c); takes effect with the next sound */
-#define SE_GAIN (se_gain() * (float)gPortSePercent / 100.0f)
+/* The settings overlay's volumes (snd_adx.c), by bank slot; they take effect with the next sound. */
+extern int gPortSePercent, gPortVoicePercent, gPortStagePercent;
+#define SE_GAIN(slot) (se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 && (slot) < BANK_COUNT ? gPortVoicePercent : gPortSePercent) / 100.0f)
 
 typedef struct Bank {
     int set;
@@ -92,14 +103,16 @@ static uint8_t sSpu[SPU_TOTAL];
 #else
 /* Beside the sound chip's memory: room for the clip banks this copy plays in the place of the game's (voice_own_bank). */
 #define OWN_SLOT 0x100000 /* a megabyte each; the largest voice bank file of the disc has 591,104 bytes */
-#define SPU_TOTAL (SPU_SIZE + 8 * OWN_SLOT)
+#define SPU_TOTAL (SPU_SIZE + BANK_COUNT * OWN_SLOT)
 static uint8_t sSpu[SPU_TOTAL];
-static uint8_t *sOwnTables[8]; /* the two tables of such a bank (one allocation) */
+static uint8_t *sOwnTables[BANK_COUNT]; /* the two tables of such a bank (one allocation) */
 #endif
-static Bank sBanks[8];
+static Bank sBanks[BANK_COUNT];
 static Voice sVoices[VOICES];
 static SDL_AudioStream *sStream;
 static int sMono, sTried;
+static int sTestAudio;
+static uint64_t sTestSamples[BANK_COUNT];
 
 extern SDL_AudioDeviceID Port_AudioDevice(void); /* snd_adx.c */
 
@@ -246,6 +259,7 @@ static void SDLCALL mix(void *user, SDL_AudioStream *stream, int additional, int
                 s = (a + (b - a) * (float)(v->frac - (double)ip)) * v->fade;
                 acc[i * 2] += s * v->gl;
                 acc[i * 2 + 1] += s * v->gr;
+                if (sTestAudio && s != 0 && (v->gl > 0 || v->gr > 0)) sTestSamples[v->bank]++;
                 v->frac += v->step;
                 if (v->stopping) {
                     v->fade -= 1.0f / (0.008f * OUT_RATE); /* 8 ms */
@@ -277,6 +291,7 @@ static int stream_ready(void) {
             return 0;
         }
         sTried = 1;
+        sTestAudio = getenv("BT3_TAG_TEST_AUDIO") != NULL;
         spec.format = SDL_AUDIO_S16;
         spec.channels = 2;
         spec.freq = OUT_RATE;
@@ -289,10 +304,32 @@ static int stream_ready(void) {
     return sStream != NULL;
 }
 
+void Port_TagSampleProbeReset(void) {
+    if(sStream) SDL_LockAudioStream(sStream);
+    memset(sTestSamples,0,sizeof(sTestSamples));
+    if(sStream) SDL_UnlockAudioStream(sStream);
+}
+int Port_TagSampleProbe(int mask) {
+    if (!sStream) return 0;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* A prova do som usa o relógio do gravador. */
+#else
+    SDL_Delay(200);
+#endif
+    SDL_LockAudioStream(sStream);
+    int pass = 1;
+    for (int i = 0; i < BANK_COUNT; i++) if (mask & (1 << i)) {
+        fprintf(stderr,"tag audio bank=%d nonzero=%llu\n",i,(unsigned long long)sTestSamples[i]);
+        pass &= sTestSamples[i] > 0;
+    }
+    SDL_UnlockAudioStream(sStream);
+    return pass;
+}
+
 static int slot_of(int mask) {
     int i;
 
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < BANK_COUNT; i++) {
         if (mask & (1 << i)) {
             return i;
         }
@@ -333,8 +370,8 @@ static void play(int mask, int id, int volume, int pan, int pitch, int handle) {
     v->frac = 0.0;
     v->fade = 1.0f;
     theta = (sMono ? 0.5 : (double)pan / 127.0) * 1.5707963267948966;
-    v->gl = (float)(cos(theta) * 1.41421356) * ((float)volume / 127.0f) * sBanks[slot].volume * SE_GAIN;
-    v->gr = (float)(sin(theta) * 1.41421356) * ((float)volume / 127.0f) * sBanks[slot].volume * SE_GAIN;
+    v->gl = (float)(cos(theta) * 1.41421356) * ((float)volume / 127.0f) * sBanks[slot].volume * SE_GAIN(slot);
+    v->gr = (float)(sin(theta) * 1.41421356) * ((float)volume / 127.0f) * sBanks[slot].volume * SE_GAIN(slot);
     v->on = 1;
 #ifdef PORT_X360
     v->t0 = Som360_Agora();
@@ -478,7 +515,7 @@ uint32_t sceSifSetDma(SifDmaData *d, int count) {
 
     for (i = 0; i < count; i++) {
         if (d[i].addr != 0 && d[i].data != 0 && d[i].size > 0) {
-            memcpy((void *)(uintptr_t)d[i].addr, (void *)(uintptr_t)d[i].data, (size_t)d[i].size);
+            memcpy(Port_Ptr(d[i].addr), Port_Ptr(d[i].data), (size_t)d[i].size);
         }
     }
     return 1;
@@ -486,7 +523,32 @@ uint32_t sceSifSetDma(SifDmaData *d, int count) {
 
 /* sceSdRemote (0x2967C0 in the PS2 executable). Used for two things: 0x80D0 = transfer `size` bytes at `iopAddr`
    into the sound chip's memory at `spuAddr`; 0x80F0 = is the transfer over (always: it is done at once). */
+#ifdef __APPLE__
+/* The game declares this one with `...` (src/sys/snd.c: it is called with 4 and with 7 arguments), and on Apple's
+   arm64 the arguments after the `...` travel on the stack, not in registers: read them as such. */
+#include <stdarg.h>
+static int sd_remote(int block, int cmd, int core, int mode, void *iopAddr, uint32_t spuAddr, uint32_t size);
+int func_002967C0(int block, int cmd, ...) {
+    va_list ap;
+    int core, mode;
+    void *iopAddr = NULL;
+    uint32_t spuAddr = 0, size = 0;
+
+    va_start(ap, cmd);
+    core = va_arg(ap, int);
+    mode = va_arg(ap, int);
+    if (cmd == 0x80D0) {
+        iopAddr = va_arg(ap, void *);
+        spuAddr = va_arg(ap, uint32_t);
+        size = va_arg(ap, uint32_t);
+    }
+    va_end(ap);
+    return sd_remote(block, cmd, core, mode, iopAddr, spuAddr, size);
+}
+static int sd_remote(int block, int cmd, int core, int mode, void *iopAddr, uint32_t spuAddr, uint32_t size) {
+#else
 int func_002967C0(int block, int cmd, int core, int mode, void *iopAddr, uint32_t spuAddr, uint32_t size) {
+#endif
     (void)block; (void)core; (void)mode;
     if (cmd == 0x80D0) {
 #ifdef PORT_X360
@@ -495,6 +557,10 @@ int func_002967C0(int block, int cmd, int core, int mode, void *iopAddr, uint32_
         if (iopAddr != NULL && spuAddr < SPU_SIZE && size <= SPU_SIZE - spuAddr) {
             if (sStream != NULL) { SDL_LockAudioStream(sStream); }
             memcpy(&sSpu[spuAddr], iopAddr, size);
+#ifdef PORT_X360
+            Mem360_Reserva(2, SPU_SIZE);
+            Mem360_SpuEscrita(spuAddr + size);
+#endif
             if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
         }
 #ifdef PORT_X360
@@ -528,8 +594,8 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         if (slot >= 0) {
             sBanks[slot].set = 1;
             sBanks[slot].spu = (uint32_t)w[1];
-            sBanks[slot].hd = (const uint8_t *)(uintptr_t)(uint32_t)w[2];
-            sBanks[slot].sq = (const uint8_t *)(uintptr_t)(uint32_t)w[3];
+            sBanks[slot].hd = (const uint8_t *)Port_Ptr((uint32_t)w[2]);
+            sBanks[slot].sq = (const uint8_t *)Port_Ptr((uint32_t)w[3]);
             sBanks[slot].paused = 0;
             if (sBanks[slot].volume == 0.0f) { sBanks[slot].volume = 1.0f; }
 #ifndef PORT_X360
@@ -539,7 +605,7 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         break;
     }
     case 0x4: /* FREE_BANK */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < BANK_COUNT; i++) {
             if (w[0] & (1 << i)) {
                 sBanks[i].set = 0;
             }
@@ -550,25 +616,33 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         break;
     case 0x5: sMono = w[0] != 0; break;
     case 0x6: /* SET_PAUSE: mask, on */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < BANK_COUNT; i++) {
             if (w[0] & (1 << i)) { sBanks[i].paused = w[1] != 0; }
         }
         break;
     case 0x7: /* SET_VOLUME: mask, 0..0x7F */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < BANK_COUNT; i++) {
             if (w[0] & (1 << i)) { sBanks[i].volume = (float)w[1] / 127.0f; }
         }
         break;
     case 0xA: stop(w[0], -1, -1); break; /* STOP_BANK */
     case 0xD: { /* QUEUE: count, then 12-byte commands { type, loop, u16 handle, bank, id, volume, pan, s32 pitch } */
         const uint8_t *q = send;
+#ifdef PORT_BIG_ENDIAN
         uint32_t count = queue32(q);
-        for (i = 0; ready && i < (int)count && i < 32; i++) {
+        for (i = 0; ready && i < (int)count && i < (sendSize-4)/12; i++) {
             const uint8_t *c = q + 4 + i * 12;
             if (c[0] == 0) {
-                play(c[4], c[5], c[6], c[7], (int32_t)queue32(c + 8), (int)queue16(c + 2));
+                play(1u << c[4], c[5], c[6], c[7], (int32_t)queue32(c + 8), (int)queue16(c + 2));
+#else
+        uint32_t count = le32(q);
+        for (i = 0; ready && i < (int)count && i < (sendSize-4)/12; i++) {
+            const uint8_t *c = q + 4 + i * 12;
+            if (c[0] == 0) {
+                play(1u << c[4], c[5], c[6], c[7], (int32_t)le32(c + 8), (int)le16(c + 2));
+#endif
             } else if (c[0] == 1) {
-                stop(c[4], c[5], -1);
+                stop(1u << c[4], c[5], -1);
             } else if (c[0] == 2) {
                 stop(0, -1, (int)queue16(c + 2));
             }

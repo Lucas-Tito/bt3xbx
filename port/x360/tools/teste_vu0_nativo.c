@@ -14,6 +14,8 @@ extern void Ant_Ref_Vec4_Add(RefVec4f *, const RefVec4f *, const RefVec4f *);
 extern void Ant_Ref_Vec4_Scale(RefVec4f *, const RefVec4f *, float);
 extern void Teste_Op(int, int, int, int, int, int);
 extern void Ant_Teste_Op(int, int, int, int, int, int);
+/* (BT3_VU0_BLOCOS) vu0_a.c conta os blocos no diário; aqui a chave fica desligada e nada é escrito. */
+void Diario_Escrever(const char *f, ...) { (void)f; }
 static const char *corrompe;
 static unsigned estado = 0x91f3e2a5u;
 static unsigned rnd(void) { estado ^= estado << 13; estado ^= estado >> 17; estado ^= estado << 5; return estado; }

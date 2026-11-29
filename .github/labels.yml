@@ -46,3 +46,6 @@
 - name: spam
   color: 000000
   description: Offensive language, advertising or link spam; closed and locked automatically
+- name: modded-setup
+  color: 5319e7
+  description: Relato de instalação com mods; fecha com resposta, sem trancar

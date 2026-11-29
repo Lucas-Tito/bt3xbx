@@ -124,8 +124,22 @@ void ObjSeam_Draw(ObjDrawObj *obj, ObjDrawState *state, ObjDrawView *view) {
         tri = (ObjSeamTri *)((u8 *)model + sec->triOfs);
         tbp = model->tbp;
         clutTbp = model->clutTbp;
+#ifdef PORT_BIG_ENDIAN
+        /* Com costura vazia e triOfs zero, os TEX0 recaem no cabeçalho
+           convertido por u32. Preservar também essa leitura de u64,
+           sem mudar os campos do modelo ou suprimir o DMA vazio. */
+        if (sec->vtxCount == 0 && sec->triCount == 0 && sec->vtxOfs == 0 && sec->triOfs == 0) {
+            u32 *palavras = (u32 *)model;
+            rawBase = (u64)palavras[4] | ((u64)palavras[5] << 32);
+            rawShade = (u64)palavras[6] | ((u64)palavras[7] << 32);
+        } else {
+            rawBase = tri->tex0Base;
+            rawShade = tri->tex0Shade;
+        }
+#else
         rawBase = tri->tex0Base;
         rawShade = tri->tex0Shade;
+#endif
         tbpBase = (s32)(rawBase & 0x3FFF) + tbp;
         cbpBase = (s32)((rawBase >> 37) & 0x3FFF) + model->cbp;
         tbpShade = (s32)(rawShade & 0x3FFF) + 0x3D40;

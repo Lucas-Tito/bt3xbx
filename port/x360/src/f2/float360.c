@@ -4,7 +4,7 @@
  * interface, pela FPU:
  *   - RefVu0_AddBits / MulBits / DivBits: a aritmética do código vetorial, em padrões de bits;
  *   - Port_FastAdd / Mul / MtxApply: as operações da FPU e a matriz nativa na faixa segura;
- *   - Port_ceilf, expf, logf, fmodf: as funções que a biblioteca do PS2 não fornece (o resto vem da newlib).
+ *   - Port_ceilf, expf, logf, fmodf, pow: as funções que a biblioteca do PS2 não fornece (o resto vem da newlib).
  * O que difere do PS2 (bit de guarda da soma, denormais, estouro, divisão ao mais próximo) fica medido na decisão
  * 5; para jogar sozinho basta, e a F2 mede o efeito comparando com a build de referência.
  */
@@ -51,6 +51,11 @@ float Port_ceilf(float x) { return (float)ceil((double)x); }
 float Port_expf(float x) { return (float)exp((double)x); }
 float Port_logf(float x) { return (float)log((double)x); }
 float Port_fmodf(float x, float y) { return (float)fmod((double)x, (double)y); }
+
+/* A única conta em double do jogo (o número do espaço na lista de replays, pow(10, n)); veio com a v0.1.37
+   (plat_libm.c no PC) e sem ela o ligador fazia stub que encerrava o jogo ao abrir a lista. */
+#undef pow
+double Port_pow(double x, double y) { return pow(x, y); }
 
 /* o gancho do código vetorial para o atan2f do jogo (o port_libm.h o liga à biblioteca do PS2 no código do jogo) */
 float Port_atan2f(float y, float x);

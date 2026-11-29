@@ -24,6 +24,7 @@ Limites: é busca de texto, como a do inventário. Uma gravação por ponteiro d
 Sai com 1 em qualquer falha, inclusive fonte ausente ou nenhuma gravação encontrada.
 """
 import collections, pathlib, re, sys
+from fontes import JOGO_PC, sem_online
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -144,7 +145,9 @@ def ler(raiz):
         raise SystemExit(f"cores.py: nenhum fonte em {raiz}/src e {raiz}/include")
     saida = []
     for f in fontes:
-        L = f.read_text(errors="replace").split("\n")
+        if f.parent == raiz / "src/menu" and f.name in JOGO_PC:
+            continue
+        L = sem_online(f.read_text(errors="replace")).split("\n")
         lados, funcs, blocos, pilha, func = [], [], [], [], None
         for i, t in enumerate(L):
             s = t.strip()

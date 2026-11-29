@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <unistd.h>
+#include "battle/btl_pool.h"
 #define XXH_INLINE_ALL
 #include "../../third_party/xxhash/xxhash.h"
 
@@ -48,7 +49,9 @@ static void dump_ponto(const char *destino) {
     unsigned long long a, tam;
     uint8_t *heap;
     uint32_t tamanho;
-    unsigned regioes = 0;
+    unsigned regioes = 0, carimbos = 0;
+    extern int gPortResim;
+    extern unsigned gPortVBlanks;
     extern void Port_HeapRegion(uint8_t **base, uint32_t *size);
     if (n <= 0 || n >= (long)sizeof(exe) - 1) exit(2);
     exe[n] = 0;
@@ -60,6 +63,15 @@ static void dump_ponto(const char *destino) {
     pages = fopen(caminho, "w");
     if (!mapa || !dump || !pages) { fprintf(stderr, "memorias: FALHA: abertura das regiões/saídas\n"); exit(2); }
     while (fscanf(mapa, "%llx %llx", &a, &tam) == 2) {
+        if (a < 2) {
+            uintptr_t esperado = a == 0 ? (uintptr_t)&gPortResim : (uintptr_t)&gPortVBlanks;
+            if ((carimbos & (1u << a)) || tam != esperado) {
+                fprintf(stderr, "memorias: FALHA: carimbo de outra build\n"); exit(2);
+            }
+            carimbos |= 1u << a;
+            continue;
+        }
+        if (carimbos != 3) { fprintf(stderr, "memorias: FALHA: faltam carimbos\n"); exit(2); }
         if (++regioes > 62) exit(2);
         regiao(dump, pages, "globals", (const uint8_t *)(uintptr_t)a, (size_t)tam);
     }
@@ -81,7 +93,7 @@ extern void __real_Port_StateLog(unsigned vb, const void *fight, unsigned size);
 
 typedef struct { unsigned slot, geracao, ordem, endereco, tamanho, dono; } Registro;
 static Registro registros[2048];
-static unsigned total, geracao[9], ordem[9];
+static unsigned total, geracao[BTL_POOL_SLOT_COUNT], ordem[BTL_POOL_SLOT_COUNT];
 static int ativo = -1, falha;
 static int ligado(void) {
     if (ativo < 0) {
@@ -94,13 +106,13 @@ void __wrap_BtlPool_Init(int arg) {
     unsigned i;
     __real_BtlPool_Init(arg);
     total = 0;
-    for (i = 0; i < 9; i++) { geracao[i] = 0; ordem[i] = 0; }
+    for (i = 0; i < BTL_POOL_SLOT_COUNT; i++) { geracao[i] = 0; ordem[i] = 0; }
 }
 void __wrap_BtlPool_Term(void) { __real_BtlPool_Term(); total = 0; }
 void *__wrap_BtlPool_Alloc(int slot, int size) {
     void *p = __real_BtlPool_Alloc(slot, size);
     if (ligado()) {
-        if (slot < 0 || slot >= 9 || total >= 2048 || size <= 0) falha = 1;
+        if (slot < 0 || slot >= BTL_POOL_SLOT_COUNT || total >= 2048 || size <= 0) falha = 1;
         else {
             Registro *r = &registros[total++];
             r->slot = slot; r->geracao = geracao[slot]; r->ordem = ordem[slot]++;
@@ -112,7 +124,8 @@ void *__wrap_BtlPool_Alloc(int slot, int size) {
 }
 void __wrap_BtlPool_Free(int slot, void *ptr) {
     unsigned i, j = 0;
-    int arena = gBtlPool && slot >= 0 && slot < 9 && (((unsigned *)gBtlPool)[0x98/4] & (2u << slot));
+    int arena = gBtlPool && slot >= 0 && slot < BTL_POOL_SLOT_COUNT &&
+        (((BtlPool *)gBtlPool)->arenaMask & (2u << slot));
     __real_BtlPool_Free(slot, ptr);
     if (ligado() && !arena) {
         for (i = 0; i < total; i++) if (registros[i].endereco != (unsigned)(uintptr_t)ptr) registros[j++] = registros[i];
@@ -123,8 +136,9 @@ void __wrap_BtlPool_Reset(int slot) {
     unsigned i, j = 0;
     __real_BtlPool_Reset(slot);
     if (ligado()) {
-        if (slot < 0 || slot >= 9) { falha = 1; return; }
-        if (!gBtlPool || !(((unsigned *)gBtlPool)[0x98/4] & (2u << slot))) return;
+        if (slot < 0 || slot >= BTL_POOL_SLOT_COUNT) { falha = 1; return; }
+        /* O port nativo também libera todos os blocos de um slot sem arena. */
+        if (!gBtlPool) return;
         geracao[slot]++; ordem[slot] = 0;
         for (i = 0; i < total; i++) if (registros[i].slot != (unsigned)slot) registros[j++] = registros[i];
         total = j;
@@ -138,7 +152,7 @@ static void grava_pool(unsigned vb, const char *destino) {
         fp = fopen(path, "w");
         if (fp) {
             fprintf(fp, "POOL 1 %u %u %u\n", vb, (unsigned)(uintptr_t)gBtlPool, (unsigned)falha);
-            for (i = 0; i < 9; i++) fprintf(fp, "S %u %u %u\n", i, geracao[i], ordem[i]);
+            for (i = 0; i < BTL_POOL_SLOT_COUNT; i++) fprintf(fp, "S %u %u %u\n", i, geracao[i], ordem[i]);
             for (i = 0; i < total; i++) {
                 Registro *r = &registros[i];
                 fprintf(fp, "A %u %u %u %u %u %u\n", r->slot, r->geracao, r->ordem,

@@ -8,13 +8,14 @@
 #include "iso_conv.h"
 #include "iso_selo.h"
 #include "diario.h"
+#include "iso_arquivos360.h"
 /* A leitura dos índices é antecipada e fica em cache imutável após iniciar().
    Na passagem sequencial o lote vem inteiro da original, num ReadFile só, e o
    cache é comparado com ele: nada é emendado por memcpy no meio de um buffer
    que recebe DMA (a primeira passagem no console, 29/10, autenticou errado). */
-#define MAX_META 16
+#define MAX_META 32
 typedef struct Meta {
-    conv_u32 pos;
+    conv_u64 pos;
     unsigned n;
     conv_u8 *buf;
 } Meta;
@@ -22,7 +23,7 @@ typedef struct Meta {
 typedef struct Operacao {
     HANDLE pedir, pronto, thread;
     int parar, pendente, ok, escrita, qual;
-    conv_u32 pos;
+    conv_u64 pos;
     unsigned n;
     void *buf;
     void *dono;
@@ -31,40 +32,49 @@ typedef struct Operacao {
     conv_u32 bytes[2];
 } Operacao;
 typedef struct Instalar {
-    HANDLE origem, tmp;
+    HANDLE origem;
+    IsoArquivos arquivos;
+    IsoConjunto saida;
+    conv_u64 total;
     Meta meta[MAX_META];
     unsigned nmeta;
     int fluxo;
     Operacao leitora, escritora;
 } Instalar;
-static volatile LONG sFase, sPorcento;
+static volatile LONG sFase, sPorcento, sHibrido;
+static conv_u32 sMaximo; /* o maior já mostrado; só a thread da conversão escreve */
+int IsoInstalar_Hibrido(void) {return (int)InterlockedCompareExchange(&sHibrido,0,0);}
+static char sRecusado[32];
+const char *IsoInstalar_Recusado(void) {return sRecusado;}
 /* Contagem por categoria para a tela, publicada campo a campo com Interlocked (a tela só lê). */
 static volatile LONG sTotal[IC_NCATS], sFeito[IC_NCATS], sAtual = -1, sBatidas, sVerif, sVerifTotal, sVerifBlocos, sPasse, sPasseTotal,
     sPasseBlocos;
 static const char *const sEtapas[5] = {"identificar", "copiar", "converter", "verificar", "publicar"};
 static int sEtapa = -1;
 static DWORD sEtapaInicio;
-static int tamanho(void *ctx, int qual, conv_u32 *n) {
+static int tamanho(void *ctx, int qual, conv_u64 *n) {
     Instalar *c = (Instalar *)ctx;
     LARGE_INTEGER t;
-    if (!GetFileSizeEx(qual ? c->tmp : c->origem, &t) || t.QuadPart < 0 || t.QuadPart > ((__int64)0xffffffffU))
+    if (qual) {*n=c->saida.partes.total;return 1;}
+    if (!GetFileSizeEx(c->origem, &t) || t.QuadPart < 0)
         return 0;
-    *n = (conv_u32)t.QuadPart;
+    *n = c->total = (conv_u64)t.QuadPart;
     return 1;
 }
-static int ler_direto(Instalar *c, int qual, conv_u32 pos, void *buf, unsigned n) {
+static int ler_direto(Instalar *c, int qual, conv_u64 pos, void *buf, unsigned n) {
     LARGE_INTEGER p;
     DWORD lidos = 0;
-    HANDLE h = qual ? c->tmp : c->origem;
+    HANDLE h = c->origem;
+    if (qual) return IsoConjunto_Ler(&c->saida,pos,buf,n);
     p.QuadPart = pos;
     return SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL) && lidos == n;
 }
-static int ler(void *ctx, int qual, conv_u32 pos, void *buf, unsigned n) {
+static int ler(void *ctx, int qual, conv_u64 pos, void *buf, unsigned n) {
     Instalar *c = (Instalar *)ctx;
     unsigned i;
     conv_u8 *dest = (conv_u8 *)buf;
     if (qual)
-        return ler_direto(c, qual, pos, buf, n);
+        return ler_direto(c, qual == 1, pos, buf, n);
     if (!c->fluxo) {
         Meta *m;
         for (i = 0; i < c->nmeta; i++)
@@ -91,8 +101,8 @@ static int ler(void *ctx, int qual, conv_u32 pos, void *buf, unsigned n) {
     /* Os índices usados no inventário precisam ser os bytes autenticados. */
     for (i = 0; i < c->nmeta; i++) {
         const Meta *m = c->meta + i;
-        conv_u32 a = m->pos > pos ? m->pos : pos, b = m->pos + m->n < pos + n ? m->pos + m->n : pos + n;
-        if (a < b && memcmp(dest + (a - pos), m->buf + (a - m->pos), b - a)) {
+        conv_u64 a = m->pos > pos ? m->pos : pos, b = m->pos + m->n < pos + n ? m->pos + m->n : pos + n;
+        if (a < b && memcmp(dest + (a - pos), m->buf + (a - m->pos), (size_t)(b - a))) {
             Diario_Escrever("conversão: índice em cache difere da original em %u, lote em %u", (unsigned)a,
                             (unsigned)pos);
             return 0;
@@ -100,12 +110,9 @@ static int ler(void *ctx, int qual, conv_u32 pos, void *buf, unsigned n) {
     }
     return 1;
 }
-static int gravar(void *ctx, conv_u32 pos, const void *buf, unsigned n) {
+static int gravar(void *ctx, conv_u64 pos, const void *buf, unsigned n) {
     Instalar *c = (Instalar *)ctx;
-    LARGE_INTEGER p;
-    DWORD escritos = 0;
-    p.QuadPart = pos;
-    return SetFilePointerEx(c->tmp, p, NULL, FILE_BEGIN) && WriteFile(c->tmp, buf, n, &escritos, NULL) && escritos == n;
+    return IsoConjunto_Gravar(&c->saida,pos,buf,n);
 }
 /* Chamadas síncronas em handles distintos, sobrepostas por duas threads:
    não dependem de extensões OVERLAPPED de arquivo ausentes em alguns XDKs. */
@@ -157,7 +164,7 @@ static int esperar(Operacao *o) {
     o->pendente = 0;
     return ok;
 }
-static int pedir(Operacao *o, int qual, conv_u32 pos, void *buf, unsigned n) {
+static int pedir(Operacao *o, int qual, conv_u64 pos, void *buf, unsigned n) {
     if (o->pendente)
         return 0;
     o->qual = qual;
@@ -171,15 +178,18 @@ static int pedir(Operacao *o, int qual, conv_u32 pos, void *buf, unsigned n) {
     }
     return 1;
 }
-static int antecipar(void *ctx, int qual, conv_u32 pos, void *buf, unsigned n) {
+static int antecipar(void *ctx, int qual, conv_u64 pos, void *buf, unsigned n) {
     return pedir(&((Instalar *)ctx)->leitora, qual, pos, buf, n);
 }
 static int esperar_leitura(void *ctx) { return esperar(&((Instalar *)ctx)->leitora); }
-static int enviar(void *ctx, conv_u32 pos, const void *buf, unsigned n) {
+static int enviar(void *ctx, conv_u64 pos, const void *buf, unsigned n) {
     return pedir(&((Instalar *)ctx)->escritora, 0, pos, (void *)buf, n);
 }
 static int esperar_gravacao(void *ctx) { return esperar(&((Instalar *)ctx)->escritora); }
-static void hash_saida(void *ctx, conv_u8 *hash) { IsoSha_Final(&((Instalar *)ctx)->escritora.sha, hash); }
+static void hash_saida(void *ctx, conv_u8 *hash) {
+    Instalar *c=(Instalar *)ctx;
+    IsoSha_Final(&c->escritora.sha,hash);memcpy(c->saida.partes.sha,hash,32);
+}
 static void *alocar(unsigned n) { return _aligned_malloc(n, 128); }
 static void liberar(void *p) { _aligned_free(p); }
 static conv_u32 relogio(void) { return (conv_u32)GetTickCount(); }
@@ -198,34 +208,44 @@ static void fechar_operacao(Operacao *o) {
 }
 static int espaco(void *ctx) {
     ULARGE_INTEGER livre, total, disponivel;
-    (void)ctx;
+    Instalar *c=(Instalar *)ctx;
     return GetDiskFreeSpaceEx("game:\\", &livre, &total, &disponivel) &&
-           livre.QuadPart >= ((unsigned __int64)3221225472U);
+           livre.QuadPart >= c->total+1024U*1024U;
 }
 static int iniciar(void *ctx) {
     Instalar *c = (Instalar *)ctx;
-    if (GetFileAttributes("game:\\" ISO_NOME) != (DWORD)-1)
-        return 0;
-    c->tmp =
-        CreateFile("game:\\" IC_TEMP, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (c->tmp == INVALID_HANDLE_VALUE)
-        return 0;
-    c->fluxo = 1;
-    return 1;
+    const char *teste;
+    conv_u32 limite=IP_LIMITE;
+#ifdef _MSC_VER /* (o getenv é o de posix360.c, que lê o environment.txt) */
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+    teste=getenv("BT3_TESTE_PARTE_MIB");
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if(teste && *teste) {
+        unsigned mib=(unsigned)atoi(teste);
+        if(mib<128 || mib>4095)return 0;
+        limite=mib*1024U*1024U;
+        if(limite>IP_LIMITE)return 0;
+    }
+    ia_iniciar(&c->arquivos,"game:\\");
+    if(!IsoConjunto_Criar(&c->saida,&c->arquivos,c->total,limite,c->total>limite))return 0;
+    c->fluxo=1;return 1;
 }
-static int reabrir(void *ctx) {
-    Instalar *c = (Instalar *)ctx;
-    BOOL ok = FlushFileBuffers(c->tmp), fechou = CloseHandle(c->tmp);
-    c->tmp = INVALID_HANDLE_VALUE;
-    if (!ok || !fechou)
-        return 0;
-    c->tmp =
-        CreateFile("game:\\" IC_TEMP, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    return c->tmp != INVALID_HANDLE_VALUE;
+static int dimensionar(void *ctx,conv_u64 n) {
+    Instalar *c=(Instalar *)ctx;c->total=n;return 1;
 }
+static void aviso_hibrido(void *ctx,const char *msg) {
+    (void)ctx;Diario_Escrever("%s",msg);
+    /* A tela já apresenta as mensagens do processo de instalação. */
+    InterlockedExchange(&sHibrido,1);
+}
+static int reabrir(void *ctx) {return IsoConjunto_Reabrir(&((Instalar *)ctx)->saida);}
 /* Compara literalmente todos os índices antecipados, inclusive a tabela de
    65.201 entradas do AFS2, mesmo onde a amostragem de lacunas não passa. */
-static int conferir_indices(void *ctx, conv_u32 *relidos) {
+static int conferir_indices(void *ctx, conv_u64 *relidos) {
     Instalar *c = (Instalar *)ctx;
     conv_u8 buf[2048];
     unsigned i;
@@ -243,22 +263,9 @@ static int conferir_indices(void *ctx, conv_u32 *relidos) {
     return 1;
 }
 static int publicar(void *ctx) {
-    Instalar *c = (Instalar *)ctx;
-    BOOL ok = CloseHandle(c->tmp);
-    c->tmp = INVALID_HANDLE_VALUE;
-    /* MoveFile, sem MOVEFILE_REPLACE_EXISTING: recusa também um destino que
-   * apareceu depois. */
-    return ok && MoveFile("game:\\" IC_TEMP, "game:\\" ISO_NOME);
+    return IsoConjunto_Publicar(&((Instalar *)ctx)->saida);
 }
-static void descartar(void *ctx) {
-    Instalar *c = (Instalar *)ctx;
-    if (c->tmp != INVALID_HANDLE_VALUE) {
-        CloseHandle(c->tmp);
-        c->tmp = INVALID_HANDLE_VALUE;
-    }
-    if (!DeleteFile("game:\\" IC_TEMP))
-        Diario_Escrever("conversão: temporário não removido, erro %u", (unsigned)GetLastError());
-}
+static void descartar(void *ctx) {IsoConjunto_Descartar(&((Instalar *)ctx)->saida);}
 /* Tempo de parede de cada etapa no diário; fase < 0 só fecha a última. */
 static void etapa(int fase) {
     DWORD agora = GetTickCount();
@@ -269,7 +276,7 @@ static void etapa(int fase) {
 }
 /* Uma porcentagem só: o núcleo informa o processo inteiro, pesado por bytes. */
 static void progresso(void *ctx, int fase, conv_u32 p, conv_u32 n) {
-    unsigned porcento = p >= n ? 100U : (unsigned)((double)p * 100.0 / n);
+    unsigned porcento = IsoContas_Porcento(&sMaximo, p, n);
     (void)ctx;
     if (fase != sEtapa)
         etapa(fase);
@@ -314,8 +321,33 @@ void IsoInstalar_Contas(IcContas *c) {
     c->passe_blocos = (conv_u32)InterlockedCompareExchange(&sPasseBlocos, 0, 0);
     c->extra_total = c->extra_feito = 0;
 }
-int IsoInstalar_Limpar(void) {
+static int origem_reservada(const char *origem,const char *nome) {
+    const char *base=origem,*p=origem;
+    if(!origem)return 0;
+    while(*p) {if(*p=='/' || *p=='\\')base=p+1;p++;}
+    while(*base && *nome) {
+        unsigned a=(unsigned char)*base++,b=(unsigned char)*nome++;
+        if(a>='A' && a<='Z')a+='a'-'A';
+        if(b>='A' && b<='Z')b+='a'-'A';
+        if(a!=b)return 0;
+    }
+    return !*base && !*nome;
+}
+int IsoInstalar_Limpar(const char *origem) {
     DWORD erro;
+    unsigned i;
+    char nome[40],caminho[64];
+    for(i=0;i<=IP_MAX;i++) {
+        if(i==IP_MAX)strcpy(nome,"bt3-x360.itmp");
+        else IsoPartes_Nome(nome,i,1);
+        if(origem_reservada(origem,nome))return 0;
+        sprintf(caminho,"game:\\%s",nome);
+        if(!DeleteFile(caminho)) {
+            erro=GetLastError();
+            if(erro!=ERROR_FILE_NOT_FOUND && erro!=ERROR_PATH_NOT_FOUND)return 0;
+        }
+    }
+    if(origem_reservada(origem,IC_TEMP))return 0;
     if (DeleteFile("game:\\" IC_TEMP))
         return 1;
     erro = GetLastError();
@@ -329,8 +361,10 @@ int IsoInstalar_Executar(const char *origem) {
     char erro[240], hash[65];
     DWORD inicio = GetTickCount();
     sEtapa = -1;
+    sMaximo = 0;
+    InterlockedExchange(&sPorcento, 0);
+    sRecusado[0]=0;InterlockedExchange(&sHibrido,0);
     memset(&c, 0, sizeof(c));
-    c.tmp = INVALID_HANDLE_VALUE;
     c.origem = CreateFile(origem, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (c.origem == INVALID_HANDLE_VALUE)
         return IC_ORIGEM;
@@ -348,6 +382,8 @@ int IsoInstalar_Executar(const char *origem) {
     io.liberar = liberar;
     io.espaco = espaco;
     io.iniciar = iniciar;
+    io.dimensionar = dimensionar;
+    io.aviso_hibrido = aviso_hibrido;
     io.reabrir = reabrir;
     io.conferir_indices = conferir_indices;
     io.publicar = publicar;
@@ -367,12 +403,26 @@ int IsoInstalar_Executar(const char *origem) {
     InterlockedExchange(&sPasseTotal, 0);
     InterlockedExchange(&sPasseBlocos, 0);
     progresso(&c, IC_IDENTIFICAR, 0, 1);
-    Diario_Escrever("conversão: início, %u bytes", (unsigned)IC_TAMANHO);
+    if(!tamanho(&c,0,&c.total)) {CloseHandle(c.origem);return IC_ORIGEM;}
+    /* A origem deste adaptador é um arquivo FATX. Partes de origem exigem o PC;
+       o núcleo portátil conserva posições de 64 bits para produzir a saída. */
+    if(c.total>((conv_u64)0xffffffffU)) {
+        Diario_Escrever("conversão: origem acima do limite de arquivo do console; usar o pc-converter no PC");
+        CloseHandle(c.origem);
+        return IC_ORIGEM_GRANDE;
+    }
+    Diario_Escrever("conversão: início, %.0f bytes", (double)c.total);
     if (!abrir_operacao(&c, &c.leitora, 0) || !abrir_operacao(&c, &c.escritora, 1)) {
         r = IC_IO;
         strcpy(erro, "falha ao criar as threads de E/S");
     } else {
         r = IsoConv_Executar(&io, sIsoSelo, erro, sizeof(erro));
+    }
+    if(r==IC_FORMATO && !strncmp(erro,"pzs3us",6)) {
+        const char *fim=strchr(erro,':');
+        if(fim && fim-erro<(int)sizeof(sRecusado)) {
+            memcpy(sRecusado,erro,fim-erro);sRecusado[fim-erro]=0;
+        }
     }
     fechar_operacao(&c.leitora);
     fechar_operacao(&c.escritora);
@@ -384,6 +434,7 @@ int IsoInstalar_Executar(const char *origem) {
             sprintf(hash + i * 2, "%02x", (unsigned)io.sha_saida[i]);
         Diario_Escrever("conversão: SHA256 saída %s, relidos %u bytes", hash, (unsigned)io.relidos);
     }
+    Diario_Escrever("conversão: entradas iguais à USA %u, modificadas %u",(unsigned)io.originais,(unsigned)io.modificadas);
     Diario_Escrever("conversão: %u lotes alinhados a 2048 bytes", (unsigned)io.lotes);
     Diario_Escrever("conversão: hash origem %u ms, conversores %u ms, hash releitura %u ms", (unsigned)io.hash_origem_ms,
                     (unsigned)io.conversao_ms, (unsigned)io.hash_releitura_ms);

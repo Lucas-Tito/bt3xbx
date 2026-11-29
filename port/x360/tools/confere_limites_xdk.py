@@ -21,12 +21,28 @@ def executar(cmd):
                           env={**os.environ, 'LC_ALL': 'C'})
 
 
+# GCC aceita typeof mesmo em -std=c89. O cl não tem essa extensão.
+# Ignora comentários e literais para que diagnósticos e nomes de arquivo
+# não se tornem falsos positivos. A entrada aqui já está pré-processada.
+LITERAIS = re.compile(r'''/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' ''', re.S | re.X)
+GNU_TIPOS = re.compile(r'\b(?:typeof|__typeof|__typeof__|__auto_type)\b')
+
+
+def extensoes_gnu(texto):
+    return sorted(set(GNU_TIPOS.findall(LITERAIS.sub(' ', texto))))
+
+
 def c89(pasta):
     fontes = sorted(pasta.glob('*.c'))
     if not fontes or not (pasta / 'gs_gs_draw.c').is_file():
         raise ValueError('faltam fontes preparados, incluindo gs_gs_draw.c')
     erros = []
     for f in fontes:
+        extensoes = extensoes_gnu(f.read_text())
+        if extensoes:
+            erros.append(f.name)
+            print(f'{f.name}: extensão GNU sem suporte no cl: {", ".join(extensoes)}')
+            continue
         cmd = ['gcc', '-m32', '-std=c89', '-fsyntax-only', '-fno-builtin',
                '-Werror=declaration-after-statement', '-D__int64=long long',
                '-D__inline=__inline__', '-D__declspec(x)=']
@@ -56,8 +72,8 @@ def matematica(pasta, fonte, nativo=None):
     nomes = set(re.findall(r'^(?:float|double)\s+(Port_\w+)\(', cab, re.M))
     objetos = sorted(pasta.glob('*.o'))
     pedidos = simbolos(objetos, True) & nomes
-    if not {'Port_sinf', 'Port_powf'} <= pedidos:
-        raise ValueError('objetos não exercitam sinf/powf; prova incompleta')
+    if not {'Port_sinf', 'Port_powf', 'Port_pow'} <= pedidos:
+        raise ValueError('objetos não exercitam sinf/powf/pow; prova incompleta')
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
         obj = Path(tmp) / 'float360.o'
         r = executar(['gcc', '-m32', '-std=c89', '-Dinline=__inline__', '-fno-builtin', '-I'+str(RAIZ/'port/x360/include'), '-c', fonte, '-o', obj])
@@ -71,7 +87,10 @@ def matematica(pasta, fonte, nativo=None):
             raise ValueError(r.stderr)
         requeridos = simbolos([obj], True) | simbolos([nucleo], True) | simbolos(objetos, True)
         locais = simbolos([obj, nucleo])
-        faltam_nativos = {n for n in requeridos if n.startswith(('Vn_', 'Port_Fast'))} - locais
+        # Só o que o float360.c e o núcleo nativo prometem: o resto de Port_Fast* (por exemplo Port_FastFileQueue, do
+        # tagteam_trace.c) tem outro provedor, que já entra nos objetos.
+        vu0 = {'Port_FastAdd', 'Port_FastMul', 'Port_FastMtxApply'}
+        faltam_nativos = {n for n in requeridos if n.startswith('Vn_') or n in vu0} - locais
         if faltam_nativos:
             raise ValueError('VU0 sem provedor: ' + ', '.join(sorted(faltam_nativos)))
         print('VU0 nativa: referências entre núcleo e float360 resolvidas, sem stub')
@@ -80,7 +99,7 @@ def matematica(pasta, fonte, nativo=None):
     faltam = pedidos - provedores
     if faltam:
         raise ValueError('matemática sem provedor no 360: ' + ', '.join(sorted(faltam)))
-    print(f'Matemática: {len(pedidos)} entradas referidas com provedor do 360, incluindo Port_powf: tudo certo')
+    print(f'Matemática: {len(pedidos)} entradas referidas com provedor do 360, incluindo Port_powf e Port_pow: tudo certo')
 
 
 def layout(programa, backend):

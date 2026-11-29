@@ -127,8 +127,11 @@ static void telaLinha(char *out, const char *rotulo, const char *contador) {
 static void telaMarca(D3DDevice *dev, int linha, const char *s, unsigned cor) {
     texto(dev, s, TELA_X + (TELA_COLUNA + 1) * 6 * TELA_ESCALA, TELA_Y + linha * TELA_PASSO, TELA_ESCALA, cor);
 }
-/* O giro avança uma posição por batida (entrada convertida), nunca por tempo: se o conversor travar, ele para. */
-static char telaGiro(unsigned batidas) { return "|/-\\"[batidas & 3]; }
+/* O giro anda pelo relógio da tela (oito posições por segundo), quadro a quadro, com ou sem a porcentagem andar:
+   mostra que a tela está viva, não que o conversor avança (quem diz isso é a barra). Antes andava por entrada
+   convertida ou lote gravado, e no caminho híbrido, que não conta nenhum dos dois, ficava parado em pé. */
+#define TELA_GIRO_MS 125
+static char telaGiro(unsigned ms) { return "|/-\\"[(ms / TELA_GIRO_MS) & 3]; }
 static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao) {
     char buf[64], cnt[24], gira[2];
     int i, l = 0, falha = e.falhou ? telaEtapaAtual(e) : -1;
@@ -144,24 +147,22 @@ static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao
         const char *rotulo = i == 0 ? ISO_CONV_T_CONFERINDO : i == TELA_L_COPIA ? ISO_CONV_T_COPIANDO
                            : i == TELA_L_VERIF ? ISO_CONV_T_VERIFICANDO : ISO_CONV_T_CATEGORIAS[i - TELA_L_CAT];
         bool ok = false, gira_agora = false;
-        unsigned giro = e.c.batidas;
         cnt[0] = 0;
         if (i == 0) {
             ok = e.fase >= IC_COPIAR;
+            gira_agora = !ok;
         } else if (i == TELA_L_COPIA) {
-            /* MiB gravados na passagem; gira por lote gravado quando nenhuma categoria está convertendo. */
+            /* MiB gravados na passagem; gira quando nenhuma categoria está convertendo. */
             if (e.c.passe_total_mb)
                 sprintf(cnt, "%u/%u MB", (unsigned)e.c.passe_mb, (unsigned)e.c.passe_total_mb);
             ok = e.fase >= IC_VERIFICAR;
             gira_agora = !ok && e.fase == IC_CONVERTER && telaCategoriaAtual(e) < 0;
-            giro = e.c.passe_blocos;
         } else if (i == TELA_L_VERIF) {
-            /* MiB relidos da ISO convertida; o giro avança um por bloco relido. */
+            /* MiB relidos da ISO convertida. */
             if (e.c.verif_total_mb)
                 sprintf(cnt, "%u/%u MB", (unsigned)e.c.verif_mb, (unsigned)e.c.verif_total_mb);
             ok = e.fase >= IC_PUBLICAR;
             gira_agora = !ok && e.fase == IC_VERIFICAR;
-            giro = e.c.verif_blocos;
         } else {
             unsigned total = e.c.total[i - TELA_L_CAT], feito = e.c.feito[i - TELA_L_CAT];
             if (total)
@@ -176,7 +177,7 @@ static void telaDesenhar(D3DDevice *dev, const TelaEstado &e, const char *versao
         else if (ok)
             telaMarca(dev, l, ISO_CONV_T_OK, TELA_OK);
         else if (gira_agora) {
-            gira[0] = telaGiro(giro);
+            gira[0] = telaGiro(e.ms);
             telaMarca(dev, l, gira, TELA_TEXTO);
         }
     }
@@ -246,21 +247,32 @@ static void telaBotoes(char *out, const char *b0, const char *b1, int sel) {
         sprintf(out + n, sel == 1 ? "> %s <" : "  %s  ", b1);
     }
 }
-/* b1 nulo: caixa de um botão (a ajuda é só "A: OK"). Não apresenta: quem chama faz o Present. */
-static void telaPergunta(D3DDevice *dev, const char *versao, const wchar_t *titulo, const wchar_t *msg,
-                         const wchar_t *b0, const wchar_t *b1, int sel) {
+/* b1 nulo: caixa de um botão (a ajuda é só "A: OK"). destaque nulo: sem a frase em vermelho; se houver, vem antes da
+   mensagem, quebrada nas mesmas colunas, em TELA_FALHA, e os dois juntos cabem em TELA_P_LINHAS (a mensagem perde o que
+   passar). Não apresenta: quem chama faz o Present. */
+static void telaPergunta(D3DDevice *dev, const char *versao, const wchar_t *titulo, const wchar_t *destaque,
+                         const wchar_t *msg, const wchar_t *b0, const wchar_t *b1, int sel) {
     char buf[256], t[TELA_P_COLUNAS * 2 + 2], m[512], x0[32], x1[32], linhas[TELA_P_LINHAS][TELA_P_COLUNAS + 1];
-    int i, n, l = 0;
+    int i, n, nd = 0, l = 0;
     dev->Clear(0, NULL, D3DCLEAR_TARGET, TELA_FUNDO, 1, 0);
     sprintf(buf, ISO_CONV_T_TITULO, versao);
     texto(dev, buf, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
     l++;
-    telaAscii(t, (int)sizeof(t), titulo);
-    texto(dev, t, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+    /* sem título (o aviso dos soltos, pedido do mantenedor em 12/11/2026), a tela começa pelo destaque */
+    if (titulo && titulo[0]) {
+        telaAscii(t, (int)sizeof(t), titulo);
+        texto(dev, t, TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+    }
+    if (destaque) {
+        telaAscii(m, (int)sizeof(m), destaque);
+        nd = telaQuebrar(linhas, TELA_P_LINHAS - 1, m);
+        for (i = 0; i < nd; i++)
+            texto(dev, linhas[i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_FALHA);
+    }
     telaAscii(m, (int)sizeof(m), msg);
-    n = telaQuebrar(linhas, TELA_P_LINHAS, m);
+    n = telaQuebrar(linhas + nd, TELA_P_LINHAS - nd, m);
     for (i = 0; i < n; i++)
-        texto(dev, linhas[i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
+        texto(dev, linhas[nd + i], TELA_X, TELA_Y + (l++) * TELA_PASSO, TELA_ESCALA, TELA_TEXTO);
     l++;
     telaAscii(x0, (int)sizeof(x0), b0);
     if (b1)

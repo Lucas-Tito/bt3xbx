@@ -14,6 +14,9 @@ extern void *BtlObj_Get(s32 id);
 extern void BtlObj_SetSubState(void *obj, s32 state, s32 arg);
 extern s32 BtlChar_TestFlag(BtlCharGetChr *chr, s32 bit);
 extern s32 BattleReplay_IsActive(void);
+#ifdef PORT
+extern s32 Port_RumbleTest(void); /* port/src/gs/gs_input.c */
+#endif
 extern s32 Battle_GetStage(void);
 extern s32 Battle_GetMode(void);
 extern s32 Voice_IsStopped(s32 voice);
@@ -214,7 +217,7 @@ Pad *BtlChar_GetPad(BtlCharGetChr *chr) {
 
 /* 1 while the fighter's freeze counter is running. */
 s32 BtlChar_IsFrozen(BtlCharGetChr *chr) {
-    return chr->freeze > 0;
+    return chr->freeze > 0 || TagTeam_CinematicPaused(chr->player);
 }
 
 /* 1 when the fighter is alive, flag 0xBE is clear and counter 0xFE0 has run out. */
@@ -225,8 +228,11 @@ s32 BtlChar_IsFree(BtlCharGetChr *chr) {
     return chr->unkFE0 <= 0;
 }
 
-/* 1 when the active member has no health left. */
+/* Ring-outs also defeat an actor, even when its health was not depleted. */
 s32 BtlChar_IsDead(BtlCharGetChr *chr) {
+#ifdef PORT
+    if (TagTeam_Active() && BtlChar_TestFlag(chr, 7)) return 1;
+#endif
     return BtlMember_GetActiveGauge(chr)->hp <= 0;
 }
 
@@ -267,6 +273,13 @@ f32 BtlChar_RandF(void) {
 /* 1 on stages 4 and 27. */
 s32 BtlChar_IsStage4Or27(void) {
     s32 stage = Battle_GetStage();
+#ifdef PORT
+    /* Include the forced landing/action paths when disabling ring-outs. */
+    if (TagTeam_Active()) {
+        extern s32 TagTeam_RingOutEnabled(void);
+        if (!TagTeam_RingOutEnabled()) return 0;
+    }
+#endif
 
     if (stage == 4 || stage == 27) {
         return 1;
@@ -316,7 +329,11 @@ void BtlChar_Vibrate(BtlCharGetChr *chr, f32 power, f32 seconds) {
 void BtlChar_UpdateVibration(BtlCharGetChr *chr) {
     BtlCharVib *vib = &chr->vib;
 
+#ifdef PORT /* PC build: BT3_RUMBLE_TEST=1 lets a replay vibrate as the fight it shows did (testing without a player) */
+    if (!vib->enabled || (BattleReplay_IsActive() && !Port_RumbleTest()) || chr->injectOn) {
+#else
     if (!vib->enabled || BattleReplay_IsActive() || chr->injectOn) {
+#endif
         vib->time = 0;
         vib->smallTime = 0;
     } else {

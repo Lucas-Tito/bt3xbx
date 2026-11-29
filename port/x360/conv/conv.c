@@ -7,6 +7,7 @@
 #include "conv.h"
 
 void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito) {
+    c->medidas = NULL;
     c->buf = buf;
     c->tam = tam;
     c->nome = nome;
@@ -14,6 +15,65 @@ void Conv_Iniciar(ConvCtx *c, const char *nome, conv_u8 *buf, conv_ofs tam, conv
     c->bits = 0;
     c->erro = 0;
     c->msg[0] = '\0';
+    c->tolerante = 0;
+    c->ncrus = 0;
+    c->alias_ok = 0;
+    c->tex_modo = 0;
+    c->nalias = 0;
+}
+
+int Conv_Alias(ConvCtx *c, conv_ofs base, conv_u32 idx, conv_ofs ofs, conv_ofs tam) {
+    conv_ofs i;
+    conv_u8 *d;
+    if (!c->tolerante || !c->alias_ok || c->erro || c->nalias == CONV_ALIASES || tam == 0 || tam % 4 != 0 ||
+        ofs > c->tam || tam > c->tam - ofs) {
+        return 0;
+    }
+    for (i = 0; i < tam; i++) {
+        if (Conv_Marca(c, ofs + i) != CONV_LIVRE) {
+            return 0; /* o vizinho já converteu: a cópia crua se perdeu */
+        }
+    }
+    d = (conv_u8 *)malloc((size_t)tam);
+    if (d == NULL) {
+        return 0;
+    }
+    for (i = 0; i < tam; i += 4) {
+        d[i] = c->buf[ofs + i + 3];
+        d[i + 1] = c->buf[ofs + i + 2];
+        d[i + 2] = c->buf[ofs + i + 1];
+        d[i + 3] = c->buf[ofs + i];
+    }
+    c->alias[c->nalias].base = base;
+    c->alias[c->nalias].idx = idx;
+    c->alias[c->nalias].tam = tam;
+    c->alias[c->nalias].dados = d;
+    c->nalias++;
+    return 1;
+}
+
+int Conv_Cru(ConvCtx *c, const char *tipo, conv_ofs ofs, conv_ofs cru, conv_ofs fora, conv_u32 pedacos) {
+    unsigned i;
+    if (!c->tolerante || c->erro) {
+        return 0;
+    }
+    for (i = 0; i < c->ncrus && strcmp(c->crus[i].tipo, tipo) != 0; i++) {
+    }
+    if (i == c->ncrus) {
+        if (i == CONV_CRUS) {
+            return 0; /* tipos demais: a receita estrita decide */
+        }
+        c->crus[i].tipo = tipo;
+        c->crus[i].primeiro = ofs;
+        c->crus[i].cru = c->crus[i].fora = 0;
+        c->crus[i].pedacos = 0;
+        c->ncrus++;
+    }
+    if (ofs < c->crus[i].primeiro) c->crus[i].primeiro = ofs;
+    c->crus[i].cru += cru;
+    c->crus[i].fora += fora;
+    c->crus[i].pedacos += pedacos;
+    return 1;
 }
 
 void Conv_Erro(ConvCtx *c, const char *fmt, ...) {
@@ -86,6 +146,12 @@ static int marcar(ConvCtx *c, conv_ofs ofs, conv_ofs n, conv_u8 w) {
                       (unsigned)marca_de(c, ofs + i), (unsigned)w);
             return 0;
         }
+    }
+    if(c->medidas) {
+        if(w==2)c->medidas->u16+=(conv_u32)n;
+        else if(w==4)c->medidas->u32+=(conv_u32)n;
+        else if(w==8)c->medidas->u64+=(conv_u32)n;
+        else c->medidas->opacos+=(conv_u32)n;
     }
     if (c->bits) {
         for (i = ofs; i < ofs + n; i++) {
@@ -180,7 +246,20 @@ void Conv_Zeros(ConvCtx *c, conv_ofs ini, conv_ofs fim, const char *oque) {
 /* ------------------------------------------------------------------ registro */
 
 /* os formatos (um arquivo .c cada) */
+void Conv_AdxBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_FolhaBpeBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_VazioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_BancoSomBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Personagem(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_LabiosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_TextoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemEfeitosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PersonagemEfeitosTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_EfeitosCamera2BT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_EfeitosHabilidade2VaziaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_PersonagemEfeitos(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_BobjAnim(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -190,6 +269,17 @@ void Conv_Comum3(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Comum4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Hud(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_Cenario(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioRebaseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioRebaseTesteBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_CenarioReparoDiagBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_ReservaMetadataBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PoseVistasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_AnimacoesBancoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_PoseBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_RoteiroLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_LabioLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_TextosLuta(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_LabioLuta(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -204,7 +294,24 @@ void Conv_MenuLogos(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuMcFlow(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTitulo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuPrincipal(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuPrincipalBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuMcFlowBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBootBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCartaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTreinoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuImagemBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTourBgBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSagaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDuelo(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuOpcoesBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuOpcoesArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTreinoTelasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoHistoriaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuFundoHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDueloBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuTreino(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuOpcoes(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -230,6 +337,30 @@ typedef struct Formato { const char *nome; ConvFn fn; } Formato;
 void Conv_MenuEvoTopo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuLoja(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuEvoZ(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEvoZBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBracketBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDcSenhaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuReplayBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEvolutionArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuBracketArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDcArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuEntrySelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbSelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuHistSagasBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCharRefBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimDiaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbRankingBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbCursosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuTorneioArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuUbArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuHistoriaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuRefArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuDesejoArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuSimDiaArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuRankingArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
+void Conv_MenuCursosArquivoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcTopo(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcLista(ConvCtx *c, conv_ofs base, conv_ofs tam);
 void Conv_MenuDcSenha(ConvCtx *c, conv_ofs base, conv_ofs tam);
@@ -246,27 +377,84 @@ void Conv_MenuShenlong(ConvCtx *c, conv_ofs base, conv_ofs tam);
 
 void Conv_Transicao(ConvCtx *c, conv_ofs base, conv_ofs tam);
 static const Formato sFormatos[] = {
+    {"bt4_evoz", Conv_MenuEvoZBT4},
+    {"bt4_bracket", Conv_MenuBracketBT4},
+    {"bt4_dc_senha", Conv_MenuDcSenhaBT4},
+    {"bt4_replay", Conv_MenuReplayBT4},
+    {"bt4_menu_evolution", Conv_MenuEvolutionArquivoBT4},
+    {"bt4_menu_bracket", Conv_MenuBracketArquivoBT4},
+    {"bt4_menu_dc", Conv_MenuDcArquivoBT4},
+    /* B14: Torneio, Ultimate Battle, História, Referência, Shenlong e os três BPE inteiros do Disc Fusion e do Sim
+       Dragon; os nomes da USA não mudam de receita */
+    {"bt4_entrysel", Conv_MenuEntrySelBT4},
+    {"bt4_ub_selecao", Conv_MenuUbSelecaoBT4},
+    {"bt4_ubsel", Conv_MenuUbSelBT4},
+    {"bt4_sim_inicio", Conv_MenuSimInicioBT4},
+    {"bt4_hist_sagas", Conv_MenuHistSagasBT4},
+    {"bt4_charref", Conv_MenuCharRefBT4},
+    {"bt4_sim_dia", Conv_MenuSimDiaBT4},
+    {"bt4_ub_ranking", Conv_MenuUbRankingBT4},
+    {"bt4_ub_cursos", Conv_MenuUbCursosBT4},
+    {"bt4_menu_torneio", Conv_MenuTorneioArquivoBT4},
+    {"bt4_menu_ub", Conv_MenuUbArquivoBT4},
+    {"bt4_menu_historia", Conv_MenuHistoriaArquivoBT4},
+    {"bt4_menu_ref", Conv_MenuRefArquivoBT4},
+    {"bt4_menu_desejo", Conv_MenuDesejoArquivoBT4},
+    {"bt4_menu_sim_dia", Conv_MenuSimDiaArquivoBT4},
+    {"bt4_menu_ranking", Conv_MenuRankingArquivoBT4},
+    {"bt4_menu_cursos", Conv_MenuCursosArquivoBT4},
     {"transicao", Conv_Transicao},
     {"menu_inativo", Conv_MenuInativo},         /* sem leitor: só bytes, menus-ref.md */
     {"menu_charref", Conv_MenuCharRef},         /* menus-ref.md, modo 60 */
     {"menu_shenlong", Conv_MenuShenlong},       /* modos 70 e 71 */
+    {"bt4_adx", Conv_AdxBT4},
+    {"bt4_folha_bpe", Conv_FolhaBpeBT4},
+    {"bt4_vazio", Conv_VazioBT4},
+    {"bt4_metadados", Conv_MetadataBT4},
+    {"bt4_labios", Conv_LabiosBT4},
+    {"bt4_pose", Conv_PoseBT4},
+    {"bt4_personagem_anim", Conv_AnimacoesBancoBT4},
+    {"bt4_pose_vistas", Conv_PoseVistasBT4},
+    {"bt4_reserva_metadados", Conv_ReservaMetadataBT4},
+    {"bt4_selecao", Conv_MenuSelecaoBT4},
+    {"bt4_menu_duelo", Conv_MenuDueloBT4},
+    {"bt4_opcoes", Conv_MenuOpcoesBT4},
+    {"bt4_menu_opcoes", Conv_MenuOpcoesArquivoBT4},
+    {"bt4_menu_treino_telas", Conv_MenuTreinoTelasBT4},
+    {"bt4_fundo_historia_tela", Conv_MenuFundoHistoriaBT4},
+    {"bt4_menu_fundo_historia", Conv_MenuFundoHistoriaArquivoBT4},
+    {"bt4_texto", Conv_TextoBT4},
+    {"bt4_personagem", Conv_PersonagemBT4},
+    {"bt4_personagem_efeitos", Conv_PersonagemEfeitosBT4},
+    {"bt4_personagem_efeitos_teste", Conv_PersonagemEfeitosTesteBT4}, /* TESTE, nunca release */
+    {"bt4_efeitos_camera2", Conv_EfeitosCamera2BT4},
+    {"bt4_efeitos_habilidade2_vazia", Conv_EfeitosHabilidade2VaziaBT4},
     {"personagem", Conv_Personagem},           /* file[0] do slot: modelo, texturas, parâmetros, lábio */
     {"personagem_anim", Conv_PersonagemAnim},  /* file[1]: animações em BPE (só a tabela e os cabeçalhos) */
     {"personagem_efeitos", Conv_PersonagemEfeitos}, /* file[2]: pacote de efeitos */
     {"animacao", Conv_BobjAnim},               /* uma animação descomprimida (Conv_Animacao, em tempo de jogo) */
     {"comum1", Conv_Comum1},                   /* comuns.md: 00001, tabelas da luta e IA */
+    {"bt4_comum1", Conv_Comum1BT4},            /* B14 Rev2: flags por personagem na seção 12 */
     {"comum2", Conv_Comum2},                   /* 00002, efeitos comuns */
     {"comum3", Conv_Comum3},                   /* 00003, personagens e itens */
     {"comum4", Conv_Comum4},                   /* 00004, fontes, ícones, avisos do controle */
     {"hud", Conv_Hud},                         /* 00005 e 00006, HUD e menu de pausa por idioma */
     {"som", Conv_BancoSom},                    /* som-e-sprites.md 1: banco de som */
+    {"bt4_som", Conv_BancoSomBT4},             /* B14 Rev2: amostras a partir de 0x20 */
     {"folha_bpe", Conv_FolhaBpe},              /* 2: folha da tela de carregamento (só o cabeçalho BPE) */
     {"folha", Conv_Folha},                     /* 2.3: a folha descomprimida (em tempo de jogo) */
     {"rosto", Conv_Rosto},                     /* 3: rosto de membro */
     {"cenario", Conv_Cenario},                 /* cenario.md: pacote de 25 entradas do cenário da luta */
+    {"bt4_cenario", Conv_CenarioBT4},
+    {"bt4_cenario_rebase", Conv_CenarioRebaseBT4},
+    {"bt4_cenario_teste", Conv_CenarioTesteBT4},               /* TESTE, nunca release */
+    {"bt4_cenario_rebase_teste", Conv_CenarioRebaseTesteBT4},  /* TESTE, nunca release */
+    {"bt4_cenario_reparo_diag", Conv_CenarioReparoDiagBT4},  /* DIAGNÓSTICO, nunca release */
     /* historia-luta.md: os arquivos da luta de um episódio da História (F4, etapa 9a) */
     {"roteiro_luta", Conv_RoteiroLuta},        /* 2: o roteiro de evento (GSCF, Gsc_LoadFile) */
+    {"bt4_roteiro_luta", Conv_RoteiroLutaBT4}, /* GSCF B14, com pool compartilhado e setores nulos */
     {"textos_luta", Conv_TextosLuta},          /* 3: os textos das falas (BtlScript_GetText) */
+    {"bt4_labio_luta", Conv_LabioLutaBT4},
     {"labio_luta", Conv_LabioLuta},            /* 4: as faixas de boca das falas (BtlScript_GetFile8Entry) */
     {"menu_pacote", Conv_MenuPacote},          /* menus.md 2: arquivo de menu (tabela de seções em BPE) */
     {"menu_bpe", Conv_MenuBpe},                /* 3: um contêiner BPE inteiro (recursos do cartão, imagens) */
@@ -276,6 +464,16 @@ static const Formato sFormatos[] = {
     {"menu_mcflow", Conv_MenuMcFlow},          /* 5.3: recursos do cartão (McFlow_Init) */
     {"menu_titulo", Conv_MenuTitulo},          /* 5.4: tela de título (Title_Init) */
     {"menu_principal", Conv_MenuPrincipal},    /* menus-pecas.md 6: menu principal (MainMenu_Init) */
+    {"bt4_menu_principal", Conv_MenuPrincipalBT4}, /* B14: três pares de bancos de imagens */
+    {"bt4_menu_mcflow", Conv_MenuMcFlowBT4},   /* B14: ícones PS2 substituídos, sem leitor numérico */
+    {"bt4_menu_boot", Conv_MenuBootBT4},       /* 00473 completo, inclusive conteúdo BPE */
+    {"bt4_menu_inicio", Conv_MenuInicioBT4},   /* 00449 completo, título e menu principal */
+    {"bt4_menu_cartao", Conv_MenuCartaoBT4},   /* 00477 completo, recursos do cartão */
+    {"bt4_menu_treino", Conv_MenuTreinoBT4},   /* 01025..01422, páginas do Treino, contêiner e imagem */
+    {"bt4_menu_imagem", Conv_MenuImagemBT4},   /* retratos 01819..02068 e História 00973..01020 */
+    {"bt4_menu_fundo", Conv_MenuFundoBT4},     /* imagens de estágio 01720..01818 */
+    {"bt4_menu_tourbg", Conv_MenuTourBgBT4},   /* fundos do torneio 00968..00972 */
+    {"bt4_menu_saga", Conv_MenuSagaBT4},       /* sagas da História 00464..00471 */
     /* menus-telas.md: o resto do caminho essencial (F4, etapa 5b) */
     {"menu_duelo", Conv_MenuDuelo},            /* 2: submenu do Duelo (DuelMenu_Init) */
     {"menu_selecao", Conv_MenuSelecao},        /* 3: CharSel e TeamSel (CharSel_Init, TeamSel_Init) */
@@ -523,11 +721,29 @@ const char *Conv_FormatoSecao(const char *nome, int secao) {
 }
 
 static int converter(ConvFn fn, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, int bits, char *msg,
-                     int nmsg) {
+                     int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus, ConvAlias *alias,
+                     unsigned *nalias) {
     ConvCtx c;
+    unsigned i;
     Conv_Iniciar(&c, nome, buf, tam, feito);
-    c.bits = bits;
+    c.bits = bits;c.medidas=medidas;
+    c.tolerante = crus != NULL;
+    c.alias_ok = alias != NULL;
     fn(&c, 0, tam);
+    if (crus != NULL) {
+        *ncrus = c.erro ? 0 : c.ncrus;
+        memcpy(crus, c.crus, sizeof(c.crus));
+    }
+    if (alias != NULL) {
+        *nalias = c.erro ? 0 : c.nalias;
+        if (!c.erro) {
+            memcpy(alias, c.alias, c.nalias * sizeof(ConvAlias));
+            c.nalias = 0;
+        }
+    }
+    for (i = 0; i < c.nalias; i++) {
+        free(c.alias[i].dados); /* erro: ninguém recebe as cópias */
+    }
     if (c.erro) {
         if (msg != NULL && nmsg > 0) {
             strncpy(msg, c.msg, (size_t)nmsg - 1);
@@ -539,11 +755,12 @@ static int converter(ConvFn fn, const char *nome, conv_u8 *buf, conv_ofs tam, co
 }
 
 static int com_formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, int bits,
-                       char *msg, int nmsg) {
+                       char *msg, int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus, ConvAlias *alias,
+                       unsigned *nalias) {
     unsigned i;
     for (i = 0; i < sizeof(sFormatos) / sizeof(sFormatos[0]); i++) {
         if (strcmp(sFormatos[i].nome, formato) == 0) {
-            return converter(sFormatos[i].fn, nome, buf, tam, feito, bits, msg, nmsg);
+            return converter(sFormatos[i].fn, nome, buf, tam, feito, bits, msg, nmsg, medidas, crus, ncrus, alias, nalias);
         }
     }
     return 0;
@@ -551,12 +768,34 @@ static int com_formato(const char *formato, const char *nome, conv_u8 *buf, conv
 
 int Conv_Formato(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg,
                  int nmsg) {
-    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg);
+    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL, NULL, NULL, NULL, NULL);
 }
 
 int Conv_FormatoBits(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
                      int nmsg) {
-    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg);
+    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, NULL, NULL, NULL, NULL, NULL);
+}
+
+int Conv_FormatoMedido(const char *tipo,const char *nome,conv_u8 *buf,conv_ofs tam,
+                       conv_u8 *bits,char *msg,int nmsg,ConvMedidas *medidas) {
+    if(medidas)memset(medidas,0,sizeof(*medidas));
+    return com_formato(tipo,nome,buf,tam,bits,1,msg,nmsg,medidas,NULL,NULL,NULL,NULL);
+}
+
+int Conv_FormatoCarga(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *bits, char *msg,
+                      int nmsg, ConvMedidas *medidas, ConvCru *crus, unsigned *ncrus, ConvAlias *alias,
+                      unsigned *nalias) {
+    *ncrus = 0;
+    *nalias = 0;
+    if (medidas) memset(medidas, 0, sizeof(*medidas));
+    return com_formato(formato, nome, buf, tam, bits, 1, msg, nmsg, medidas, crus, ncrus, alias, nalias);
+}
+
+int Conv_FormatoTolerante(const char *formato, const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito,
+                          char *msg, int nmsg, ConvCru *crus, unsigned *ncrus, ConvAlias *alias, unsigned *nalias) {
+    *ncrus = 0;
+    *nalias = 0;
+    return com_formato(formato, nome, buf, tam, feito, 0, msg, nmsg, NULL, crus, ncrus, alias, nalias);
 }
 
 int Conv_Arquivo(const char *nome, conv_u8 *buf, conv_ofs tam, conv_u8 *feito, char *msg, int nmsg) {
@@ -604,7 +843,7 @@ int Conv_BpeFecha(const conv_u8 *p, conv_ofs comp) {
 }
 
 
-int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+static int animacao_formato(const char *formato, conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
     conv_u8 *feito = (conv_u8 *)calloc(tam ? tam : 1, 1);
     int r;
     if (feito == NULL) {
@@ -614,7 +853,15 @@ int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
         }
         return -1;
     }
-    r = Conv_Formato("animacao", "animação", buf, tam, feito, msg, nmsg);
+    r = Conv_Formato(formato, "animação", buf, tam, feito, msg, nmsg);
     free(feito);
     return r;
+}
+
+int Conv_Animacao(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+    return animacao_formato("animacao", buf, tam, msg, nmsg);
+}
+
+int Conv_AnimacaoBT4(conv_u8 *buf, conv_ofs tam, char *msg, int nmsg) {
+    return animacao_formato("bt4_pose", buf, tam, msg, nmsg);
 }

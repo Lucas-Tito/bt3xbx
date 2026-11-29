@@ -1,0 +1,20 @@
+# F9: com BT3_DEMO=1, BT3_TAG_TEAM=1, BT3_TAG_PLAY=4, BT3_TAG_VIEWS=4 e BT3_TAG_ROSTER=2,2.
+# Executa o carregamento real e confere a distribuição dos controles.
+espera luta max 4000
+espera seq 3 max 4000
+confere equipe 4 4 4
+ritmo 30 4
+jogador 1
+aperta L2 ate acao 0 0x37 max 300
+quadros 10
+jogador 2
+aperta L2 ate acao 1 0x37 max 300
+quadros 10
+jogador 3
+aperta L2 ate acao 2 0x37 max 300
+quadros 10
+jogador 4
+aperta L2 ate acao 3 0x37 max 300
+quadros 10
+quadros 60
+fim

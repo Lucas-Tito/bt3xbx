@@ -34,6 +34,8 @@ def main():
         for extra in (
             '\nvoid negativo(void) { Vtx w[3]; Vtx a[3] = {w[0],w[1],w[2]}; (void)a; }\n',
             '\nvoid negativo(void) { Vtx w[3]; const Vtx *a[3] = {&w[0],&w[1],&w[2]}; (void)a; }\n',
+            '\nvoid negativo(void) { WallPt w[3]; WallPt a[3] = {w[0],w[1],w[2]}; (void)a; }\n',
+            '\nvoid negativo(void) { WallPt w[3]; const WallPt *a[3] = {&w[0],&w[1],&w[2]}; (void)a; }\n',
         ):
             f.write_text(gs + extra)
             roda(['c89', pasta], 'initializer element is not computable at load time')
@@ -46,6 +48,13 @@ def main():
         roda(['matematica', objetos, '--float-fonte', f], 'VU0 sem provedor: Port_FastMtxApply')
         f.write_text(fonte.replace('#include "../../include/vu0_nativo.h"', '#include "vu0_nativo.h"'))
         roda(['matematica', objetos, '--float-fonte', f])
+        # Port_pow (a conta em double da lista de replays do BT4): sem o provedor, o objeto pede e o 360 não tem
+        fonte = (RAIZ / 'port/x360/src/f2/float360.c').read_text()
+        assert fonte.count('double Port_pow(') == 1
+        f = pasta / 'float360.c'
+        f.write_text(fonte.replace('#include "../../include/vu0_nativo.h"', '#include "vu0_nativo.h"').replace('double Port_pow(', 'double Port_pow_retirado('))
+        roda(['matematica', objetos, '--float-fonte', f], 'sem provedor no 360: Port_pow')
+        f.write_text(fonte.replace('#include "../../include/vu0_nativo.h"', '#include "vu0_nativo.h"'))
         fonte = (RAIZ / 'port/x360/src/f2/vu0_nativo.c').read_text()
         assert fonte.count('int Vn_MtxApply(') == 1
         f = pasta / 'vu0_nativo.c'
@@ -53,10 +62,10 @@ def main():
                      .replace('int Vn_MtxApply(', 'int Vn_MtxApply_retirado('))
         roda(['matematica', objetos, '--nativo-fonte', f], 'VU0 sem provedor: Vn_MtxApply')
         fonte = (RAIZ / 'port/x360/src/gs/gs_d3d.cpp').read_text()
-        assert fonte.count('sizeof(GsDraw) != 128') == 1
+        assert fonte.count('sizeof(GsDraw) != 132') == 1
         f = pasta / 'gs_d3d.cpp'
-        f.write_text(fonte.replace('sizeof(GsDraw) != 128', 'sizeof(GsDraw) != 124'))
-        roda(['layout', ppc, '--backend', f], 'backend espera 124; PPC tem [128]')
+        f.write_text(fonte.replace('sizeof(GsDraw) != 132', 'sizeof(GsDraw) != 128'))
+        roda(['layout', ppc, '--backend', f], 'backend espera 128; PPC tem [132]')
         f.write_text(fonte)
         roda(['layout', ppc, '--backend', f])
     print('Limites do XDK e controles negativos: tudo certo')

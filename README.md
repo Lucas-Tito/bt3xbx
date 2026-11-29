@@ -1,33 +1,39 @@
-# BT3 Xbox 360 1.1.0
+# BT3 Xbox 360 1.2.0
 
 An Xbox 360 port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678). It runs as a
 homebrew `.xex` on a modded console (RGH or JTAG) and is the game's own code compiled for the Xbox 360's PowerPC
-processor, with a renderer, sound and input layer written for the console. It is not an emulator.
+processor, with a renderer, sound and input layer written for the console. It is not an emulator. The same
+program also runs the Budokai Tenkaichi 4 mod (Beta 14 Rev2, English) and has a Tag Team mode for up to 4 players on
+the same screen.
 
 It is a fork of [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), the PC port built on the
 BT3-Decompiled decompilation. Everything the Xbox 360 needs lives in `port/x360/`, `docs/x360/` and in
 `#ifdef PORT_X360` blocks; the rest is the PC port's, described below.
 
-**Status:** version 1.1.0 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
+**Status:** version 1.2.0 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
 page and follow `README.txt` inside the zip.
 
-Version 1.1.0 adds mipmaps to reduce shimmering on scenery, reduces distance blur,
-and uses native VU0 arithmetic in safe ranges. A battle can take a moment longer to load while
-mipmaps are generated. Split screen can still slow down.
+Version 1.2.0 adds Budokai Tenkaichi 4 and the Tag Team mode, and a converter for Windows and Linux PCs.
+Tag Team with four views runs at around 28 frames per second. The release notes list everything that changed.
 
 This repository contains **no game data**, and neither does the release. You need your own disc
-image of the USA release. The game converts it once, on the console or on a PC, into a copy laid out for the
-Xbox 360; your original is only read.
+image of the USA release (and, for Budokai Tenkaichi 4, of the Beta 14 Rev2 English mod). Each one is converted once
+into a copy laid out for the Xbox 360: Budokai Tenkaichi 3 on the console or on a PC, Budokai Tenkaichi 4 on a PC.
+Your original is only read.
 
 **Building** needs the Xbox 360 XDK, which is not part of this repository and is not provided. The build runs on
 Linux with the XDK's compiler under Wine. The setup, the tools and the process are in
 [docs/x360/guia-de-port.md](docs/x360/guia-de-port.md); the plan is in [docs/x360/plano.md](docs/x360/plano.md)
 and the decisions in [docs/x360/decisoes.md](docs/x360/decisoes.md). These documents are in Portuguese.
 
-**Credits:** z3xox and the contributors of Tenkaichi3Decomp (the PC port this one is built on), the
-BT3-Decompiled project (the decompilation), and [Kenney](https://kenney.nl) (the Xbox 360 button icons, CC0;
-see `port/x360/arte/kenney/`). The licence and the legal notes at the end of this file apply to the Xbox 360 port
-as well.
+**Credits:** z3xox and the contributors of Tenkaichi3Decomp (the PC port this one is built on), The Mufti
+(the [Tag Team mod](https://github.com/tehmufti/Budokai-Tenkaichi-3-Tag-Team-Mod-PC_Recomp-) for the PC port, which
+brings the Tag Team mode and Budokai Tenkaichi 4 in the same program), the BT3-Decompiled project (the
+decompilation), and [Kenney](https://kenney.nl) (the Xbox 360 button icons, CC0; see `port/x360/arte/kenney/`).
+
+**Licence:** from 1.2.0 the Xbox 360 port is under the [AGPL-3.0](LICENSE), like the PC port it follows; versions up
+to 1.1.0 were under the [MIT licence](LICENSE-MIT). The licence and the legal notes at the end of this file apply to
+the Xbox 360 port as well.
 
 ---
 
@@ -35,12 +41,21 @@ The rest of this file is the README of the PC port this project is built on.
 
 ## Tenkaichi3Decomp
 
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RsPFr4pkaN)
+
 A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678), built on
 the matching decompilation in **BT3-Decompiled**. It is the game's own code compiled for PC, with a new
 renderer, sound and input layer underneath; it is not an emulator.
 
 This repository contains **no game data**. You need your own disc image of that release: the setup reads the
 game's data from it, and it stays on your computer.
+
+> **Official source.** This project lives only at
+> [github.com/z3xox/Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), and it never ships the game:
+> you need your own disc. We do not make, run or endorse any website that lets you play Budokai Tenkaichi 3 in a
+> browser, with or without ads; such sites are not affiliated with this project. A site that runs the game
+> without your own disc is handing out the game's copyrighted code and data. Our releases are free and have no
+> ads, accounts or payments.
 
 ## What works
 
@@ -62,11 +77,13 @@ game's data from it, and it stays on your computer.
   count for 1, 1.5, 1.75 or 2 (1.75 unless set: the d-pad has four buttons to tap in turn, Square is one).
 - Texture packs made for PCSX2 (`.dds` or `.png`): copied into the `textures` folder next to the game, they are used as they are.
 - Stages and music from outside the disc: a stage model (`.unk`) dropped into the `stages` folder next to the
-  game, or a song (`.adx`) into `songs`, is added to the stage select, its name written in the game's own
+  game, or a song (`.mp3`, converted in the background when the game starts, or `.adx`) into `songs`, is added to the stage select, its name written in the game's own
   lettering (cut from the disc's name pictures while the game runs). They are not written to the save and are
   not offered in an online match. See [docs/port/adding_stages.md](docs/port/adding_stages.md) and
   [adding_songs.md](docs/port/adding_songs.md).
-- In the game, **F1** opens the settings. Its Cheats tab has "Unlock everything" (a debug function the game's
+- In the game, **F1** opens the settings, or **START + SELECT** on a controller (which also works the window: d-pad and
+  Cross, Circle to leave, L1 / R1 for the tabs). Controls has a row to choose another key or button. **Esc** asks
+  before it closes the game, and the window has an "Exit game" button. Its Cheats tab has "Unlock everything" (a debug function the game's
   developers left in: all characters, stages, music, items and Zenni).
 
 - **Online play, experimental** (from release 0.1.8): the main menu's hidden "Dragon Net Battle"
@@ -79,6 +96,10 @@ game's data from it, and it stays on your computer.
   The host also chooses the battle (single, team, or DP battle with a limit of 10, 15 or 20) and the time limit.
   Each player sees their own gauges on the left with the players' names under them, and hears the voice language
   chosen in their own save.
+  The two players can write to each other: Tab opens a line, Enter sends it, Esc or Tab puts it away (the keyboard
+  does not play while a line is typed; a controller does; the key can be changed under Controls). Lines show in the
+  lower left corner for a few seconds. F1, Misc turns the chat off; the line also has "Mute rival". It is not
+  part of the game's state and a copy without it simply sees nothing.
 
 Online play is new. It has been played over the internet between a Linux and a Windows machine. The input delay
 is chosen from the connection when a match starts (or set by the host), both players need the same release (the
@@ -101,6 +122,7 @@ See [docs/port/README.md](docs/port/README.md) for the running log of what is do
 - A 64-bit x86 processor and a graphics card with Vulkan support. Most of the work is on the processor (the
   game's arithmetic is reproduced exactly as on the PS2); a recent mid-range CPU is recommended.
 - Linux (glibc 2.35 or newer) or Windows 10 / 11.
+- macOS on Apple Silicon: **experimental**, built from source only (see below).
 - About 4 GB of disc space, and your disc image as an `.iso` file.
 
 ## Installing a release
@@ -122,6 +144,22 @@ python3 install.py --iso <your disc image>
 does everything on Linux: checks the tools, reads the disc, builds the 64-bit program and runs the game's demo
 fight as a test. `python3 install.py --check` lists what is missing. `port/setup/build.sh && ./Tenkaichi3Decomp-setup` is
 the same with a window.
+
+### macOS (experimental)
+
+Apple Silicon Macs, native arm64, built from source on the Mac itself; there is no macOS release archive. The
+attract-demo fight gives the same state as the Linux program on every frame, the rewind test (rollback) passes,
+and the game draws through Metal with sound; online play against Linux / Windows has not been tried on two machines
+yet. With [Homebrew](https://brew.sh):
+
+```
+xcode-select --install                       # (once: Apple's command line tools)
+brew install llvm sdl3 shaderc spirv-cross
+python3 install.py --iso <your disc image>   # then ./play.sh
+```
+
+`python3 install.py --check` lists what is missing. How the build works and what is left:
+[docs/port/macos_plan.md](docs/port/macos_plan.md).
 
 The release archives for Linux and Windows are built from the repository alone, with no disc involved:
 `port/release/build.sh` (needs only docker) or the GitHub workflow in `.github/workflows/release.yml`. The
@@ -154,8 +192,13 @@ This project was made with the help of AI.
 ## Licence
 
 The port's own code (everything under `port/` except `port/third_party/`, the setup, the build tools, and the
-PC changes inside `#ifdef PORT`) is under the [MIT licence](LICENSE). The libraries in `port/third_party/`
-keep their own licences (Dear ImGui: MIT; newlib's maths library: its BSD-style terms, in that folder).
+PC changes inside `#ifdef PORT`) is under the [GNU Affero General Public License, version 3](LICENSE)
+(AGPL-3.0-only) in every commit after `06e4671` (2026-10-14). Up to and including that commit it was under the
+[MIT licence](LICENSE-MIT), and that code, as it was then, stays available under MIT; contributions made under
+MIT keep their MIT notice inside the AGPL whole. Whoever passes the program on, changed or not, or runs a
+changed version for others over a network (a lobby or relay server, a web page), has to offer its source under
+the same licence. The libraries in `port/third_party/` keep their own licences (Dear ImGui: MIT; newlib's maths
+library: its BSD-style terms, in that folder).
 The game's code in `src/` and `include/` comes from the decompilation and is not ours to license: it belongs
 to the game's rights holders.
 

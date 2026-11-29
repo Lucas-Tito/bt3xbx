@@ -21,8 +21,8 @@ export BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=
 rm -rf $G && mkdir -p $G/dados/mods
 
 echo "== 1. teste_mc"
-gcc -std=gnu99 -O2 -w -DPORT_MC_ATOMIC -Iport/src -o $G/teste_x86 port/src/plat_mc.c port/x360/headless/teste_mc.c || exit 1
-powerpc-linux-gnu-gcc -static -std=gnu99 -O2 -w -fsigned-char -DPORT_BIG_ENDIAN -Iport/src -o $G/teste_ppc \
+gcc -std=gnu99 -O2 -w -DPORT_MC_ATOMIC -Iport/src -Iport/include -o $G/teste_x86 port/src/plat_mc.c port/x360/headless/teste_mc.c || exit 1
+powerpc-linux-gnu-gcc -static -std=gnu99 -O2 -w -fsigned-char -DPORT_BIG_ENDIAN -Iport/src -Iport/include -o $G/teste_ppc \
     port/src/plat_mc.c port/x360/headless/teste_mc.c || exit 1
 for a in x86 ppc; do
     mkdir -p $G/t_$a

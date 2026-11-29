@@ -27,12 +27,24 @@
 #include "iso360.h"
 #include "iso_avisos.h"
 #include "iso_tela.h"
+#include "mods_tela.h"
+#include "caixa_sistema.h"
 #include "importa_tela.h"
 #include "som/som360.h"
 #include "queda360.h"
 #include "queda_teste360.h"
 #include "f2/amostra360.h"
 extern "C" void Vn_Configurar(const char *valor);
+extern "C" void Vn_ConfigurarBlocos(const char *liga, const char *confere);
+extern "C" int gVnBlocos;
+extern "C" void Vn_ConfigurarDireto(const char *liga, const char *confere);
+extern "C" int gVnDireto;
+extern "C" void Vn_ConfigurarDireto2(const char *liga, const char *confere);
+extern "C" int gVnDireto2;
+extern "C" int gVnDireto2Estraga;
+extern "C" void Vn_ConfigurarLuz(const char *liga, const char *confere);
+extern "C" int gVnLuz;
+extern "C" int gVnLuzEstraga;
 
 extern "C" {
 void Port_MapMemory(void);              /* port/src/plat_mem.c, ramo PORT_X360 */
@@ -43,6 +55,18 @@ int MpegMede_Rodar(void);                   /* mpeg_mede.c (F6, etapa 6): 0 sem 
 void Port_Abortar(void);
 void Ambiente_Carregar(const char *caminho); /* posix360.c */
 void Estado_Resumo(void);                  /* estado360.c */
+void GsD3d_EntregaResumo(int final);      /* gs_d3d.cpp: o BT3_ENTREGA_UNICA da rodada inteira */
+void GsDraw_GifEstadoResumo(int final);    /* gs_draw.c: o BT3_GIF_ESTADO da rodada inteira */
+void Gs_EnvioPixelResumo(int final);       /* gs_core.c: o BT3_ENVIO_PIXEL da rodada inteira */
+void Gs_PaletaResumo(int final);           /* gs_core.c: o BT3_PALETA_RAPIDA da rodada inteira */
+void Gs_BrilhoResumo(int final);           /* gs_core.c: o BT3_BRILHO_GPU (ou o BT3_PALETA_DIAG) da rodada inteira */
+void Gs_TexAdiadaResumo(int final);        /* gs_core.c: o BT3_TEX_ADIADA da rodada inteira */
+void Gs_CopiaAntesResumo(int final);       /* gs_core.c: o BT3_COPIA_ANTES da rodada inteira */
+void Gs_SomaMemoResumo(int final);         /* gs_core.c: o BT3_SOMA_MEMO da rodada inteira */
+void Gs_ClutDiretoResumo(int final);       /* gs_core.c: o BT3_CLUT_DIRETO da rodada inteira */
+void Gs_GifVertResumo(int final);          /* gs_core.c: o decodificador do BT3_GIF_VERTICES da rodada inteira */
+void GsDraw_GifSegueResumo(int final);     /* gs_draw.c: o desenho seguido do BT3_GIF_VERTICES da rodada inteira */
+void GsVu1_CenarioEnxutoResumo(int final); /* gs_vu1.c: o BT3_CENARIO_ENXUTO da rodada inteira */
 void Port_X360FecharSaida(void);           /* posix360.c */
 extern const char *volatile gPortStage;    /* plat_mem.c: até onde o arranque chegou */
 void GsD3d_Soltar(void);                   /* port/x360/src/gs/gs_d3d.cpp */
@@ -131,6 +155,11 @@ extern "C" void Port_GsThreadPartida(void) {
     Diario_Escrever("thread de gravação do GS (BT3_GS_THREAD) na thread de hardware 0");
 }
 
+/* (BT3_AMOSTRA_ALVO) o ThreadId da thread de gravação, 0 enquanto ela não nasceu: o amostrador a abre pelo KTHREAD */
+extern "C" DWORD Port_IdGravacao360(void) {
+    return gThreadGravacao;
+}
+
 /* (F5, etapa 8, degrau 2, etapa 4) O primeiro que a thread de desenho do gs_draw.c faz (BT3_GS_DESENHO=1): a identidade (a
    queda dela tem ramo próprio no AoMorrer) e o processador, pelo BT3_GS_DESENHO_HW: 5 (o padrão desde 31/10, a irmã do
    misturador do áudio, no núcleo 2: tira o desenho do núcleo do jogo; na tela dividida o trabalho p50 caiu de 33,3 para
@@ -157,6 +186,18 @@ extern "C" void Port_Sair(int codigo) {
     if (codigo != 0) Falha_Registrar(codigo, gPortStage);
     Amostra_Parar();
     Estado_Resumo();
+    GsD3d_EntregaResumo(1); /* (a janela do roteiro emudece os trechos) */
+    GsDraw_GifEstadoResumo(1); /* (a janela do roteiro emudece os trechos: a luta só aparece aqui) */
+    Gs_EnvioPixelResumo(1);
+    Gs_PaletaResumo(1);
+    Gs_BrilhoResumo(1);
+    Gs_TexAdiadaResumo(1);
+    Gs_CopiaAntesResumo(1);
+    Gs_SomaMemoResumo(1);
+    Gs_ClutDiretoResumo(1);
+    Gs_GifVertResumo(1);
+    GsDraw_GifSegueResumo(1);
+    GsVu1_CenarioEnxutoResumo(1);
     gPortStage = "game shutdown";
     /* A main usa a mesma desmontagem com teto para a saída normal e para a queda. */
     GsD3d_Soltar();
@@ -171,6 +212,18 @@ extern "C" void Port_FalhaVideo360(void) {
     Diario_Escrever("vídeo: inicialização recusada; encerrando o jogo e voltando ao dashboard");
     Diario_Descarregar();
     Port_Sair(7);
+}
+
+/* O complemento de equipamentos do BT4 (native-bt4-custom.bin) está corrompido (plat_game.c, no lugar do exit(2) do
+   upstream). Quem chama é a thread do jogo, no meio do menu: ela só marca o motivo e sai por Port_Sair, como a queda.
+   A main desmonta as threads e o áudio como em toda saída e, com o D3D de volta, mostra a caixa do sistema
+   (MostrarRecusa, a mesma da recusa dos mods) e vai ao dashboard por XLaunchNewImage numa thread nova. */
+static volatile LONG sRecusaJogo;
+extern "C" void Port_X360ComplementoBT4Corrompido(void) {
+    Diario_Escrever("complemento do BT4 (native-bt4-custom.bin) corrompido: caixa do sistema e volta ao dashboard");
+    Diario_Descarregar();
+    InterlockedExchange(&sRecusaJogo, ISO_COMPLEMENTO_BT4);
+    Port_Sair(2);
 }
 
 /* Checkpoint sem trava: uma queda do desenho não deixa o jogo alimentando um GS já parado. */
@@ -313,33 +366,9 @@ static DWORD WINAPI Preparar(LPVOID arg) {
    ao dashboard. */
 static bool MostrarRecusa(D3DDevice *dev, int motivo) {
     const wchar_t *kTitulo, *kTexto;
-    static LPCWSTR kBotoes[1] = {L"OK"};
-    static MESSAGEBOX_RESULT sResultado;
-    static XOVERLAPPED sOv;
-    DWORD r, inicio = GetTickCount(), fim = 0;
     Iso_Aviso(motivo, &kTitulo, &kTexto);
-    for (;;) {
-        dev->Clear(0, NULL, D3DCLEAR_TARGET, Falha_Cor(gCor), 1.0f, 0);
-        dev->Present(NULL, NULL, NULL, NULL);
-        ZeroMemory(&sOv, sizeof(sOv));
-        r = XShowMessageBoxUI(XUSER_INDEX_ANY, kTitulo, kTexto, 1, kBotoes, 0, XMB_ERRORICON, &sResultado, &sOv);
-        if (r != ERROR_ACCESS_DENIED || GetTickCount() - inicio >= 10000) {
-            break;
-        }
-    }
-    if (r != ERROR_IO_PENDING && r != ERROR_SUCCESS) {
-        Diario_Escrever("recusa: a caixa do sistema não abriu (XShowMessageBoxUI devolveu %u): fica a tela preta",
-                        (unsigned)r);
-        return false;
-    }
-    Diario_Escrever("recusa: caixa do sistema aberta (motivo %d)", motivo);
-    while (!XHasOverlappedIoCompleted(&sOv)) {
-        dev->Clear(0, NULL, D3DCLEAR_TARGET, Falha_Cor(gCor), 1.0f, 0);
-        dev->Present(NULL, NULL, NULL, NULL);
-    }
-    r = XGetOverlappedResult(&sOv, &fim, FALSE);
-    Diario_Escrever("recusa: caixa fechada (resultado %u, botão %d); o jogo não começa, volta ao dashboard", (unsigned)r, (int)sResultado.dwButtonPressed);
-    return true;
+    /* a lógica da caixa é comum com a recusa dos mods (caixa_sistema.cpp) */
+    return CaixaSistema_Recusa(dev, kTitulo, kTexto, Falha_Cor(gCor), "recusa", motivo);
 }
 
 #include "saida360.h"
@@ -370,7 +399,7 @@ void __cdecl main() {
     D3DPRESENT_PARAMETERS pp;
     D3DDevice *dev = NULL;
     HANDLE t, auxiliar;
-    bool desmontado = false, liberarVideo = true, quedaMostrada = false;
+    bool desmontado = false, liberarVideo = true, quedaMostrada = false, recusaJogoMostrada = false;
     static SaidaVideo video;
     int local;
     int motivo;
@@ -429,6 +458,12 @@ void __cdecl main() {
             saidaDireta = MostrarRecusa(dev, motivo);
         }
     }
+    if (!recusada && !ModsTela_Executar(dev)) {
+        InterlockedExchange(&gTerminou, 1);
+        saidaDireta = true;
+        recusada = true;
+        gpu = false;
+    }
     /* Saves do PS2 em game:\import: a tela SAVE IMPORT, depois das conferências da ISO e antes de o jogo ler o cartão.
        Sem nenhum .psu solto não aparece nada (uma procura de arquivo). */
     if (!recusada && !gTerminou)
@@ -445,6 +480,33 @@ void __cdecl main() {
         Som360_Iniciar(); /* (F6, etapa 3) com BT3_SOM=1 ou BT3_SOM_TESTE=1: o XAudio2 nas threads 4 e 5 e o vigia na 1 */
         Vn_Configurar(getenv("BT3_VU0_NATIVO"));
         Diario_Escrever("vu0: nativo %s", getenv("BT3_VU0_NATIVO") && strcmp(getenv("BT3_VU0_NATIVO"), "0") == 0 ? "desligado" : "ligado");
+        /* (BT3_VU0_BLOCOS) as rotinas de matriz da VU0 numa chamada, sem as flags que ninguém lê; o _CONFERE calcula
+           pelos dois caminhos e conta as divergências (vu0_nativo.h) */
+        /* (14/11/2026) padrão 1 no 360: ausente = ligado, "0" desliga */
+        Vn_ConfigurarBlocos(getenv("BT3_VU0_BLOCOS") ? getenv("BT3_VU0_BLOCOS") : "1", getenv("BT3_VU0_BLOCOS_CONFERE"));
+        Diario_Escrever("vu0: blocos %s (%s)", gVnBlocos == 2 ? "em conferência (BT3_VU0_BLOCOS_CONFERE)" : gVnBlocos ? "ligados (BT3_VU0_BLOCOS)" : "desligados",
+                        getenv("BT3_VU0_BLOCOS") ? "pelo environment.txt" : "por padrão");
+        /* (BT3_VU0_DIRETO; padrão 1 no 360 desde 14/11/2026, "0" desliga) as distâncias das chamas da aura e o Mtx_MulVec4 sem as cópias entre as funções da
+           VU0; o _CONFERE calcula pelos dois caminhos e conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarDireto(getenv("BT3_VU0_DIRETO") ? getenv("BT3_VU0_DIRETO") : "1", getenv("BT3_VU0_DIRETO_CONFERE"));
+        Diario_Escrever("vu0: direto %s (%s)", gVnDireto == 2 ? "em conferência (BT3_VU0_DIRETO_CONFERE)" : gVnDireto ? "ligado (BT3_VU0_DIRETO)" : "desligado",
+                        getenv("BT3_VU0_DIRETO") ? "pelo environment.txt" : "por padrão");
+        /* (BT3_VU0_DIRETO2; padrão 1 no 360 desde 14/11/2026, consolidado 7, "0" desliga) o que restava emulado nas chamas da aura (Vec3_Normalize, Vu0Cur_ProjectPoint, Vec3_Dot,
+           Vec3_Cross, Vec3_Scale, Vec4_Scale, Vec4_Sub e as raízes do GetNodeFade) direto pela FPU; o _CONFERE calcula pelos dois
+           caminhos e conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarDireto2(getenv("BT3_VU0_DIRETO2") ? getenv("BT3_VU0_DIRETO2") : "1", getenv("BT3_VU0_DIRETO2_CONFERE"));
+        gVnDireto2Estraga = gVnDireto2 == 2 && getenv("BT3_VU0_DIRETO2_ESTRAGA") && getenv("BT3_VU0_DIRETO2_ESTRAGA")[0] == '1';
+        if (gVnDireto2Estraga) Diario_Escrever("vu0: direto2 com a conferência estragada de propósito (BT3_VU0_DIRETO2_ESTRAGA)");
+        Diario_Escrever("vu0: direto2 %s (%s)", gVnDireto2 == 2 ? "em conferência (BT3_VU0_DIRETO2_CONFERE)" : gVnDireto2 ? "ligado (BT3_VU0_DIRETO2)" : "desligado",
+                        getenv("BT3_VU0_DIRETO2") ? "pelo environment.txt" : "por padrão");
+        /* (BT3_VU0_LUZ; padrão 1 no 360 desde 14/11/2026, consolidado 8, "0" desliga) o Mtx_MakeNormalLight lembrado pelas
+           entradas, com o estado da VU0 que as instruções deixam; o _CONFERE aplica o registro numa cópia, roda as instruções e
+           conta as divergências (vu0_nativo.h) */
+        Vn_ConfigurarLuz(getenv("BT3_VU0_LUZ") ? getenv("BT3_VU0_LUZ") : "1", getenv("BT3_VU0_LUZ_CONFERE"));
+        gVnLuzEstraga = gVnLuz == 2 && getenv("BT3_VU0_LUZ_ESTRAGA") && getenv("BT3_VU0_LUZ_ESTRAGA")[0] == '1';
+        if (gVnLuzEstraga) Diario_Escrever("vu0: luz com a conferência estragada de propósito (BT3_VU0_LUZ_ESTRAGA)");
+        Diario_Escrever("vu0: luz %s (%s)", gVnLuz == 2 ? "em conferência (BT3_VU0_LUZ_CONFERE)" : gVnLuz ? "ligada (BT3_VU0_LUZ)" : "desligada",
+                        getenv("BT3_VU0_LUZ") ? "pelo environment.txt" : "por padrão");
         Amostra_Preparar();
         t = CreateThread(NULL, 16 * 1024 * 1024, Jogo, NULL, CREATE_SUSPENDED, &gThreadJogo);
         XSetThreadProcessor(t, 2);
@@ -488,6 +550,13 @@ void __cdecl main() {
                sai aqui (ela só guarda o relógio e sinaliza um evento que nunca se fecha, mas não fica para o Release) */
             dev->SetVerticalBlankCallback(NULL);
             gpu = false;
+        }
+        if (sRecusaJogo != 0 && !recusaJogoMostrada) { /* o jogo pediu a caixa (complemento do BT4): threads já desmontadas */
+            recusaJogoMostrada = true;
+            if (MostrarRecusa(dev, (int)sRecusaJogo)) {
+                saidaDireta = true;
+                break;
+            }
         }
         if (sQuedaTomada && !quedaMostrada) {
             quedaMostrada = true;

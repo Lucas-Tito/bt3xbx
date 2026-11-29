@@ -4,6 +4,13 @@
 #include "sys/job.h"
 #include "sys/rand.h"
 
+#ifdef PORT
+extern void Port_GsMarker(s32 effect);
+extern int Port_PageAspectMilli(void);
+#define PORT_2D_LOADING 0x17
+#define PORT_2D_END 0x13
+#endif
+
 /* libc */
 extern void *memset(void *dst, s32 value, u32 size);
 
@@ -34,7 +41,11 @@ typedef struct LoadPad {
     /* 0x190 */ u8 unk190[0x30];
 } LoadPad; /* 0x1C0 */
 
+#ifdef PORT_BIG_ENDIAN
+extern LoadPad gNativePad[];
+#else
 extern LoadPad gPad[2];
+#endif
 extern void Pad_Update(void);
 
 #define SPRITE(p, f, X0, Y0, X1, Y1, U0, V0, U1, V1, T, R, G, B, A) \
@@ -62,6 +73,17 @@ void Load_RunBlocking(void) {
     s32 done = 0;
     s32 prev;
 
+#ifdef PORT
+    extern void Port_LoadTrace(s32);
+    Port_LoadTrace(0);
+#endif
+
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",1);
+    }
+#endif
     PadWatch_SetEnabled(0);
     Dma_ResetBuffers();
     Load_InitScreen();
@@ -75,6 +97,9 @@ void Load_RunBlocking(void) {
         Pad_Update();
         busy = Job_Run();
         if (prev != busy) {
+#ifdef PORT
+            Port_LoadTrace(1);
+#endif
             Fade_Start(0, 0, 1.0f);
         }
         if (!busy) {
@@ -93,7 +118,16 @@ void Load_RunBlocking(void) {
     }
     Dma_ResetBuffers();
     gProgress->flags &= ~PROGRESS_FLAG_LOADING;
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",0);
+    }
+#endif
     PadWatch_SetEnabled(1);
+#ifdef PORT
+    Port_LoadTrace(2);
+#endif
 }
 
 /* Fills the sprite list for the current screen type (and scatters the items of type 2). */
@@ -260,14 +294,22 @@ void Load_ReadInput(void) {
     if (gLoadScreen.flags & LOAD_FLAG_PRESSED) {
         gLoadScreen.flags &= ~LOAD_FLAG_PRESSED;
     }
+#ifdef PORT_BIG_ENDIAN
+    if (gNativePad[0].gamePressed & LOAD_BUTTON) {
+#else
     if (gPad[0].gamePressed & LOAD_BUTTON) {
+#endif
         gLoadScreen.presses--;
         gLoadScreen.flags |= LOAD_FLAG_PRESSED;
         if (gLoadScreen.presses < 0) {
             gLoadScreen.presses = 0;
         }
     }
+#ifdef PORT_BIG_ENDIAN
+    if (gNativePad[1].gamePressed & LOAD_BUTTON) {
+#else
     if (gPad[1].gamePressed & LOAD_BUTTON) {
+#endif
         gLoadScreen.presses--;
         gLoadScreen.flags |= LOAD_FLAG_PRESSED;
         if (gLoadScreen.presses < 0) {
@@ -284,11 +326,33 @@ void Load_ReadInput(void) {
 #define ITEM_X(i) (LOAD_POS_VIEW->items[(i) * LOAD_ITEM_WORDS])
 #define ITEM_Y(i) (LOAD_POS_VIEW->items[(i) * LOAD_ITEM_WORDS + 1])
 
+#ifdef PORT
+/* Spread the items over the wider page, keeping the original left/right margins.
+   Only the draw position changes: the stored positions and random sequence stay the same. */
+static s32 Load_ItemDrawX(s32 x) {
+    s32 aspect = Port_PageAspectMilli();
+    s32 extra;
+
+    if (aspect <= 1340) {
+        return x;
+    }
+    extra = (512 * (aspect * 3 - 4000) + 2000) / 4000;
+    return x + ((x - 0x10) * extra + (0x19C - 0x10) / 2) / (0x19C - 0x10);
+}
+#define ITEM_DRAW_X(i) Load_ItemDrawX(ITEM_X(i))
+#else
+#define ITEM_DRAW_X(i) ITEM_X(i)
+#endif
+
 /* Draws the loading screen for the current type. */
 void Load_DrawScreen(void) {
     u8 digits[16];
     s32 i;
 
+#ifdef PORT
+    /* Preserve sprite proportions and the left margin, independently of the battle HUD layout. */
+    Port_GsMarker(PORT_2D_LOADING);
+#endif
     switch (gLoadScreen.type) {
     case LOAD_TYPE_0:
         Sprite_DrawList(NULL, 0, 0, gLoadScreen.sprites);
@@ -355,32 +419,41 @@ void Load_DrawScreen(void) {
         for (i = 0; i < LOAD_ITEM_COUNT; i++) {
             if (gLoadScreen.target != i && !(ITEM_FLAGS(i) & 1) &&
                 ITEM_Y(i) + 0x20 <= ITEM_Y(gLoadScreen.target) + 0x40) {
-                Sprite_DrawList(gLoadScreen.res, ITEM_X(i), ITEM_Y(i), &gLoadScreen.sprites[4]);
+                Sprite_DrawList(gLoadScreen.res, ITEM_DRAW_X(i), ITEM_Y(i), &gLoadScreen.sprites[4]);
             }
         }
         if (gLoadScreen.flags & LOAD_FLAG_TAKEN) {
             gLoadScreen.sprites[6].u0 = 0;
             gLoadScreen.sprites[6].u1 = gLoadScreen.sprites[6].u0 + 0x40;
             gLoadScreen.sprites[6].tex = 1;
-            Sprite_DrawList(gLoadScreen.res, ITEM_X(gLoadScreen.target), ITEM_Y(gLoadScreen.target), &gLoadScreen.sprites[2]);
+            Sprite_DrawList(gLoadScreen.res, ITEM_DRAW_X(gLoadScreen.target), ITEM_Y(gLoadScreen.target), &gLoadScreen.sprites[2]);
         } else {
             gLoadScreen.sprites[6].u0 = gLoadScreen.frame << 6;
             gLoadScreen.sprites[6].u1 = gLoadScreen.sprites[6].u0 + 0x40;
             gLoadScreen.sprites[6].tex = 0;
         }
-        Sprite_DrawList(gLoadScreen.res, ITEM_X(gLoadScreen.target), ITEM_Y(gLoadScreen.target) - 0x40, &gLoadScreen.sprites[6]);
+        Sprite_DrawList(gLoadScreen.res, ITEM_DRAW_X(gLoadScreen.target), ITEM_Y(gLoadScreen.target) - 0x40, &gLoadScreen.sprites[6]);
         for (i = 0; i < LOAD_ITEM_COUNT; i++) {
             if (gLoadScreen.target != i && !(ITEM_FLAGS(i) & 1) &&
                 ITEM_Y(i) + 0x20 > ITEM_Y(gLoadScreen.target) + 0x40) {
-                Sprite_DrawList(gLoadScreen.res, ITEM_X(i), ITEM_Y(i), &gLoadScreen.sprites[4]);
+                Sprite_DrawList(gLoadScreen.res, ITEM_DRAW_X(i), ITEM_Y(i), &gLoadScreen.sprites[4]);
             }
         }
         break;
     }
+#ifdef PORT
+    Port_GsMarker(PORT_2D_END);
+#endif
 }
 
 /* Shows the loading screen until the file request queue has been read. No callers. */
 void Load_RunFileQueue(void) {
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",1);
+    }
+#endif
     PadWatch_SetEnabled(0);
     Dma_ResetBuffers();
     Load_InitScreen();
@@ -399,5 +472,11 @@ void Load_RunFileQueue(void) {
         Load_ReadInput();
     }
     Dma_ResetBuffers();
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbRegiao(const char *,int);
+        Port_HbRegiao("carga",0);
+    }
+#endif
     PadWatch_SetEnabled(1);
 }

@@ -41,7 +41,7 @@ static void tour_cpu(ConvCtx *c, conv_ofs a, conv_ofs b) {
 void Conv_MenuTourMenu(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[28] = {0, 8, 4, 4, 3, 2, 1, 1, 3, 1, 1, 1, 3, 2, 1, 0, 2, 2, 0, 0, 0, 0, 2, 0, 0, 3, 2, 0};
     conv_u32 ent[29], i;
-    if (!Conv_Secoes(c, base, tam, ent, 27, "menu do Torneio")) {
+    if (!Conv_SecoesMenu27(c, base, tam, ent, "menu do Torneio")) {
         return;
     }
     for (i = 1; i <= 27 && !c->erro; i++) {
@@ -59,29 +59,48 @@ void Conv_MenuTourMenu(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
-void Conv_MenuEntrySel(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14, N = 40: EntrySel_Init (DBZP 0x35E7A0) reloca 250 fichas (0x35F134, slti 0xFA) e sai por 0x35F624 para
+   0x345080, que guarda res + res[40] (lw 0xA0) em +0x1C48 e chama 0x36C9A8; EntrySel_Draw troca a tabela pelo
+   traje em 0x35FCB0 (jal 0x269778, SLUS). A seção 40 é a peça dos nomes de traje da seleção B14 */
+static void entrysel(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[29] = {0, 1, 3, 0, 1, 3, 2, 5, 1, 2, 0, 2, 2, 2, 2, 2, 0, 2, 0, 4, 0, 4, 0, 2, 0, 0, 4, 0, 4};
-    conv_u32 ent[41], i;
-    if (!Conv_Secoes(c, base, tam, ent, 39, "seleção do Torneio")) {
+    conv_u32 ent[42], i, n = bt4 ? 40 : 39;
+    if (!Conv_Secoes(c, base, tam, ent, n, "seleção do Torneio")) {
         return;
     }
-    for (i = 1; i <= 39 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         switch (i) {
         case 3: case 10: case 16: case 18: case 20: case 22: case 24: case 25:
-            Conv_Flash(c, SEC(i)); break;
+            /* B14: o filme 16 acaba depois da raiz, sem a tag 0 (Conv_FlashBT4, como na seleção B14) */
+            if (bt4) Conv_FlashBT4(c, SEC(i));
+            else Conv_Flash(c, SEC(i));
+            break;
         case 27: case 37: case 38: Conv_RestoBytes(c, SEC(i)); break; /* sem leitor */
-        case 29: Conv_Celulas(c, SEC(i)); break;
-        case 30: case 31: Conv_TextosMin(c, SEC(i), 161); break;
-        case 32: Conv_FichasPersonagem(c, SEC(i)); break;
+        case 29: if (bt4) Conv_CelulasBT4(c, SEC(i));
+                 else Conv_Celulas(c, SEC(i));
+                 break;
+        case 30: case 31: Conv_TextosMin(c, SEC(i), bt4 ? 250 : 161); break;
+        case 32: if (bt4) Conv_SubpacoteTexN(c, SEC(i), 250);
+                 else Conv_FichasPersonagem(c, SEC(i));
+                 break;
         case 33: Conv_TextosMin(c, SEC(i), 205); break;
         case 34: Conv_JanelaMsg(c, SEC(i)); break;
         case 35: Conv_ItemHelp(c, SEC(i)); break;
         case 36: Conv_LegendasMin(c, SEC(i), 205); break;
         case 39: Conv_ItemPanel(c, SEC(i)); break;
+        case 40: Conv_NomesTrajesBT4(c, SEC(i)); break;
         default: Conv_TexFileMin(c, SEC(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu da seleção do Torneio", (unsigned long)i);
     }
+}
+
+void Conv_MenuEntrySel(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    entrysel(c, base, tam, 0);
+}
+
+void Conv_MenuEntrySelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    entrysel(c, base, tam, 1);
 }
 
 void Conv_MenuTourBg(ConvCtx *c, conv_ofs base, conv_ofs tam) {
@@ -106,7 +125,7 @@ void Conv_MenuTourBg(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_Onde(c, "seção 3 do fundo do Torneio", 0);
 }
 
-void Conv_MenuBracket(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void bracket_versao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[46] = {0, 1, 6, 4, 0, 1, 2, 1, 2, 2, 0, 2, 1, 0, 0, 2, 0, 1, 4, 2, 1, 0, 0,
                                       0, 0, 0, 0, 2, 9, 0, 4, 0, 1, 0, 4, 2, 0, 1, 0, 0, 0, 0, 0, 0, 4, 4};
     conv_u32 ent[47], i, n;
@@ -121,9 +140,13 @@ void Conv_MenuBracket(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     for (i = 1; i <= n && !c->erro; i++) {
         switch (i) {
         case 4: case 10: case 13: case 14: case 16: case 29: Conv_Flash(c, SEC(i)); break;
-        case 21: case 22: Conv_TextosMin(c, SEC(i), 161); break;
-        case 23: Conv_FichasPersonagem(c, SEC(i)); break;
-        case 24: Conv_Celulas(c, SEC(i)); break;
+        case 21: case 22: Conv_TextosMin(c, SEC(i), bt4 ? 250 : 161); break;
+        case 23: if (bt4) Conv_SubpacoteTexN(c, SEC(i), 250);
+                 else Conv_FichasPersonagem(c, SEC(i));
+                 break;
+        case 24: if (bt4) Conv_CelulasBT4(c, SEC(i));
+                 else Conv_Celulas(c, SEC(i));
+                 break;
         case 25: Conv_TextosMin(c, SEC(i), 246); break;
         case 26: Conv_JanelaMsg(c, SEC(i)); break;
         case 31: tour_cpu(c, SEC(i)); break;
@@ -137,4 +160,12 @@ void Conv_MenuBracket(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu da chave do Torneio", (unsigned long)i);
     }
+}
+
+void Conv_MenuBracket(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    bracket_versao(c, base, tam, 0);
+}
+
+void Conv_MenuBracketBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    bracket_versao(c, base, tam, 1);
 }

@@ -79,68 +79,106 @@ int main(int argc, char **argv) {
         e.c.total[0] = e.c.total[1] = e.c.total[2] = e.c.total[3] = e.c.total[4] = 0;
         telaDesenhar(&gA, e, v);
         ppm(argv[2], "tela-0-conferindo", gA);
-        telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
+        telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
         ppm(argv[2], "pergunta-1-cancel", gA);
-        telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
+        telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
         ppm(argv[2], "pergunta-2-convert", gA);
-        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, ISO_CONV_FALHA, ISO_CONV_OK, NULL, 0);
+        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_FALHA, ISO_CONV_OK, NULL, 0);
         ppm(argv[2], "pergunta-3-falha", gA);
-        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, ISO_CONV_DESTINO, ISO_CONV_OK, NULL, 0);
+        telaPergunta(&gA, v, ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_DESTINO, ISO_CONV_OK, NULL, 0);
         ppm(argv[2], "pergunta-4-destino", gA);
         return 0;
     }
     if (!strcmp(argv[1], "checar")) {
-        /* O giro depende só das batidas: mesmo estado, tempo diferente dentro do mesmo segundo, imagem igual. */
+        /* O giro anda pelo relógio, quadro a quadro, com a porcentagem e as contagens paradas (o que o mantenedor viu
+           parado no console em 28/11): mesmo estado, tempos em posições diferentes do giro, imagem diferente. */
         TelaEstado e = estado(IC_CONVERTER, 41, meio, IC_CAT_MENUS, 5, 1000);
         telaDesenhar(&gA, e, v);
-        e.ms = 1900;
+        e.ms = 1000 + TELA_GIRO_MS;
         telaDesenhar(&gB, e, v);
-        exigir(!memcmp(gA.px, gB.px, sizeof(gA.px)), "o giro mudou com o tempo, sem batida nova");
-        /* Uma batida a mais, o mesmo tempo: o giro anda. */
+        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "o giro não avançou com o relógio");
+        /* Dentro da mesma posição do giro, nada muda (o giro não treme). */
+        e.ms = 1000 + TELA_GIRO_MS - 1 - 1000 % TELA_GIRO_MS;
+        telaDesenhar(&gB, e, v);
+        exigir(!memcmp(gA.px, gB.px, sizeof(gA.px)), "o giro mudou dentro da mesma posição");
+        /* Entrada convertida a mais, o mesmo relógio: o giro não é mais das batidas. */
         e.ms = 1000;
         e.c.batidas = 6;
         telaDesenhar(&gB, e, v);
-        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)), "o giro não avançou com a batida");
-        e.c.batidas = 7;
-        telaDesenhar(&gB, e, v);
-        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "o giro não avançou na batida seguinte");
+        exigir(!memcmp(gA.px, gB.px, sizeof(gA.px)), "o giro ainda anda por batida e não pelo relógio");
+        /* As quatro posições são quatro imagens diferentes e voltam à primeira. */
+        {
+            static D3DDevice g[5];
+            e.c.batidas = 5;
+            for (int k = 0; k < 5; k++) {
+                e.ms = 1000 + k * TELA_GIRO_MS;
+                telaDesenhar(&g[k], e, v);
+            }
+            for (int k = 1; k < 4; k++)
+                exigir(memcmp(g[0].px, g[k].px, sizeof(g[0].px)) != 0, "posição do giro repetida antes da volta");
+            exigir(!memcmp(g[0].px, g[4].px, sizeof(g[0].px)), "o giro não completa a volta");
+        }
+        e.ms = 1000;
         /* O giro fica só na linha da categoria em conversão (menus: a linha 8 da tela). */
+        telaDesenhar(&gA, e, v);
+        e.ms = 1000 + TELA_GIRO_MS;
+        telaDesenhar(&gB, e, v);
         for (int i = 0; i < 1280 * 720; i++)
             if (gA.px[i] != gB.px[i])
                 exigir(i / 1280 >= TELA_Y + 8 * TELA_PASSO && i / 1280 < TELA_Y + 9 * TELA_PASSO,
                        "o giro desenhou fora da linha da categoria atual");
-        /* Todas as categorias prontas e a passagem ainda copiando o fim da ISO (o que se viu parado em
-           1/11): o giro vai para a linha da cópia (linha 5) e anda por lote gravado, não por batida. */
-        e = estado(IC_CONVERTER, 55, tudo, -1, 3366, 1000);
-        e.c.passe_blocos = 10;
+        /* A conferência da origem (a que passava minutos em 0% sem sinal de vida): gira na linha 4, só pelo relógio. */
+        e = estado(IC_IDENTIFICAR, 12, zero, -1, 0, 1000);
         telaDesenhar(&gA, e, v);
-        e.c.batidas = 3367;
+        e.ms = 1000 + TELA_GIRO_MS;
         telaDesenhar(&gB, e, v);
-        exigir(!memcmp(gA.px, gB.px, sizeof(gA.px)), "a linha da cópia girou com batida de conversão");
-        e.c.passe_blocos = 11;
+        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a conferência da origem não gira");
+        for (int i = 0; i < 1280 * 720; i++)
+            if (gA.px[i] != gB.px[i])
+                exigir(i / 1280 >= TELA_Y + 4 * TELA_PASSO && i / 1280 < TELA_Y + 5 * TELA_PASSO,
+                       "o giro da conferência desenhou fora da linha dela");
+        /* O caminho híbrido: sem categorias e sem contagem de lotes (tudo zero), em conversão. O giro vai para a linha da
+           cópia (linha 5) e anda pelo relógio. */
+        e = estado(IC_CONVERTER, 55, zero, -1, 0, 1000);
+        e.c.passe_blocos = 0;
+        e.c.passe_total_mb = 0;
+        telaDesenhar(&gA, e, v);
+        e.ms = 1000 + TELA_GIRO_MS;
         telaDesenhar(&gB, e, v);
-        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a cópia do fim da ISO não gira por lote");
+        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a cópia do híbrido não gira");
         for (int i = 0; i < 1280 * 720; i++)
             if (gA.px[i] != gB.px[i])
                 exigir(i / 1280 >= TELA_Y + 5 * TELA_PASSO && i / 1280 < TELA_Y + 6 * TELA_PASSO,
                        "o giro da cópia desenhou fora da linha da cópia");
+        /* Todas as categorias prontas e a passagem ainda copiando o fim da ISO (o que se viu parado em 1/11). */
+        e = estado(IC_CONVERTER, 55, tudo, -1, 3366, 1000);
+        e.c.passe_blocos = 10;
+        telaDesenhar(&gA, e, v);
+        e.c.batidas = 3367;
+        e.c.passe_blocos = 11;
+        telaDesenhar(&gB, e, v);
+        exigir(!memcmp(gA.px, gB.px, sizeof(gA.px)), "a linha da cópia girou com batida ou lote em vez do relógio");
+        e.ms = 1000 + TELA_GIRO_MS;
+        telaDesenhar(&gB, e, v);
+        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a cópia do fim da ISO não gira");
         e.c.passe_mb = 2001;
         telaDesenhar(&gB, e, v);
         e.c.passe_mb = 2002;
         telaDesenhar(&gA, e, v);
         exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "o contador de MB da cópia não aparece");
-        /* Na verificação, o giro anda por bloco relido, na linha 11. */
+        /* Na verificação, o giro anda pelo relógio, na linha 11, com os blocos relidos parados. */
         e = estado(IC_VERIFICAR, 80, tudo, -1, 3366, 1000);
         e.c.verif_total_mb = 2880;
         e.c.verif_blocos = 4;
         telaDesenhar(&gA, e, v);
-        e.c.verif_blocos = 5;
+        e.ms = 1000 + TELA_GIRO_MS;
         telaDesenhar(&gB, e, v);
-        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a verificação não gira por bloco relido");
+        exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a verificação não gira");
         for (int i = 0; i < 1280 * 720; i++)
             if (gA.px[i] != gB.px[i])
                 exigir(i / 1280 >= TELA_Y + 11 * TELA_PASSO && i / 1280 < TELA_Y + 12 * TELA_PASSO,
                        "o giro da verificação desenhou fora da linha dela");
+        e.ms = 1000;
         e.c.verif_mb = 1000;
         telaDesenhar(&gA, e, v);
         e.c.verif_mb = 1001;
@@ -206,8 +244,8 @@ int main(int argc, char **argv) {
                 for (int i = 0; t[i]; i++)
                     exigir(t[i] == ' ' || indiceLetra(t[i]) >= 0, "caractere de botão ou ajuda sem desenho na fonte");
             }
-            telaPergunta(&gA, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
-            telaPergunta(&gB, v, ISO_CONV_TITULO, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
+            telaPergunta(&gA, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 1);
+            telaPergunta(&gB, v, ISO_CONV_TITULO, NULL, ISO_CONV_PERGUNTA, ISO_CONV_SIM, ISO_CONV_NAO, 0);
             exigir(memcmp(gA.px, gB.px, sizeof(gA.px)) != 0, "a seleção não aparece");
             for (int i = 0; i < 1280 * 720; i++)
                 exigir((gA.px[i] == TELA_FUNDO || gA.px[i] == TELA_TEXTO) && (gB.px[i] == TELA_FUNDO || gB.px[i] == TELA_TEXTO),

@@ -1,9 +1,16 @@
 #include "common.h"
+#include "battle/tag_challenge.h"
+#ifdef PORT
+#include "battle/tag_team.h"
+#endif
 #include "battle/battle.h"
 #include "sys/adx.h"
 #include "sys/dma.h"
 #include "sys/job.h"
 #include "sys/pad.h"
+#ifdef PORT_X360
+#include "sys/gfx.h" /* (BT3_VISTAS_TURNO: gGfx.frame e GFX_FRAME_FBP na Battle_DrawSplit) */
+#endif
 
 /*
  * Battle scene top level, 0x12B570..0x12BD58. The frame order, the pause/restart/exit protocol and the
@@ -137,7 +144,9 @@ extern void Gsc_Update(void);
 extern void BtlScript_Update(void);
 /* Puts every battle subsystem back to the start of a match (first start and rematch) and fades in over 1 s. */
 s32 Battle_Restart(void) {
-    Snd_StopBankAndResume(0x3C);
+    TagTeam_Reset();
+    TagChallenge_Reset();
+    Snd_StopBankAndResume(TagTeam_Active() ? ((1u<<(4+PORT_FIGHTER_CAPACITY))-4) : 0x3C);
     Battle_ResetWork();
     BtlScene_Reset(0);
     StgFx_Reset();
@@ -149,25 +158,41 @@ s32 Battle_Restart(void) {
     return 0;
 }
 
-/* Loads the battle data, creates every battle subsystem, then starts the first match. */
-s32 Battle_Init(void) {
-    Battle_Load();
+/* The tag loader calls this before the normal loading screen fades out. */
+void Battle_CreateSubsystems(void) {
     StgFx_Init();
     StgModel_InitStage();
-    BtlChar_AllocAll(2);
+    BtlChar_AllocAll(TagTeam_Count());
     BtlAiMgr_Init();
     BtlCam_Init();
     StgNav_Init();
     BtlGame_Init();
     Ot_Init();
     BtlScene_Init(0);
+}
+
+/* Loads the battle data, creates every battle subsystem, then starts the first match. */
+s32 Battle_Init(void) {
+    TagTeam_Begin();
+    Battle_Load();
+    TagChallenge_Begin();
+    if (!TagTeam_Active()) Battle_CreateSubsystems();
     Battle_Restart();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern void TagNet_Loaded(void); ((void)0); }
+#else
+    { extern void TagNet_Loaded(void); TagNet_Loaded(); }
+#endif
+#ifdef PORT
+    { extern void Port_LoadTrace(s32); Port_LoadTrace(3); }
+#endif
     return 0;
 }
 
 /* Stores the result and destroys every battle subsystem. */
 s32 Battle_Term(void) {
     BattleResult_Finish();
+    {extern void TagTournament_FinishBattle(void);TagTournament_FinishBattle();}
     Adx_StopAll();
     BtlChar_FreeAll();
     BtlCam_Term();
@@ -179,6 +204,8 @@ s32 Battle_Term(void) {
     StgNav_Term();
     BtlGame_Term();
     Battle_Unload();
+    TagTeam_End();
+    TagChallenge_End();
     Fade_ResetAll();
     Dma_ResetBuffers();
     Job_Clear();
@@ -200,15 +227,21 @@ s32 Battle_Update(void) {
     BtlLoad_PollCharaRequest();
     BtlLoad_PollObjectRequest();
     BtlStage_Update();
-    BtlCam_SelectView(0);
-    BtlCam_UpdateView(0);
-    BtlCam_SelectView(1);
-    BtlCam_UpdateView(1);
+    for (i = 0; i < TagTeam_CameraCount(); i++) {
+        extern s32 TagNet_Active(void);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        if (!0 && !TagTeam_ViewVisible(i)) continue;
+#else
+        if (!TagNet_Active() && !TagTeam_ViewVisible(i)) continue;
+#endif
+        BtlCam_SelectView(i); BtlCam_UpdateView(i);
+    }
     singleView = BtlCam_UpdateOverride();
     BtlChars_EndFrame();
     BtlObj_UpdateAll();
     if (Battle_IsSplitScreen() && !singleView) {
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < TagTeam_ViewCount(); i++) {
+            if (!TagTeam_ViewVisible(i)) continue;
             BtlCam_SelectView(i);
             BtlCam_ApplyView(0);
             BtlObj_UpdateVisibility(i);
@@ -271,21 +304,59 @@ s32 Battle_Draw(void) {
     return 0;
 }
 
+#ifdef PORT_X360
+/* (BT3_VISTAS_TURNO, port/x360/include/vistas_turno.h) The views take turns only while nothing over the whole screen is
+   changing: fighting, not paused, no scene camera or priority view, no fade and no cross-fade. */
+static s32 Battle_TurnStable(void) {
+    extern s32 BtlSeq_IsFighting(void);
+    extern s32 DemoCam_IsActive(void);
+    extern s32 BtlCam_GetPriorityView(void);
+    extern s32 Fade_IsActive(s32 idx);
+    extern s32 ScrXfade_IsActive(void);
+    return !(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) && BtlSeq_IsFighting() && !DemoCam_IsActive() &&
+           BtlCam_GetPriorityView() < 0 && !Fade_IsActive(0) && !Fade_IsActive(1) && !Fade_IsActive(2) &&
+           !ScrXfade_IsActive();
+}
+
+/* (BT3_VISTAS_TURNO) After a per-view loop that left the last visible view out, its camera becomes the current one again,
+   as when every view is drawn. */
+static void Battle_TurnLastView(void) {
+    extern s32 Port_VistasTurnoUltima(void);
+    s32 last = Port_VistasTurnoUltima();
+    if (last >= 0) {
+        BtlCam_SelectView(last);
+        BtlCam_ApplyView(1);
+    }
+}
+#endif
+
 /* Draws the frame with two views: the stage pass and the fighter pass run once per view, the rest once. */
 s32 Battle_DrawSplit(void) {
     s32 i;
+#ifdef PORT_X360
+    /* (BT3_VISTAS_TURNO) the views out of this frame's turn are left out up to the point before the HUD, and the first one
+       drawn gets BtlScene_Draw's first-view work */
+    extern void Port_VistasTurnoComeca(s32 frame, s32 stable);
+    extern void Port_VistasTurnoPonto(s32 fbp);
+    s32 first = 1;
+    Port_VistasTurnoComeca(gGfx.frame, Battle_TurnStable());
+#endif
 
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(1);
 #ifdef PORT
     gPortStgHalf = 1; /* the two views of this loop are halves of the screen (stgm_a.c, BT3_DIVIDIDA_RECORTE) */
 #endif
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < TagTeam_ViewCount(); i++) {
+        if (!TagTeam_ViewVisible(i)) continue;
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         StgModel_Cull(gBtlCamView);
         StgModel_Draw(gBtlCamView);
     }
+#ifdef PORT_X360
+    Battle_TurnLastView();
+#endif
 #ifdef PORT
     gPortStgHalf = 0;
 #endif
@@ -305,16 +376,30 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(4);
     Gfx_AddDefaultEnv();
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < TagTeam_ViewCount(); i++) {
+        if (!TagTeam_ViewVisible(i)) continue;
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
+#ifdef PORT_X360
+        BtlScene_Draw(first);
+        first = 0;
+#else
         BtlScene_Draw(i == 0);
+#endif
         Ot_Draw();
     }
+#ifdef PORT_X360
+    Battle_TurnLastView();
+#endif
     Dbg_ProfColor(gBattleProf, 0x804040FF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(3);
     StgFx_DrawPost();
+#ifdef PORT_X360
+    /* (BT3_VISTAS_TURNO) the point P: the views out of turn come back from their kept picture, the drawn ones are kept;
+       the HUD and everything after it are drawn over every view in every frame */
+    Port_VistasTurnoPonto(GFX_FRAME_FBP());
+#endif
     Dbg_ProfColor(gBattleProf, 0x80FFFFFF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(0);
@@ -351,19 +436,63 @@ void Battle_Loop(void) {
         }
         BtlChars_CheckStart();
         Pad_Update();
+#ifdef PORT
+        /* Leave through the normal teardown path, never dispatch an exit
+           sentinel as if it were a sequence-table index. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern int TagNet_Stopped(void); if(0) {BattleResult_Set(BTL_RESULT_ABORT,0);break;} }
+#else
+        { extern int TagNet_Stopped(void); if(TagNet_Stopped()) {BattleResult_Set(BTL_RESULT_ABORT,0);break;} }
+#endif
+#endif
         Snd_Update();
         Snd_SendFighters();
         BtlGame_PreUpdate();
         Battle_UpdateWork();
+        TagChallenge_Update();
+        TagTeam_Update();
+#ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        {extern void TagOnline_TestPrepare(void);((void)0);}
+#else
+        {extern void TagOnline_TestPrepare(void);TagOnline_TestPrepare();}
+#endif
+#endif
         BtlAiMgr_Update();
         BtlChars_SampleInput();
         draw = Battle_Update();
+        TagTeam_UpdateMechanics();
         done = BtlGame_Update();
+#ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern s32 TagOnline_BeginDraw(void); if(0) {
+#else
+        { extern s32 TagOnline_BeginDraw(void); if(TagOnline_BeginDraw()) {
+#endif
+            draw=0;BtlObj_UpdateVisibility(0);BtlObj_FinishVisibility(0);
+        } }
+#endif
+        TagTeam_AfterUpdate();
         if (Battle_IsSplitScreen() && draw) {
             Battle_DrawSplit();
         } else {
             Battle_Draw();
         }
+#ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        { extern void TagOnline_EndDraw(void); ((void)0); }
+#else
+        { extern void TagOnline_EndDraw(void); TagOnline_EndDraw(); }
+#endif
+#endif
+        TagChallenge_Draw();
+#ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        {extern void TagLobbyMenu_Draw(void),TagLobby_Draw(void);((void)0);((void)0);}
+#else
+        {extern void TagLobbyMenu_Draw(void),TagLobby_Draw(void);TagLobbyMenu_Draw();TagLobby_Draw();}
+#endif
+#endif
         Gfx_EndFrame(2);
         Dma_Flush();
     } while (!done);
@@ -374,6 +503,13 @@ s32 Battle_Main(void) {
     Battle_GetWork()->running = 1;
     Battle_Init();
     Battle_Loop();
+#ifdef PORT
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    { extern void TagNet_Finished(void),TagOnline_ReportResult(void);0;((void)0); }
+#else
+    { extern void TagNet_Finished(void),TagOnline_ReportResult(void);TagOnline_ReportResult();TagNet_Finished(); }
+#endif
+#endif
     Battle_Term();
     Battle_GetWork()->running = 0;
     return 1;

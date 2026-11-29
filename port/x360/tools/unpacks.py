@@ -20,6 +20,7 @@ A conferência é pelo texto do fonte, como o pacotes64.py faz na linha que o AS
 errado, ou se a tabela de chamadores divergir.
 """
 import collections, pathlib, re, sys
+from fontes import JOGO_PC, sem_online
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GANCHOS = ("Port_ConvertMenuPack", "Port_ConvertLoadSheet", "Port_UnpackSemNumeros")
@@ -71,7 +72,7 @@ def argumentos(s, ini):
 
 def chamadas(arq):
     """[(linha, função, comando, linhas depois do comando)] de cada Sprite_Unpack/Bpe_Decode do arquivo."""
-    linhas = arq.read_text(errors="replace").split("\n")
+    linhas = sem_online(arq.read_text(errors="replace")).split("\n")
     func, out = None, []
     for n, l in enumerate(linhas, 1):
         m = FUNCAO.match(l)
@@ -107,12 +108,30 @@ def gancho(depois):
     return None
 
 
+def gancho_animacao(depois):
+    """A validação BT4 lê little-endian e precisa preceder a conversão.
+
+    Só os dois preâmbulos revisados são aceitos, sem saltar código arbitrário.
+    """
+    prefixos = (
+        ("#ifdef PORT", "if(PortGame_IsBT4() && PortGame_CheckAnimation(buf,*size)<0) return NULL;", "#endif"),
+        ("Heap_Free(bank);", "if (PortGame_CheckAnimation(job->slot->idleMotion, decoded) < 0)",
+         'Port_TagTeamFatal("Invalid character viewer idle animation.");'),
+    )
+    for prefixo in prefixos:
+        if [norm(l) for l in depois[:len(prefixo)]] == [norm(l) for l in prefixo]:
+            return gancho(depois[len(prefixo):])
+    return gancho(depois)
+
+
 def levantar():
     """(res, erros, funcs): res é [(situação, "arquivo:linha função", formato)] de cada chamada, na ordem do fonte
     (situação: "com gancho", "sem números", "pendente" ou "bpe-direto"). Também usado por roteiros.py."""
     formatos = formatos_do_conversor()
     res, erros, funcs = [], [], set()
     for arq in sorted((ROOT / "src").glob("**/*.c")):
+        if arq.parent == ROOT / "src/menu" and arq.name in JOGO_PC:
+            continue  # as telas de PC não entram nas builds do 360 nem nas referências
         rel = str(arq.relative_to(ROOT))
         for n, func, nome, cmd, depois in chamadas(arq):
             if rel == "src/sys/sprite.c":
@@ -123,8 +142,14 @@ def levantar():
             m = re.match(r"\s*([^;=]*?)\s*=\s*(?:\([^)]*\)\s*)?" + nome, cmd)
             buf = m.group(1).strip() if m and m.group(1).strip() else (args[1] if len(args) > 1 else "?")
             if nome == "Bpe_Decode":
-                b = gancho(depois) or ""
-                res.append(("bpe-direto", onde, "Port_ConvertAnim" if "Port_ConvertAnim" in b else "sem gancho"))
+                b = gancho_animacao(depois) or ""
+                chamada = re.search(r"\bPort_ConvertAnim\s*\(", b)
+                if chamada:
+                    hargs, _ = argumentos(b, b.index("(", chamada.start()))
+                    tamanho = args[2][1:] if args[2].startswith("&") else "*" + args[2]
+                    if len(hargs) != 2 or norm(hargs[0]) != norm(args[1]) or norm(hargs[1]) != norm(tamanho):
+                        erros.append((onde, "Port_ConvertAnim não usa o buffer e o tamanho de Bpe_Decode"))
+                res.append(("bpe-direto", onde, "Port_ConvertAnim" if chamada else "sem gancho"))
                 continue
             funcs.add(func)
             b = gancho(depois)

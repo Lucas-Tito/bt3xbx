@@ -14,6 +14,7 @@
 #include <string.h>
 #include "plat_stages.h"
 #include "plat_songs.h"
+#include "plat_game.h"
 
 #define SECTOR 2048
 enum { STAT_STOP = 1, STAT_READING = 2, STAT_READEND = 3, STAT_ERROR = 4 };
@@ -28,9 +29,15 @@ typedef struct PortFile {
 } PortFile;
 
 extern long Port_FileSize(const char *rel); /* plat_fcache.c */
+extern void Port_TestSlow(int what, int amount); /* gs/net.c: testing, a machine that is slow at this */
 extern size_t Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes);
 
 static char sPartDir[8][64];
+static const char *partition_dir(int ptid) {
+    static const char *bt4[] = {"pzs4us0", "pzs4us1", "pzs4us2", "pzs4us3"};
+    if (PortGame_IsBT4() && ptid >= 0 && ptid < 4) return bt4[ptid];
+    return sPartDir[ptid & 7];
+}
 char gPortMoviePath[512]; /* host path of the movie file opened last */
 int Port_FilePath(int ptid, int flid, const char *fname, char *out, int size);
 extern void *Port_LowAlloc(size_t size); /* plat_mem.c */
@@ -107,7 +114,7 @@ int Port_FilePath(int ptid, int flid, const char *fname, char *out, int size) {
         }
         rel[n] = '\0';
     } else {
-        snprintf(rel, sizeof(rel), "%s/%05d.bin", sPartDir[ptid & 7], flid);
+        snprintf(rel, sizeof(rel), "%s/%05d.bin", partition_dir(ptid), flid);
     }
     {
         /* The streamed audio (a song added from outside the disc) reads through this path, so the manifest's
@@ -163,7 +170,7 @@ int ADXF_GetPtStat(int ptid) {
 void *ADXF_OpenAfs(int ptid, int flid) {
     char rel[128];
 
-    snprintf(rel, sizeof(rel), "%s/%05d.bin", sPartDir[ptid & 7], flid);
+    snprintf(rel, sizeof(rel), "%s/%05d.bin", partition_dir(ptid), flid);
     return open_rel(rel);
 }
 
@@ -183,6 +190,27 @@ void *ADXF_Open(char *fname, void *atr) {
     }
     return open_rel(rel);
 }
+
+#ifdef PORT_BIG_ENDIAN
+/* (conversor global, frente D; src/sys/file.c) Um arquivo que não cabe no buffer que o jogo reservou para ele: no
+   original a leitura passava do fim do buffer em silêncio. Com o disco suportado nunca acontece (o maior arquivo de cada
+   família enche o buffer, sem passar); um mod maior para o jogo aqui, com o diário dizendo qual. */
+void Port_CargaNaoCabe(int32_t id, const char *name, int32_t size, int32_t capacity) {
+    extern void Diario_Escrever(const char *formato, ...);
+    extern void Port_Abortar(void);
+    char rel[256];
+
+    if (name != NULL) {
+        snprintf(rel, sizeof(rel), "disc/DATA/%s", name);
+    } else {
+        snprintf(rel, sizeof(rel), "%s/%05d.bin", partition_dir(PortGame_Partition(id)), PortGame_FileIndex(id));
+    }
+    fprintf(stderr, "native disc: %s (%d bytes) does not fit the game's %d-byte buffer\n", rel, (int)size, (int)capacity);
+    Diario_Escrever("carga: %s tem %d bytes e o buffer do jogo para ele tem %d: não cabe (arquivo maior que o original); "
+                    "o jogo para aqui", rel, (int)size, (int)capacity);
+    Port_Abortar();
+}
+#endif
 
 void ADXF_Close(void *h) {
     PortFile *f = h;
@@ -205,6 +233,7 @@ int ADXF_ReadNw(void *h, int nsct, void *buf) {
     Port_GsEspera();
 #endif
 
+    Port_TestSlow(0, nsct);
     if (nsct > f->sizeSct - f->posSct) {
         nsct = f->sizeSct - f->posSct;
     }

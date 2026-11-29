@@ -65,6 +65,45 @@ EOF
 mutar "chamador sem o Lr" 'u->chamador = fl != 0 && fl != u->folha ? fl : primeiro;' 'u->chamador = primeiro;'
 mutar "quadro de armadilha sem o elo" 'if (elo != 0 ? *r1 != elo :' 'if (elo != 0 ? 0 :'
 
+echo "== 4. dois histogramas (BT3_AMOSTRA_ALVO=ambas: o jogo e a gravação)"
+# o mesmo roteiro nos dois, intercalado amostra a amostra; o segundo despeja com o prefixo da gravação. Cada um tem de dar
+# o esperado sozinho (a mistura dobraria as contas; o prefixo ignorado não acharia o despejo da gravação).
+python3 - "$T/roteiro.txt" "$T/dois.txt" <<'EOF'
+import sys
+saida, prefixo = [], False
+for l in open(sys.argv[1]).read().splitlines():
+    if l.startswith("C ") or l.startswith("H "):
+        saida.append(l)
+        continue
+    if not prefixo:
+        saida += ["U 1", "P amostra-grav", "U 0"]
+        prefixo = True
+    saida += ["U 1", l, "U 0", l]
+open(sys.argv[2], "w").write("\n".join(saida) + "\n")
+EOF
+dois() { # binário do teste; 0 se os dois histogramas dão o esperado
+  "$1" hist < "$T/dois.txt" > "$T/dois.log" || return 1
+  $PY resolver "$T/dois.log" "$MAPA" --json "$T/dois_jogo.json" > /dev/null || return 1
+  $PY resolver "$T/dois.log" "$MAPA" --prefixo amostra-grav --json "$T/dois_grav.json" > /dev/null || return 1
+  $PY conferir "$T/dois_jogo.json" "$T/esperado.json" || return 1
+  $PY conferir "$T/dois_grav.json" "$T/esperado.json" || return 1
+}
+if dois "$T/teste"; then echo "   os dois conferem"; else echo "   FALHA: os dois histogramas"; falhas=$((falhas + 1)); fi
+mutar_dois() { # nome, antes, depois
+  local nome=$1 antes=$2 depois=$3 f="$T/mutante2.c"
+  python3 - "$RAIZ/port/x360/src/f2/amostra_hist.c" "$f" "$antes" "$depois" <<'EOF' || { falhas=$((falhas + 1)); return; }
+import sys
+t = open(sys.argv[1]).read()
+if t.count(sys.argv[3]) != 1:
+    sys.exit("mutação sem alvo único: " + sys.argv[3])
+open(sys.argv[2], "w").write(t.replace(sys.argv[3], sys.argv[4]))
+EOF
+  compilar "$f" "$T/mutante2" || { falhas=$((falhas + 1)); return; }
+  deve_falhar "$nome" dois "$T/mutante2"
+}
+mutar_dois "Usar sem trocar o histograma" '        s = (Estado *)memoria;' '        (void)memoria;'
+mutar_dois "prefixo ignorado" 's->prefixo = prefixo;' '(void)prefixo;'
+
 if [ "$falhas" != 0 ]; then
   echo "amostra_confere: $falhas falhas"
   exit 1

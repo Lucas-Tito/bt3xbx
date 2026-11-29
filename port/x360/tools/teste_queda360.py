@@ -7,7 +7,8 @@ import tempfile
 
 RAIZ = pathlib.Path(__file__).resolve().parents[3]
 CASOS = ('jogo', 'desenho', 'audio', 'log-ligado', 'caixa-ocupada', 'caixa-negada',
-         'caixa-falhou', 'resultado-falhou', 'disco-falhou', 'escrita-curta', 'flush-falhou')
+         'caixa-falhou', 'resultado-falhou', 'disco-falhou', 'escrita-curta', 'flush-falhou',
+         'complemento', 'complemento-caixa-falhou')
 
 
 def compilar(pasta):
@@ -19,7 +20,10 @@ def compilar(pasta):
 
 
 def executar(pasta, caso):
-    return subprocess.run([str(pasta/'teste'), caso], cwd=pasta, capture_output=True, text=True, timeout=5)
+    try:
+        return subprocess.run([str(pasta/'teste'), caso], cwd=pasta, capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired:  # a main presa esperando um botão que nunca vem também é falha do caso
+        return subprocess.CompletedProcess([], 1, '', 'FALHA: a main travou (tempo esgotado)')
 
 
 def main():
@@ -49,6 +53,15 @@ def main():
              'saidaDireta = true; (void)&Queda_Mostrar;', 'jogo'),
             ('desmontagem antes do OK', 'main360.cpp', 'sQuedaTomada ? Saida_Graficos : Saida_Threads, t, 0, NULL);',
              'Saida_Threads, t, 0, NULL);', 'jogo'),
+            ('complemento sem caixa', 'main360.cpp', 'if (MostrarRecusa(dev, (int)sRecusaJogo)) {', 'if (true) {', 'complemento'),
+            ('complemento: o gancho volta', 'main360.cpp', 'InterlockedExchange(&sRecusaJogo, ISO_COMPLEMENTO_BT4);\n    Port_Sair(2);',
+             'InterlockedExchange(&sRecusaJogo, ISO_COMPLEMENTO_BT4);', 'complemento'),
+            ('complemento com o texto da ISO ilegível', 'main360.cpp', 'InterlockedExchange(&sRecusaJogo, ISO_COMPLEMENTO_BT4);',
+             'InterlockedExchange(&sRecusaJogo, ISO_ILEGIVEL);', 'complemento'),
+            ('complemento: a caixa antes da desmontagem', 'main360.cpp', 'if (gTerminou && !desmontado) {',
+             'if (sRecusaJogo != 0 && !recusaJogoMostrada) { recusaJogoMostrada = true; MostrarRecusa(dev, (int)sRecusaJogo); saidaDireta = true; }\n        if (gTerminou && !desmontado) {', 'complemento'),
+            ('complemento: sem o botão quando a caixa não abre', 'main360.cpp', 'if (apertou && solto) {', 'if (false) {',
+             'complemento-caixa-falhou'),
         )
         for i, (nome, arquivo, antes, depois, caso) in enumerate(mutantes):
             m = p/str(i); m.mkdir()

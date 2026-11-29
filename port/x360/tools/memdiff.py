@@ -52,6 +52,8 @@ está vivo nesse quadro (ou que mora num buffer de tamanho fixo), e só sai a co
 de um bloco do tamanho, não se decide: uma linha "marcas ambíguas" para cada caso e a saída 2 no fim. A menos que os
 arquivos que reclamam o bloco tenham o mesmo conteúdo (.orig) e as mesmas marcas (F4, etapa 9a: o diálogo do save da
 História é o da tela do cartão): então as marcas são as mesmas, e uma linha "marcas iguais: heap#N = a, b" diz quais.
+Senão (conversor global, etapa 3: os dois diálogos diferem na Latino), vale o único arquivo cujo tamanho é o pedido do
+bloco (a expansão aloca o rawSize exato): uma linha "marcas pelo tamanho pedido: heap#N = a (de K que reclamam)".
 
 Cauda de buffer reaproveitado (F7, piloto da transformação): num bloco com o arquivo achado pelo --marcas-vivas que
 seja um dos três buffers fixos dos recursos do lutador (BUFFERS_FIXOS: modelo, anim0 e anim1, src/battle/btl_obj.c,
@@ -84,7 +86,7 @@ Para cada região com marcação, uma linha "marcas REGIAO ARQ: conforme N, fora
 """
 import bisect, os, re, struct, subprocess, sys
 from collections import Counter
-from memoria_menus import fragmentos_antecipados
+from memoria_menus import fragmentos_antecipados, palavra_de_resto_curto
 
 BASE = 0x20000000  # -Ttext-segment de headless.py
 MAGIC = 0x53484254
@@ -346,7 +348,47 @@ REF_HANDLERS = ["CharRef_StateIntro", "CharRef_StateList", "CharRef_StateDetails
 REF_ALIASES = ["gUbMenuPlate3Open", "gSimTrainOutcome0", "gSimTrainOutcome1", "gSimTrainOutcome2", "gSimCardShown"]
 
 
-def contexto_charref(x, p, lx, lp, pares, donos):
+def contexto_dma(x, p, lx, lp, pares):
+    """Identifica buffers completos pelos ponteiros vivos, tamanho e limites DMA."""
+    resultados = []
+    for regs, linhas, ordem, lado in ((x, lx, '<', 0), (p, lp, '>', 1)):
+        syms = {q[-1]: int(q[0], 16) for l in linhas if len(q := l.split()) >= 3}
+        def u32(a):
+            raw = ler_endereco(regs, a, 4)
+            if raw is None:
+                raise ValueError('contexto DMA fora do dump')
+            return struct.unpack(ordem+'I', raw)[0]
+        tamanho = u32(syms['gDmaBufSize'])
+        encontrados = {}
+        for i in range(2):
+            a = u32(syms['gDmaBuf']+i*4)
+            fim = u32(syms['gDmaBufEnd']+i*4)
+            if not a and not fim and not tamanho:
+                continue
+            if a % 32 or tamanho <= 0 or fim != a+tamanho:
+                raise ValueError('contexto DMA com limite ou alinhamento inválido')
+            candidatos = []
+            for par in pares:
+                nome, base, dados = par[lado]
+                if not nome.startswith('heap#') or len(dados) < 0x20:
+                    continue
+                if (struct.unpack_from(ordem+'I', dados, 0)[0] == MAGIC and
+                        struct.unpack_from(ordem+'I', dados, 4)[0] == 1 and
+                        struct.unpack_from(ordem+'I', dados, 0x14)[0] == a):
+                    pedido = struct.unpack_from(ordem+'I', dados, 0x18)[0]
+                    if tamanho > pedido:
+                        raise ValueError('contexto DMA excede o bloco vivo')
+                    candidatos.append((nome, (a, fim, pedido, tamanho)))
+            if len(candidatos) != 1 or any(n in encontrados for n, _ in candidatos):
+                raise ValueError('contexto DMA sem bloco único e vivo')
+            encontrados.update(candidatos)
+        resultados.append(encontrados)
+    if resultados[0] != resultados[1]:
+        raise ValueError('contexto DMA diferente entre arquiteturas')
+    return {nome: pedido for nome, (_, _, pedido, tamanho) in resultados[0].items() if tamanho == pedido}
+
+
+def contexto_charref(x, p, lx, lp, pares, donos, layout):
     """Visões provadas pelos valores nativos, símbolos, estado e dono; nenhuma faixa genérica de ponteiros."""
     def simbolos(linhas):
         return {q[-1]: int(q[0], 16) for l in linhas if len(q := l.split()) >= 3}
@@ -367,6 +409,12 @@ def contexto_charref(x, p, lx, lp, pares, donos):
     # recebeu o arquivo), o mesmo vale só para o OUTRO slot, que nunca recebeu arquivo; o do modelo (tamanho e id de
     # um modelo, 0x590 + chara * 10 + traje) é conteúdo vivo e fica com as marcas.
     trabalhos, em_uso = [], []
+    tipo = layout['ChrView']
+    slots_inicio, slots_tamanho, slots_passo = tipo['slot']
+    nslots = slots_tamanho // slots_passo
+    file_inicio = layout['ChrViewSlot']['file'][0]
+    arquivo = layout['ChrViewFile']
+    tamanho_trabalho = tipo['tamanho']
     for r, s, o in lados:
         if "gChrView" not in s or "gProgress" not in s:
             return aliases, vazios
@@ -374,12 +422,14 @@ def contexto_charref(x, p, lx, lp, pares, donos):
         work = palavra(r, s["gChrView"], o)
         if prog is None or work is None or palavra(r, prog + 0x18, o) != 60:
             return aliases, vazios
-        loading, stage, visivel, cur = (palavra(r, work + d, o) for d in (0x24, 0x30, 0x34, 0x3c))
+        loading, stage, visivel, cur = (palavra(r, work + tipo[c][0], o)
+                                      for c in ('loading', 'stageOn', 'visible', 'cur'))
         if (loading, stage, visivel, cur) == (0, 0, 0, 0):
             em_uso.append(None)
         elif (loading, stage, visivel) == (0, 1, 1) and cur is not None and cur != 0:
-            k, resto = divmod(cur - work - 0x40, 0x38)
-            ficha = (palavra(r, cur + 0xc, o), palavra(r, cur + 0x10, o)) if resto == 0 and k in (0, 1) else None
+            k, resto = divmod(cur - work - slots_inicio, slots_passo)
+            ficha = tuple(palavra(r, cur + file_inicio + arquivo[c][0], o)
+                          for c in ('size', 'id')) if resto == 0 and 0 <= k < nslots else None
             if ficha is None or ficha[0] in (None, 0) or ficha[1] is None or \
                     not 0x590 <= ficha[1] < 0x590 + 0xa1 * 10 + 10:
                 return aliases, vazios
@@ -391,7 +441,7 @@ def contexto_charref(x, p, lx, lp, pares, donos):
         return aliases, vazios
     em_uso = em_uso[0]
     dono = donos.get(trabalhos[0])
-    if not dono or dono[0] != "ChrView" or len(dono[1]) != 0xbc or \
+    if not dono or dono[0] != "ChrView" or len(dono[1]) != tamanho_trabalho or \
             not dono[2].startswith("ChrView_Init@view_a_d.c:") or " < CharRef_Init@menu_h_b.c:" not in dono[2]:
         return aliases, vazios
     works = [nome for (nome, a, b), (_, c, d) in pares
@@ -399,19 +449,20 @@ def contexto_charref(x, p, lx, lp, pares, donos):
              and struct.unpack_from("<I", b, 0)[0] == MAGIC and struct.unpack_from(">I", d, 0)[0] == MAGIC
              and struct.unpack_from("<I", b, 0x14)[0] == trabalhos[0]
              and struct.unpack_from(">I", d, 0x14)[0] == trabalhos[1]
-             and struct.unpack_from("<I", b, 0x18)[0] == 0xbc and struct.unpack_from(">I", d, 0x18)[0] == 0xbc
+             and struct.unpack_from("<I", b, 0x18)[0] == tamanho_trabalho
+             and struct.unpack_from(">I", d, 0x18)[0] == tamanho_trabalho
              and struct.unpack_from("<i", b, 4)[0] != 0 and struct.unpack_from(">i", d, 4)[0] != 0]
     if len(works) != 1:
         return aliases, vazios
-    for i in range(2):
+    for i in range(nslots):
         if em_uso is not None and em_uso[0] == i:
             continue  # (o slot do modelo aberto: conteúdo vivo, das marcas)
         buffers = []
         for (r, s, o), work in zip(lados, trabalhos):
-            ofs = work + 0x40 + i * 0x38 + 8
-            if palavra(r, ofs + 4, o) != 0 or palavra(r, ofs + 8, o) != 0xffffffff:
+            ofs = work + slots_inicio + i * slots_passo + file_inicio
+            if palavra(r, ofs + arquivo['size'][0], o) != 0 or palavra(r, ofs + arquivo['id'][0], o) != 0xffffffff:
                 break
-            buf = palavra(r, ofs, o)
+            buf = palavra(r, ofs + arquivo['buf'][0], o)
             if buf is None or palavra(r, buf, o) != 0:
                 break
             buffers.append(buf)
@@ -565,7 +616,7 @@ def main():
     referencias_bpe = []
     for arq in vivas:
         base = arq[:-len('.marcas')]
-        if '@' in base or not os.path.exists(base + '.convertido'):
+        if '@' in os.path.basename(base) or not os.path.exists(base + '.convertido'):
             continue
         referencias_bpe.append((os.path.basename(base), open(base + '.orig', 'rb').read(),
                                 open(base + '.convertido', 'rb').read()))
@@ -622,11 +673,27 @@ def main():
                 return False
             conteudos.add((open(a, "rb").read(), open(orig, "rb").read()))
         return len(conteudos) == 1
+    def exato(b, arq):
+        """o tamanho do .orig de arq é o pedido do bloco b (a expansão que aloca a saída pede exatamente o rawSize)"""
+        orig = arq[:-len(".marcas")] + ".orig"
+        if not os.path.exists(orig):
+            return False
+        ax, dx = dados_x86[b]
+        return os.path.getsize(orig) == struct.unpack_from("<i", dx, 0x18)[0]
     for b, arqs in sorted(reclamados.items()):
         if len(arqs) > 1 and iguais_em_tudo(arqs):
             print(f"marcas iguais: {b} = " + ", ".join(a.rsplit('/', 1)[-1] for a in arqs) +
                   " (o mesmo conteúdo e as mesmas marcas)")
             reclamados[b] = arqs = arqs[:1]
+        if len(arqs) > 1:
+            # (conversor global, etapa 3) Numa ISO modificada, dois conteúdos parecidos e de tamanhos diferentes (o
+            # diálogo do save da História, 460 s4, e o da tela do cartão, 473 s2, na Latino) reclamam o mesmo bloco
+            # pela amostra. Vale o único cujo tamanho é o pedido do bloco (o Sprite_Unpack sem destino aloca o
+            # rawSize exato); com zero ou mais de um, continua ambíguo. O conteúdo segue conferido pelas marcas dele.
+            exatos = [a for a in arqs if exato(b, a)]
+            if len(exatos) == 1:
+                print(f"marcas pelo tamanho pedido: {b} = {exatos[0].rsplit('/', 1)[-1]} (de {len(arqs)} que reclamam)")
+                reclamados[b] = arqs = exatos
         if len(arqs) > 1:
             print(f"marcas ambíguas: {b} com o tamanho de {len(arqs)} arquivos: " +
                   ", ".join(a.rsplit('/', 1)[-1] for a in arqs))
@@ -691,7 +758,17 @@ def main():
     listar = {"diferente"} | ({"2xu16", "u64", "u64-com-zero", "igual-sem-inverter"} if estrito else set())
     PONTEIROS_PILHA.clear()
     PONTEIROS_PILHA.update(contexto_shen(pares, donos))
-    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos)
+    import layout_vivo
+    layout = layout_vivo.pareados(args[2:4])
+    ref_aliases, ref_vazios = contexto_charref(x, p, lx, lp, pares, donos, layout)
+    import memoria_retratos
+    for nome, arq in memoria_retratos.caudas(x, p, lx, lp, pares, donos, layout, marcas, nome_marcas,
+                                           ler_endereco).items():
+        print(f'cauda retrato Bracket validada: {nome} {arq} [0x20560,0x20800)')
+    for nome, capacidade in contexto_dma(x, p, lx, lp, pares).items():
+        print(f'pacote DMA validado: {nome} capacidade {capacidade:#x}')
+    import memoria_xfade
+    capturas = memoria_xfade.capturas(x, p, lx, lp, pares, donos, ler_endereco)
     for nome in sorted(ref_aliases):
         print(f"aliases CharRef: {nome}, handler exato conferido nas duas builds")
     import memoria_luta
@@ -734,6 +811,14 @@ def main():
                 pula.append((a_, b_))
                 print(f"não inicializado: {nx}, ChrView.slot[{slot}].file[0], {b_ - a_} bytes após a primeira palavra")
         trechos, ini, fim = [], None, None
+        if nx in capturas:
+            a_, b_, slot = capturas[nx]
+            cc, tt = memoria_xfade.compara(dx, dp, a_, b_)
+            classes.update(cc)
+            trechos += tt
+            pula.append((a_, b_))
+            print(f"captura RGB24 {nx} slot {slot}: conforme {cc['conforme']}, "
+                  f"fora-do-formato {cc['fora-do-formato']}")
         fmt_ini = fmt_fim = 0
         inicio_restos = None
         dados_restos = 0
@@ -813,7 +898,7 @@ def main():
                 print(f"marcas {nx} resto [{ultimo:#x}, {pedido_c:#x}): conforme {cr['conforme']}, "
                       f"fora-do-formato {cr['fora-do-formato']}")
                 fmt_fim = fmt_ini + pedido_c
-            if antecipado and '@' not in referencia:
+            if antecipado and '@' not in os.path.basename(referencia):
                 dados_restos = fmt_ini
                 inicio_restos = (len(marcas[nx]) + 0x7ff) & ~0x7ff
         # faceFile das seleções e do Sim Dragon (0x16800): sem arquivo vivo,
@@ -850,6 +935,7 @@ def main():
                 pula.append((inicio, fim_resto))
                 print(f"restos antecipados: {nx} dados+{inicio - dados_restos:#x} +{len(esperado):#x}: "
                       + ', '.join(sorted(origens)))
+        curtos = []
         for o in range(0, n, 4):
             if fmt_ini <= o < fmt_fim or fmt_ini < o + 4 <= fmt_fim:
                 continue
@@ -877,6 +963,14 @@ def main():
                 c = "float-proximo"
             else:
                 c = "diferente"
+                # resto de arquivo antecipado sem âncora de 128 bytes (os blocos antigos o cortaram em pedaços de uma
+                # a poucas palavras): só uma palavra que seria "diferente" e que a x86 guarda igual ao original de
+                # uma referência na mesma posição do buffer, com a PPC igual ao convertido dela (conversor global, C2b)
+                if inicio_restos is not None and o - dados_restos >= inicio_restos:
+                    quem = palavra_de_resto_curto(dx, dp, dados_restos, o - dados_restos, referencias_bpe)
+                    if quem:
+                        c = "conforme"
+                        curtos.append((o - dados_restos, quem))
             classes[c] += 1
             if c in listar:
                 if ini is not None and o - fim <= 16:
@@ -887,6 +981,9 @@ def main():
                     ini, fim = o, o + 4
         if ini is not None:
             trechos.append((ini, fim))
+        if curtos:
+            print(f"restos curtos antecipados: {nx} {len(curtos)} palavras, de dados+{curtos[0][0]:#x} a "
+                  f"dados+{curtos[-1][0]:#x}: " + ', '.join(sorted(set().union(*(q for _, q in curtos)))))
         trechos.sort()
         tot.update(classes)
         # (a linha da região sai também sem trecho a listar quando a região tem palavra de uma classe que pode ser erro

@@ -48,6 +48,8 @@ extern void HudSprite_Show(HudESprite *spr, s32 show);
    side's data is the same, where it is drawn is the other side's place. HUD_SCR(side) is the place of a side. */
 extern int Port_HudSwap(void);
 #define HUD_SCR(side) ((side) ^ Port_HudSwap())
+#else
+#define HUD_SCR(side) (side)
 #endif
 extern void HudSprite_SetMirror(HudESprite *spr, s32 mirror);
 extern void HudSprite_SetRect(HudESprite *spr, s32 x0, s32 x1, s32 y0, s32 y1); /* screen rectangle */
@@ -64,6 +66,9 @@ extern void HudNode_Show(HudENode *node, s32 show);                        /* Hu
 extern void HudNode_SetPos(HudENode *node, s32 x, s32 y);                    /* HudNode_SetPos */
 extern void BtlMenu_SetScript2(s32 arg);
 extern HudPromptObj *BtlCtrl_GetObj(s32 side);
+#ifdef PORT
+extern s32 Hud_NativeActor(s32);
+#endif
 extern HudERes *FontIcon_GetRes(void);
 extern HudPromptIconDef *FontIcon_GetDefs(void);
 extern void *memset(void *dst, s32 c, u32 n);
@@ -1114,7 +1119,14 @@ void HudPrompt_DrawNames(void) {
             idx = -1;
         }
         if (idx >= 0) {
+#ifdef PORT
+            Port_GsMarker(HUD_SCR(i) ? PORT_2D_RIGHT : PORT_2D_LEFT); /* (widescreen: each name with its side, as HudCombo_DrawText) */
+#endif
+#ifdef PORT
+            BtlMenu_SetScript2(BtlCtrl_GetObj(Hud_NativeActor(i))->unkBC);
+#else
             BtlMenu_SetScript2(BtlCtrl_GetObj(i)->unkBC);
+#endif
             BtlText_DrawEntryName(pos->x, pos->y, idx, HUD_SCR(i), alpha); /* (the 4th: left or right aligned) */
         }
     }

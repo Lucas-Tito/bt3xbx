@@ -30,6 +30,7 @@ void SDL_DestroyAudioStream(SDL_AudioStream *s);
 int SDL_BindAudioStream(SDL_AudioDeviceID d, SDL_AudioStream *s);
 int SDL_SetAudioStreamGetCallback(SDL_AudioStream *s, SDL_AudioStreamCallback cb, void *user);
 int SDL_PutAudioStreamData(SDL_AudioStream *s, const void *dados, int bytes);
+int SDL_GetAudioStreamAvailable(SDL_AudioStream *s);
 int SDL_ClearAudioStream(SDL_AudioStream *s);
 int SDL_LockAudioStream(SDL_AudioStream *s);
 int SDL_UnlockAudioStream(SDL_AudioStream *s);

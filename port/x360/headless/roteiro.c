@@ -30,6 +30,7 @@
  * Entra pelo Port_PadRead: sem_janela.c (x86 e PPC) e pad360.c (360). O BT3_PAD_PLAY, se também estiver ligado,
  * tem a precedência (plat_stub.c nem chama o Port_PadRead).
  */
+#include "battle/tag_team.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,7 +39,9 @@
 
 #include "sys/save.h"      /* gSaveData (SaveData), Save_UnlockAll */
 #include "menu/menu_d.h"
+#include "menu/menu_h.h"
 #include "battle/btl_cam.h"
+#include "battle/btl_demo_cam.h" /* gDemoCam: o rastro da câmera de técnica ("rastreia camera") */
 #include "battle/battle.h" /* BattleWork (Battle_GetWork): a regra, os lados, o resultado e as bandeiras da luta */
 
 /* O campo do "confere som" onde o jogo o tem (save.h: 0x16A4). Este arquivo compila com os tipos do jogo
@@ -54,11 +57,7 @@ typedef char RoteiroLutaConfere[offsetof(BattleWork, flags) == 0x19F0 && offseto
    deslocamentos (as três builds têm ponteiros de 32 bits). */
 extern struct { int unk0[9]; int state; } *gMcFlow;             /* include/sys/mcflow_a.h: state 0x24; NULL fora */
 extern struct { int state; } *gBtlSeq;                         /* include/battle/btl_seq.h: >= 2 com a luta andando */
-/* (F5, etapa 9) a Referência de personagens (include/menu/menu_h.h: state em 0x1628, CHARREF_ST_VIEW 7, o modelo 3D
-   aberto); NULL fora da tela, o jogo o zera ao sair (menu_h_b.c). A mesma struct de 0x1638 bytes nas três builds. */
-extern struct { char unk0[0x1628]; int state; } *gCharRef;
-#define CHARREF_VIEW 7       /* CHARREF_ST_VIEW: o modelo na tela */
-#define CHARREF_VIEW_WAIT 8  /* CHARREF_ST_VIEW_WAIT: a carga do modelo, depois da escolha do traje */
+/* O tamanho da lista mudou com o BT4; o estado vem do tipo real do jogo. */
 /* o golpe que derruba (passo "termina luta"): o lutador ativo de um lado (BtlChar_Get, src/battle/btl_char_get.c; cada
    arquivo do jogo o declara com a sua visão da struct), se ainda tem vida (BtlCtrl_IsActiveDead, btl_capi_b.c), e o
    dano do próprio jogo (BtlMember_Damage, src/battle/btl_char_member.c) */
@@ -92,10 +91,12 @@ extern struct { int count; unsigned char *chars; } *gBtlChars;
 #define LUT_VIDA 0x40
 #define LUT_KI 0x4C
 #define LUT_BLAST 0x54 /* BtlMemberGauge.blast em membro +0x40 */
+#define LUT_PODER 0x5C /* BtlMemberGauge.maxPower (+0x1C), o poder máximo (Sparking!), em membro +0x40 */
 
 #ifdef PORT_X360
 void Diario_Escrever(const char *formato, ...);
 void Port_Abortar(void); /* main360.cpp: log e tela vermelha */
+void Port_Sair(int codigo); /* main360.cpp: a saída normal do jogo (log, memória, capturas) */
 #endif
 
 #ifndef PORT_X360
@@ -154,12 +155,14 @@ static void falha(const char *linha) {
 #define MPROG_FIRST_RUN 0x40
 
 static int tela_atual(void) {
-    if (gPortMenuMode && gProgress != NULL) {
+    /* O visualizador agora usa a projeção da luta (c5019a96), mas continua
+       sendo a tela 600 do menu para os passos e as âncoras do teste. */
+    if (gProgress != NULL && (gPortMenuMode || gProgress->mode == TELA_REF)) {
         if (gProgress->flags & MPROG_FIRST_RUN) {
             return TELA_INICIO;
         }
         if (gProgress->mode == TELA_REF && gCharRef != NULL &&
-            (gCharRef->state == CHARREF_VIEW || gCharRef->state == CHARREF_VIEW_WAIT)) {
+            (gCharRef->state == CHARREF_ST_VIEW || gCharRef->state == CHARREF_ST_VIEW_WAIT)) {
             return TELA_MODELO;
         }
         return gProgress->mode;
@@ -194,7 +197,7 @@ static const unsigned char *lutador(int lado) {
     if (tela_atual() != TELA_LUTA || gBtlChars == NULL || gBtlChars->chars == NULL) {
         return NULL;
     }
-    for (i = 0; i < gBtlChars->count && i < 2; i++) {
+    for (i = 0; i < gBtlChars->count && i < (TagTeam_Active()?10:2); i++) {
         const unsigned char *c = gBtlChars->chars + i * LUT_TAM;
         if (*(const int *)(c + LUT_LADO) == lado) {
             return c;
@@ -204,6 +207,11 @@ static const unsigned char *lutador(int lado) {
 }
 
 /* Campos do membro ativo, apenas leitura, inclusive durante a troca de forma. */
+/* o estágio sob o cursor da grade de estágios da seleção do Duelo (tela 39); -1 fora dela */
+static int arena_atual(void) {
+    return tela_atual() == 39 && gCharSel != NULL && gCharSel->stage != NULL ? gCharSel->stage->stage : -1;
+}
+
 static int membro_de(int lado, int campo) {
     const unsigned char *c = lutador(lado);
     int ativo;
@@ -294,6 +302,31 @@ static int familia(int acao) {
 
 static void diz(const char *linha);
 
+/* "rastreia camera": a pose que a animação de câmera de técnica (DemoCam) produz a cada quadro, em bits (o printf de
+   float da PPC soft-float sai errado), para comparar a x86 com a PPC campo a campo. Só lê gDemoCam. Pendência 33: a
+   02209 convertida com canais sobrepostos dava posição -3e19 na PPC e a x86 nunca. */
+static int sRastroCamera;
+static void camera_quadro(void) {
+    static unsigned antes[8];
+    unsigned v[8];
+    char s[300];
+    int i;
+    if (!sRastroCamera || gDemoCam == NULL || (gDemoCam->flags & DEMO_CAM_PLAYING) == 0 || gDemoCam->anim == NULL) {
+        return;
+    }
+    memcpy(&v[0], &gDemoCam->time, 4);
+    for (i = 0; i < 7; i++) {
+        memcpy(&v[1 + i], (const char *)&gDemoCam->pose + i * 4, 4);
+    }
+    if (memcmp(v, antes, sizeof(v)) == 0) {
+        return;
+    }
+    memcpy(antes, v, sizeof(v));
+    sprintf(s, "roteiro: camera tempo %08x pos %08x %08x %08x rot %08x %08x %08x quadro %u", v[0], v[1], v[2], v[3],
+            v[4], v[5], v[6], sQuadro);
+    diz(s);
+}
+
 /* a matriz do combate que terminou (ou que o "fim" do roteiro cortou) no rastro */
 static void diz_matriz(void) {
     char s[400];
@@ -314,6 +347,7 @@ static void diz_matriz(void) {
 static void luta_quadro(void) {
     char s[300];
     int lado, seq = seq_atual();
+    camera_quadro();
     if (seq == BTL_SEQ_LUTANDO && sSeqVista != BTL_SEQ_LUTANDO) {
         memset(sMatriz, 0, sizeof(sMatriz));
         sAcaoVista[0] = sAcaoVista[1] = -1;
@@ -527,6 +561,35 @@ void __wrap_BtlMember_SubBlast(void *chr, int amount) {
 }
 #endif
 
+/* BT3_TIME_RASTRO=1: a seleção de times (TeamSel, tela 40) no rastro a cada mudança, para escrever um roteiro sem ver a
+   tela: por lado, o passo da escolha (TEAMSEL_ST_*), o membro em escolha (cursor), quantos o time já tem e o
+   personagem sob o cursor. Só lê o estado (time_campo); sem a variável, nada. */
+static void time_rastro(void) {
+    static int antes[8] = {-9, -9, -9, -9, -9, -9, -9, -9};
+    static int ligado = -1;
+    int v[8], l, c;
+    char s[220];
+    if (ligado < 0) {
+        ligado = getenv("BT3_TIME_RASTRO") != NULL;
+    }
+    if (!ligado || tela_atual() != TELA_TIME || gTeamSel == NULL) {
+        return;
+    }
+    for (l = 0; l < 2; l++) {
+        for (c = 0; c < 4; c++) {
+            static const int campo[4] = {1, 9, 4, 0};
+            v[l * 4 + c] = time_campo(l, campo[c], -1);
+        }
+    }
+    if (memcmp(v, antes, sizeof(v)) == 0) {
+        return;
+    }
+    memcpy(antes, v, sizeof(v));
+    sprintf(s, "roteiro: time lado 0 estado %d cursor %d membros %d chara %d | lado 1 estado %d cursor %d membros %d "
+            "chara %d vblank %u quadro %u", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], gPortVBlanks, sQuadro);
+    diz(s);
+}
+
 /* Os seletores reais, inclusive cancelamento e confirmação simultânea. */
 static void f7_selecao(void) {
     static int antes[5] = {-1, -1, -1, -1, -1};
@@ -573,13 +636,14 @@ int Roteiro_Cameras(unsigned *v) {
 /* ------------------------------------------------------------------ o roteiro */
 
 enum { P_ESPERA, P_QUADROS, P_APERTA, P_SEGURA, P_DESBLOQUEIA, P_MARCA, P_FIM, P_REPETE, P_VOLTA, P_CONFERE, P_TERMINA,
-       P_FUNDE, P_DESEJO, P_RASTREIA, P_GIRA, P_MISSOES, P_RECEITA, P_JUNTOS };
-enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME };
+       P_FUNDE, P_DESEJO, P_RASTREIA, P_GIRA, P_MISSOES, P_RECEITA, P_JUNTOS, P_TODOS };
+enum { C_NADA, C_TELA, C_MCFLOW, C_LUTA, C_ACAO, C_SEQ, C_PAUSA, C_DANO, C_KI, C_JANELA, C_FORMA, C_BLAST, C_TIME, C_PODER, C_SELECAO, C_ARENA };
 
 typedef struct Passo {
     int tipo;
-    int jogador;       /* 0 ou 1, selecionado na leitura por "jogador 1|2" */
+    int jogador;       /* 0 ou 1, selecionado na leitura por "jogador 1|2|3|4" */
     unsigned segundo;  /* P_JUNTOS: botões do jogador 2 no mesmo quadro */
+    unsigned todos[4]; /* P_TODOS: os botões de cada um dos quatro controles, no mesmo quadro */
     unsigned botoes;    /* P_APERTA, P_SEGURA: os bits de pad360.c (1 = apertado) */
     int n;              /* P_QUADROS, P_SEGURA: quadros; P_APERTA: vezes (sem "ate") */
     int segura, solta;  /* P_APERTA: o ritmo de cada vez */
@@ -590,7 +654,8 @@ typedef struct Passo {
     int ref;            /* C_DANO: a vida do lado no começo do passo (-1: ainda sem luta) */
     int lx, ly;         /* (F5, etapa 9) P_GIRA: o analógico esquerdo, de -128 a 127 (0 no centro) */
     int luta[8];        /* P_CONFERE da luta: personagem e traje dos lados 0 e 1, estágio, modo, tempo, nível do COM */
-    int max;            /* quadros até a falha */
+    int max;            /* quadros até a falha (P_REPETE com "por": até o fim do bloco, sem falha) */
+    int por;            /* P_REPETE: 1 quando o limite é "por N" (tempo fixo), e não "max N" */
     int par;            /* P_REPETE: o índice do P_VOLTA; P_VOLTA: o do P_REPETE; P_TERMINA "perde apos N": N */
     char onde[80];      /* arquivo:linha, para o log */
     char texto[80];     /* P_MARCA */
@@ -617,8 +682,8 @@ static struct { int passo, t, inicio; } sLaco[8]; /* os "repete" em andamento: o
 static int sNLaco;
 static int sCartaoVazio = 1;    /* sem o arquivo de dados do save no começo da rodada (P_DESBLOQUEIA) */
 static int sJogadorLido, sJogadorQuadro;
-static unsigned sBotoes[2];
-static unsigned char sLx[2] = {0x80, 0x80}, sLy[2] = {0x80, 0x80}; /* (F5, etapa 9) o analógico esquerdo deste quadro (0x80 no centro) */
+static unsigned sBotoes[4];
+static unsigned char sLx[4] = {0x80, 0x80, 0x80, 0x80}, sLy[4] = {0x80, 0x80, 0x80, 0x80}; /* (F5, etapa 9) o analógico esquerdo deste quadro (0x80 no centro) */
 
 static const struct { const char *nome; unsigned bit; } kBotoes[] = {
     {"SELECT", 0x0001}, {"L3", 0x0002}, {"R3", 0x0004}, {"START", 0x0008}, {"CIMA", 0x0010}, {"DIREITA", 0x0020},
@@ -714,8 +779,8 @@ static int condicao(Passo *p, char **pal, int n, int i) {
         if (traco == NULL) {
             p->ate = p->valor;
         }
-        if (p->lado < 0 || p->lado > 1 || p->valor < 0 || p->ate < p->valor || p->ate >= 0x13C) {
-            erro_linha(p->onde, "acao L A[-B]: lado 0 ou 1, ações de 0 a 0x13B", NULL);
+        if (p->lado < 0 || p->lado > 9 || p->valor < 0 || p->ate < p->valor || p->ate >= 0x13C) {
+            erro_linha(p->onde, "acao L A[-B]: ator de 0 a 9, ações de 0 a 0x13B", NULL);
         }
         i += 3;
     } else if (i < n && igual(pal[i], "seq")) { /* seq N: o estado da sequência da luta (btl_seq.h) */
@@ -742,6 +807,13 @@ static int condicao(Passo *p, char **pal, int n, int i) {
         p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
         if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "forma/blast L N: lado 0 ou 1, N >= 0", NULL);
         i += 3;
+    } else if (i < n && igual(pal[i], "poder")) {
+        /* poder L N: o poder máximo (a barra do Sparking!, até 30000) do lado L chegou a N */
+        p->cond = C_PODER;
+        p->lado = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
+        if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "poder L N: lado 0 ou 1, N >= 0", NULL);
+        i += 3;
     } else if (i < n && igual(pal[i], "time")) {
         /* (F7, etapa 4) time L CAMPO N: a seleção de times (TeamSel) do lado L; CAMPO chara (o personagem sob o
            cursor), estado (o passo da escolha, TEAMSEL_ST_*), cor (o traje no membro em escolha), celula (a célula sob
@@ -765,22 +837,49 @@ static int condicao(Passo *p, char **pal, int n, int i) {
                        "ou 1", NULL);
         }
         i += 4;
+    } else if (i < n && igual(pal[i], "selecao")) {
+        /* selecao L N: na seleção de personagens do Duelo (tela 39), o personagem sob o cursor do lado L (0 ou 1) é N
+           (o id do jogo, o mesmo do "personagens" do rastro com BT3_DOIS=1 e do "confere luta"): para achar um
+           personagem pela grade sem contar as células */
+        p->cond = C_SELECAO;
+        p->lado = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
+        if (p->lado < 0 || p->lado > 1 || p->valor < 0) erro_linha(p->onde, "selecao L N: lado 0 ou 1, N >= 0", NULL);
+        i += 3;
+    } else if (i < n && igual(pal[i], "arena")) {
+        /* arena N: na seleção de personagens do Duelo (tela 39), o estágio sob o cursor da grade de estágios é N (o id
+           do jogo, o mesmo do "estagio" do rastro da linha de resultado): para parar o cursor num estágio sem contar
+           as células */
+        p->cond = C_ARENA;
+        p->valor = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        if (p->valor < 0) erro_linha(p->onde, "arena N: N >= 0 (o id do estágio)", NULL);
+        i += 2;
     } else if (i < n && igual(pal[i], "ki")) { /* ki L N: o ki do lado L chegou a N (100000 a barra cheia) */
         p->cond = C_KI;
         p->lado = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
         p->valor = numero(p->onde, i + 2 < n ? pal[i + 2] : NULL);
         i += 3;
     } else {
-        erro_linha(p->onde, "condição esperada (tela N, mcflow N, luta, acao L A[-B], seq N, pausa N, dano L, ki L N ou "
+        erro_linha(p->onde, "condição esperada (tela N, mcflow N, arena N, luta, acao L A[-B], seq N, pausa N, dano L, ki L N ou "
                    "janela N)",
                    i < n ? pal[i] : NULL);
     }
-    if ((p->cond == C_DANO || p->cond == C_KI) && (p->lado < 0 || p->lado > 1)) {
-        erro_linha(p->onde, "lado 0 ou 1", NULL);
+    if ((p->cond == C_DANO || p->cond == C_KI) && (p->lado < 0 || p->lado > 9)) {
+        erro_linha(p->onde, "lado de 0 a 9 (só 0 e 1 fora do Tag Team)", NULL);
     }
     p->max = sMax;
     if (i < n && igual(pal[i], "max")) {
         p->max = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        i += 2;
+    } else if (i < n && igual(pal[i], "por")) {
+        /* repete ate COND por N: o bloco roda até a condição ou até N quadros, o que vier primeiro, e os dois são o
+           fim normal do bloco (com "max", N quadros sem a condição é falha). É o tempo fixo das lutas dos roteiros de
+           console: a luta pode acabar antes (KO), e então o bloco para sem apertar mais nada. */
+        if (p->tipo != P_REPETE) {
+            erro_linha(p->onde, "\"por\" só no repete", NULL);
+        }
+        p->max = numero(p->onde, i + 1 < n ? pal[i + 1] : NULL);
+        p->por = 1;
         i += 2;
     }
     return i;
@@ -819,9 +918,9 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         return;
     }
     if (igual(pal[0], "jogador")) {
-        if (n != 2) erro_linha(onde, "jogador 1|2", NULL);
+        if (n != 2) erro_linha(onde, "jogador 1|2|3|4", NULL);
         sJogadorLido = numero(onde, pal[1]) - 1;
-        if (sJogadorLido < 0 || sJogadorLido > 1) erro_linha(onde, "jogador 1|2", NULL);
+        if (sJogadorLido < 0 || sJogadorLido > 3) erro_linha(onde, "jogador 1|2|3|4", NULL);
         return;
     }
     if (igual(pal[0], "inclui")) {
@@ -879,6 +978,19 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         p->n = numero(onde, pal[3]);
         if (p->n < 1) erro_linha(onde, "juntos: N pelo menos 1", NULL);
         i = 4;
+    } else if (igual(pal[0], "todos")) {
+        /* todos B1 B2 B3 B4 N: os quatro controles ao mesmo tempo, cada um com os seus botões (0 para neutro), por N
+           quadros. É o que faz as lutas de quatro jogadores humanos andarem juntas; os outros passos movem um
+           controle por vez (o "jogador") e deixam os demais no que estavam. */
+        int k;
+        if (n != 6) erro_linha(onde, "todos B1 B2 B3 B4 N (0 para neutro)", NULL);
+        p = novo(onde, P_TODOS);
+        for (k = 0; k < 4; k++) {
+            p->todos[k] = igual(pal[1 + k], "0") ? 0 : botoes(onde, pal[1 + k]);
+        }
+        p->n = numero(onde, pal[5]);
+        if (p->n < 1) erro_linha(onde, "todos: N pelo menos 1", NULL);
+        i = 6;
     } else if (igual(pal[0], "gira")) { /* (F5, etapa 9) gira LX LY N: o analógico esquerdo em (LX, LY), N quadros */
         p = novo(onde, P_GIRA);
         if (n != 4) {
@@ -899,17 +1011,24 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         i = 2;
     } else if (igual(pal[0], "rastreia")) { /* (F5, etapa 3) rastreia luta: a luta no rastro (sRastroLuta) */
         /* (F7, etapa 4) rastreia elenco: as cargas de personagem da luta no rastro (sRastroElenco) */
-        if (n != 2 || !(igual(pal[1], "luta") || igual(pal[1], "elenco"))) {
-            erro_linha(onde, "rastreia luta|elenco", NULL);
+        if (n != 2 || !(igual(pal[1], "luta") || igual(pal[1], "elenco") || igual(pal[1], "camera"))) {
+            erro_linha(onde, "rastreia luta|elenco|camera", NULL);
         }
         p = novo(onde, P_RASTREIA);
-        p->valor = igual(pal[1], "elenco");
+        p->valor = igual(pal[1], "elenco") ? 1 : igual(pal[1], "camera") ? 2 : 0;
         i = 2;
     } else if (igual(pal[0], "prepara") && n == 3 && igual(pal[1], "missoes")) {
         p = novo(onde, P_MISSOES);
         p->n = numero(onde, pal[2]);
         if (p->n != 29) erro_linha(onde, "prepara missoes 29: receita fechada da F7", NULL);
         i = 3;
+    } else if (igual(pal[0], "confere") && n > 1 && igual(pal[1], "equipe")) {
+        if(n!=5)erro_linha(onde,"confere equipe VISTAS LUTADORES HUMANOS",NULL);
+        p=novo(onde,P_CONFERE);p->cond=7;
+        p->luta[0]=numero(onde,pal[2]);p->luta[1]=numero(onde,pal[3]);p->luta[2]=numero(onde,pal[4]);
+        if(p->luta[0]<1 || p->luta[0]>4 || p->luta[1]<2 || p->luta[1]>10 || p->luta[2]<1 || p->luta[2]>4)
+            erro_linha(onde,"equipe: vistas/humanos de 1 a 4, lutadores de 2 a 10",NULL);
+        i=5; /* (sem isto o i ficava como estava na pilha: na PPC passava de n e o roteiro parava em "palavra a mais") */
     } else if (igual(pal[0], "confere") && n > 1 && igual(pal[1], "dividido")) {
         if (n != 3) erro_linha(onde, "confere dividido 0|1", NULL);
         p = novo(onde, P_CONFERE);
@@ -988,7 +1107,7 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
             erro_linha(onde, "confere som N | confere saga N | confere voz N", n > 1 ? pal[1] : NULL);
         }
         p = novo(onde, P_CONFERE);
-        p->cond = igual(pal[1], "voz") ? 6 : igual(pal[1], "saga"); /* 0: som, 1: saga, 6: voz */
+        p->cond = igual(pal[1], "voz") ? 8 : igual(pal[1], "saga"); /* 0: som, 1: saga, 8: voz (6 é o dividido, 7 a equipe) */
         p->valor = numero(onde, n > 2 ? pal[2] : NULL);
         if (p->cond && (p->valor < 0 || p->valor >= 8)) {
             erro_linha(onde, "confere saga N: N de 0 a 7", pal[2]);
@@ -1044,7 +1163,7 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         }
     } else if (igual(pal[0], "repete")) { /* repete ate COND [max Q] ... volta: o bloco até a condição */
         if (n < 2 || !igual(pal[1], "ate") || sNAbertos == 8) {
-            erro_linha(onde, "repete ate COND [max Q]", NULL);
+            erro_linha(onde, "repete ate COND [max Q | por N]", NULL);
         }
         p = novo(onde, P_REPETE);
         i = condicao(p, pal, n, 2);
@@ -1057,8 +1176,12 @@ static void linha(const char *caminho, const char *onde, char **pal, int n) {
         p->par = sAbertos[--sNAbertos];
         sPassos[p->par].par = sN - 1;
         i = 1;
-    } else if (igual(pal[0], "fim")) {
+    } else if (igual(pal[0], "fim") || igual(pal[0], "sai")) {
+        /* "sai" (roteiros de console de ponta a ponta): como o "fim", mas no 360 também encerra o jogo pela saída
+           normal (Port_Sair), que grava a linha de memória do pico e fecha o diário e as capturas; o "fim" do 360
+           só solta o controle. Sem janela os dois são o exit(0). */
         p = novo(onde, P_FIM);
+        p->valor = igual(pal[0], "sai");
         i = 1;
     } else {
         erro_linha(onde, "passo desconhecido", pal[0]);
@@ -1177,6 +1300,8 @@ static int cumprida(Passo *p) {
         return membro_de(p->lado, 0) == p->valor;
     case C_BLAST:
         return membro_de(p->lado, LUT_BLAST) >= p->valor;
+    case C_PODER:
+        return membro_de(p->lado, LUT_PODER) >= p->valor;
     case C_KI:
         a = barra_de(p->lado, LUT_KI);
         return a >= p->valor;
@@ -1184,6 +1309,11 @@ static int cumprida(Passo *p) {
         return Passos_NaJanela() >= (unsigned)p->valor;
     case C_TIME:
         return time_campo(p->lado, p->ate, p->valor) == p->valor;
+    case C_SELECAO:
+        return tela_atual() == 39 && gCharSel != NULL && gCharSel->side[p->lado] != NULL &&
+               gCharSel->side[p->lado]->chara == p->valor;
+    case C_ARENA:
+        return arena_atual() == p->valor;
     }
     return 0;
 }
@@ -1212,10 +1342,18 @@ static void cond_texto(const Passo *p, char *s) {
     } else if (p->cond == C_FORMA || p->cond == C_BLAST) {
         sprintf(s, "%s %d %d (%d)", p->cond == C_FORMA ? "forma" : "blast", p->lado, p->valor,
                 membro_de(p->lado, p->cond == C_FORMA ? 0 : LUT_BLAST));
+    } else if (p->cond == C_PODER) {
+        sprintf(s, "poder %d %d (%d)", p->lado, p->valor, membro_de(p->lado, LUT_PODER));
     } else if (p->cond == C_KI) {
         sprintf(s, "ki %d %d (%d)", p->lado, p->valor, barra_de(p->lado, LUT_KI));
     } else if (p->cond == C_JANELA) {
         sprintf(s, "janela %d", p->valor);
+    } else if (p->cond == C_SELECAO) {
+        sprintf(s, "selecao %d %d (%d)", p->lado, p->valor,
+                tela_atual() == 39 && gCharSel != NULL && gCharSel->side[p->lado] != NULL ?
+                gCharSel->side[p->lado]->chara : -1);
+    } else if (p->cond == C_ARENA) {
+        sprintf(s, "arena %d (%d)", p->valor, arena_atual());
     } else if (p->cond == C_TIME) {
         static const char *const campos[] = {"chara", "estado", "cor", "celula", "membros", "linha", "coluna",
                                             "placa", "estagio", "cursor"};
@@ -1274,8 +1412,8 @@ static void so_teste(const Passo *p, const char *nome) {
 /* os botões do jogador 1 neste quadro, andando o roteiro */
 static unsigned quadro(void) {
     char s[300];
-    sBotoes[0] = sBotoes[1] = 0;
-    sLx[0] = sLx[1] = sLy[0] = sLy[1] = 0x80; /* (o analógico volta ao centro a cada quadro; só o "gira" o move) */
+    memset(sBotoes, 0, sizeof(sBotoes));
+    memset(sLx, 0x80, sizeof(sLx)); memset(sLy, 0x80, sizeof(sLy)); /* (o analógico volta ao centro a cada quadro; só o "gira" o move) */
     for (;;) {
         Passo *p;
         int k, saiu = 0;
@@ -1290,7 +1428,16 @@ static unsigned quadro(void) {
                 sNLaco = k;
                 saiu = 1;
             } else if (sLaco[k].t >= r->max) {
-                esgotou(r);
+                if (!r->por) {
+                    esgotou(r);
+                }
+                sprintf(s, "roteiro: %s fim do bloco por tempo, %d quadros vblank %u quadro %u", r->onde, r->max,
+                        gPortVBlanks, sQuadro);
+                diz(s);
+                sPasso = r->par + 1;
+                sT = 0;
+                sNLaco = k;
+                saiu = 1;
             }
         }
         if (saiu) {
@@ -1369,6 +1516,17 @@ static unsigned quadro(void) {
             sBotoes[0] = p->botoes;
             sJogadorQuadro = 1;
             return consome(p->segundo);
+        case P_TODOS:
+            if (sT >= p->n) {
+                proximo();
+                continue;
+            }
+            sT++;
+            sBotoes[1] = p->todos[1];
+            sBotoes[2] = p->todos[2];
+            sBotoes[3] = p->todos[3];
+            sJogadorQuadro = 0;
+            return consome(p->todos[0]);
         case P_GIRA:
             if (sT >= p->n) {
                 proximo();
@@ -1425,6 +1583,30 @@ static unsigned quadro(void) {
             proximo();
             continue;
         case P_CONFERE:
+            if(p->cond==7) {
+                int i,humanos=0,mask=0;
+                if(tela_atual()!=TELA_LUTA || !TagTeam_Active() || TagTeam_ViewCount()!=p->luta[0] || TagTeam_Count()!=p->luta[1]) {
+                    sprintf(s,"%s: confere equipe: vistas ou lutadores diferentes do esperado (vistas %d, lutadores %d)",p->onde,
+                            TagTeam_Active()?TagTeam_ViewCount():-1,TagTeam_Active()?TagTeam_Count():-1);
+                    falha(s);
+                }
+                for(i=0;i<TagTeam_Count();i++) {
+                    int pad=TagTeam_InputPlayer(i);
+                    if(pad>=0) {
+                        if(pad>=4 || (mask&(1<<pad))) {
+                            sprintf(s,"%s: confere equipe: controle repetido ou fora das quatro portas",p->onde);
+                            falha(s);
+                        }
+                        mask|=1<<pad;humanos++;
+                    }
+                }
+                if(humanos!=p->luta[2] || mask!=(1<<humanos)-1) {
+                    sprintf(s,"%s: confere equipe: jogadores diferentes do esperado (humanos %d, portas %x)",p->onde,humanos,mask);
+                    falha(s);
+                }
+                sprintf(s,"roteiro: equipe vistas %d lutadores %d humanos %d portas %x",p->luta[0],p->luta[1],humanos,mask);
+                diz(s);proximo();continue;
+            }
             if (p->cond == 6) {
                 const BattleSetup *b = &Battle_GetWork()->setup;
                 if (tela_atual() != TELA_LUTA || b->rule.screenMode != p->valor ||
@@ -1498,7 +1680,7 @@ static unsigned quadro(void) {
                 sprintf(s, "%s: confere sem save na memória", p->onde);
                 falha(s);
             }
-            if (p->cond == 6) {
+            if (p->cond == 8) {
                 if ((gSaveData->flags & 1) != p->valor) {
                     sprintf(s, "%s: voz %d (gSaveData->flags 0x%x, bit 0), esperado %d", p->onde, (int)(gSaveData->flags & 1),
                             (unsigned)gSaveData->flags, p->valor);
@@ -1648,12 +1830,15 @@ static unsigned quadro(void) {
             proximo();
             continue;
         case P_RASTREIA:
-            if (p->valor) {
+            if (p->valor == 2) {
+                sRastroCamera = 1;
+            } else if (p->valor) {
                 sRastroElenco = 1;
             } else {
                 sRastroLuta = 1;
             }
-            sprintf(s, "roteiro: %s rastreia %s vblank %u quadro %u", p->onde, p->valor ? "elenco" : "luta",
+            sprintf(s, "roteiro: %s rastreia %s vblank %u quadro %u", p->onde,
+                    p->valor == 2 ? "camera" : p->valor ? "elenco" : "luta",
                     gPortVBlanks, sQuadro);
             diz(s);
             proximo();
@@ -1675,6 +1860,10 @@ static unsigned quadro(void) {
             sNLaco = 0;
 #ifndef PORT_X360
             exit(0);
+#else
+            if (p->valor) {
+                Port_Sair(0);
+            }
 #endif
             return 0;
         }
@@ -1814,7 +2003,7 @@ int Roteiro_Pad(int socket, unsigned char *data) {
     unsigned b;
     int t, m;
     char s[220], n[16];
-    if (!Roteiro_Ativo() || socket < 0 || socket > 1) {
+    if (!Roteiro_Ativo() || socket < 0 || socket > 3) {
         return 0;
     }
     if (socket == 0) {
@@ -1835,6 +2024,7 @@ int Roteiro_Pad(int socket, unsigned char *data) {
         luta_quadro();
         f7_quadro();
         f7_selecao();
+        time_rastro();
         elenco_quadro();
         quadro();
 #ifndef PORT_X360

@@ -8,6 +8,7 @@ import json
 import pathlib
 import struct
 import subprocess
+import layout_vivo
 
 
 class ContextoErro(ValueError):
@@ -79,6 +80,7 @@ def registro(arq, memoria):
     h = linhas[0].split()
     exigir(len(h) == 5 and h[:2] == ['POOL', '1'] and h[4] == '0', 'cabeçalho do BtlPool inválido')
     slots, aloc = {}, []
+    nslots = memoria.layout['BtlPool']['slots'][1] // memoria.layout['BtlPool']['slots'][2]
     pcs = [int(l.split()[-1]) for l in linhas[1:] if l.startswith('A ')]
     donos = {}
     if pcs:
@@ -89,7 +91,7 @@ def registro(arq, memoria):
         q = linha.split()
         if q[:1] == ['S'] and len(q) == 4:
             s, g, n = map(int, q[1:])
-            exigir(s not in slots and 0 <= s < 9, 'slot duplicado ou inválido')
+            exigir(s not in slots and 0 <= s < nslots and g >= 0 and n >= 0, 'slot duplicado ou inválido')
             slots[s] = (g, n)
         elif q[:1] == ['A'] and len(q) == 7:
             s, g, n, a, tam, dono = map(int, q[1:])
@@ -98,7 +100,7 @@ def registro(arq, memoria):
             aloc.append((s, g, n, a, tam, donos[dono]))
         else:
             raise ContextoErro('linha inválida no testemunho do BtlPool')
-    exigir(set(slots) == set(range(9)), 'testemunho sem os nove slots')
+    exigir(set(slots) == set(range(nslots)), 'testemunho sem todos os slots do tipo real')
     for s, (_, n) in slots.items():
         ordens = [a[2] for a in aloc if a[0] == s]
         exigir(len(ordens) == len(set(ordens)), 'subalocação duplicada')
@@ -119,6 +121,8 @@ class Contexto:
     def __init__(self, x, p, lx, lp, dx, dp, base, programas):
         self.x, self.p = Memoria(x, lx, False), Memoria(p, lp, True)
         self.x.programa,self.p.programa = programas
+        self.layout = layout_vivo.pareados(programas)
+        self.x.layout = self.p.layout = self.layout
         self.mapas = {}  # endereço x86 -> mapa completo, sem repetição implícita
         self.rotulos = []
         self.trabalhos_vivos = []
@@ -149,19 +153,45 @@ class Contexto:
         infos = self.schema['alocacoes']
         exigir(set(map(int, infos)) == {a[3] for a in ax}, 'donos do gdb e testemunho discordam')
         self.aloc = {}
-        mascara = self.par(gx, gp, 0x98) if gx else 0
-        arena = self.par(gx, gp, 0x90) if gx else 0
+        pool = self.layout['BtlPool']
+        slot_tipo = self.layout['BtlPoolSlot']
+        slots_inicio, slots_tamanho, slots_passo = pool['slots']
+        exigir(0 < len(sx) <= 31 and slots_passo == slot_tipo['tamanho'], 'slots incompatíveis com a máscara do pool')
+        mascara = self.par(gx, gp, pool['arenaMask'][0]) if gx else 0
+        arena = self.par(gx, gp, pool['arenaMem'][0]) if gx else 0
+        exigir(mascara & ~((1 << (len(sx)+1))-2) == 0, 'máscara com slot fora do tipo real')
         self.arena = arena
+        nativo = self.x.global_('nativePools')
+        exigir(nativo == self.p.global_('nativePools') and nativo in (0, 1), 'modo do pool nativo inválido')
+        if nativo:
+            exigir(not arena and not mascara, 'pool nativo com arena inesperada')
+            self.pools_nativos(ax, sx)
         # A arena inteira fica coberta por sub-blocos, enchimento ou cauda nunca entregue na geração atual.
+        tamanho_arena = 0
         if arena:
-            self.mapas[arena] = bytearray(b'\xff' * 0x1a0800)
-        for slot in range(9):
+            capacidades = []
+            for slot in sx:
+                if mascara & (2 << slot):
+                    off = slots_inicio+slot*slots_passo
+                    capacidades.append((self.par(gx, gp, off+slot_tipo['base'][0]),
+                                        self.par(gx, gp, off+slot_tipo['size'][0])))
+            fim = arena
+            for base, cap in sorted(capacidades):
+                exigir(base == fim and cap > 0, 'arenas com lacuna ou capacidade inválida')
+                fim += cap
+            tamanho_arena = fim-arena
+            exigir(tamanho_arena > 0, 'arena sem slots vivos')
+            self.x.bytes(arena, tamanho_arena)
+            self.p.bytes(arena, tamanho_arena)
+            self.mapas[arena] = bytearray(b'\xff' * tamanho_arena)
+        for slot in sx:
             if not (mascara & (2 << slot)):
                 continue
-            base = self.par(gx, gp, slot * 16)
-            cur = self.par(gx, gp, slot * 16 + 4)
-            cap = self.par(gx, gp, slot * 16 + 8)
-            used = self.par(gx, gp, slot * 16 + 12)
+            off = slots_inicio+slot*slots_passo
+            base = self.par(gx, gp, off+slot_tipo['base'][0])
+            cur = self.par(gx, gp, off+slot_tipo['cur'][0])
+            cap = self.par(gx, gp, off+slot_tipo['size'][0])
+            used = self.par(gx, gp, off+slot_tipo['used'][0])
             itens = sorted((a for a in ax if a[0] == slot), key=lambda a: a[2])
             exigir([a[2] for a in itens] == list(range(sx[slot][1])), 'subalocação ausente na geração da arena')
             fim = base
@@ -204,13 +234,48 @@ class Contexto:
         for a, (n, tipo, m, dono) in self.aloc.items():
             if mascara & (2 << infos[str(a)][0]):
                 off = a - arena
-                exigir(0 <= off and off + n <= 0x1a0800, 'subalocação fora da arena')
+                exigir(0 <= off and off + n <= tamanho_arena, 'subalocação fora da arena')
                 self.mapas[arena][off:off + n] = m
             else:
-                self.mapas[a] = m
+                if nativo:
+                    # NativePoolBlock só grava next; os outros 60 bytes do
+                    # alinhamento nunca são entregues aos leitores do efeito.
+                    self.mapas[a-64] = bytearray(b'\x84\x80\x80\x80'+b'\xff'*60) + m
+                else:
+                    self.mapas[a] = m
             self.rotulos.append(f'BtlPool: {dono}, {tipo or "trabalho contextual"}, {n:#x} bytes')
         if arena:
             self.rotulos.append(f'BtlPool: {len(ax)} subalocações pareadas, arena coberta sem teto de classe')
+
+    def pools_nativos(self, alocacoes, slots):
+        import memdiff
+        heaps = []
+        for memoria in (self.x, self.p):
+            blocos = {}
+            for nome, base, dados in memoria.regs:
+                if nome != 'heap':
+                    continue
+                for off, tam in memdiff.blocos(dados, memoria.fmt == '>'):
+                    if memoria.u32(base+off+4) == 1:
+                        a = memoria.u32(base+off+0x14)
+                        blocos[a] = memoria.u32(base+off+0x18)
+            heaps.append(blocos)
+        vistos = set()
+        for slot in slots:
+            esperado = {a: n for s, g, o, a, n, dono in alocacoes if s == slot}
+            bx, bp = self.x.simbolos['nativeBlocks'], self.p.simbolos['nativeBlocks']
+            cur = self.par(bx, bp, slot*4)
+            encontrados = set()
+            while cur:
+                a = cur+64
+                exigir(a in esperado and cur not in vistos, 'pool nativo com nó sem dono, repetido ou fora do slot')
+                exigir(all(heap.get(cur) == esperado[a]+64 for heap in heaps),
+                       'pool nativo sem bloco do heap do tamanho testemunhado')
+                vistos.add(cur)
+                encontrados.add(a)
+                cur = self.par(cur, cur)
+            exigir(encontrados == set(esperado), 'subalocação nativa ausente da lista viva')
+        self.rotulos.append(f'pool nativo: {len(vistos)} blocos e {len(slots)} slots com dono, tamanho e links conferidos')
 
     def formas(self):
         if not self.aloc: return
@@ -333,18 +398,27 @@ class Contexto:
         base=self.x.global_('gBtlObjWork')
         exigir(base==self.p.global_('gBtlObjWork'),'dono dos objetos da luta diferente')
         if not base:return
-        m=self.mapa('BtlObjWork',0x6b740)
-        cur=self.par(base,base,0x10e0c);ant=0;vistos=set()
+        layout = self.layout['BtlObjWork']
+        node = self.layout['BtlObjNode']
+        inicio, tamanho, passo = layout['table.objs']
+        cabeca = layout['table.usedObjs.head'][0]
+        cauda = layout['table.usedObjs.tail'][0]
+        contagem = layout['table.usedObjs.count'][0]
+        m=self.mapa('BtlObjWork',layout['tamanho'])
+        cur=self.par(base,base,cabeca);ant=0;vistos=set()
         while cur:
-            exigir(base<=cur<base+12*0x1680 and (cur-base)%0x1680==0 and cur not in vistos,
+            exigir(base+inicio<=cur<base+inicio+tamanho and (cur-base-inicio)%passo==0 and cur not in vistos,
                    'objeto vivo fora do vetor ou repetido')
             vistos.add(cur)
-            exigir(self.par(cur,cur)==ant,'anterior do objeto vivo incorreto')
+            exigir(self.par(cur,cur,node['link.prev'][0])==ant,'anterior do objeto vivo incorreto')
             o=cur-base
             # BObj.push.w propaga só o w de temporários; as correntes usam Vec3 e remontam w na matriz.
-            m[o+0x10+0x164c:o+0x10+0x1650]=b'\xff'*4
-            ant,cur=cur,self.par(cur,cur,4)
-        exigir(self.par(base,base,0x10e10)==ant and self.par(base,base,0x10e14)==len(vistos),'lista de objetos incoerente')
+            push = o+node['obj'][0]+self.layout['BObj']['push'][0]+12
+            exigir(m[push:push+4] == b'\xfe'*4 or m[push:push+4] == b'\x44\x80\x80\x80',
+                   'push.w não corresponde ao tipo real')
+            m[push:push+4]=b'\xff'*4
+            ant,cur=cur,self.par(cur,cur,node['link.next'][0])
+        exigir(self.par(base,base,cauda)==ant and self.par(base,base,contagem)==len(vistos),'lista de objetos incoerente')
         self.mapas[base]=m
         self.rotulos.append(f'objetos vivos: {len(vistos)} donos conferidos, push.xyz comparado')
 
@@ -467,7 +541,10 @@ class Contexto:
                         else:
                             exigir(tipo is not None, f'trabalho vivo sem tipo em {fx}')
                             grupos = {'EftBlastMgr_Init':4, 'EftShotTechMgr_Init':0,
-                                      'EftRushShotMgr_Init':0, 'EftRingShotMgr_Init':4, 'EftMultiMgr_Init':0x210}
+                                      'EftRushShotMgr_Init':0, 'EftRingShotMgr_Init':4, 'EftMultiMgr_Init':0x210,
+                                      # (C3) o gerente do tiro de objeto (0x328 bytes, o EftJSet em +4 como o do
+                                      # EftBlastMgr) também mora no trabalho de 0x2000 do EftShotChar_Init
+                                      'EftPropShotMgr_Init':4}
                             if fx in grupos:
                                 # EftShotChar_Init reserva 0x2000 para qualquer variante da classe do slot.
                                 # EftEmit_LoadSet usa a vista completa, maior que a vista parcial desses headers.

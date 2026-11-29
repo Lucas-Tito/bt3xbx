@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prova host da tela de conversão do 360: compila o desenho real (f2/iso_tela_desenho.h) com um D3D falso que pinta
-num buffer, confere o giro (por batida, nunca por tempo), as cores e a falha, e grava PNGs 1280x720 de seis estados.
+num buffer, confere o giro (pelo relógio, a cada quadro, nunca por batida), as cores e a falha, e grava PNGs 1280x720 de seis estados.
 Cópias estragadas do desenho precisam falhar com saída 1.
 
     prova_tela.py [--png PASTA]      (sem --png, só as conferências e os mutantes)
@@ -64,10 +64,11 @@ def main():
                 print(f"png: {args.png / (f.stem + '.png')}", flush=True)
         texto = DESENHO.read_text()
         mutantes = [
-            ("giro por tempo em vez de batida", "telaGiro(giro)", "telaGiro(giro * 0 + e.ms / 250)", "giro mudou com o tempo"),
-            ("giro parado", "[batidas & 3]", "[0]", "giro não avançou"),
+            ("giro por batida em vez de relógio", "gira[0] = telaGiro(e.ms);", "gira[0] = telaGiro(e.c.batidas * TELA_GIRO_MS);", "giro não avançou com o relógio"),
+            ("giro parado em pé", "[(ms / TELA_GIRO_MS) & 3]", "[0]", "giro não avançou com o relógio"),
+            ("conferência da origem sem giro", "            gira_agora = !ok;\n", "", "conferência da origem não gira"),
             ("FAILED sem vermelho", "ISO_CONV_T_FALHOU, TELA_FALHA", "ISO_CONV_T_FALHOU, TELA_TEXTO", "sem FAILED vermelho"),
-            ("cópia sem giro", "gira_agora = !ok && e.fase == IC_CONVERTER && telaCategoriaAtual(e) < 0;", "gira_agora = false;", "não gira por lote"),
+            ("cópia sem giro", "gira_agora = !ok && e.fase == IC_CONVERTER && telaCategoriaAtual(e) < 0;", "gira_agora = false;", "não gira"),
             ("verificação sem contador", "if (e.c.verif_total_mb)", "if (0)", "contador de MB da verificação não aparece"),
             ("giro em toda linha", "gira_agora = !ok && telaCategoriaAtual(e) == i - TELA_L_CAT;", "gira_agora = !ok;", "fora da linha da categoria atual"),
             ("sem ? na fonte", "case '?': return 47;", "case '?': return -1;", "caractere de texto sem desenho"),
@@ -76,7 +77,7 @@ def main():
             ("sem marca no selecionado", 'sel == 1 ? "> %s <" : "  %s  "', '"  %s  "', "botões com Cancel selecionado"),
             ("linha de 80 colunas", "#define TELA_P_COLUNAS 60", "#define TELA_P_COLUNAS 80", None),
             ("seleção sem efeito no desenho", "sel == 0 ? \"> %s <\" : \"  %s  \", b0", "\"  %s  \", b0", "botões com Convert selecionado"),
-            ("OK antes da conferência", "ok = e.fase >= IC_COPIAR;", "ok = true;", "OK verde antes"),
+            ("OK antes da conferência", "ok = e.fase >= IC_COPIAR;", "ok = true;", None),
         ]
         for i, (nome, de, para, acusacao) in enumerate(mutantes):
             if de not in texto:

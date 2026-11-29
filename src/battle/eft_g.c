@@ -1358,6 +1358,12 @@ void EftBound_DrawTri(EftMtxArg m, EftVecArg p0, EftVecArg p1, EftVecArg p2, Eft
     EftGfx_DrawPolyScaledZ(v, otZ, 1, 0, 0, 0, tex0, 2.0f);
 }
 
+#ifdef PORT
+extern void Port_WallMesh(const void *key, int second, int culled, const float *screen, const float *cam, const float *vtx,
+                          int quadCount, const void *quads, unsigned long long tex0);
+extern s32 BtlScene_IsSecondView(void);
+#endif
+
 /* Draws the quads of a mesh that face the camera, two triangles each. */
 void EftBound_DrawMeshCulled(EftBoundMesh *mesh) {
     Vec4 cam;
@@ -1370,6 +1376,12 @@ void EftBound_DrawMeshCulled(EftBoundMesh *mesh) {
     s32 i;
 
     Vec4_Copy(&cam, &gBtlCamView->pos);
+#ifdef PORT
+    /* The PC port's in-between pictures draw the wall from this patch (port/src/gs/gs_draw.c, interp_wall): the
+       triangles below reach the GS cut off at the view's edges, differently every tick. */
+    Port_WallMesh(mesh, BtlScene_IsSecondView(), 1, (const float *)&gBtlCamView->screen, (const float *)&gBtlCamView->pos,
+                  (const float *)mesh->vtx, mesh->quadCount, mesh->quad, tex->tex0);
+#endif
     Vu0Cur_Push();
     Vu0Cur_LoadMtx(&gBtlCamView->screen);
     for (i = 0; i < mesh->quadCount; i++) {
@@ -1397,6 +1409,10 @@ void EftBound_DrawMesh(EftBoundMesh *mesh) {
     EftBoundVtx *vtx = mesh->vtx;
     s32 i;
 
+#ifdef PORT
+    Port_WallMesh(mesh, BtlScene_IsSecondView(), 0, (const float *)&gBtlCamView->screen, (const float *)&gBtlCamView->pos,
+                  (const float *)mesh->vtx, mesh->quadCount, mesh->quad, tex->tex0);
+#endif
     Vu0Cur_Push();
     Vu0Cur_LoadMtx(&gBtlCamView->screen);
     for (i = 0; i < mesh->quadCount; i++) {
@@ -1513,9 +1529,11 @@ void EftBoundMgr_Init(EftTask *task) {
     gEftBound->color = (f32 *)BtlScene_GetPackEntry((s32 *)pack, 22);
     EftTexSet_Load32(&gEftBound->tex, gEftBound->texPack);
     EftBoundMgr_Enable();
-    gEftBoundList = BtlTask_CreateChildList(task, 2, sizeof(EftBoundChar));
-    EftBoundMgr_AddChar(0);
-    EftBoundMgr_AddChar(1);
+    {
+        s32 i, count = BtlScene_GetCharCount();
+        gEftBoundList = BtlTask_CreateChildList(task, count, sizeof(EftBoundChar));
+        for (i = 0; i < count; i++) EftBoundMgr_AddChar(i);
+    }
 }
 
 /* Boundary manager term callback. */
@@ -1758,12 +1776,10 @@ void EftShotMgr_Init(EftTask *task) {
     memset(gEftShot->chr, 0, size);
     gEftShot->list = BtlTask_CreateChildList(task, gEftShot->count + 1, 0);
     BtlTaskList_AddTail(gEftShot->list, gEftTechEvtClass, NULL);
-    arg[0] = 0;
-    arg[1] = 1;
-    c = gEftShot->chr;
-    c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &arg[0]);
-    c = gEftShot->chr + 1;
-    c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &arg[1]);
+    for (arg[0] = 0; arg[0] < gEftShot->count; arg[0]++) {
+        c = &gEftShot->chr[arg[0]];
+        c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &arg[0]);
+    }
 }
 
 /* Shot layer term callback: frees the blocks and empties pools 3, 4 and 5. */
@@ -1826,6 +1842,9 @@ void EftShot_SetCharPool(s32 chr) {
     } else {
         pool = 5;
     }
+#ifdef PORT
+    if (chr >= 2) pool = 9 + chr - 2;
+#endif
     BtlPool_SetCurrent(pool);
 }
 
@@ -1838,6 +1857,9 @@ void EftShot_ResetCharPool(s32 chr) {
     } else {
         pool = 5;
     }
+#ifdef PORT
+    if (chr >= 2) pool = 9 + chr - 2;
+#endif
     BtlPool_Reset(pool);
 }
 

@@ -156,9 +156,46 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
     f32 limit;
     s32 i;
 
+#ifdef PORT_X360
+    /* (BT3_VU0_DIRETO) the seven squared distances in one call (Port_Vu0Dist2, vu0_b.c): the same operations as
+       Vec4_Sub + Vec3_LengthSq without the structure copies between them. 1: used; 2: computed and checked against
+       the calls, whose result is kept. */
+    extern int gVnDireto;
+    extern int Port_Vu0Dist2(Vec4 *p, Vec4 *nodes, s32 n, f32 *out);
+    extern void Port_Vu0DirectCheck(const void *fast, const void *ref, s32 bytes, const char *name);
+    f32 nearDist[7];
+    s32 fast = gVnDireto && Port_Vu0Dist2(pos, nodes, 7, nearDist) ? gVnDireto : 0;
+    /* (BT3_VU0_DIRETO2) the two square roots without the library's bit-by-bit loop (Vn_RaizPerto, vu0_nativo.c: the
+       same round-to-nearest result for a positive normal number; anything else goes to sqrtf). 1: used; 2: both, the
+       library's kept. */
+    extern int gVnDireto2;
+    extern int Vn_RaizPerto(const unsigned int *x, unsigned int *out);
+    extern void Port_Vu0Direct2Check(const void *fast, const void *ref, s32 bytes, const char *name);
+    f32 root[2];
+    s32 k;
+#endif
+
     dist = 0.0f;
     ratio = 1.0f;
     for (i = 0; i < 7; i++) {
+#ifdef PORT_X360
+        f32 t;
+
+        if (fast == 1) {
+            t = nearDist[i];
+        } else {
+            Vec4_Sub(&d, pos, &nodes[i]);
+            t = Vec3_LengthSq(&d);
+            if (fast == 2) {
+                Port_Vu0DirectCheck(&nearDist[i], &t, 4, "EftAura_GetNodeFade");
+            }
+        }
+        if (i == 0) {
+            dist = t;
+        } else if (t < dist) {
+            dist = t;
+        }
+#else
         Vec4_Sub(&d, pos, &nodes[i]);
         if (i == 0) {
             dist = Vec3_LengthSq(&d);
@@ -168,6 +205,7 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
                 dist = t;
             }
         }
+#endif
         if (best[0] < 0.0f) {
             best[0] = dist;
         } else if (best[1] < 0.0f) {
@@ -184,8 +222,30 @@ f32 EftAura_GetNodeFade(s32 objId, Vec4 *pos, Vec4 *nodes, f32 scale) {
             best[1] = dist;
         }
     }
+#ifdef PORT_X360
+    if (gVnDireto2) {
+        for (k = 0; k < 2; k++) {
+            s32 ok = Vn_RaizPerto((unsigned int *)&best[k], (unsigned int *)&root[k]);
+
+            if (!ok || gVnDireto2 == 2) {
+                f32 ref = sqrtf(best[k]);
+
+                if (gVnDireto2 == 2) {
+                    Port_Vu0Direct2Check(ok ? (void *)&root[k] : (void *)0, &ref, 4, "sqrtf (EftAura_GetNodeFade)");
+                }
+                root[k] = ref;
+            }
+        }
+        best[0] = root[0];
+        best[1] = root[1];
+    } else {
+        best[0] = sqrtf(best[0]);
+        best[1] = sqrtf(best[1]);
+    }
+#else
     best[0] = sqrtf(best[0]);
     best[1] = sqrtf(best[1]);
+#endif
     dist = best[0] * gEftAuraPrm->unk18 + best[1] * (1.0f - gEftAuraPrm->unk18);
     limit = scale * 4.5f;
     if (dist < limit) {
@@ -990,12 +1050,12 @@ s32 EftAura_Command(s32 objId, s32 cmd) {
     return 1;
 }
 
-/* Clears the hidden flag of the aura of fighter 0 or 1. */
+/* Clears the hidden flag of a fighter's aura. */
 void EftAura_Show(s32 objId) {
     EftNTask *task;
     EftAuraWork *aura;
 
-    if (gEftAuraPool != NULL && objId < 2) {
+    if (gEftAuraPool != NULL && (u32)objId < (u32)gPool->count) {
         task = gPool->tasks[objId];
         if (task != NULL) {
             aura = task->work;
@@ -1011,7 +1071,7 @@ void EftAura_Hide(s32 objId) {
     EftNTask *task;
     EftAuraWork *aura;
 
-    if (gEftAuraPool != NULL && objId < 2) {
+    if (gEftAuraPool != NULL && (u32)objId < (u32)gPool->count) {
         task = gPool->tasks[objId];
         if (task != NULL) {
             aura = task->work;
@@ -1027,7 +1087,7 @@ void EftAura_MarkModelNew(s32 objId) {
     EftNTask *task;
     EftAuraWork *aura;
 
-    if (gEftAuraPool != NULL && objId < 2) {
+    if (gEftAuraPool != NULL && (u32)objId < (u32)gPool->count) {
         task = gPool->tasks[objId];
         if (task != NULL) {
             aura = task->work;
@@ -1044,14 +1104,16 @@ void EftAura_MarkModelNew(s32 objId) {
 s32 EftAura_ChangeType(s32 objId, s32 type, s32 paramFlags) {
     EftNTask *task;
 
-    if (objId < 2) {
-        if (gEftAuraPool != NULL && type >= 0) {
+    if (gEftAuraPool != NULL && (u32)objId < (u32)gPool->count) {
+        if (type >= 0) {
             task = gPool->tasks[objId];
             if (task != NULL) {
                 EftAura_SetType(task->work, objId, type, paramFlags);
+                return 1;
             }
         }
     }
+    return 0;
 }
 
 /* Colour table entry of an aura type: the second table when the parameter flags have any of 0x5E. */

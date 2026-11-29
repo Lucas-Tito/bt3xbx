@@ -104,7 +104,7 @@ static void golpes_acao(ConvCtx *c, conv_ofs a, conv_ofs b) {
     Conv_Zeros(c, a, b, "golpes por ação");
 }
 
-static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_u32 ent[0x100 + 2], n, i;
     n = Conv_Tabela(c, base, tam, ent, 0xFF);
     if (!c->erro && n != 213) {
@@ -122,9 +122,21 @@ static void comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     Conv_BytesEntrada(c, ENT(9));
     vazia(c, ent, 10);
     vazia(c, ent, 11);
-    Conv_Camera(c, ENT(12));
+    if (bt4) {
+        /* BtlParam_GetFlags: quatro u32 por personagem, sem câmera comum. */
+        if (ent[13] - ent[12] != 250 * 16) {
+            Conv_Erro(c, "BT4 comum1: parâmetros de 250 personagens ausentes");
+            return;
+        }
+        Conv_U32Entrada(c, ENT(12));
+    } else {
+        Conv_Camera(c, ENT(12));
+    }
     Conv_U32Entrada(c, ENT(13));
     for (i = 14; i <= 213 && !c->erro; i++) {
+        if (bt4 && ent[i] == ent[i + 1]) {
+            continue; /* BtlObj_BindCommonTables deixa a faixa vazia como NULL. */
+        }
         Conv_Labio(c, ENT(i));
         Conv_Onde(c, "entrada %lu", (unsigned long)i);
     }
@@ -277,10 +289,10 @@ static void fonte(ConvCtx *c, conv_ofs a, conv_ofs b) {
 }
 
 static void comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    conv_u32 ent[16], n, i;
-    n = Conv_Tabela(c, base, tam, ent, 11);
-    if (c->erro || n != 11) {
-        Conv_Erro(c, "00004 com %lu entradas (esperado 11)", (unsigned long)n);
+    conv_u32 ent[25], n, i;
+    n = Conv_Tabela(c, base, tam, ent, 23);
+    if (c->erro || (n != 11 && n != 23)) {
+        Conv_Erro(c, "00004 com %lu entradas (esperado 11 ou 23)", (unsigned long)n);
         return;
     }
     fonte(c, ENT(1));
@@ -290,7 +302,9 @@ static void comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
     /* A HUD usa também a folha de ícones como HudCRes: HudRes_UploadTex grava mark (+0x28) como s32. */
     Conv_TexFile(c, ENT(8), 1);
-    for (i = 9; i <= 11 && !c->erro; i++) {
+    /* PadWatch_DrawMessage lê 9..11. A Latino conserva essas posições e
+       acrescenta os avisos dos outros quatro idiomas, também em u16. */
+    for (i = 9; i <= n && !c->erro; i++) {
         Conv_Texto(c, ENT(i));
     }
 }
@@ -322,7 +336,7 @@ static void hud(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 
 void Conv_Comum(ConvCtx *c, conv_ofs base, conv_ofs tam, int qual) {
     switch (qual) {
-    case 1: comum1(c, base, tam); break;
+    case 1: comum1(c, base, tam, 0); break;
     case 2: comum2(c, base, tam); break;
     case 3: comum3(c, base, tam); break;
     case 4: comum4(c, base, tam); break;
@@ -331,6 +345,7 @@ void Conv_Comum(ConvCtx *c, conv_ofs base, conv_ofs tam, int qual) {
 }
 
 void Conv_Comum1(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 1); }
+void Conv_Comum1BT4(ConvCtx *c, conv_ofs base, conv_ofs tam) { comum1(c, base, tam, 1); }
 void Conv_Comum2(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 2); }
 void Conv_Comum3(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 3); }
 void Conv_Comum4(ConvCtx *c, conv_ofs base, conv_ofs tam) { Conv_Comum(c, base, tam, 4); }

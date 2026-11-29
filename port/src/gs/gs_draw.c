@@ -22,8 +22,13 @@
 #include <SDL3/SDL.h>   /* the one window both back ends share */
 #include "gs_internal.h"
 #include "gs_draw.h"
+#include "../../../include/battle/tag_options.h"
+#include "../../../include/battle/tag_view_layout.h"
 #include "ui.h"         /* PortVideo and the window helpers */
 #include "gs_texpack.h" /* texture packs (replacement textures) */
+#include "menu_text.h"  /* editable labels in the original menu texture slots */
+#include "menu_translation.h" /* optional language screen artwork */
+#include "menu_labels.h"      /* the chosen language's menu art from the European disc */
 #include <math.h>
 
 /* Stage-name overlay: defined here (C) so both the renderer (gs_gpu.c) and the game's menu (menu_c_e.c) can
@@ -40,10 +45,12 @@ volatile int gUiSongLit; /* the added song's name is the one of the open music l
 extern int Port_Setting(const char *name, int def); /* plat_settings.c: the saved settings */
 extern void Port_SettingSave(const char *name, int value);
 extern int Port_IsWide(void);   /* plat_stub.c */
+extern unsigned long long Port_BlankNs(void); /* plat_stub.c: 16.68 ms, less in an online session at 120% */
 extern int Port_AspectMilli(void);
 extern void Port_SetAspectMilli(int milli), Port_AudioRefresh(void), Port_SettingsWrite(void);
 extern int gPortMenuMode;       /* headless.c: the menus are running */
-extern int gPortMusicPercent, gPortSePercent;
+extern int Port_PageAspectMilli(void); /* plat_stub.c: the shape of the page shown now (4:3 in the menus if asked for) */
+extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent;
 
 static GsBackend *sBackend;
 #ifdef PORT_BIG_ENDIAN /* tratamento do desfoque */
@@ -113,6 +120,12 @@ static void divisao_decide(void);
 static void vu_direto_liga(void); /* (BT3_VU1_DIRETO) */
 #ifdef PORT_X360
 static int desenho_init(void);
+static void vistas_liga(void); /* (BT3_VISTAS_UNICO) */
+static void continua_liga(void); /* (BT3_CENARIO_CONTINUA) */
+static void cenario_liga(void); /* (BT3_CENARIO_CADEIA) */
+void GsVu1_CenarioResumo(unsigned quadros); /* gs_vu1.c */
+static void lutador_liga(void); /* (BT3_LUTADOR_CADEIA) */
+void GsVu1_LutadorResumo(unsigned quadros); /* gs_vu1.c */
 #endif
 static void backend_frame_end(void);
 #define BACKEND_FRAME_END() backend_frame_end()
@@ -122,9 +135,51 @@ static void backend_frame_end(void);
 #define BACKEND_FRAME_END() sBackend->frameEnd()
 #endif
 
+/* The last picture again, with the overlay on it (Port_UiBanner, ui.cpp), and the window's events taken: for the
+   game's thread while it waits inside a blank (the start of an online match, gs/net.c), so that the window shows
+   something and does not look hung. The frame being recorded is set aside and left as it was for the blank's own
+   end. At most every 1/30 s. Nothing of the game's state is touched (the renderer's memory is not part of it). */
+void Gs_HoldFrame(void) {
+    static uint64_t last;
+    uint64_t now = SDL_GetTicksNS();
+    uint32_t draws = gsDrawCount, verts = gsVertCount, vuVerts = gsVuVertCount, vuIdx = gsVuIdxCount, vuUni = gsVuUniCount;
+
+    if (sBackend == NULL || now - last < 33000000ull) {
+        return;
+    }
+    last = now;
+    gsDrawCount = gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = 0;
+    sBackend->frameEnd();
+    gsDrawCount = draws;
+    gsVertCount = verts;
+    gsVuVertCount = vuVerts;
+    gsVuIdxCount = vuIdx;
+    gsVuUniCount = vuUni;
+}
+/* The 360 (bt3xbx) keeps the setting off by default: its back end (gs_d3d.cpp, BT3_AFIADO) already samples the 2D art
+   sharply at every output pixel and narrows it for 16:9 only on the per-GS-pixel path; with this on, every 2D piece took
+   the replacement's path (misc[3] < 0) and came out skewed, purple and 4:3 (12/11/2026). BT3_2D_SMOOTH=1 still turns it on. */
+#ifdef PORT_X360
+#define SMOOTH_2D_DEFAULT 0
+#else
+#define SMOOTH_2D_DEFAULT 1
+#endif
+static int sSmooth2d = SMOOTH_2D_DEFAULT; /* the setting "2D filtering" (smooth_2d; BT3_2D_SMOOTH=0/1 wins): 1 smooth */
+static int sWholeFrame; /* the draw being set up shows a frame the game read back (the cross-fade) */
+
 /* The one window both back ends share: shape (aspect), full screen and display are the renderer's, not a
    back end's, so the settings window and F11 work the same whichever back end is running. */
 static SDL_Window *sWindow;
+/* Called once a frame by the back ends: when the check of the game data (plat_verify.c) has found it modified, the
+   window's title says so from then on, so that a screenshot of the window carries it. */
+void GsGpu_TitlePoll(void) {
+    extern int Port_DataState(void);
+    static int done;
+    if (!done && sWindow != NULL && Port_DataState() == 2) {
+        SDL_SetWindowTitle(sWindow, getenv("BT3_TAG_TEAM") != NULL ? "Native Tag Team prototype [modified game data]" : "Tenkaichi3Decomp [modified game data]");
+        done = 1;
+    }
+}
 static int sFullscreen;
 static float sWantAspect;
 static int sDisplaySetting;
@@ -149,6 +204,21 @@ unsigned gsFxOff;
 int gsGlowPercent = GLOW_DEFAULT;
 static int sTexPackOn = 1; /* the setting: use the texture pack (if one was found) */
 int gsAnchor;
+static int tagHudViewport;
+/* A fight's HUD in a picture wider than 4:3 (setting hud_layout, BT3_HUD=<n> for a test):
+     0  the side panels at the screen's edges (as since widescreen)
+     1  the same, with the health bars drawn longer, up to the timer (hud_b.c, pull request #28)
+     2  everything about the middle of the screen: the 4:3 layout as it is, with the scene wider around it */
+static int sHudLayout;
+static unsigned sHudFrame;
+static int sHudSeen;
+/* 1 = the HUD's side panels were drawn within the last few frames (a few: frames left out by frame skipping). */
+int GsDraw_HudShown(void) {
+    return sHudSeen && gGsFrame - sHudFrame <= 6;
+}
+int Port_HudLayout(void) {
+    return sHudLayout;
+}
 int gsDepthByteIsFog;
 unsigned gsNative;
 unsigned gsSkipped;
@@ -181,6 +251,27 @@ static uint32_t sCapDiv = 1;
 #define CAP_VU_VERTS MAX_VU_VERTS
 #define CAP_VU_IDX MAX_VU_IDX
 #define CAP_VU_UNIFORMS MAX_VU_UNIFORMS
+#endif
+#ifdef PORT_X360
+/* (pendência 39) Um desenho da VU1 que não cabe nas capacidades do quadro (os vértices e os índices dos buffers do backend
+   com BT3_VU1_DIRETO, BT3_VU_VERTS; os desenhos; as constantes) é largado na gravação, antes do backend: o "pulados" do
+   gs_d3d não o vê. No Tag Team com quatro vistas o quadro enchia os 98304 vértices e os lutadores das duas vistas de baixo,
+   os últimos do quadro, sumiam calados. Contados por família (0 vu0, 1 vu4, 2 vu6) e o pedido do quadro (o que entrou mais
+   o que não coube), no diário a cada trecho (GsDraw_DesenhoResumo). */
+static unsigned sVuSemEspaco[3], sVuSemEspacoV[3];
+static uint32_t sVuPedidoV, sVuPedidoI, sVuMaiorPedidoV, sVuMaiorPedidoI;
+static void vu_sem_espaco(int familia, uint32_t count) {
+    if (count < 3) {
+        return;
+    }
+    sVuSemEspaco[familia]++;
+    sVuSemEspacoV[familia] += count;
+    sVuPedidoV += count;
+    sVuPedidoI += (count - 2) * 3;
+}
+#define VU_SEM_ESPACO(f, n) vu_sem_espaco((f), (n))
+#else
+#define VU_SEM_ESPACO(f, n)
 #endif
 #ifdef BT3_GS_ESPERAS
 /* (F5, etapa 8, gravação) Os dois jogos de listas: gsDraws, gsVerts e as três da VU apontam para o jogo em que a gravação
@@ -279,6 +370,74 @@ static void vu_faixa_marcas(const float *v, uint32_t passo, uint32_t count, uint
 }
 #endif
 
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+/* (BT3_VISTAS_UNICO=1, padrão 0; só com o BT3_VU1_DIRETO) Um lote da VU1 cujos vértices de entrada vieram da mesma origem
+   na memória do jogo que os de um lote já gravado neste quadro (outra vista da tela dividida, ou a outra camada do toon)
+   aponta o desenho para os vértices e os índices daquele (port/x360/include/vistas_unico.h; a origem: vu_origem.h no
+   gs_vu1.c) e grava só o desenho e o uniforme dele (a câmera, os ossos, a luz, o contexto, a camada). Os shaders das três
+   famílias (gs_d3d.hlsl: vs_vu0, vs_vu4, vs_vu6) leem do vértice só o que veio da origem (a posição com o peso ou o
+   sinalizador, a normal ou a cor, o s e t) e tudo o que depende da vista do uniforme; os índices dependem só dos bytes
+   (os sinalizadores) e da base. BT3_VISTAS_CONFERE=1: a conferência total, uma soma de todas as palavras de cada bloco, na
+   gravação e em cada reaproveitamento, com as divergências contadas no diário (custa uma passada pelos vértices de todo
+   lote: é de medida). Sem a chave nada daqui roda. */
+#include "../../x360/include/vistas_unico.h"
+const void *GsVu1_Origem(const void *p, uint32_t nq); /* gs_vu1.c */
+void GsVu1_OrigemLiga(void);
+void GsVu1_OrigemAtiva(int ativa);
+static int sVistasSempre; /* (BT3_VISTAS_SEMPRE=1) ligado em todo quadro, não só nos divididos (vistas_unico.h) */
+#define VISTAS_TAM 8192u /* vagas da tabela (uns 2 mil lotes distintos por quadro no Tag Team de quatro vistas, estimado) */
+static VuVistas sVistas;
+static int sVistasLiga;
+static int sCcLiga; /* (BT3_CENARIO_CADEIA: uma corrida repetida pode apontar para índices de antes no quadro) */
+static uint32_t sCcQuadros; /* (BT3_CENARIO_CADEIA) os quadros do trecho, para o diário */
+static int sLcLiga; /* (BT3_LUTADOR_CADEIA: um lote repetido aponta para os índices da primeira emissão dele no quadro) */
+static uint32_t sLcQuadros; /* (BT3_LUTADOR_CADEIA) os quadros do trecho, para o diário */
+/* (o maior quadro do trecho: o que gravou e o que gravaria sem a chave; os vértices poupados do quadro em andamento, só da
+   gravação: o diário, na thread do desenho, só lê e zera o maior) */
+static uint32_t sVistasPoupQuadro, sVistasMaiorV, sVistasMaiorSem;
+/* a decisão para os count vértices de entrada em vertices (a vu.mem), do tipo dado: a vaga a reaproveitar, ou NULL (e o
+   que o vistas_grava pede depois da cópia) */
+static const VvEntrada *vistas_decide(const float *vertices, uint32_t count, int tipo, const void **src, VvEntrada **vaga,
+                                      uint64_t *soma) {
+    uint32_t nq = count * (tipo == VV_TIPO_VU6 ? 4u : 3u);
+    const VvEntrada *e;
+    *src = NULL;
+    *vaga = NULL;
+    *soma = 0;
+    if (!sVistasLiga || !sVistas.ativo) { /* (parado no quadro de uma vista só) */
+        return NULL;
+    }
+    *src = GsVu1_Origem(vertices, nq);
+    e = vv_decide(&sVistas, *src, vv_chave(nq, tipo), (const uint32_t *)vertices, nq * 4u, count, gsVuVerts, gsVuIdx,
+                  gsVuVertCount, gsVuIdxCount, vaga, soma);
+    if (e != NULL) {
+        sVistasPoupQuadro += count;
+    }
+    return e;
+}
+/* depois da cópia de um lote que não reaproveitou: onde ele ficou (base, os índices, a faixa) */
+static void vistas_grava(const float *vertices, uint32_t count, int tipo, const void *src, VvEntrada *vaga, uint64_t soma,
+                         uint32_t base, uint32_t first, uint32_t icount, uint32_t lo, uint32_t hi) {
+    uint32_t nq = count * (tipo == VV_TIPO_VU6 ? 4u : 3u);
+    if (!sVistasLiga || !sVistas.ativo) {
+        return;
+    }
+    vv_grava(&sVistas, vaga, src, vv_chave(nq, tipo), (const uint32_t *)vertices, nq * 4u, soma, base, first, icount, lo, hi,
+             gsVuVertCount, gsVuIdxCount);
+}
+/* o desenho d só se junta ao anterior (vu_fecho) se os índices dele continuam os do anterior: com a chave, um lote
+   reaproveitado aponta para índices de antes */
+#define VISTAS_JUNTA(ant, d) ((!sVistasLiga && !sCcLiga && !sLcLiga) || vv_contiguo((ant)->first, (ant)->count, (d)->first))
+
+/* (BT3_CENARIO_CONTINUA=1, padrão 0; port/x360/include/vu4_continua.h) O lote do cenário que continua o anterior: com a
+   mesma entrada do estado, as mesmas constantes e o último desenho ainda sendo o dele, o GsGpu_DrawVu4 grava os índices e
+   os vértices e os soma ao último desenho, sem o draw_state_vu, o uniforme e a comparação do fecho. BT3_CENARIO_CONFERE=1:
+   no lote que continuaria, o caminho normal roda e confere a junção (as divergências contadas no diário). */
+#include "../../x360/include/vu4_continua.h"
+static V4Cont sCont;
+static int sContLiga, sContConfere;
+#endif
+
 #ifdef PORT_X360
 extern int gX360Log;
 #endif
@@ -295,7 +454,8 @@ typedef struct Tex {
     uint32_t gen;
     GsTex tex;
     unsigned last; /* frame last used */
-    int replaced;  /* from a texture pack: several times the size, so always filtered (texture_get) */
+    int replaced;  /* 1: texture pack, 2: vector menu labels, 3: packed shared glyphs */
+    int battleText; /* the source texture has Battle font artwork, even with Original selected */
     uint32_t ow, oh, rw, rh; /* then: the original's size and the replacement's */
     uint32_t amax;           /* and the largest alpha byte of the original */
 #ifdef BT3_GS_ESPERAS
@@ -411,9 +571,42 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
     uint32_t key = cbp << 5 | cpsm << 1 | (count == 256), slot = (key * 2654435761u) >> 22, h = 2166136261u, i;
     uint32_t g0 = gGsPageGen[(cbp / 32) & 511], g1 = gGsPageGen[(cbp / 32 + 1) & 511];
 
+#ifdef PORT_X360
+    /* (BT3_ENVIO_ORIGEM, gs_core.c) a paleta com um conteúdo já hasheado: o mesmo hash sem as leituras */
+    extern int Gs_EoClut(uint32_t cbp, uint32_t cpsm, uint32_t count, uint64_t *sig, uint32_t *h);
+    extern void Gs_EoClutFim(uint64_t sig, uint32_t h);
+    uint64_t eoSig;
+    /* (BT3_CLUT_DIRETO, gs_core.c) as cores lidas direto da VRAM, com os ganchos uma vez por bloco */
+    extern int Gs_ClutLe(uint32_t cbp, uint32_t cpsm, uint32_t count, uint32_t *cor, int *confere);
+    extern void Gs_ClutConfere(uint32_t hDireto, uint32_t hVram);
+    uint32_t cor[256], hd = 2166136261u;
+    int direto = 0, confere = 0;
+#endif
+
     if (memo[slot].key == key + 1 && memo[slot].gen0 == g0 && memo[slot].gen1 == g1) {
         return memo[slot].hash;
     }
+#ifdef PORT_X360
+    if (Gs_EoClut(cbp, cpsm, count, &eoSig, &h)) {
+        memo[slot].key = key + 1;
+        memo[slot].gen0 = g0;
+        memo[slot].gen1 = g1;
+        memo[slot].hash = h;
+        return h;
+    }
+#endif
+#ifdef PORT_X360
+    if (Gs_ClutLe(cbp, cpsm, count, cor, &confere)) {
+        for (i = 0; i < count; i++) {
+            COR_MISTURA(hd, cor[i]);
+        }
+        direto = 1;
+        if (!confere) {
+            h = hd;
+        }
+    }
+    if (!direto || confere) {
+#endif
     for (i = 0; i < count; i++) {
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
         /* CLUT16 em CSM1: duas linhas de oito cores, como na decodificação. */
@@ -422,6 +615,13 @@ static uint32_t clut_hash(uint32_t cbp, uint32_t cpsm, uint32_t count) {
         COR_MISTURA(h, Gs_VramRead(cbp, 1, cpsm, i & 15, i >> 4));
 #endif
     }
+#ifdef PORT_X360
+    }
+    if (direto && confere) {
+        Gs_ClutConfere(hd, h);
+    }
+    Gs_EoClutFim(eoSig, h);
+#endif
     memo[slot].key = key + 1;
     memo[slot].gen0 = g0;
     memo[slot].gen1 = g1;
@@ -587,6 +787,202 @@ static void tex_conta_reuso(const TexOrig *o, uint64_t t0, uint64_t texa, uint32
 }
 #endif
 
+#ifdef PORT_BIG_ENDIAN
+#include "../../../include/menu/tbo_art.h"
+static GsTex tbo_texture(uint32_t id) { (void)id; return gsWhite; }
+#else
+/* Tenkaichi Budokai Online: its pictures (include/menu/tbo_art.h). The game draws one as a sprite whose TEX0 has the
+   reserved format TBO_PSM and the picture's number in CBP (src/menu/port_tbo.c); it is read from tbo/ui/<name>.png
+   next to the program the first time and kept, at the PNG's own size, so it is drawn at full resolution and in the
+   game's own order. */
+#include "../../../include/menu/tbo_art.h"
+#define TBO_NAME(id, name) name,
+static const char *const kTboNames[TBO_ART_COUNT] = {TBO_ART_LIST(TBO_NAME)};
+#undef TBO_NAME
+static GsTex sTboTex[TBO_ART_COUNT];
+static unsigned char sTboMissing[TBO_ART_COUNT]; /* not found or not readable: not looked for again */
+static GsTex sLangTex[3];
+static unsigned char sLangMissing[3];
+
+/* Makes a texture of RGBA pixels (the GS's alpha) with its smaller copies, each half the one before, averaged by
+   2 x 2: these pictures are mostly shown smaller than they are (letters, the crest), and one sample of the full
+   picture per pixel shimmers. Takes `px`; 0 if no texture could be had. */
+static GsTex tbo_upload(uint32_t *px, uint32_t w, uint32_t h) {
+    uint32_t *lv[12];
+    uint32_t lw[12], lh[12], x, y;
+    int levels = 1, k;
+    GsTex tex;
+
+    lv[0] = px;
+    lw[0] = w;
+    lh[0] = h;
+    while (px != NULL && levels < 12 && (lw[levels - 1] > 1 || lh[levels - 1] > 1)) {
+        uint32_t pw = lw[levels - 1], ph = lh[levels - 1], nw = pw > 1 ? pw / 2 : 1, nh = ph > 1 ? ph / 2 : 1;
+        uint32_t *src = lv[levels - 1], *dst = malloc((size_t)nw * nh * 4);
+        if (dst == NULL) {
+            break;
+        }
+        for (y = 0; y < nh; y++) {
+            for (x = 0; x < nw; x++) {
+                uint32_t x0 = x * 2 < pw ? x * 2 : pw - 1, x1 = x * 2 + 1 < pw ? x * 2 + 1 : pw - 1;
+                uint32_t y0 = y * 2 < ph ? y * 2 : ph - 1, y1 = y * 2 + 1 < ph ? y * 2 + 1 : ph - 1;
+                uint32_t c[4] = {src[y0 * pw + x0], src[y0 * pw + x1], src[y1 * pw + x0], src[y1 * pw + x1]}, out = 0, ch;
+                uint32_t aw = 0;
+                for (k = 0; k < 4; k++) {
+                    aw += c[k] >> 24;
+                }
+                for (ch = 0; ch < 24; ch += 8) { /* colour weighted by alpha: no dark rims round what is cut out */
+                    uint32_t sum = 0;
+                    for (k = 0; k < 4; k++) {
+                        sum += ((c[k] >> ch) & 0xFF) * ((c[k] >> 24) + (aw == 0 ? 1 : 0));
+                    }
+                    out |= (aw != 0 ? sum / aw : sum / 4) << ch;
+                }
+                dst[y * nw + x] = out | ((aw + 2) / 4) << 24;
+            }
+        }
+        lv[levels] = dst;
+        lw[levels] = nw;
+        lh[levels] = nh;
+        levels++;
+    }
+    if (px != NULL && sBackend->texSlotsLeft() < levels) {
+        for (k = 1; k < levels; k++) {
+            free(lv[k]);
+        }
+        levels = 1;
+    }
+    tex = px != NULL ? sBackend->texCreate(w, h, GS_TEXFMT_RGBA8, levels) : 0;
+    if (tex == 0) {
+        for (k = 0; k < levels; k++) {
+            free(lv[k]);
+        }
+        return 0;
+    }
+    for (k = 0; k < levels; k++) {
+        sBackend->texUpload(tex, k, lw[k], lh[k], GS_TEXFMT_RGBA8, lv[k], lw[k] * lh[k] * 4);
+    }
+    return tex;
+}
+
+/* The lines of letters (gs/tbo_text.c): each place's texture and what it shows; a texture drawn in this frame is
+   kept until the next (the line changed under it: the old one is shown once more). */
+extern uint32_t TboText_Version(uint32_t id);
+extern uint32_t *TboText_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *h);
+static struct {
+    GsTex tex;
+    uint32_t version, frame;
+} sTboText[TBO_TEXT_SLOTS];
+
+static GsTex tbo_text_texture(uint32_t id) {
+    uint32_t slot = id - TBO_TEXT_BASE, version = TboText_Version(id), w, h, *px;
+    GsTex tex;
+
+    if (sTboText[slot].tex != 0 && (sTboText[slot].version == version || sTboText[slot].frame == gGsFrame)) {
+        sTboText[slot].frame = gGsFrame;
+        return sTboText[slot].tex;
+    }
+    if (sBackend->texSlotsLeft() <= 0) {
+        return sTboText[slot].tex != 0 ? sTboText[slot].tex : gsWhite;
+    }
+    px = TboText_Pixels(id, &version, &w, &h);
+    tex = px != NULL ? tbo_upload(px, w, h) : 0;
+    if (tex == 0) {
+        return sTboText[slot].tex != 0 ? sTboText[slot].tex : gsWhite;
+    }
+    if (sTboText[slot].tex != 0) {
+        sBackend->texDestroy(sTboText[slot].tex);
+    }
+    sTboText[slot].tex = tex;
+    sTboText[slot].version = version;
+    sTboText[slot].frame = gGsFrame;
+    return tex;
+}
+
+static GsTex tbo_texture(uint32_t id) {
+    char path[1024] = {0};
+    SDL_Surface *png, *rgba;
+    uint32_t *px, w, h, x, y;
+    GsTex tex;
+    const char *base;
+    GsTex *cached;
+    unsigned char *missing;
+    int languageArt = id >= TBO_LANG_BG && id <= TBO_LANG_ARROW_RIGHT;
+
+    if (id >= TBO_TEXT_BASE && id < TBO_TEXT_BASE + TBO_TEXT_SLOTS) {
+        return tbo_text_texture(id);
+    }
+    if (id >= TBO_ART_COUNT && !languageArt) {
+        return gsWhite;
+    }
+    cached = languageArt ? &sLangTex[id - TBO_LANG_BG] : &sTboTex[id];
+    missing = languageArt ? &sLangMissing[id - TBO_LANG_BG] : &sTboMissing[id];
+    if (*missing) return gsWhite;
+    if (*cached != 0) {
+        return *cached;
+    }
+    if (sBackend->texSlotsLeft() <= 0) {
+        return gsWhite; /* (no room this frame: the next one tries again) */
+    }
+    if (languageArt) {
+        png = MenuTranslation_ArtPath((int)id, path, sizeof(path)) ? SDL_LoadPNG(path) : NULL;
+    } else {
+        base = SDL_GetBasePath();
+        snprintf(path, sizeof(path), "%stbo/ui/%s.png", base != NULL ? base : "", kTboNames[id]);
+        png = SDL_LoadPNG(path);
+        if (png == NULL) {
+            snprintf(path, sizeof(path), "tbo/ui/%s.png", kTboNames[id]);
+            png = SDL_LoadPNG(path);
+        }
+        if (png == NULL) { /* a source checkout: the pictures where they are kept (port/tbo/ui) */
+            snprintf(path, sizeof(path), "port/tbo/ui/%s.png", kTboNames[id]);
+            png = SDL_LoadPNG(path);
+        }
+    }
+    rgba = png != NULL ? SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32) : NULL;
+    if (png != NULL) {
+        SDL_DestroySurface(png);
+    }
+    if (rgba == NULL) {
+        fprintf(stderr, "bt3: artwork: cannot read %s\n", path);
+        *missing = 1;
+        return gsWhite;
+    }
+    w = (uint32_t)rgba->w;
+    h = (uint32_t)rgba->h;
+    px = malloc((size_t)w * h * 4);
+    for (y = 0; px != NULL && y < h; y++) {
+        const uint8_t *row = (const uint8_t *)rgba->pixels + (size_t)y * rgba->pitch;
+        for (x = 0; x < w; x++) {
+            const uint8_t *c = row + x * 4;
+            uint32_t imageAlpha = c[3];
+            uint32_t a;
+            /* These arrow PNGs use 127 for their solid pixels. Preserve the antialiased edge while
+               bringing the chevron itself up to full opacity over the green selection bar. */
+            if (languageArt && id != TBO_LANG_BG) {
+                imageAlpha = imageAlpha * 2 > 255 ? 255 : imageAlpha * 2;
+            }
+            a = (imageAlpha * 128 + 127) / 255; /* the GS's alpha: 0x80 is opaque */
+            px[y * w + x] = (uint32_t)c[0] | ((uint32_t)c[1] << 8) | ((uint32_t)c[2] << 16) | (a << 24);
+            /* the window: its inside is bands of two teals, which fall anywhere under the lines at the sizes it is
+               drawn (src/menu/port_tbo.c, Tb_Panel). Every teal pixel is the darker one; the frame (grey, nearly
+               black) is not teal and stays, its round corners with it. */
+            if (id == TBO_KIT_WINDOW && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] && c[2] <= c[1] + 15) {
+                px[y * w + x] = 27u | (86u << 8) | (92u << 16) | (a << 24);
+            }
+        }
+    }
+    SDL_DestroySurface(rgba);
+    tex = tbo_upload(px, w, h);
+    if (tex == 0) {
+        return gsWhite;
+    }
+    *cached = tex;
+    fprintf(stderr, "bt3: artwork: %s (%ux%u)\n", path, (unsigned)w, (unsigned)h);
+    return tex;
+}
+
+#endif
 /* GS memory -> an RGBA texture for the current TEX0 (alpha as stored: 0x80 is opaque). The back end makes
    the texture and takes the decoded pixels (freed after it has uploaded them). */
 static GsTex texture_get(int ctx) {
@@ -598,7 +994,7 @@ static GsTex texture_get(int ctx) {
     uint64_t tex_t0;
     TexPackImage pack;
     uint32_t packMaxAlpha = 255, rw = tw, rh = th;
-    int packFormat = GS_TEXFMT_RGBA8, replaced = 0;
+    int packFormat = GS_TEXFMT_RGBA8, replaced = 0, menuText = 0, sharedText = 0, battleText = 0;
 #ifdef BT3_GS_ESPERAS
     int feito, oCalc = 0;
     uint64_t oHash = 0, oTexa = 0;
@@ -607,6 +1003,7 @@ static GsTex texture_get(int ctx) {
 
     if (tw > 1024) { tw = 1024; }
     if (th > 1024) { th = 1024; }
+    rw = tw; rh = th;
     pages = ((tbw ? tbw : 1) * 64 * th * (bits == 24 ? 32 : bits) / 8 + 8191) / 8192;
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
     /* (F5, etapa 8) `gen` depende só de t0 e do conteúdo da VRAM, e o conteúdo só muda quando uma gGsPageGen muda
@@ -639,6 +1036,13 @@ static GsTex texture_get(int ctx) {
     if (bits <= 8) {
         gen = (gen ^ clut_hash(cbp, cpsm, bits == 8 ? 256 : 16)) * 16777619u;
     }
+#endif
+#ifdef PORT_BIG_ENDIAN
+#else
+    /* Font replacements follow their settings and resolution. A new label catalog also refreshes cached Battle
+       texture identities when the artwork is still on "Original". */
+    gen ^= MenuText_TexKey((int)tw, (int)th, bits <= 8, (int)tbp, (int)cbp, MenuText_RasterScale(SCALE));
+    gen ^= bits <= 8 ? MenuLabels_ArtKey() : 0; /* the chosen language's menu art ready: decoded again */
 #endif
     if (sTexPackOn && TexPack_Count() != 0) {
         gen ^= 0x5BD1E995u; /* with the pack and without it are different textures: switching it takes effect at once */
@@ -793,6 +1197,7 @@ static GsTex texture_get(int ctx) {
             }
         }
     }
+#ifdef PORT_BIG_ENDIAN
     px = replaced ? NULL : malloc((size_t)tw * th * 4);
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, texturas: 08-gravacao.md, seção 17) a decodificação por linha do gs_core.c (Gs_TexDecode), os
@@ -807,6 +1212,13 @@ static GsTex texture_get(int ctx) {
 #define TEX_LACO !replaced
 #endif
     for (y = 0; TEX_LACO && y < th; y++) {
+#else
+    /* A texture pack still uses the game's source pixels to identify Battle text for widescreen geometry. */
+    px = !replaced || MenuText_MayHaveBattleTexture((int)tw, (int)th, bits <= 8) ?
+         malloc((size_t)tw * th * 4) : NULL;
+    if (!replaced && px == NULL) { return gsWhite; }
+    for (y = 0; px != NULL && y < th; y++) {
+#endif
         for (x = 0; x < tw; x++) {
             uint32_t c = Gs_VramRead(tbp, tbw, psm, x, y), a;
             if (bits > 8) {
@@ -822,6 +1234,37 @@ static GsTex texture_get(int ctx) {
             px[y * tw + x] = c;
         }
     }
+#ifdef PORT_BIG_ENDIAN
+#else
+    if (px != NULL && !replaced && bits <= 8) {
+        MenuLabels_ArtSwap((unsigned char *)px, (int)tw, (int)th); /* the European picture, in the chosen language */
+    }
+    if (px != NULL) {
+        battleText = MenuText_IsBattleTexture((const uint8_t *)px, (int)tw, (int)th, bits <= 8);
+    }
+    if (replaced) {
+        free(px);
+        px = NULL;
+    }
+    if (!replaced && px != NULL) {
+        int mw, mh;
+        uint64_t font_t0 = gpu_now();
+        int textScale = MenuText_RasterScale(SCALE);
+        uint8_t *text = MenuText_RenderGlyphs((uint8_t *)px, (int)tw, (int)th, (int)tbp, (int)cbp, textScale, &mw, &mh);
+        sharedText = text != NULL;
+        if (text == NULL) { text = MenuText_Render((uint8_t *)px, (int)tw, (int)th, bits <= 8, textScale, &mw, &mh); }
+        if (text != NULL) {
+            free(px);
+            px = (uint32_t *)text;
+            rw = (uint32_t)mw; rh = (uint32_t)mh;
+            menuText = 1;
+        }
+        if (getenv("BT3_FONT_LOG") != NULL) { /* what a font setting costs: every decoded texture, and the time the text took */
+            fprintf(stderr, "font: frame %u: %ux%u %s %.3f ms\n", gGsFrame, (unsigned)tw, (unsigned)th, text != NULL ? "drawn" : "left",
+                    (double)(gpu_now() - font_t0) / 1e6);
+        }
+    }
+#endif
 #undef TEX_LACO
 #if defined(BT3_GS_ESPERAS) && defined(BT3_GPU_FALSO)
     /* (F5, etapa 8, texturas; só nas builds --gpu do WSL) BT3_TEX_CONTA=arquivo: uma linha por textura decodificada, com
@@ -879,7 +1322,7 @@ static GsTex texture_get(int ctx) {
     }
 #else
     t = &sTex[gsTexCount];
-    t->tex = replaced ? sBackend->texCreate(rw, rh, packFormat, pack.levels) : sBackend->texCreate(tw, th, GS_TEXFMT_RGBA8, 1);
+    t->tex = replaced ? sBackend->texCreate(rw, rh, packFormat, pack.levels) : sBackend->texCreate(rw, rh, GS_TEXFMT_RGBA8, 1);
 #endif
     if (t->tex == 0) {
         free(px);
@@ -924,18 +1367,18 @@ static GsTex texture_get(int ctx) {
         }
         TexPack_Free(&pack);
     } else {
-        sBackend->texUpload(t->tex, 0, tw, th, GS_TEXFMT_RGBA8, px, tw * th * 4);
         if (getenv("BT3_TEX_DUMP") != NULL) { /* every texture as it is decoded, raw RGBA with a small header (looking at the game's art) */
             static unsigned n;
             char name[600];
             FILE *df;
-            snprintf(name, sizeof(name), "%s/tex_%05u_f%06u_%ux%u.rgba", getenv("BT3_TEX_DUMP"), n++, gGsFrame, (unsigned)tw, (unsigned)th);
+            snprintf(name, sizeof(name), "%s/tex_%05u_f%06u_%ux%u.rgba", getenv("BT3_TEX_DUMP"), n++, gGsFrame, (unsigned)rw, (unsigned)rh);
             df = fopen(name, "wb");
             if (df != NULL) {
-                fwrite(px, 1, (size_t)tw * th * 4, df);
+                fwrite(px, 1, (size_t)rw * rh * 4, df);
                 fclose(df);
             }
         }
+        sBackend->texUpload(t->tex, 0, rw, rh, GS_TEXFMT_RGBA8, px, rw * rh * 4);
     }
     gsTexCount++;
     {
@@ -946,7 +1389,7 @@ static GsTex texture_get(int ctx) {
         sTexBucket[h] = (uint16_t)gsTexCount;
     }
     gGpuNewTex++;
-    gGpuNewTexPixels += tw * th;
+    gGpuNewTexPixels += rw * rh;
 #ifdef PORT_X360
     gPicosTexN++;
     gPicosTexPx += tw * th;
@@ -956,7 +1399,8 @@ static GsTex texture_get(int ctx) {
     t->texa = texa;
     t->gen = gen;
     t->last = gGsFrame;
-    t->replaced = replaced;
+    t->replaced = replaced ? 1 : sharedText ? 3 : menuText ? 2 : 0;
+    t->battleText = battleText;
     t->ow = tw;
     t->oh = th;
     t->rw = rw;
@@ -1034,7 +1478,11 @@ static GsTex clut_texture(uint32_t cbp) {
 /* ((A - B) * C >> 7) + D as the pipeline key's blend bits: ks * Cs + kd * Cd with ks, kd from
    {0, 1, C, -C, 1 - C, 1 + C}. Each of A, B, D is source, destination or zero, so bit i of A/B decides
    which side is scaled. Returns the key of pure GS state (bits 0..8); the back end turns it back into
-   blend factors. k[i]: 0 nothing, 1 one, 2 C, 3 -C, 4 1 - C, 5 1 + C; i = 0 source, 1 destination. */
+   blend factors. k[i]: 0 nothing, 1 one, 2 C, 3 -C, 4 1 - C, 5 1 + C; i = 0 source, 1 destination.
+   Bit 9: the source is scaled by its own alpha in the shader and blended with factor one. The GS takes a source
+   alpha above 0x80 as a factor above one (up to 255 / 128), but a blend factor is clamped at one by an 8-bit
+   target: an additive layer at alpha 0xFF (the blinding of a Solar Flare: grey 0x80 times 0xFF, white on the PS2)
+   was drawn at half. Done where only the source is scaled by As (the destination by nothing or one). */
 static uint32_t blend_key(uint64_t alpha, int abe) {
     int A = alpha & 3, B = (alpha >> 2) & 3, C = (alpha >> 4) & 3, D = (alpha >> 6) & 3, k[2], i;
 
@@ -1045,14 +1493,16 @@ static uint32_t blend_key(uint64_t alpha, int abe) {
         int c = (A == i) - (B == i), one = D == i;
         k[i] = c == 0 ? one : c > 0 ? (one ? 5 : 2) : (one ? 4 : 3);
     }
-    return 1u | (uint32_t)k[0] << 1 | (uint32_t)k[1] << 4 | (uint32_t)C << 7;
+    return 1u | (uint32_t)k[0] << 1 | (uint32_t)k[1] << 4 | (uint32_t)C << 7 |
+           (uint32_t)(C == 0 && (k[0] == 2 || k[0] == 3) && k[1] <= 1) << 9;
 }
 
 /* The pipeline a draw uses: everything a pipeline depends on is in the key (the back end makes and caches
    one pipeline per key, so this is pure GS state -> an index):
-   bits 0..8 blend, 10..11 depth test, 12 depth write, 13..14 topology, 16..19 colour write mask,
-   20..21 vertices: 0 GS vertices, 1 program 0, 2 program 4, 3 program 6, 22 full-screen table pass. */
-static int pipeline_get(int ctx, int topo, int vu) {
+   bits 0..9 blend, 10..11 depth test, 12 depth write, 13..14 topology, 16..19 colour write mask,
+   20..21 vertices: 0 GS vertices, 1 program 0, 2 program 4, 3 program 6, 22 full-screen table pass,
+   23 the fragment shader without its own depth output, 24 flat-shadow stencil mask. */
+static int pipeline_get(int ctx, int topo, int vu, int shadow) {
     uint64_t test = gGs.test[ctx], zb = gGs.zbuf[ctx];
     int zte = (test >> 16) & 1, ztst = (test >> 17) & 3, zwrite = !((zb >> 32) & 1);
     uint32_t bkey, key, wmask, m = (uint32_t)(gGs.frame[ctx] >> 32);
@@ -1065,11 +1515,42 @@ static int pipeline_get(int ctx, int topo, int vu) {
        a channel whose eight mask bits are all set is not written. Partial masks are not representable. */
     wmask = ((m & 0xFF) != 0xFF ? GS_CC_R : 0) | ((m & 0xFF00) != 0xFF00 ? GS_CC_G : 0) |
             ((m & 0xFF0000) != 0xFF0000 ? GS_CC_B : 0) | ((m & 0xFF000000u) != 0xFF000000u ? GS_CC_A : 0);
-    key = bkey | (uint32_t)ztst << 10 | (uint32_t)zwrite << 12 | (uint32_t)topo << 13 | wmask << 16 | (uint32_t)vu << 20;
+    key = bkey | (uint32_t)ztst << 10 | (uint32_t)zwrite << 12 | (uint32_t)topo << 13 | wmask << 16 | (uint32_t)vu << 20 |
+          (uint32_t)shadow << 24;
+    {   /* Bit 23: the fragment shader without its own depth output (gsnz.frag; see the end of gs.frag for why
+           writing depth in the shader costs). Taken where it changes nothing: a draw that does not write depth
+           and tests with "greater or equal" (or not at all). What is in the depth buffer was written through
+           the other shader, so it is whole numbers; and z >= N is the same as floor(z) >= N for a whole N.
+           ("Greater" is not the same: N + 0.5 > N but floor(N + 0.5) > N is not. Those keep the full shader, and
+           so does everything that writes depth.) Measured on an integrated chip at 2x in a fight: 112 pictures a
+           second before the depth output existed (0.1.24), 82 with it on every draw (0.1.25 to 0.1.30), and
+           with this rule see docs/port/README.md. BT3_NZ=0: every draw with the full shader again (to compare). */
+        static int nz = -1;
+        if (nz < 0) { nz = getenv("BT3_NZ") != NULL ? atoi(getenv("BT3_NZ")) : 1; }
+        if (nz && !zwrite && ztst != 3 && vu != 4) {
+            key |= 1u << 23;
+        }
+    }
     if (vu == 4) { /* asked for by depth_clut: the table pass, which only depends on blending and the write mask */
         key = bkey | wmask << 16 | 1u << 22;
     }
-    return sBackend->pipeGet(key);
+    {
+        /* The back end finds a pipeline by going through all it has made (some hundreds) and is asked once for
+           every primitive: 6% of a fight frame's processor time in a profile. The answer is remembered here by
+           key. A pipeline keeps its number for the whole run (they are only ever added), so nothing goes stale. */
+        static struct { uint32_t key; int idx; } cache[4096]; /* idx + 1; 0 = empty */
+        uint32_t h = (key * 2654435761u) >> 20;
+        int i;
+        if (cache[h].idx != 0 && cache[h].key == key) {
+            return cache[h].idx - 1;
+        }
+        i = sBackend->pipeGet(key);
+        if (i >= 0) {
+            cache[h].key = key;
+            cache[h].idx = i + 1;
+        }
+        return i;
+    }
 }
 
 #ifdef BT3_GS_ESPERAS
@@ -1079,6 +1560,38 @@ static uint32_t sAlvosMuda;
 #endif
 /* The shared target table's entry for a frame-buffer address. The attachments are the back end's: a new
    slot asks it to make them (GsBackend.targetEnsure), an evicted one to release them (targetDrop). */
+#ifdef PORT_X360
+/* (BT3_ENVIO_IGUAL, gs_core.c) Algum alvo com a primeira página entre first e last que ainda vale como textura (a geração
+   dele é a da página)? O envio subiria a geração e o invalidaria; o pulo não sobe, então fica recusado. Um alvo já
+   invalidado continua inválido sem a subida (as gerações só se comparam por igualdade). */
+int GsDraw_AlvoNasPaginas(uint32_t first, uint32_t last) {
+    int t;
+    for (t = 0; t < gsTargetCount; t++) {
+        uint32_t f = gsTargets[t].fbp & 511;
+        if (((f - first) & 511) <= last - first && gsTargets[t].gen == gGsPageGen[f]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (BT3_BRILHO_GPU, gs_core.c: a regra do caso 6) O estado da vaga do quadro fbp, sem criar nem tocar no last (a busca do
+   GsDraw_TargetGet mexe na ordem de despejo): 0 se não há vaga. */
+int GsDraw_AlvoEstado(uint32_t fbp, uint32_t *gen, int *limpo, unsigned *desenhos, int *perdido) {
+    int i;
+    for (i = 0; i < gsTargetCount; i++) {
+        if (gsTargets[i].fbp == fbp) {
+            *gen = gsTargets[i].gen;
+            *limpo = gsTargets[i].cleared;
+            *desenhos = gsTargets[i].draws;
+            *perdido = gsTargets[i].stale;
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int GsDraw_TargetGet(uint32_t fbp, int create) {
     int i, slot;
 
@@ -1126,7 +1639,7 @@ int GsDraw_TargetGet(uint32_t fbp, int create) {
     return slot;
 }
 
-static int pipeline_get(int ctx, int topo, int vu);
+static int pipeline_get(int ctx, int topo, int vu, int shadow);
 
 /* GfxPost_DrawDepthClut as one full-screen pass (the game sends 16 strips; they become one draw). */
 static void depth_clut(int ctx) {
@@ -1158,7 +1671,7 @@ static void depth_clut(int ctx) {
     if (d.tex == 0) {
         return;
     }
-    d.pipeline = pipeline_get(ctx, 0, 4);
+    d.pipeline = pipeline_get(ctx, 0, 4, 0);
     d.blendc = (float)((gGs.alpha[ctx] >> 32) & 0xFF) / 128.0f;
     d.misc[0] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
     d.scissor[0] = (int)(sc & 0x7FF) * SCALE;
@@ -1195,6 +1708,7 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
     {
         uint32_t fpsm = (uint32_t)((gGs.frame[ctx] >> 24) & 0x3F), fbp = (uint32_t)(gGs.frame[ctx] & 0x1FF), zbp = (uint32_t)(gGs.zbuf[ctx] & 0x1FF);
         uint32_t tpsm = (uint32_t)((t0 >> 20) & 0x3F), tbp = (uint32_t)(t0 & 0x3FFF);
+        sWholeFrame = tme && tpsm == 1 && sprite && tbp / 32 == zbp; /* the cross-fade's picture (below) */
         if (Gs_PsmBits(fpsm) != 16 && fbp == zbp && tme) {
             /* The two passes that fill the depth page's spare byte: from the frame's top byte through the fog
                ramp (GfxDepthFog_Draw), or a plain copy of the frame's alpha (GfxPost_CopyAlphaToDepth). */
@@ -1241,7 +1755,11 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
             gsSkipped++;
             return 0;
         }
-        if (tme && ((tpsm & 0x30) == 0x30 || tbp / 32 == zbp || tpsm == 0x1B || tpsm == 0x24 || tpsm == 0x2C)) {
+        /* (Not the cross-fade of a fight's scenes: the frame the game read back is uploaded over the depth page as a
+           24-bit picture and drawn from there over the new shot, stg_b.c ScrXfade_Draw. That is a picture like any
+           other, taken from GS memory; the passes dropped here read the page as depth or as one of its bytes.) */
+        if (tme && tpsm != TBO_PSM && !(tpsm == 1 && sprite && tbp / 32 == zbp) &&
+            ((tpsm & 0x30) == 0x30 || tbp / 32 == zbp || tpsm == 0x1B || tpsm == 0x24 || tpsm == 0x2C)) {
             int t = GsDraw_TargetGet(fbp, 0);
             if (t >= 0 && fbp != (uint32_t)GS_FBP_QUADRO) {
                 gsTargets[t].stale = 1; /* a work buffer missed a pass */
@@ -1264,10 +1782,20 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
     if (!tme && sprite) {
         gsTargets[d->target].stale = 0; /* cleared by the game: what is drawn into it from here on is real */
     }
-    if (tme) {
+    if (tme && ((t0 >> 20) & 0x3F) == TBO_PSM) {
+        d->tex = tbo_texture((uint32_t)((t0 >> 37) & 0x3FFF)); /* a Tenkaichi Budokai Online picture (above texture_get) */
+    } else if (tme) {
+        int kept = 0;
         src = GsDraw_TargetGet((uint32_t)((t0 & 0x3FFF) / 32), 0);
+        if (sWholeFrame) { /* the cross-fade's picture: the frame kept on the card (GsGpu_Snapshot), if there is one */
+            int sn = GsDraw_TargetGet(0x1FF, 0);
+            if (sn >= 0 && gsTargets[sn].cleared && sn != d->target) {
+                src = sn;
+                kept = 1;
+            }
+        }
         /* a frame buffer used as a texture: only if nothing was uploaded over it since it was drawn */
-        if (src >= 0 && (t0 & 0x1F) == 0 && gsTargets[src].cleared && gsTargets[src].gen == gGsPageGen[gsTargets[src].fbp & 511]) {
+        if (src >= 0 && (kept || ((t0 & 0x1F) == 0 && gsTargets[src].cleared && gsTargets[src].gen == gGsPageGen[gsTargets[src].fbp & 511]))) {
             uint32_t tp = (uint32_t)((t0 >> 20) & 0x3F);
             if (gsTargets[src].stale) {
                 /* The buffer was meant to hold a copy or a step of an effect that was dropped; what it holds now
@@ -1333,10 +1861,10 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
     if (d->tex != 0 && sLast != NULL && sLast->tex == d->tex && sLast->replaced) {
         d->sampler |= 1 | 8; /* (GsGpu_Draw takes the 8 off again for 2D art) */
     }
-    d->pipeline = pipeline_get(ctx, topo, vu);
+    d->pipeline = pipeline_get(ctx, topo, vu, 0);
     d->mode[0] = !tme ? 0 : d->tex_is_target ? 2 : 1; /* 2: a frame buffer as texture, its alpha is already rescaled */
     /* (BT3_TEX_ALPHA=0 switches the replacement's alpha treatment off, for telling which one a fault comes from) */
-    if (d->mode[0] == 1 && sLast != NULL && sLast->tex == d->tex && sLast->replaced &&
+    if (d->mode[0] == 1 && sLast != NULL && sLast->tex == d->tex && sLast->replaced == 1 &&
         !(getenv("BT3_TEX_ALPHA") != NULL && atoi(getenv("BT3_TEX_ALPHA")) == 0)) {
         d->mode[0] = 3; /* a texture pack's replacement: the alpha test allows for its filtered, compressed alpha (gs.frag) */
         d->orig[2] = (float)sLast->amax / 128.0f; /* its alpha is kept at or below the original's largest (1.0 = 0x80) */
@@ -1355,11 +1883,29 @@ static int draw_state(int ctx, int topo, int sprite, int vu, GsDraw *d, float *u
     return 1;
 }
 
+#define GS_Z_LEAD 2.0 /* depth steps: see put() */
+/* BT3_DEPTH_FRAC=1: depth as before the whole-number rule (fractions kept, nothing rounded), to compare. */
+static int depth_frac(void) {
+    static int v = -1;
+    if (v < 0) { v = getenv("BT3_DEPTH_FRAC") != NULL; }
+    return v;
+}
+
+float gsZMax = 16777215.0f; /* the depth buffer's largest value, as the frame's draws had it (the fragment shader rounds with it) */
+
 static void put(const GsVertex *v, float x, float y, float s, float t, float q, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float zmax) {
     Vtx *o = &gsVerts[gsVertCount++];
     o->x = x;
     o->y = y;
-    o->z = (float)((double)v->z / zmax);
+    /* The whole number plus a half (see gs.frag; the vertex programs do the same), and GS_Z_LEAD steps towards the
+       eye. What the game transforms itself and lays onto scenery of a vertex program (a waterfall on its rock) is
+       in front of it by less than a step: on the console both come out as the same whole number, or the fall's
+       one higher. Here the rock's number is computed by the GPU and can come out one higher than the console's,
+       this pixel and not that one, differently every picture while the camera moves: found by the user as the
+       fall blinking sideways in motion (the part it had been missing came and went). With the lead the fall
+       wins wherever the two are within those steps. (Not past the nearest depth there is.) */
+    o->z = (float)(((double)v->z + (depth_frac() ? 0.0 : 0.5 + ((double)v->z + GS_Z_LEAD < (double)zmax ? GS_Z_LEAD : 0.0))) / zmax);
+    gsZMax = depth_frac() ? 0.0f : zmax;
     o->r = r; o->g = g; o->b = b; o->a = a;
 #ifdef GS_ALFA
     sAlfaCpu |= a > 0x80;
@@ -1367,10 +1913,57 @@ static void put(const GsVertex *v, float x, float y, float s, float t, float q, 
     o->s = s; o->t = t; o->q = q;
 }
 
+/* ---- the wall at the edge of the map, as the game hands it over (see interp_wall) ---- */
+typedef struct WallMesh {
+    const void *key;      /* the game's mesh (one per fighter and kind) */
+    int second, culled, nq;
+    float S[16], cam[3];  /* the view's world-to-screen matrix and camera position of the tick */
+    float v[24][16];      /* EftBoundVtx: position (4), -, s t (4), colour (4) */
+    int idx[15][4];
+} WallMesh;
+#define WALL_MAX 8
+/* The last patches handed over, oldest overwritten. Not "this tick's and the one before's": the game hands them
+   over while it builds its list, a vertical blank before that list is shown, so a tick's patches come in before
+   the previous tick's real picture is out. Which are a picture's is told by the view's matrix (interp_wall). */
+#define WALL_RING 32
+static WallMesh sWallRing[WALL_RING];
+static uint32_t sWallSeq; /* patches handed over so far */
+static uint64_t sWallTex0; /* TEX0 of the wall's texture: the triangles drawn with it are the wall's */
+static float sWallUs = 1.0f, sWallVs = 1.0f;
+extern int gsInterp;
+
+/* From the game (src/battle/eft_g.c, EftBound_DrawMesh / EftBound_DrawMeshCulled), each time it draws a wall mesh:
+   the 24 points before anything is cut off, the quads, the view's matrix. */
+void Port_WallMesh(const void *key, int second, int culled, const float *screen, const float *cam, const float *vtx, int quadCount,
+                   const void *quads, unsigned long long tex0) {
+    WallMesh *m;
+    int i;
+
+    if (GS_NO_PICTURE || gsInterp <= 0 || quadCount <= 0 || quadCount > 15) {
+        return;
+    }
+    if (getenv("BT3_INTERP_WALLLOG") != NULL && atoi(getenv("BT3_INTERP_WALLLOG")) > 2) {
+        extern unsigned gPortVBlanks;
+        fprintf(stderr, "wall: hook at frame %u blank %u: key %p second %d culled %d m0 %.4f (have %d)\n", gGsFrame, gPortVBlanks, key, second, culled, screen[0], (int)sWallSeq);
+    }
+    sWallTex0 = tex0;
+    m = &sWallRing[sWallSeq++ % WALL_RING];
+    m->key = key;
+    m->second = second != 0;
+    m->culled = culled;
+    m->nq = quadCount;
+    memcpy(m->S, screen, sizeof(m->S));
+    memcpy(m->cam, cam, sizeof(m->cam));
+    memcpy(m->v, vtx, sizeof(m->v));
+    for (i = 0; i < quadCount; i++) {
+        memcpy(m->idx[i], (const uint8_t *)quads + i * 0x20, sizeof(m->idx[i])); /* EftBoundQuad: four vertex numbers, a normal */
+    }
+}
+
 /* Two draws can be merged into one call when everything they need is the same. `scissor` is compared as
    four ints (the scissor a draw has recorded). */
 static int same_state(const GsDraw *a, const GsDraw *b) {
-    return !a->native && a->vu == b->vu && a->target == b->target && a->tex == b->tex && a->sampler == b->sampler && a->pipeline == b->pipeline &&
+    return !a->native && a->vu == b->vu && a->wall == b->wall && a->target == b->target && a->tex == b->tex && a->sampler == b->sampler && a->pipeline == b->pipeline &&
            memcmp(a->mode, b->mode, sizeof(a->mode)) == 0 && a->misc[0] == b->misc[0] && a->misc[1] == b->misc[1] &&
            a->misc[2] == b->misc[2] && a->misc[3] == b->misc[3] && a->blendc == b->blendc &&
            memcmp(a->rect, b->rect, sizeof(a->rect)) == 0 && memcmp(a->orig, b->orig, sizeof(a->orig)) == 0 &&
@@ -1433,6 +2026,9 @@ typedef struct EstMem {
     GsDraw d;
 } EstMem;
 static EstMem sEst[2]; /* uma por contexto: as duas camadas dos programas 0 e 1 se alternam entre os dois */
+/* (BT3_GIF_ESTADO, gif_estado abaixo) as vagas que o est_acerta e o est_guarda usam: as da VU1 (sEst) ou, durante o
+   draw_state de uma primitiva direta da GIF, as dela (sEstGif) */
+static EstMem *sEstBase = sEst;
 #if defined(BT3_GPU_FALSO)
 /* (F8, 16:9, etapa 1; só nas builds --gpu) os desenhos 2D do buffer da imagem que o bloco do 16:9 do GsGpu_Draw viu no
    quadro, por pivô: 0 tela inteira e 1 largura da tela (deixados), 2 a 5 pelas marcas do HUD (esquerda, direita, meio, pela
@@ -1472,7 +2068,7 @@ static int alvo_acha(uint32_t fbp) {
 
 /* 1: o resultado da memória vale para este lote (o d já preenchido); 0: o draw_state completo tem de rodar */
 static int est_acerta(int ctx, int vu, GsDraw *d) {
-    EstMem *e = &sEst[ctx & 1];
+    EstMem *e = &sEstBase[ctx & 1];
     Tex *t;
     GsTex x;
 
@@ -1543,7 +2139,7 @@ static int est_acerta(int ctx, int vu, GsDraw *d) {
 
 /* guarda o resultado de um draw_state que deu certo, se ele pode ser lembrado */
 static void est_guarda(int ctx, int vu, const GsDraw *d, float us, float vs) {
-    EstMem *e = &sEst[ctx & 1];
+    EstMem *e = &sEstBase[ctx & 1];
     uint64_t t0 = gGs.tex0[ctx];
     int tme = (int)((gGs.prim >> 4) & 1);
 
@@ -1725,9 +2321,116 @@ static void est_confere_linha(void) {
 #else
 #define EST_CONTA_FECHO(last, d, u) ((void)0)
 #endif
+#ifdef PORT_X360
+/* (BT3_CENARIO_CONTINUA, vu4_continua.h) O acerto do est_acerta pelos dois caminhos que não chamam o texture_get, sem a
+   cópia do desenho: 1 se a memória vale como está (o estado é o e->d, o do último desenho), com o efeito dele (o sLast). */
+static int est_vale(int ctx, int vu) {
+    EstMem *e = &sEst[ctx & 1];
+    Tex *t;
+    if (!EST_ENTRADA(e, ctx, vu)) {
+        return 0;
+    }
+    if (e->tex == NULL) {
+        return 1;
+    }
+    if (e->src >= 0 && (e->t0 & 0x1F) == 0 && gsTargets[e->src].cleared &&
+        gsTargets[e->src].gen == gGsPageGen[gsTargets[e->src].fbp & 511]) {
+        return 0;
+    }
+    t = e->tex;
+    if (e->epoch == gGsPageEpoch && t < &sTex[gsTexCount] && t->tex == e->d.tex &&
+        t->tex0 == (e->t0 & 0x1FFFFFFFFFFFFFFFull) && t->texa == e->texa && t->gen == e->gen) {
+        sLast = t;
+        return 1;
+    }
+    return 0;
+}
+/* a entrada do estado do lote do contexto ctx (as palavras da chave do est_acerta, o XYOFFSET e o contexto) */
+static void cont_chave(int ctx, uint64_t *k) {
+    k[0] = gGs.prim;
+    k[1] = gGs.tex0[ctx];
+    k[2] = gGs.test[ctx];
+    k[3] = gGs.clamp[ctx];
+    k[4] = gGs.scissor[ctx];
+    k[5] = gGs.frame[ctx];
+    k[6] = gGs.zbuf[ctx];
+    k[7] = gGs.alpha[ctx];
+    k[8] = gGs.fba[ctx];
+    k[9] = gGs.tex1[ctx];
+    k[10] = gGs.texa;
+    k[11] = gGs.xyoffset[ctx];
+    k[12] = sAlvosMuda;
+    k[13] = (uint64_t)gsWhite;
+    k[14] = (uint64_t)sTexPackOn;
+    k[15] = (uint64_t)ctx;
+}
+#endif
 #else
 #define DRAW_STATE_VU(ctx, vu, d, us, vs) draw_state(ctx, 0, 0, vu, d, us, vs)
 #endif
+
+/* The part of the buffer the draws after snapshot `k` (a native 5) read the copied alpha in: the box around the run
+   of alpha-testing draws that follows it, in the buffer's own pixels, a little wider. A back end copies only that.
+   (The whole buffer was copied each time: nine times a frame for a fight's HUD, whose pieces are small. On an
+   integrated graphics chip at 3x those copies were a quarter of the frame's time: 45 pictures a second with them,
+   62 without. Measured 2026-10-12.) A run with a draw whose place is worked out by a vertex program is not known
+   here: then the whole buffer, as before. Returns 0 when there is nothing to copy. */
+int GsDraw_DateRegion(uint32_t k, int *rx, int *ry, int *rw, int *rh) {
+    const GsDraw *c = &gsDraws[k];
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    int W = GS_W * SCALE, H = GS_H * SCALE, ix0, iy0, ix1, iy1, whole = 0, any = 0;
+    uint32_t i, j;
+
+    for (i = k + 1; i < gsDrawCount; i++) {
+        const GsDraw *d = &gsDraws[i];
+        if (d->native || d->misc[1] == 0.0f || d->target != c->target) {
+            break;
+        }
+        any = 1;
+        if (d->vu || d->wall) {
+            whole = 1;
+            break;
+        }
+        for (j = 0; j < d->count; j++) {
+            const Vtx *v = &gsVerts[d->first + j];
+            if (!(v->x == v->x) || !(v->y == v->y)) { /* not a number: do not trust the box */
+                whole = 1;
+                break;
+            }
+            if (v->x < x0) { x0 = v->x; }
+            if (v->x > x1) { x1 = v->x; }
+            if (v->y < y0) { y0 = v->y; }
+            if (v->y > y1) { y1 = v->y; }
+        }
+    }
+    if (!any) {
+        return 0;
+    }
+    {
+        static int all = -1; /* BT3_DATE_WHOLE=1: the whole buffer every time, as it was (to compare pictures) */
+        if (all < 0) {
+            all = getenv("BT3_DATE_WHOLE") != NULL;
+        }
+        whole = whole || all;
+    }
+    if (whole || x1 < x0 || y1 < y0) {
+        *rx = 0, *ry = 0, *rw = W, *rh = H;
+        return 1;
+    }
+    x0 = (x0 - 2.0f) * (float)SCALE, y0 = (y0 - 2.0f) * (float)SCALE;
+    x1 = (x1 + 2.0f) * (float)SCALE, y1 = (y1 + 2.0f) * (float)SCALE;
+    ix0 = x0 < 0.0f ? 0 : x0 > (float)W ? W : (int)x0;
+    iy0 = y0 < 0.0f ? 0 : y0 > (float)H ? H : (int)y0;
+    ix1 = x1 < 0.0f ? 0 : x1 > (float)W ? W : (int)x1 + 1;
+    iy1 = y1 < 0.0f ? 0 : y1 > (float)H ? H : (int)y1 + 1;
+    if (ix1 > W) { ix1 = W; }
+    if (iy1 > H) { iy1 = H; }
+    if (ix1 <= ix0 || iy1 <= iy0) {
+        return 0; /* the run is off the buffer: nothing reads the copy */
+    }
+    *rx = ix0, *ry = iy0, *rw = ix1 - ix0, *rh = iy1 - iy0;
+    return 1;
+}
 
 /* Gs_StateBack (gs_core.c) moved every page's upload generation on by `delta`, so that nothing decoded from the
    pages in between is taken for them. The buffers the game draws into keep their standing: one that was drawn
@@ -1741,10 +2444,548 @@ void GsGpu_PagesMoved(uint32_t delta) {
     }
 }
 
+#if defined(BT3_GS_ESPERAS) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_ESTADO))
+/* (BT3_GIF_ESTADO=1; padrão 1 no 360 desde 14/11/2026) A memória do estado das primitivas diretas da GIF (o GsGpu_Draw: os efeitos que o jogo manda
+   vértice a vértice, como as chamas da aura e as partículas). No Tag Team em quatro vistas são uns 6.000 vértices por
+   quadro por esse caminho, cada primitiva com o draw_state completo (a tabela de alvos andada duas vezes, o pipeline, o
+   texture_get, o memset e as conversões): uns 2 a 3 ms da gravação por quadro (perfil do console, 13/11). Primitivas
+   seguidas de um mesmo efeito têm a mesma entrada, e é a mesma memória dos lotes da VU1 (EstMem, est_acerta, est_guarda),
+   em vagas próprias (sEstGif: a alternância com os lotes da VU1 não apaga uma a outra), com o vu 0.
+   A chave é a mesma do est_acerta. O topo e o sprite que o GsGpu_Draw passa ao draw_state vêm do tipo da primitiva, que
+   vem do PRIM (o vertex do gs_core.c: o tipo é gs.prim & 7), e o PRIM está na chave. O que o draw_state faz fora do d
+   num desenho que deu certo, e que um acerto tem de refazer:
+     - o sWholeFrame (a imagem da transição, lida pelo bloco do 16:9 do GsGpu_Draw): só se guarda com ele 0, e com a mesma
+       chave o draw_state o calcularia 0 de novo; o acerto o põe em 0 (outro desenho no meio pode ter deixado outro valor);
+     - o sprite sem textura limpa o stale do alvo (o jogo limpou o alvo): o acerto limpa também.
+   Os outros efeitos (o last dos alvos e da textura, o sLast) são os do est_acerta. Um draw_state que recusou a primitiva
+   (os passes só do PS2: gsSkipped, as vagas marcadas, o depth_clut) nunca entra na memória e roda a cada primitiva.
+   BT3_GIF_ESTADO_CONFERE=1 (com a chave): em todo acerto o draw_state completo roda também e é o resultado dele que vale; o
+   desenho, a escala da textura, o sLast e o sWholeFrame diferentes contam divergências no diário (a imagem fica a de sem a
+   chave, e a contagem tem de dar 0). O teste no host: port/x360/tools/teste_gif_estado.sh. */
+#define GS_GIF_ESTADO 1
+typedef struct GifEstado {
+    int lido, liga, confere;
+    uint32_t prims, acertos, recusas, naoGuarda, conferidos, divergencias, divDesenho, divEscala, divLast, divInteira;
+    uint32_t quadros; /* os quadros do trecho */
+} GifEstado;
+static GifEstado sGif, sGifTotal;
+static EstMem sEstGif[2];
+
+static void gif_estado_le(void) {
+    const char *e = getenv("BT3_GIF_ESTADO"), *c = getenv("BT3_GIF_ESTADO_CONFERE");
+    sGif.lido = 1;
+    sGif.liga = GS_CHAVE(e);
+    sGif.confere = sGif.liga && c != NULL && atoi(c) != 0;
+#ifdef PORT_X360
+    if (sGif.liga) {
+        extern void Diario_Escrever(const char *formato, ...);
+        Diario_Escrever("gs: BT3_GIF_ESTADO=1 (%s): o estado das primitivas diretas da GIF pela mem\303\263ria do draw_state (a mesma dos "
+                        "lotes da VU1, em vagas pr\303\263prias)%s", GS_CHAVE_ORIGEM(e), sGif.confere ? "; confer\303\252ncia total "
+                        "(BT3_GIF_ESTADO_CONFERE=1): todo acerto refeito pelo draw_state completo e comparado" : "");
+    }
+#endif
+}
+
+/* o draw_state do GsGpu_Draw: pela memória com a chave, o completo sem ela */
+static int draw_state_gif(int ctx, int type, GsDraw *d, float *us, float *vs) {
+    int topo = type == 1 ? 1 : type == 0 ? 2 : 0, sprite = type == 6, r;
+    EstMem *e = &sEstGif[ctx & 1];
+
+    if (!sGif.lido) {
+        gif_estado_le();
+    }
+    if (!sGif.liga) {
+        return draw_state(ctx, topo, sprite, 0, d, us, vs);
+    }
+    sGif.prims++;
+    sEstBase = sEstGif;
+    if (est_acerta(ctx, 0, d)) {
+        sGif.acertos++;
+        *us = e->us;
+        *vs = e->vs;
+        sWholeFrame = 0;
+        if (!((gGs.prim >> 4) & 1) && sprite) {
+            gsTargets[d->target].stale = 0;
+        }
+        if (!sGif.confere) {
+            sEstBase = sEst;
+            return 1;
+        }
+        {
+            GsDraw c;
+            float cu, cv;
+            Tex *lembrado = sLast;
+            r = draw_state(ctx, topo, sprite, 0, &c, &cu, &cv);
+            sGif.conferidos++;
+            if (r != 1 || memcmp(&c, d, sizeof(c)) != 0 || cu != *us || cv != *vs || sLast != lembrado || sWholeFrame != 0) {
+                sGif.divergencias++;
+                sGif.divDesenho += r != 1 || memcmp(&c, d, sizeof(c)) != 0;
+                sGif.divEscala += cu != *us || cv != *vs;
+                sGif.divLast += sLast != lembrado;
+                sGif.divInteira += sWholeFrame != 0;
+            }
+            if (r) {
+                memcpy(d, &c, sizeof(c));
+                *us = cu;
+                *vs = cv;
+            }
+        }
+    } else {
+        r = draw_state(ctx, topo, sprite, 0, d, us, vs);
+    }
+    if (r && !sWholeFrame) {
+        est_guarda(ctx, 0, d, *us, *vs);
+        sGif.naoGuarda += !e->valido;
+    } else {
+        e->valido = 0;
+        sGif.recusas += !r;
+    }
+    sEstBase = sEst;
+    return r;
+}
+#define DRAW_STATE_GIF(ctx, type, d, us, vs) draw_state_gif(ctx, type, d, us, vs)
+
+#ifdef PORT_X360
+/* (BT3_GIF_ESTADO) o trecho no diário (GsDraw_DesenhoResumo) e, com final 1, o acumulado da rodada inteira (o Port_Sair: a
+   janela do roteiro emudece os trechos, e é nela que fica a luta) */
+void GsDraw_GifEstadoResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    GifEstado *g = &sGif;
+    unsigned nq;
+    double q;
+    if (!sGif.liga) {
+        return;
+    }
+    sGif.quadros = gGsFrame - sQuadroAntes; /* o trecho (no final, o que ainda não entrou num trecho) entra no acumulado */
+    if (final) {
+        g = &sGifTotal;
+    }
+    sQuadroAntes = gGsFrame;
+    sGifTotal.quadros += sGif.quadros;
+    sGifTotal.prims += sGif.prims;
+    sGifTotal.acertos += sGif.acertos;
+    sGifTotal.recusas += sGif.recusas;
+    sGifTotal.naoGuarda += sGif.naoGuarda;
+    sGifTotal.conferidos += sGif.conferidos;
+    sGifTotal.divergencias += sGif.divergencias;
+    sGifTotal.divDesenho += sGif.divDesenho;
+    sGifTotal.divEscala += sGif.divEscala;
+    sGifTotal.divLast += sGif.divLast;
+    sGifTotal.divInteira += sGif.divInteira;
+    nq = g->quadros;
+    q = nq ? (double)nq : 1.0;
+    Diario_Escrever("gs: estado da GIF (BT3_GIF_ESTADO)%s: %u quadros; por quadro %.1f primitivas diretas, %.1f pela mem\303\263ria "
+                    "(%.1f%%), %.1f recusadas pelo draw_state (passes s\303\263 do PS2), %.1f que deram certo e n\303\243o "
+                    "entraram na mem\303\263ria (alvo como textura, substitui\303\247\303\243o, branca)",
+                    final ? ", a rodada inteira" : "", nq, g->prims / q, g->acertos / q,
+                    g->prims ? 100.0 * g->acertos / g->prims : 0.0, g->recusas / q, g->naoGuarda / q);
+    if (sGif.confere) {
+        Diario_Escrever("gs: estado da GIF: confer\303\252ncia total (BT3_GIF_ESTADO_CONFERE)%s: %u acertos refeitos pelo "
+                        "draw_state completo, %u diverg\303\252ncias (desenho %u, escala da textura %u, sLast %u, sWholeFrame %u)",
+                        final ? ", a rodada inteira" : "", g->conferidos, g->divergencias, g->divDesenho, g->divEscala,
+                        g->divLast, g->divInteira);
+    }
+    {
+        int liga = sGif.liga, confere = sGif.confere, lido = sGif.lido;
+        memset(&sGif, 0, sizeof(sGif));
+        sGif.liga = liga;
+        sGif.confere = confere;
+        sGif.lido = lido;
+    }
+}
+#endif
+#else
+#define DRAW_STATE_GIF(ctx, type, d, us, vs) draw_state(ctx, (type) == 1 ? 1 : (type) == 0 ? 2 : 0, (type) == 6, 0, d, us, vs)
+#endif
+
+#ifdef GS_GIF_VERT
+/* (BT3_GIF_VERTICES=1, com o decodificador do gs_core.c) O desenho seguido com o mesmo estado. Um efeito manda uma
+   primitiva depois da outra com os mesmos registradores (o PRIM e o TEX0 regravados iguais), e cada uma refazia o estado
+   (o draw_state, ou a memória do BT3_GIF_ESTADO) e o corpo do GsGpu_Draw para no fim juntar os vértices ao desenho
+   anterior (same_state). Aqui, depois de um triângulo (tipo 3, sem FST) que o GsGpu_Draw completo juntou ou abriu, o
+   estado fica armado com a testemunha de que nada que ele lê mudou: os registradores da chave do est_acerta no contexto, o
+   quadro, a tabela de alvos (sAlvosMuda), a época das páginas, a branca, o pacote, a entrada do cache da textura ainda no
+   lugar com o mesmo TEX0, TEXA e gen, o alvo em tbp / 32 que não virou textura, a contagem de desenhos e de vértices da
+   lista (nenhum desenho, de nenhum caminho, entrou no meio), os marcadores (GsGpu_Native: âncora do HUD, vista do Tag Team,
+   cadeia do desfoque), o FX_OFF, o alvo principal e a textura da parede. Com a testemunha igual, o draw_state daria o mesmo
+   desenho (o est_acerta já se apoia nisso, com menos), e o corpo, para um triângulo sem FST fora do HUD do Tag Team, do 16:9
+   e da parede, só põe os três vértices (put, com a mesma escala da textura e o mesmo zmax), conta o desenho no alvo e junta
+   ao último (same_state daria igual: o último é ele, ou um com os mesmos campos comparados; e o date_snapshot não faz nada
+   com o último de mesmo alvo e DATE). Os efeitos fora do d que o draw_state deixaria: o sLast (a mesma entrada) e o
+   sWholeFrame (0 num triângulo). Qualquer GsGpu_Draw pelo caminho completo desarma, e só um que chega ao fim arma.
+   Na conferência (BT3_GIF_VERTICES_CONFERE=1) a continuação é calculada e desfeita, o GsGpu_Draw completo roda (a imagem é a
+   dele), e os desenhos, os vértices e o estado diferentes contam divergências. */
+typedef struct Segue {
+    int armado, ctx, gouraud, src;
+    uint64_t prim, t0, test, cl, sc, frame, zbuf, alpha, fba, tex1, texa;
+    uint32_t quadro, alvos, epoch, gen, nativos, fx, hud, nDraws, nVerts;
+    int anchor, mainFbp, target, pack;
+    uint64_t wall;
+    GsTex white, dtex;
+    Tex *tex;
+    GsDraw *draws;
+    float us, vs, zmax;
+} Segue;
+static Segue sSeg;
+static uint32_t sSegNativos; /* sobe a cada GsGpu_Native (os marcadores mudam a âncora, a vista, a cadeia do desfoque) */
+typedef struct SegueN {
+    uint32_t chamadas, seguidas, armados, conferidas, divergencias, divDesenhos, divVertices, divEstado, quadros;
+} SegueN;
+static SegueN sSegN, sSegTotal;
+#ifdef BT3_TESTE_GIF_VERT
+static int sSegEstraga; /* (o teste no host) 1: a continuação erra a cor do segundo vértice */
+#endif
+
+/* (BT3_GIF_VERTICES_DIAG) por que um GsGpu_Draw completo que chegou ao fim não armou (o índice do primeiro motivo), e por
+   que um triângulo armado não seguiu (o primeiro campo da testemunha diferente) */
+enum { SA_TIPO6, SA_TIPO1, SA_TIPO0, SA_FST, SA_TBO, SA_TEXTO, SA_ALVO_TEX, SA_PAREDE, SA_NATIVO, SA_ANCORA8, SA_HUD_TAG,
+       SA_SEM_ENTRADA, SA_N };
+static const char *const kSaNome[SA_N] = {"sprite", "linha", "ponto", "FST", "TBO", "texto da luta", "alvo como textura",
+                                          "parede", "nativo", "\303\242ncora 8", "HUD do Tag Team", "textura fora da mem\303\263ria"};
+enum { SV_CTX, SV_ESPACO, SV_LISTA, SV_DESENHOS, SV_VERTICES, SV_QUADRO, SV_ALVOS, SV_EPOCA, SV_BRANCA, SV_MARCADOR, SV_FX,
+       SV_HUD, SV_ANCORA, SV_PRINCIPAL, SV_PAREDE, SV_PRIM, SV_TEX0, SV_TEST, SV_ALPHA, SV_OUTROS, SV_TEXTURA, SV_SRC, SV_N };
+static const char *const kSvNome[SV_N] = {"contexto", "sem imagem ou sem espa\303\247o", "lista trocada", "desenho no meio",
+                                          "v\303\251rtices no meio", "quadro", "alvos", "\303\251poca", "branca ou pacote",
+                                          "marcador", "FX_OFF", "vista do Tag Team", "\303\242ncora", "alvo principal", "parede",
+                                          "PRIM", "TEX0", "TEST", "ALPHA", "CLAMP, SCISSOR, FRAME, ZBUF, FBA, TEX1 ou TEXA",
+                                          "entrada da textura", "alvo em tbp"};
+static uint32_t sSaN[SA_N], sSvN[SV_N], sSegDesarmado, sSegTipo[8], sSegCompletos, sSegFim;
+
+/* o fim do GsGpu_Draw completo: arma se a próxima primitiva igual pode seguir sem ele */
+static void segue_arma(int type, int ctx, int fst, int tbo, int battleText, const GsDraw *d, float us, float vs, float zmax,
+                       int gouraud) {
+    uint64_t t0 = gGs.tex0[ctx];
+    int tme = (int)((gGs.prim >> 4) & 1);
+    Segue *a = &sSeg;
+
+    if (gGsGifVertDiag) {
+        int m = type == 6 ? SA_TIPO6 : type == 1 ? SA_TIPO1 : type == 0 ? SA_TIPO0 : fst ? SA_FST : tbo ? SA_TBO :
+                battleText ? SA_TEXTO : d->tex_is_target ? SA_ALVO_TEX : d->wall ? SA_PAREDE : d->native ? SA_NATIVO :
+                gsAnchor == 8 ? SA_ANCORA8 : (tagHudViewport && gsTargets[d->target].fbp == (uint32_t)gGsMainFbp) ? SA_HUD_TAG :
+                (tme && (sLast == NULL || sLast->tex != d->tex || sLast->replaced || d->tex == gsWhite)) ? SA_SEM_ENTRADA : -1;
+        sSegFim++;
+        if (m >= 0) {
+            sSaN[m]++;
+        }
+    }
+    if (type != 3 || fst || tbo || battleText || d->tex_is_target || d->wall || d->native || gsAnchor == 8 ||
+        (tagHudViewport && gsTargets[d->target].fbp == (uint32_t)gGsMainFbp) ||
+        (tme && (sLast == NULL || sLast->tex != d->tex || sLast->replaced || d->tex == gsWhite))) {
+        return;
+    }
+    a->ctx = ctx;
+    a->gouraud = gouraud;
+    a->prim = gGs.prim;
+    a->t0 = t0;
+    a->test = gGs.test[ctx];
+    a->cl = gGs.clamp[ctx];
+    a->sc = gGs.scissor[ctx];
+    a->frame = gGs.frame[ctx];
+    a->zbuf = gGs.zbuf[ctx];
+    a->alpha = gGs.alpha[ctx];
+    a->fba = gGs.fba[ctx];
+    a->tex1 = gGs.tex1[ctx];
+    a->texa = gGs.texa;
+    a->quadro = gGsFrame;
+    a->alvos = sAlvosMuda;
+    a->epoch = gGsPageEpoch;
+    a->white = gsWhite;
+    a->pack = sTexPackOn;
+    a->nativos = sSegNativos;
+    a->fx = gsFxOff;
+    a->hud = (uint32_t)tagHudViewport;
+    a->anchor = gsAnchor;
+    a->mainFbp = gGsMainFbp;
+    a->wall = sWallTex0;
+    a->draws = gsDraws;
+    a->nDraws = gsDrawCount;
+    a->nVerts = gsVertCount;
+    a->target = d->target;
+    a->dtex = d->tex;
+    a->tex = tme ? sLast : NULL;
+    a->gen = tme ? sLast->gen : 0;
+    a->src = tme ? alvo_acha((uint32_t)((t0 & 0x3FFF) / 32)) : -1;
+    a->us = us;
+    a->vs = vs;
+    a->zmax = zmax;
+    a->armado = 1;
+    sSegN.armados++;
+}
+
+/* 1: o triângulo pode seguir o desenho armado (a testemunha igual e espaço na lista, como o GsGpu_Draw pede) */
+static int segue_valida(int ctx) {
+    const Segue *a = &sSeg;
+    const Tex *t;
+
+    if (!a->armado || a->ctx != ctx || GS_NO_PICTURE || gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS ||
+        a->draws != gsDraws || a->nDraws != gsDrawCount || a->nVerts != gsVertCount || a->quadro != gGsFrame ||
+        a->alvos != sAlvosMuda || a->epoch != gGsPageEpoch || a->white != gsWhite || a->pack != sTexPackOn ||
+        a->nativos != sSegNativos || a->fx != gsFxOff || a->hud != (uint32_t)tagHudViewport || a->anchor != gsAnchor ||
+        a->mainFbp != gGsMainFbp || a->wall != sWallTex0) {
+        return 0;
+    }
+    if (a->prim != gGs.prim || a->t0 != gGs.tex0[ctx] || a->test != gGs.test[ctx] || a->cl != gGs.clamp[ctx] ||
+        a->sc != gGs.scissor[ctx] || a->frame != gGs.frame[ctx] || a->zbuf != gGs.zbuf[ctx] || a->alpha != gGs.alpha[ctx] ||
+        a->fba != gGs.fba[ctx] || a->tex1 != gGs.tex1[ctx] || a->texa != gGs.texa) {
+        return 0;
+    }
+    if (a->tex != NULL) {
+        t = a->tex;
+        if (!(t < &sTex[gsTexCount] && t->tex == a->dtex && t->tex0 == (a->t0 & 0x1FFFFFFFFFFFFFFFull) && t->texa == a->texa &&
+              t->gen == a->gen)) {
+            return 0;
+        }
+        if (a->src >= 0 && (a->t0 & 0x1F) == 0 && gsTargets[a->src].cleared &&
+            gsTargets[a->src].gen == gGsPageGen[gsTargets[a->src].fbp & 511]) {
+            return 0; /* (o alvo em tbp / 32 viraria a textura) */
+        }
+    }
+    return 1;
+}
+
+/* (BT3_GIF_VERTICES_DIAG) o primeiro campo da testemunha que difere, na ordem do segue_valida */
+static int segue_motivo(int ctx) {
+    const Segue *a = &sSeg;
+    const Tex *t = a->tex;
+    if (a->ctx != ctx) return SV_CTX;
+    if (GS_NO_PICTURE || gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS) return SV_ESPACO;
+    if (a->draws != gsDraws) return SV_LISTA;
+    if (a->nDraws != gsDrawCount) return SV_DESENHOS;
+    if (a->nVerts != gsVertCount) return SV_VERTICES;
+    if (a->quadro != gGsFrame) return SV_QUADRO;
+    if (a->alvos != sAlvosMuda) return SV_ALVOS;
+    if (a->epoch != gGsPageEpoch) return SV_EPOCA;
+    if (a->white != gsWhite || a->pack != sTexPackOn) return SV_BRANCA;
+    if (a->nativos != sSegNativos) return SV_MARCADOR;
+    if (a->fx != gsFxOff) return SV_FX;
+    if (a->hud != (uint32_t)tagHudViewport) return SV_HUD;
+    if (a->anchor != gsAnchor) return SV_ANCORA;
+    if (a->mainFbp != gGsMainFbp) return SV_PRINCIPAL;
+    if (a->wall != sWallTex0) return SV_PAREDE;
+    if (a->prim != gGs.prim) return SV_PRIM;
+    if (a->t0 != gGs.tex0[ctx]) return SV_TEX0;
+    if (a->test != gGs.test[ctx]) return SV_TEST;
+    if (a->alpha != gGs.alpha[ctx]) return SV_ALPHA;
+    if (a->cl != gGs.clamp[ctx] || a->sc != gGs.scissor[ctx] || a->frame != gGs.frame[ctx] || a->zbuf != gGs.zbuf[ctx] ||
+        a->fba != gGs.fba[ctx] || a->tex1 != gGs.tex1[ctx] || a->texa != gGs.texa) return SV_OUTROS;
+    if (t != NULL && !(t < &sTex[gsTexCount] && t->tex == a->dtex && t->tex0 == (a->t0 & 0x1FFFFFFFFFFFFFFFull) &&
+                       t->texa == a->texa && t->gen == a->gen)) return SV_TEXTURA;
+    return SV_SRC;
+}
+
+/* o que o GsGpu_Draw completo faz com um triângulo armado: os três vértices, o alvo e a junção ao último desenho */
+static void segue_emite(const GsVertex *v, int junta_alfa) {
+    const Segue *a = &sSeg;
+    GsDraw *last = &gsDraws[gsDrawCount - 1];
+    int i;
+
+#ifdef GS_ALFA
+    sAlfaCpu = 0;
+#endif
+    for (i = 0; i < 3; i++) {
+        const GsVertex *c = a->gouraud ? &v[i] : &v[2];
+        float s = v[i].s * a->us, t = v[i].t * a->vs, q = v[i].q != 0.0f ? v[i].q : 1.0f;
+#ifdef BT3_TESTE_GIF_VERT
+        if (sSegEstraga && i == 1) {
+            put(&v[i], v[i].x, v[i].y, s, t, q, (uint8_t)(c->r ^ 1), c->g, c->b, c->a, a->zmax);
+            continue;
+        }
+#endif
+        put(&v[i], v[i].x, v[i].y, s, t, q, c->r, c->g, c->b, c->a, a->zmax);
+    }
+    gsTargets[a->target].draws++;
+    gsTargets[a->target].gen = gGsPageGen[gsTargets[a->target].fbp & 511];
+#ifdef GS_ALFA
+    if (junta_alfa) {
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, sAlfaCpu, 1);
+    }
+#endif
+    (void)junta_alfa;
+    last->count += 3;
+    if (a->tex != NULL) {
+        sLast = a->tex;
+    }
+    sWholeFrame = 0;
+    sSeg.nVerts = gsVertCount;
+}
+
+void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v);
+/* o GsGpu_Draw com a chave: a gravação da conferência do decodificador, a continuação ou o corpo completo */
+static void segue_desenha(int type, int ctx, const GsVertex *v) {
+    if (gGsGifVertGrava != NULL) {
+        gGsGifVertGrava(type, ctx, v);
+    }
+    sSegN.chamadas++;
+    if (gGsGifVertDiag) {
+        sSegTipo[type & 7]++;
+        if (type == 3 && !sSeg.armado) {
+            sSegDesarmado++;
+        } else if (type == 3 && !segue_valida(ctx)) {
+            sSvN[segue_motivo(ctx)]++;
+        }
+    }
+    if (type == 3 && segue_valida(ctx)) {
+        if (!gGsGifVertConf) {
+            segue_emite(v, 1);
+            sSegN.seguidas++;
+            return;
+        }
+        {
+            GsDraw *last = &gsDraws[gsDrawCount - 1];
+            uint32_t first = gsVertCount, nDraws = gsDrawCount, cnt0 = last->count, draws0, gen0, pDraws, pGen, pCount;
+            int t = sSeg.target, wf0 = sWholeFrame, dd, dv, de;
+            Tex *last0 = sLast, *pLast;
+            float zm0 = gsZMax;
+            Vtx pv[3];
+            draws0 = gsTargets[t].draws;
+            gen0 = gsTargets[t].gen;
+            segue_emite(v, 0);
+            memcpy(pv, &gsVerts[first], sizeof(pv));
+            pCount = last->count;
+            pLast = sLast;
+            pDraws = gsTargets[t].draws;
+            pGen = gsTargets[t].gen;
+            gsVertCount = first; /* desfeita: o GsGpu_Draw completo vale */
+            last->count = cnt0;
+            gsTargets[t].draws = draws0;
+            gsTargets[t].gen = gen0;
+            sLast = last0;
+            gsZMax = zm0;
+            sWholeFrame = wf0;
+            sSeg.armado = 0;
+            GsGpu_Draw_cortes_corpo(type, ctx, v);
+            sSegN.conferidas++;
+            dd = gsDrawCount != nDraws || last->count != pCount;
+            dv = gsVertCount != first + 3 || memcmp(&gsVerts[first], pv, sizeof(pv)) != 0;
+            de = sLast != pLast || gsTargets[t].draws != pDraws || gsTargets[t].gen != pGen || sWholeFrame != 0;
+            if (dd || dv || de) {
+                sSegN.divergencias++;
+                sSegN.divDesenhos += dd;
+                sSegN.divVertices += dv;
+                sSegN.divEstado += de;
+            }
+            return;
+        }
+    }
+    sSeg.armado = 0;
+    sSegCompletos++;
+    GsGpu_Draw_cortes_corpo(type, ctx, v);
+}
+
+#ifdef BT3_TESTE_GIF_VERT
+/* (o teste no host) liga o erro de propósito da continuação e devolve os contadores: chamadas, seguidas, armados,
+   conferidas, divergências, desenhos, vértices, estado */
+void GsDraw_SegueTeste(int estraga, uint32_t *n) {
+    sSegEstraga = estraga;
+    n[0] = sSegN.chamadas;
+    n[1] = sSegN.seguidas;
+    n[2] = sSegN.armados;
+    n[3] = sSegN.conferidas;
+    n[4] = sSegN.divergencias;
+    n[5] = sSegN.divDesenhos;
+    n[6] = sSegN.divVertices;
+    n[7] = sSegN.divEstado;
+}
+/* (o teste no host) as contagens do diagnóstico: n[0] completos, n[1] chegaram ao fim, n[2] armaram, n[3] soma dos motivos
+   de não armar, n[4] triângulos desarmados, n[5] soma dos motivos de não seguir, n[6] triângulos */
+void GsDraw_SegueDiagTeste(uint32_t *n) {
+    int k;
+    n[0] = sSegCompletos;
+    n[1] = sSegFim;
+    n[2] = sSegN.armados;
+    n[3] = 0;
+    for (k = 0; k < SA_N; k++) {
+        n[3] += sSaN[k];
+    }
+    n[4] = sSegDesarmado;
+    n[5] = 0;
+    for (k = 0; k < SV_N; k++) {
+        n[5] += sSvN[k];
+    }
+    n[6] = sSegTipo[3];
+}
+#ifdef GS_ALFA
+/* (o teste no host, com o BT3_ALFA_ORIGEM) o alfa exato de cada desenho da lista da gravação */
+const unsigned char *GsDraw_AlfaTeste(void) {
+    return sAlfa[sJogo];
+}
+#endif
+#endif
+#ifdef PORT_X360
+/* (BT3_GIF_VERTICES) o trecho no diário e, com final 1, a rodada inteira (o Port_Sair) */
+void GsDraw_GifSegueResumo(int final) {
+    extern void Diario_Escrever(const char *formato, ...);
+    static unsigned sQuadroAntes;
+    SegueN *g = &sSegN;
+    double q;
+    if (gGsGifVert != 1) {
+        return;
+    }
+    sSegN.quadros = gGsFrame - sQuadroAntes;
+    sQuadroAntes = gGsFrame;
+    sSegTotal.chamadas += sSegN.chamadas;
+    sSegTotal.seguidas += sSegN.seguidas;
+    sSegTotal.armados += sSegN.armados;
+    sSegTotal.conferidas += sSegN.conferidas;
+    sSegTotal.divergencias += sSegN.divergencias;
+    sSegTotal.divDesenhos += sSegN.divDesenhos;
+    sSegTotal.divVertices += sSegN.divVertices;
+    sSegTotal.divEstado += sSegN.divEstado;
+    sSegTotal.quadros += sSegN.quadros;
+    if (final) {
+        g = &sSegTotal;
+    }
+    q = g->quadros ? (double)g->quadros : 1.0;
+    Diario_Escrever("gs: v\303\251rtices da GIF, desenho seguido (BT3_GIF_VERTICES)%s: %u quadros; por quadro %.1f primitivas "
+                    "diretas, %.1f seguidas sem refazer o estado (%.1f%%), %.1f armadas pelo GsGpu_Draw completo",
+                    final ? ", a rodada inteira" : "", g->quadros, g->chamadas / q, g->seguidas / q,
+                    g->chamadas ? 100.0 * g->seguidas / g->chamadas : 0.0, g->armados / q);
+    if (gGsGifVertConf) {
+        Diario_Escrever("gs: v\303\251rtices da GIF: confer\303\252ncia do desenho seguido (BT3_GIF_VERTICES_CONFERE)%s: %u "
+                        "continua\303\247\303\265es refeitas pelo GsGpu_Draw completo, %u diverg\303\252ncias (desenhos %u, "
+                        "v\303\251rtices %u, estado %u)", final ? ", a rodada inteira" : "", g->conferidas, g->divergencias,
+                        g->divDesenhos, g->divVertices, g->divEstado);
+    }
+    if (gGsGifVertDiag && final) { /* (BT3_GIF_VERTICES_DIAG) a rodada inteira */
+        char l1[1024], l2[1024];
+        int k, n1 = 0, n2 = 0;
+        for (k = 0; k < SA_N && n1 < 900; k++) {
+            n1 += sprintf(l1 + n1, "%s %.1f; ", kSaNome[k], sSaN[k] / q);
+        }
+        for (k = 0; k < SV_N && n2 < 900; k++) {
+            if (sSvN[k] != 0) {
+                n2 += sprintf(l2 + n2, "%s %.1f; ", kSvNome[k], sSvN[k] / q);
+            }
+        }
+        l1[n1] = 0;
+        l2[n2] = 0;
+        Diario_Escrever("gs: v\303\251rtices da GIF: diagn\303\263stico do desenho seguido, a rodada inteira, por quadro: primitivas "
+                        "por tipo ponto %.1f, linha %.1f, tri\303\242ngulo %.1f, sprite %.1f; %.1f pelo GsGpu_Draw completo, %.1f "
+                        "chegaram ao fim; os que chegaram ao fim e n\303\243o armaram: %s",
+                        sSegTipo[0] / q, sSegTipo[1] / q, sSegTipo[3] / q, sSegTipo[6] / q, sSegCompletos / q, sSegFim / q, l1);
+        Diario_Escrever("gs: v\303\251rtices da GIF: diagn\303\263stico do desenho seguido: tri\303\242ngulos sem nada armado %.1f "
+                        "por quadro; armados que n\303\243o seguiram, pelo primeiro campo diferente: %s", sSegDesarmado / q, l2);
+    }
+    memset(&sSegN, 0, sizeof(sSegN));
+}
+#endif
+#endif
+
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v);
 void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     GS_CORTES_ENTRA(COR_CPU);
+#ifdef GS_GIF_VERT
+    if (gGsGifVert < 0) {
+        Gs_GifVertLe();
+    }
+    if (gGsGifVert) { /* (BT3_GIF_VERTICES) */
+        segue_desenha(type, ctx, v);
+        GS_CORTES_SAI();
+        return;
+    }
+#endif
     GsGpu_Draw_cortes_corpo(type, ctx, v);
     GS_CORTES_SAI();
 }
@@ -1752,7 +2993,7 @@ void GsGpu_Draw_cortes_corpo(int type, int ctx, const GsVertex *v) {
 #else
 void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
 #endif
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run: nothing is drawn */
         return;
     }
     uint64_t prim = gGs.prim, t0 = gGs.tex0[ctx];
@@ -1767,17 +3008,26 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     if (gsVertCount + 6 > CAP_VERTS || gsDrawCount == CAP_DRAWS) {
         return;
     }
-    if (!draw_state(ctx, type == 1 ? 1 : type == 0 ? 2 : 0, type == 6, 0, &d, &us, &vs)) {
+    if (!DRAW_STATE_GIF(ctx, type, &d, &us, &vs)) { /* (BT3_GIF_ESTADO: pela memória) */
         return;
     }
+    int battleText = !d.tex_is_target && sLast != NULL && sLast->tex == d.tex && sLast->battleText;
+    int tbo = (prim >> 4) & 1 && ((t0 >> 20) & 0x3F) == TBO_PSM; /* a Tenkaichi Budokai Online picture */
     if (type == 6 || fst) {
         d.sampler &= 7; /* 2D art: never the smaller copies of a replacement */
     }
-    if ((type == 6 || fst) && !d.tex_is_target) {
+    if (tbo) {
+        d.sampler |= 1 | 8; /* filtered, with its smaller copies, sampled per output pixel (not per GS pixel) */
+    }
+    if ((type == 6 || fst) && !d.tex_is_target && !tbo) {
         /* 2D art: sprites, and triangles with whole-texel coordinates (the logo, HUD pieces drawn as quads):
            texture coordinates per GS pixel (gs.frag). Not for a texture pack's replacement: that has several
            texels per GS pixel, and sampling it once per GS pixel would show it at the original's resolution. */
-        if (sLast != NULL && sLast->tex == d.tex && sLast->replaced && !(getenv("BT3_TEX_2D") != NULL && atoi(getenv("BT3_TEX_2D")) == 0)) {
+        /* The setting "2D filtering" (sSmooth2d): the game's own 2D art is sampled at every output pixel too, inside
+           the piece's rectangle of its sheet (gs.frag has the rule for it, another than the replacement's). Off,
+           a GS pixel of 2D art is one block of output pixels, as on the console. */
+        if ((sSmooth2d && d.tex != gsWhite) ||
+            (sLast != NULL && sLast->tex == d.tex && sLast->replaced && !(getenv("BT3_TEX_2D") != NULL && atoi(getenv("BT3_TEX_2D")) == 0))) {
             packed2d = 1; /* its rectangle is worked out below, from the vertices */
         } else {
             d.misc[3] = (float)SCALE;
@@ -1832,6 +3082,15 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
         d.rect[3] = (float)hi[1] / th;
         d.orig[0] = tw;
         d.orig[1] = th;
+        /* A replacement follows its piece smoothly whatever "2D filtering" says: sharp means the game's own art as
+           blocks of a GS pixel, which a replacement of several texels per GS pixel is not; held to the GS's grid
+           its letters stepped one after the other while a piece glided (BT3_TEX_GRID=1: the grid rule, to compare). */
+        d.orig[3] = getenv("BT3_TEX_GRID") != NULL && atoi(getenv("BT3_TEX_GRID")) != 0 ? 0.0f : 1.0f;
+    }
+    if (type == 3 && sWallTex0 != 0 && t0 == sWallTex0) { /* the wall at the edge of the map (Port_WallMesh) */
+        d.wall = 1;
+        sWallUs = us;
+        sWallVs = vs;
     }
 #ifdef GS_ALFA
     sAlfaCpu = 0;
@@ -1849,6 +3108,29 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
             for (i = 0; i < 6; i++) {
                 gsVerts[d.first + i].s /= q[1];
                 gsVerts[d.first + i].t /= q[1];
+            }
+        }
+        if (fst && !d.tex_is_target && sLast != NULL && sLast->tex == d.tex && sLast->replaced == 3) {
+            float rect[8];
+            int tbp = (int)(t0 & 0x3FFF), cbp = (int)((t0 >> 37) & 0x3FFF);
+            if (MenuText_MapGlyph(tbp, cbp, (int)tw, (int)th,
+                                  v[0].u/16.0f, v[0].v/16.0f, v[1].u/16.0f, v[1].v/16.0f, rect)) {
+                float originalHeight = (v[1].v-v[0].v)/16.0f;
+                float yScale = (v[1].y-v[0].y)/originalHeight;
+                float y0 = v[0].y - rect[4]*yScale, y1 = v[1].y + rect[5]*yScale;
+                int k;
+                /* The extra space changes only the drawn quad. Font_DrawGlyph still returns the original
+                   advance, so wrapping, alignment and the following character's position are unchanged. */
+                for (k = 0; k < 6; k++) {
+                    Vtx *o = &gsVerts[d.first+k];
+                    int right = k == 1 || k == 3 || k == 4, bottom = k == 2 || k == 4 || k == 5;
+                    o->y = bottom ? y1 : y0;
+                    o->s = (rect[0]+0.5f+(right ? rect[2] : 0))/rect[6];
+                    o->t = (rect[1]+0.5f+(bottom ? rect[3] : 0))/rect[7];
+                }
+                d.rect[0]=rect[0]/rect[6]; d.rect[1]=rect[1]/rect[7];
+                d.rect[2]=(rect[0]+rect[2])/rect[6]; d.rect[3]=(rect[1]+rect[3])/rect[7];
+                d.orig[0]=rect[6]; d.orig[1]=rect[7]; d.orig[3]=1.0f; d.misc[3]=-(float)SCALE;
             }
         }
     } else {
@@ -1882,7 +3164,30 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
             }
         }
     }
-    if (Port_IsWide() && !gPortMenuMode && !d.tex_is_target && (type == 6 || fst) && gsTargets[d.target].fbp == (uint32_t)GS_FBP_QUADRO) {
+#ifdef PORT_BIG_ENDIAN
+    /* A transição de câmeras cobre a vista inteira, mesmo em tiras estreitas. */
+    if (Port_IsWide() && !gPortMenuMode && !sWholeFrame && !d.tex_is_target && (type == 6 || fst) && gsTargets[d.target].fbp == (uint32_t)GS_FBP_QUADRO) {
+#else
+    /* A piece of a side panel of the HUD (a health bar, a portrait) that can be seen was drawn: the frame it was
+       in. What the overlay shows with the HUD (the players' names of an online fight, ui.cpp) asks through
+       GsDraw_HudShown, and is not there in an intro or wherever else the game leaves the HUD out. */
+    if ((gsAnchor == 1 || gsAnchor == 2 || gsAnchor == 5 || gsAnchor == 6) && (type == 6 || fst) && v[type == 6 ? 1 : 0].a != 0) {
+        if (gGsFrame - sHudFrame > 6 || !sHudSeen) { /* BT3_HUD_LOG (testing): when the HUD comes back */
+            static int log = -1;
+            if (log < 0) { log = getenv("BT3_HUD_LOG") != NULL; }
+            if (log) { fprintf(stderr, "hud: drawn from frame %u (last at %u)\n", gGsFrame, sHudSeen ? sHudFrame : 0); }
+        }
+        sHudFrame = gGsFrame;
+        sHudSeen = 1;
+    }
+    /* (Not the cross-fade's picture: it is the whole frame as it was shown, wide view and all, drawn back over the
+       whole frame in strips. Each strip is narrower than the screen, so the rule below took it for a piece of 2D
+       art and the old shot was drawn at three quarters of the width over the new one: seen by the user.) */
+    if (Port_IsWide() && (!gPortMenuMode || (gsAnchor == 7 && Port_PageAspectMilli() > 1340) ||
+                          (battleText && Port_PageAspectMilli() > 1340)) &&
+        !sWholeFrame && !d.tex_is_target && !tbo && (type == 6 || fst || battleText || gsAnchor == 8) &&
+        gsTargets[d.target].fbp == (uint32_t)gGsMainFbp) {
+#endif
         /* Widescreen. The 3D scene is projected for a 16:9 picture by the game itself; 2D art is laid out for
            4:3 and would come out a third too wide. Each 2D piece is narrowed to 3/4 about a fixed point:
              (not in the menus: their pages are shown whole, stretched to the width; see Port_WideFactor)
@@ -1892,7 +3197,9 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
            Only what is drawn into the picture itself: the work buffers of the effects and of the shadow are
            filled with 2D rectangles too, and narrowing those left unfilled bands and stripes in them.
            Left alone: full-screen fills and fades (untextured, full height), and in a fight sprites as wide as
-           the screen (flashes, speed lines) and 2D triangles outside the HUD. */
+           the screen (flashes, speed lines) and 2D triangles outside the HUD. Battle text is kept in proportion
+           even when its atlas piece is almost as wide as the screen. The announcement's mask, streak and rotated
+           pieces use the same scale as its word, so their alpha and additive passes remain aligned. */
         float x0 = gsVerts[d.first].x, x1 = x0, y0 = gsVerts[d.first].y, y1 = y0, pivot = -1.0f;
         uint32_t k;
         for (k = d.first; k < gsVertCount; k++) {
@@ -1901,14 +3208,21 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
             if (gsVerts[k].y < y0) { y0 = gsVerts[k].y; }
             if (gsVerts[k].y > y1) { y1 = gsVerts[k].y; }
         }
-        if (type == 6 && !d.mode[0] && y1 - y0 >= 400.0f) {
+        if (type == 6 && !d.mode[0] && y1 - y0 >= 400.0f && !battleText) {
             pivot = -1.0f;
-        } else if (x1 - x0 >= 480.0f) {
-            /* as wide as the screen (the bands and streaks of READY / FIGHT, flashes, speed lines): meant to
-               reach from edge to edge, so it keeps the full width */
+        } else if (x1 - x0 >= 480.0f && gsAnchor != 5 && gsAnchor != 6 && gsAnchor != 8 && !battleText) {
+            /* Other screen-wide flashes and speed lines still reach the edges. Announcement bands and streaks
+               follow their word's width so the mask and additive layers stay together. */
             pivot = -1.0f;
+        } else if (gsAnchor == 7) {
+            /* Loading animations keep their left margin and sprite proportions, even in menu mode.
+               Scattered items already have their positions spread over the wider page by loading.c. */
+            pivot = 0.0f;
         } else if (gsAnchor != 0) {
-            pivot = gsAnchor == 1 ? 0.0f : gsAnchor == 2 ? 512.0f : 256.0f;
+            pivot = (gsAnchor == 1 || gsAnchor == 5) ? 0.0f : (gsAnchor == 2 || gsAnchor == 6) ? 512.0f : 256.0f;
+            if (sHudLayout == 2) {
+                pivot = 256.0f;
+            } else
             if (gsAnchor == 4) { /* a part without a fixed side (captions: technique names): the side it is on */
                 float cx = (x0 + x1) * 0.5f;
                 pivot = x1 <= 300.0f || cx < 180.0f ? 0.0f : x0 >= 212.0f || cx > 332.0f ? 512.0f : 256.0f;
@@ -1929,6 +3243,32 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
                 gsVerts[k].x = pivot + (gsVerts[k].x - pivot) * narrow;
             }
         }
+    }
+    if (tagHudViewport && !tbo && gsTargets[d.target].fbp == (uint32_t)gGsMainFbp) {
+        int timer=tagHudViewport==0x54;
+        int r[4],bottom=!timer && (tagHudViewport&0x20);
+        TagView_HudRect(tagHudViewport,r);
+        if(timer) {r[0]=r[1]=0;r[2]=512;r[3]=448;}
+        float scale=r[2]==512 && r[3]==448?1.0f:0.5f;
+        float x=r[0],y=r[1];
+        if(timer) { scale=0.5f; x=128.0f; }
+        float panelInset=0;
+        if(!timer && r[1]==0 && r[2]==256 && r[0]==0 && (gsAnchor==2||gsAnchor==6)) panelInset=-12;
+        if(!timer && r[1]==0 && r[2]==256 && r[0]==256 && (gsAnchor==1||gsAnchor==5)) panelInset=12;
+        if(r[2]==512 && r[3]==224) panelInset=(gsAnchor==1||gsAnchor==5)?0:
+            (gsAnchor==2||gsAnchor==6)?256:128;
+        for(uint32_t k=d.first;k<gsVertCount;k++) {
+            gsVerts[k].x=x+panelInset+gsVerts[k].x*scale;
+            gsVerts[k].y=y+(bottom?r[3]-448*scale:0)+gsVerts[k].y*scale;
+        }
+        d.scissor[0]=timer?0:(int)x*SCALE; d.scissor[1]=(int)y*SCALE;
+        d.scissor[2]=r[2]*SCALE; d.scissor[3]=r[3]*SCALE;
+#ifdef PORT_X360
+        /* (360, pendência 27) a arte 2D do jogo reduzida na vista: o backend prende as leituras aos texels da peça
+           (reduzida_usa no gs_d3d.cpp). O orig[2] é o alfa do pacote de texturas, modo 3, que o 360 não tem; fica 0
+           em todo desenho sem redução. */
+        if(scale!=1.0f && d.mode[0]==1 && d.misc[3]>0.0f) d.orig[2]=scale;
+#endif
     }
     d.count = gsVertCount - d.first;
     gsTargets[d.target].draws++;
@@ -1955,6 +3295,11 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     GS_RELOGIO();
 #endif
     }
+#ifdef GS_GIF_VERT
+    if (gGsGifVert == 1) { /* (BT3_GIF_VERTICES) a próxima primitiva igual pode seguir este desenho */
+        segue_arma(type, ctx, fst, tbo, battleText, &d, us, vs, zmax, gouraud);
+    }
+#endif
 }
 
 #ifdef BT3_GS_ESPERAS
@@ -2064,9 +3409,17 @@ static void vu_fecho(GsDraw *d, const Vu0Uniform *pu, uint32_t lo, uint32_t hi) 
     EST_CONTA_FECHO(last, d, pu);
 #endif
 #if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
+#ifdef PORT_X360
+    if (last != NULL && same_state_vu(last, d) && VISTAS_JUNTA(last, d) && vu_uniforme_igual(&gsVuUni[last->uniform], pu)) {
+#else
     if (last != NULL && same_state_vu(last, d) && vu_uniforme_igual(&gsVuUni[last->uniform], pu)) {
+#endif
+#else
+#ifdef PORT_X360
+    if (last != NULL && same_state_vu(last, d) && VISTAS_JUNTA(last, d) && iguais32(&gsVuUni[last->uniform], pu, sizeof(Vu0Uniform) / 4)) {
 #else
     if (last != NULL && same_state_vu(last, d) && iguais32(&gsVuUni[last->uniform], pu, sizeof(Vu0Uniform) / 4)) {
+#endif
 #endif
 #ifdef GS_ALFA
         gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, gs_alfa_vu(pu, sAlfaVu, d->count), 1);
@@ -2113,7 +3466,7 @@ static void vu_fecho(GsDraw *d, const Vu0Uniform *pu, uint32_t lo, uint32_t hi) 
    as floats, a slot the original fills with s, t). A flagged vertex means: the triangle that ends here is not
    drawn (it only joins two real triangles of the strip). */
 void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *consts) {
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
 #ifdef BT3_GS_ESPERAS
@@ -2129,12 +3482,25 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #else
     uint32_t i, k, flag;
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
+#endif
 
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, VV_TIPO_VU6, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
+#endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(2, count);
         return;
     }
     if (!DRAW_STATE_VU(ctx, 3, &d, &us, &vs)) {
@@ -2144,6 +3510,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
         return;
     }
     date_snapshot(&d);
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_ESTADO);
 #endif
@@ -2172,7 +3539,27 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_CONST);
 #endif
+#else
+    memset(&u, 0, sizeof(u));
+    memcpy(u.boneA, &consts[0x0C * 4], 64);  /* world -> shadow camera */
+    u.pivotA[0] = consts[0x10 * 4];          /* texture scale */
+    u.pivotB[0] = us;
+    u.pivotB[1] = vs;
+    memcpy(u.screen, &consts[0], 64);
+    u.misc[0] = (float)(gGs.xyoffset[ctx] & 0xFFFF) / 16.0f;
+    u.misc[1] = (float)((gGs.xyoffset[ctx] >> 32) & 0xFFFF) / 16.0f;
+    u.misc[2] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
+    if (depth_frac()) { u.misc[2] = -u.misc[2]; }
+#endif
     d.vu = 3;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual */
+        d.first = ve->first;
+        d.count = ve->icount;
+        vu_fecho(&d, pu, ve->lo, ve->hi);
+        return;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -2228,6 +3615,9 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 #endif
 #ifdef BT3_GS_ESPERAS
     vu_faixa_marcas(vertices, 16, count, gsVuVertCount - count, &lo, &hi); /* (d.count > 0: voltou acima sem triângulo) */
+#ifdef PORT_X360
+    vistas_grava(vertices, count, VV_TIPO_VU6, vsrc, vvaga, vsoma, gsVuVertCount - count, d.first, d.count, lo, hi);
+#endif
     vu_fecho(&d, pu, lo, hi);
 #else
     gsTargets[d.target].draws++;
@@ -2268,7 +3658,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 /* Vertex program 4 as a shader: one strip of stage geometry (see shaders/vu4.vert). Vertices: position, colour
    (0..255 floats), texture coordinates, 48 bytes; the screen matrix is VU memory 0..3. */
 void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *consts) {
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
 #ifdef BT3_GS_ESPERAS
@@ -2284,14 +3674,85 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #else
     uint32_t i, k;
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
+    uint64_t cchave[V4_CHAVE_N]; /* (BT3_CENARIO_CONTINUA) */
+    int cmotivo = -1, cconf = 0;
+#endif
 
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, VV_TIPO_48, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
+#endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(1, count);
         return;
     }
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA, vu4_continua.h) o lote que continua o anterior */
+        uint64_t ct = gGsFam ? GS_FAM_TIQUE() : 0;
+        cont_chave(ctx, cchave);
+        if (ve != NULL) {
+            cmotivo = V4_VISTAS; /* (os índices de um lote anterior: o caminho normal) */
+        } else {
+            const GsDraw *ul = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+            cmotivo = v4_decide(&sCont, gGsFrame, gsDrawCount, ul != NULL ? ul->first + ul->count : 0, gsVuIdxCount, gsVuVerts,
+                                gsVuIdx, cchave, (const uint32_t *)consts);
+            if (cmotivo == V4_CONTINUA && !est_vale(ctx, 2)) {
+                cmotivo = V4_MEMORIA;
+            }
+        }
+        v4_conta(&sCont, cmotivo);
+        if (gGsFam) {
+            sCont.tiques += GS_FAM_TIQUE() - ct;
+        }
+        GS_VU_MARCA(GS_FAM_V_ESTADO);
+        if (cmotivo == V4_CONTINUA && sContConfere) {
+            cconf = 1; /* (o caminho normal roda e confere a junção abaixo) */
+        } else if (cmotivo == V4_CONTINUA) {
+            GsDraw *ul = &gsDraws[gsDrawCount - 1];
+            uint32_t *const idx = gsVuIdx;
+            const uint32_t base = gsVuVertCount;
+            uint32_t n = gsVuIdxCount, first = n;
+            for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como abaixo */
+                idx[n] = base + i;
+                idx[n + 1] = base + i + 1;
+                idx[n + 2] = base + i + 2;
+                n += 3;
+            }
+            gsVuIdxCount = n;
+            GS_VU_MARCA(GS_FAM_V_IDX);
+            memcpy(&gsVuVerts[base * 12], vertices, count * 48);
+            gsVuVertCount += count;
+            GS_VU_MARCA(GS_FAM_V_COPIA);
+            lo = base;
+            hi = gsVuVertCount - 1;
+            vistas_grava(vertices, count, VV_TIPO_48, vsrc, vvaga, vsoma, lo, first, n - first, lo, hi);
+            /* (o que o vu_fecho faz ao juntar: o alvo, o alfa, a faixa e a contagem do último desenho) */
+            gsTargets[ul->target].draws++;
+            gsTargets[ul->target].gen = gGsPageGen[gsTargets[ul->target].fbp & 511];
+#ifdef GS_ALFA
+            gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, gs_alfa_vu(&gsVuUni[ul->uniform], sAlfaVu, n - first), 1);
+#endif
+            vu_faixa(gsDrawCount - 1, lo, hi, 1);
+            ul->count += n - first;
+            v4_estende(&sCont, gsVuIdxCount);
+            GS_VU_MARCA(GS_FAM_V_FECHO);
+            return;
+        } else {
+            v4_esquece(&sCont);
+        }
+    }
+#endif
     if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
 #ifdef PORT_X360
         GS_VU_MARCA(GS_FAM_V_ESTADO);
@@ -2299,6 +3760,7 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
         return;
     }
     date_snapshot(&d);
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_ESTADO);
 #endif
@@ -2335,7 +3797,32 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_CONST);
 #endif
+#else
+    memset(&u, 0, sizeof(u));
+    memcpy(u.screen, &consts[0], 64);
+    u.misc[0] = (float)(gGs.xyoffset[ctx] & 0xFFFF) / 16.0f;
+    u.misc[1] = (float)((gGs.xyoffset[ctx] >> 32) & 0xFFFF) / 16.0f;
+    u.misc[2] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
+    if (depth_frac()) { u.misc[2] = -u.misc[2]; }
+#endif
     d.vu = 2;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (cconf) { /* (BT3_CENARIO_CONFERE) o lote que continuaria: o caminho normal também juntaria ao último desenho? */
+        const GsDraw *ul = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+        sCont.conferidos++;
+        if (ul == NULL || (uint32_t)gsDrawCount != sCont.desenho + 1u || !same_state_vu(ul, &d) ||
+            !vv_contiguo(ul->first, ul->count, gsVuIdxCount) || !iguais32(&gsVuUni[ul->uniform], pu, sizeof(Vu0Uniform) / 4)) {
+            sCont.divergencias++;
+        }
+        v4_esquece(&sCont);
+    }
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual */
+        d.first = ve->first;
+        d.count = ve->icount;
+        vu_fecho(&d, pu, ve->lo, ve->hi);
+        return;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -2377,7 +3864,20 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #ifdef BT3_GS_ESPERAS
     lo = gsVuVertCount - count; /* (todos os triângulos da tira: do primeiro vértice ao último) */
     hi = gsVuVertCount - 1;
+#ifdef PORT_X360
+    vistas_grava(vertices, count, VV_TIPO_48, vsrc, vvaga, vsoma, lo, d.first, d.count, lo, hi);
+#endif
     vu_fecho(&d, pu, lo, hi);
+#ifdef PORT_X360
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA) o desenho que este lote deixou por último, para o lote seguinte continuar */
+        const GsDraw *ul = &gsDraws[gsDrawCount - 1];
+        if (ul->vu == 2 && !ul->native && ul->first + ul->count == gsVuIdxCount && sEst[ctx & 1].valido) {
+            v4_grava(&sCont, gGsFrame, gsDrawCount - 1, gsVuIdxCount, gsVuVerts, gsVuIdx, cchave, (const uint32_t *)consts);
+        } else {
+            v4_esquece(&sCont);
+        }
+    }
+#endif
 #else
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
@@ -2414,10 +3914,49 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 #endif
 }
 
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+/* (port/x360, pendência 28, BT3_TOON_UNICO=1) A marca de geometria igual para o desenho único das duas camadas do programa 0
+   (toon_par no port/x360/src/gs/gs_d3d.cpp): o hle_program0 chama a camada 0 e logo depois a 1 com os mesmos vértices e a
+   mesma contagem, e o backend não tem como conferir isso (com o BT3_VU1_DIRETO os vértices ficam em memória de escrita
+   combinada). A última chamada (sempre registrada na entrada, até a que não desenha) e o desenho que ela abriu; um desenho
+   da camada 1 aberto quando a chamada anterior foi a camada 0 com os mesmos vértices e contagem e o desenho dela ainda é o
+   último leva src 1 (que nos desenhos da VU1 ninguém lê nem compara). Sem a chave nada muda. */
+static struct {
+    const float *v;
+    uint32_t n, desenho;
+    int layer, ligado;
+} sToonAnt = {NULL, 0, 0xFFFFFFFFu, -1, -1};
+static uint32_t toon_entrada(int layer, const float *v, uint32_t n) {
+    uint32_t a = 0xFFFFFFFFu;
+    if (sToonAnt.ligado < 0) {
+        const char *e = getenv("BT3_TOON_UNICO");
+        sToonAnt.ligado = e == NULL || atoi(e) != 0; /* (13/11/2026) ligada por padrão; BT3_TOON_UNICO=0 desliga */
+    }
+    if (!sToonAnt.ligado) {
+        return a;
+    }
+    if (layer == 1 && sToonAnt.layer == 0 && sToonAnt.v == v && sToonAnt.n == n) {
+        a = sToonAnt.desenho;
+    }
+    sToonAnt.v = v;
+    sToonAnt.n = n;
+    sToonAnt.layer = layer;
+    sToonAnt.desenho = 0xFFFFFFFFu;
+    return a;
+}
+#endif
+
 /* Vertex program 0 as a shader: one strip of the fighters' models (see shaders/vu0.vert and gs_vu1.c). The strip
    becomes a triangle list of the program's own 48-byte vertices; the constants go into a uniform block. */
 void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, const float *consts) {
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    uint32_t toonA = toon_entrada(layer, vertices, count), toonAntes;
+    const VvEntrada *ve; /* (BT3_VISTAS_UNICO) */
+    VvEntrada *vvaga;
+    const void *vsrc;
+    uint64_t vsoma;
+#endif
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
 #ifdef BT3_GS_ESPERAS
@@ -2437,8 +3976,21 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_PROG);
 #endif
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    ve = count < 3 ? NULL : vistas_decide(vertices, count, layer == 4 ? VV_TIPO_48M : VV_TIPO_48, &vsrc, &vvaga, &vsoma);
+    if (ve != NULL && gsDrawCount != CAP_DRAWS && gsVuUniCount != CAP_VU_UNIFORMS) {
+        /* (BT3_VISTAS_UNICO) os vértices e os índices já estão no quadro: só o desenho e o uniforme precisam caber */
+    } else
+#endif
     if (count < 3 || gsVuVertCount + count > CAP_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > CAP_VU_IDX || gsDrawCount == CAP_DRAWS ||
         gsVuUniCount == CAP_VU_UNIFORMS) {
+        VU_SEM_ESPACO(0, count);
+        if(getenv("BT3_TAG_RENDER_TRACE") && gGsFrame%150==0) {
+            static unsigned reported;
+            if(reported!=gGsFrame) { reported=gGsFrame;
+                fprintf(stderr,"tagrender geometry limit frame=%u verts=%u idx=%u uniforms=%u draws=%u\n",gGsFrame,gsVuVertCount,gsVuIdxCount,gsVuUniCount,gsDrawCount);
+            }
+        }
         return;
     }
     if (!DRAW_STATE_VU(ctx, 1, &d, &us, &vs)) {
@@ -2447,7 +3999,13 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 #endif
         return;
     }
+    if (layer == 2 && d.misc[1] == 1.0f && d.misc[2] != 0.0f) {
+        /* TEST.DATE rejects pixels marked by FBA. Stencil also rejects overlap within this
+           draw run, which a single snapshot of the alpha buffer cannot see. */
+        d.pipeline = pipeline_get(ctx, 0, 1, 1);
+    }
     date_snapshot(&d);
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)
 #ifdef PORT_X360
     GS_VU_MARCA(GS_FAM_V_ESTADO);
 #endif
@@ -2479,7 +4037,39 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 #ifdef GS_ALFA
     sAlfaVu = 0;
 #endif
+#else
+    memcpy(u.boneA, &consts[0], 64);
+    memcpy(u.boneB, &consts[16], 64);
+    memcpy(u.pivotA, &consts[32], 16);
+    memcpy(u.pivotB, &consts[36], 16);
+    memcpy(u.screen, &consts[56], 64);
+    u.light[0] = consts[40]; u.light[1] = consts[44]; u.light[2] = consts[48]; u.light[3] = consts[52];
+    memcpy(u.color0, &consts[88], 16);
+    memcpy(u.color1, &consts[92], 16);
+    u.misc[0] = (float)(gGs.xyoffset[ctx] & 0xFFFF) / 16.0f;
+    u.misc[1] = (float)((gGs.xyoffset[ctx] >> 32) & 0xFFFF) / 16.0f;
+    u.misc[2] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
+    if (depth_frac()) { u.misc[2] = -u.misc[2]; }
+    u.misc[3] = (float)layer;
+    u.light2[0] = consts[41]; u.light2[1] = consts[45]; u.light2[2] = consts[49]; u.light2[3] = consts[53];
+#endif
     d.vu = 1;
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (ve != NULL) { /* (BT3_VISTAS_UNICO) os índices e a faixa do lote igual; o resto (a marca do toon, o fecho) é o mesmo */
+        d.first = ve->first;
+        d.count = ve->icount;
+        lo = ve->lo;
+        hi = ve->hi;
+#ifdef GS_ALFA
+        if (layer == 3) { /* (o alfa da camada 3 vem dos vértices, como no laço dos índices abaixo) */
+            for (i = 0; i + 2 < count && !sAlfaVu; i++) {
+                sAlfaVu = gs_alfa_triangulo(vertices, i);
+            }
+        }
+#endif
+        goto vistas_fecho;
+    }
+#endif
     d.first = gsVuIdxCount;
 #ifdef BT3_GS_ESPERAS
     /* (F5, etapa 8, gravação, seção 16 da nota) A posição e a base dos índices em locais, gravadas de volta uma vez: com o
@@ -2547,7 +4137,21 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
         lo = gsVuVertCount - count;
         hi = gsVuVertCount - 1;
     }
+#ifdef PORT_X360
+    vistas_grava(vertices, count, layer == 4 ? VV_TIPO_48M : VV_TIPO_48, vsrc, vvaga, vsoma, gsVuVertCount - count, d.first,
+                 d.count, lo, hi);
+vistas_fecho: /* (BT3_VISTAS_UNICO: o lote reaproveitado vem direto para cá) */
+    toonAntes = gsDrawCount;
+    if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount) {
+        d.src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+    }
+#endif
     vu_fecho(&d, pu, lo, hi);
+#ifdef PORT_X360
+    if (gsDrawCount == toonAntes + 1) {
+        sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+    }
+#endif
 #else
     gsTargets[d.target].draws++;
     gsTargets[d.target].gen = gGsPageGen[gsTargets[d.target].fbp & 511];
@@ -2586,8 +4190,46 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 
 /* The game uploaded pixels straight into a display buffer (a movie frame). Remembers the place in the frame's
    draw order; the pixels are taken from GS memory at the end of the frame (frame_end). */
+/* The frame the game reads back for its cross-fade, kept on the card at the resolution it was drawn in: a target of
+   its own (an address no frame buffer of the game has), which the cross-fade's draws then take as their texture
+   (draw_state). Read back and uploaded again as the game does it, the old shot came out at the PS2's 512 x 448,
+   blocky over the new one (seen by the user as pixelated outlines in an intro). 0 = not kept (the game's own
+   way is used). */
+#define SNAP_FBP 0x1FF
+int GsGpu_Snapshot(uint32_t fbp) {
+    int src = GsDraw_TargetGet(fbp, 0), dst;
+    if (src < 0 || !gsTargets[src].cleared) {
+        src = gGsMainFbp >= 0 ? GsDraw_TargetGet((uint32_t)gGsMainFbp, 0) : -1;
+    }
+    if (sBackend == NULL || sBackend->targetCopy == NULL || src < 0 || !gsTargets[src].cleared) {
+        return 0;
+    }
+    dst = GsDraw_TargetGet(SNAP_FBP, 1);
+    if (dst < 0 || dst == src) {
+        return 0;
+    }
+    sBackend->targetCopy(src, dst);
+    gsTargets[dst].cleared = 1;
+    gsTargets[dst].stale = 0;
+    gsTargets[dst].gen = gGsPageGen[SNAP_FBP & 511];
+    return 1;
+}
+
+/* The picture of the frame buffer at `fbp` as the GS has it, 512 x 448 RGBA (the game reads the shown frame back
+   for its cross-fade: Gs_StoreImage in gs_core.c). The buffer asked for, or else the frame's own. */
+int GsGpu_ReadFrame(uint32_t fbp, uint8_t *rgba) {
+    int t = GsDraw_TargetGet(fbp, 0);
+    if (t < 0 || !gsTargets[t].cleared) {
+        t = gGsMainFbp >= 0 ? GsDraw_TargetGet((uint32_t)gGsMainFbp, 0) : -1;
+    }
+    if (sBackend == NULL || sBackend->targetRead == NULL || t < 0 || !gsTargets[t].cleared) {
+        return 0;
+    }
+    return sBackend->targetRead(t, rgba);
+}
+
 void GsGpu_FbUpload(int second) {
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
     GsDraw d;
@@ -2617,14 +4259,64 @@ void GsGpu_FbUpload(int second) {
 }
 
 void GsGpu_Native(int effect) {
-    if (gPortResim) { /* a frame that is only being re-run: nothing is drawn */
+#ifdef GS_GIF_VERT
+    sSegNativos++; /* (BT3_GIF_VERTICES: a testemunha do desenho seguido) */
+#endif
+    if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
         return;
     }
     uint64_t sc = gGs.scissor[0];
     GsDraw d;
 
+    if(effect==0x54 || (effect>=0x80 && effect<=0xBF)) { tagHudViewport=effect; return; }
+    if(effect==0x5F) { tagHudViewport=0; return; }
+#if defined(PORT_X360) && defined(BT3_GS_ESPERAS)
+    if (effect == VV_MARCA_DIVIDIDO) { /* (BT3_VISTAS_UNICO) o quadro dividido: o reaproveitamento no resto dele */
+        if (sVistasLiga && vv_dividido(&sVistas)) {
+            GsVu1_OrigemAtiva(1);
+        }
+        return;
+    }
+#endif
+#ifdef PORT_X360
+    if (effect >= 0x400 && effect < 0x440) {
+        /* (BT3_VISTAS_TURNO, port/x360/include/vistas_turno.h) the picture of one view: 0x20 put back from the kept
+           copy (native 7), else kept (native 6), in the frame's own buffer; the view's rectangle travels in the low five
+           bits (TagView_HudMarker's code), src keeps the code for the back end */
+        int r[4];
+        if (gsDrawCount == CAP_DRAWS) {
+            return;
+        }
+        memset(&d, 0, sizeof(d));
+        d.native = (effect & 0x20) ? 7 : 6;
+        d.src = effect & 0x1F;
+        d.target = GsDraw_TargetGet((uint32_t)(gGs.frame[0] & 0x1FF), 0);
+        if (d.target < 0) {
+            return;
+        }
+        TagView_HudRect(0x80 | (effect & 0x1F), r);
+        d.scissor[0] = r[0] * SCALE;
+        d.scissor[1] = r[1] * SCALE;
+        d.scissor[2] = r[2] * SCALE;
+        d.scissor[3] = r[3] * SCALE;
+        gsDraws[gsDrawCount++] = d;
+#ifdef GS_LOTES
+        GS_RELOGIO();
+        gs_lotes_passo();
+#else
+        GS_RELOGIO();
+#endif
+        return;
+    }
+#endif
+
     /* 1 = outline. 2 (the see-through tint) is drawn by the generic table pass now (depth_clut), from the game's
        own table. */
+    if (effect >= 0x15 && effect <= 0x18) {
+        /* 5/6: extended life bar; 7: loading page; 8: an announcement and all its effect layers. */
+        gsAnchor = effect - 0x10;
+        return;
+    }
     if (effect >= 0x10 && effect <= 0x14) {
         gsAnchor = effect == 0x13 ? 0 : effect == 0x14 ? 4 : effect - 0x0F; /* 1 left, 2 right, 3 centre, 4 by position */
         return;
@@ -2679,6 +4371,16 @@ static void scale_apply(void) {
     fprintf(stderr, "bt3: internal resolution %dx (%d x %d)\n", gsScale, 512 * gsScale, 448 * gsScale);
 }
 
+/* The list of menu labels is made in a thread at start when it is not there (menu_labels.c, menu_text.c). What it
+   made is taken into use here, between two frames: the settings window and the texture cache see the fonts for the
+   menus appear at no other moment. Not under an online session: it waits until that is over. */
+static void menu_labels_apply(void) {
+    extern int Port_NetSession(void); /* net.c */
+    if (!Port_NetSession()) {
+        MenuText_Poll();
+    }
+}
+
 /* ------------------------------------------------------------------------------------------- the one window */
 /* Created (with SDL's video subsystem) before the device / the GL context: everything the user can choose
    about it (BT3_WINDOW, BT3_DISPLAY, BT3_FULLSCREEN, the saved settings, the aspect ratio) is decided here,
@@ -2713,7 +4415,7 @@ SDL_Window *GsDraw_WindowCreate(int opengl) {
     pick = getenv("BT3_DISPLAY") != NULL ? atoi(getenv("BT3_DISPLAY")) : sDisplaySetting;
     sFullscreen = (getenv("BT3_FULLSCREEN") != NULL ? atoi(getenv("BT3_FULLSCREEN")) : Port_Setting("fullscreen", 0)) != 0;
     sWantAspect = want;
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Tenkaichi3Decomp");
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, getenv("BT3_TAG_TEAM") != NULL ? "Native Tag Team prototype" : "Tenkaichi3Decomp");
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
@@ -2731,7 +4433,7 @@ SDL_Window *GsDraw_WindowCreate(int opengl) {
     SDL_DestroyProperties(props);
     SDL_free(displays);
     if (sWindow != NULL && !sFullscreen) {
-        SDL_SetWindowSize(sWindow, (int)((float)896 * want + 0.5f), 896);
+        SDL_SetWindowSize(sWindow, (int)((float)h * want + 0.5f), h);
     }
     fprintf(stderr, "bt3: internal resolution %dx (%d x %d)\n", gsScale, 512 * gsScale, 448 * gsScale);
     return sWindow;
@@ -2753,8 +4455,11 @@ void GsDraw_FullscreenSet(int on) {
     if (sWindow == NULL) {
         return;
     }
-    sFullscreen = on;
-    SDL_SetWindowFullscreen(sWindow, on);
+    if (SDL_SetWindowFullscreen(sWindow, on != 0)) {
+        sFullscreen = on != 0;
+    } else {
+        fprintf(stderr, "bt3: could not change full screen: %s\n", SDL_GetError());
+    }
 }
 
 void GsDraw_FullscreenToggle(void) {
@@ -2763,10 +4468,49 @@ void GsDraw_FullscreenToggle(void) {
     Port_SettingsWrite();
 }
 
+int GsDraw_FullscreenEvent(const SDL_Event *ev) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    (void)ev;return 0;
+#else
+
+    static unsigned held;
+    if (sWindow == NULL) return 0;
+    if (ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP) {
+        unsigned key = ev->key.scancode == SDL_SCANCODE_F11 ? 1 :
+            ev->key.scancode == SDL_SCANCODE_RETURN ? 2 :
+            ev->key.scancode == SDL_SCANCODE_KP_ENTER ? 4 : 0;
+        if (ev->key.windowID != SDL_GetWindowID(sWindow) || !key) return 0;
+        if (ev->type == SDL_EVENT_KEY_UP) {
+            int used = (held & key) != 0;
+            held &= ~key;
+            return used;
+        }
+        if (key != 1 && !(ev->key.mod & SDL_KMOD_ALT) && !(held & key)) return 0;
+        held |= key;
+        if (!ev->key.repeat) GsDraw_FullscreenToggle();
+        return 1;
+    }
+    if (ev->type == SDL_EVENT_WINDOW_FOCUS_LOST) held = 0;
+    if (ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev->button.windowID == SDL_GetWindowID(sWindow) &&
+        ev->button.button == SDL_BUTTON_LEFT && ev->button.clicks == 2) {
+        GsDraw_FullscreenToggle();
+        return 1;
+    }
+    return 0;
+#endif
+}
+
 /* ------------------------------------------------------------------------------------------- the settings window
    F1 opens it (ui.cpp, Dear ImGui). What the user changes there reaches the renderer through these two: the
    scale, the effects switched off and the glow are shared state; the shape, the full screen and the display
    are the window's. */
+/* For the game's code: whether an effect of the settings window is switched off (the bits of fx_off). Asked by the
+   one effect that is left out where the game draws it and not here: the blur while the view turns (32,
+   src/sys/gfxm_a.c StgPanBlur_Draw), which is several passes through work buffers. */
+int Port_FxOff(int bit) {
+    return (gsFxOff & (unsigned)bit) != 0;
+}
+
 void GsGpu_GetSettings(PortVideo *v) {
     v->scale = gsPendingScale ? gsPendingScale : gsScale;
     v->aspectMilli = Port_AspectMilli();
@@ -2775,9 +4519,18 @@ void GsGpu_GetSettings(PortVideo *v) {
     v->glow = gsGlowPercent;
     v->music = gPortMusicPercent;
     v->effects = gPortSePercent;
+    v->voices = gPortVoicePercent;
+    v->stage = gPortStagePercent;
     v->display = sDisplaySetting;
     v->texPack = sTexPackOn;
     v->texPackCount = TexPack_Count();
+    v->menuFont = MenuText_GetFont();
+    v->battleFont = MenuText_GetBattleFont();
+    v->textFont = MenuText_GetSharedFont();
+    v->smooth2d = sSmooth2d;
+    v->vsync = Port_Setting("vsync", 0) != 0;
+    v->frameSkip = GsDraw_FrameSkip();
+    v->hudLayout = sHudLayout;
 }
 
 /* Applies what differs from the current state, all of it at once, and keeps it for the next run. */
@@ -2797,16 +4550,37 @@ void GsGpu_SetSettings(const PortVideo *v) {
 #ifdef PORT_BIG_ENDIAN /* tratamento do desfoque */
     gsFxOff = (unsigned)v->fxOff & 255;
 #else
-    gsFxOff = (unsigned)v->fxOff & 31;
+    gsFxOff = (unsigned)v->fxOff & 63;
 #endif
     gsGlowPercent = v->glow;
-    gPortSePercent = v->effects;
-    if (v->music != now.music) {
+    if (v->music != now.music || v->effects != now.effects || v->voices != now.voices || v->stage != now.stage) { /* (the streams that are playing follow at once) */
         gPortMusicPercent = v->music;
+        gPortSePercent = v->effects;
+        gPortVoicePercent = v->voices;
+        gPortStagePercent = v->stage;
         Port_AudioRefresh();
+    }
+    if (v->hudLayout != now.hudLayout) {
+        sHudLayout = v->hudLayout < 0 || v->hudLayout > 2 ? 0 : v->hudLayout;
+    }
+    if (v->frameSkip != now.frameSkip) {
+        GsDraw_FrameSkipSet(v->frameSkip);
+    }
+    if (v->vsync != now.vsync) { /* (whichever back end draws) */
+        GsGpu_Vsync(v->vsync);
+        GsGl_Vsync(v->vsync);
+        Port_SettingSave("vsync", v->vsync);
     }
     sDisplaySetting = v->display;
     sTexPackOn = v->texPack != 0;
+    MenuText_SetFont(v->menuFont);
+    MenuText_SetBattleFont(v->battleFont);
+    MenuText_SetSharedFont(v->textFont);
+    Port_SettingSave("battle_font_id", MenuText_BattleFontIdToSave());
+    Port_SettingSave("text_font_id", MenuText_FontId(MenuText_GetSharedFont()));
+    Port_SettingSave("menu_font_id", MenuText_FontIdToSave());
+    sSmooth2d = v->smooth2d != 0;
+    Port_SettingSave("smooth_2d", sSmooth2d);
     Port_SettingSave("texture_pack", sTexPackOn);
     Port_SettingSave("scale", gsPendingScale ? gsPendingScale : gsScale);
     Port_SettingSave("aspect_milli", Port_AspectMilli());
@@ -2815,6 +4589,9 @@ void GsGpu_SetSettings(const PortVideo *v) {
     Port_SettingSave("glow", gsGlowPercent);
     Port_SettingSave("music", gPortMusicPercent);
     Port_SettingSave("effects", gPortSePercent);
+    Port_SettingSave("voices", gPortVoicePercent);
+    Port_SettingSave("hud_layout", sHudLayout);
+    Port_SettingSave("stage_sounds", gPortStagePercent);
     Port_SettingSave("display", sDisplaySetting);
     Port_SettingsWrite();
 }
@@ -2906,18 +4683,33 @@ int GsGpu_Init(void) {
 #ifdef PORT_BIG_ENDIAN /* tratamento do desfoque */
     gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 255;
 #else
-    gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 31;
+    gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 63;
 #endif
     gsGlowPercent = getenv("BT3_GLOW") != NULL ? atoi(getenv("BT3_GLOW")) : Port_Setting("glow", GLOW_DEFAULT);
+    MenuText_SetFontId(Port_Setting("menu_font_id", 0));
+    MenuText_SetBattleFontId(Port_Setting("battle_font_id", 0));
+    MenuText_SetSharedFontId(Port_Setting("text_font_id", 0));
     sTexPackOn = Port_Setting("texture_pack", 1) != 0;
+    sSmooth2d = getenv("BT3_2D_SMOOTH") != NULL ? atoi(getenv("BT3_2D_SMOOTH")) != 0 : Port_Setting("smooth_2d", SMOOTH_2D_DEFAULT) != 0;
     gPortMusicPercent = Port_Setting("music", 100);
     gPortSePercent = Port_Setting("effects", 100);
+
+    sHudLayout = getenv("BT3_HUD") != NULL ? atoi(getenv("BT3_HUD")) : Port_Setting("hud_layout", 0);
+    sHudLayout = sHudLayout < 0 || sHudLayout > 2 ? 0 : sHudLayout;
+    gPortVoicePercent = Port_Setting("voices", gPortSePercent); /* (one slider before 0.1.30: what it was set to) */
+    gPortStagePercent = Port_Setting("stage_sounds", gPortSePercent);
     TexPack_Init();
 #if defined(BT3_GS_ESPERAS) && !defined(PORT_X360)
     divisao_decide();
 #endif
 #ifdef BT3_GS_ESPERAS
     vu_direto_liga(); /* (BT3_VU1_DIRETO: com a divisão e o backend pronto) */
+#ifdef PORT_X360
+    vistas_liga(); /* (BT3_VISTAS_UNICO: só com o BT3_VU1_DIRETO) */
+    continua_liga(); /* (BT3_CENARIO_CONTINUA: só com o BT3_VU1_DIRETO) */
+    cenario_liga(); /* (BT3_CENARIO_CADEIA: só com o BT3_VU1_DIRETO) */
+    lutador_liga(); /* (BT3_LUTADOR_CADEIA: só com o BT3_VU1_DIRETO) */
+#endif
 #endif
     return 1;
 }
@@ -3904,7 +5696,12 @@ blend:
                 /* it stands as it stood: its bones are this picture's to the last bit (pieces of scenery laid over
                    each other must come out at exactly the same depth) */
                 memcpy(o->boneA, c->boneA, 40 * sizeof(float));
-            } else if (sInterpSig[i] != 0x53484457u && c->misc[3] <= 1.0f) { /* (a model's two bones: not the shadow's and other programs' use of these slots) */
+            } else if (sInterpSig[i] != 0x53484457u && (c->misc[3] <= 1.0f || c->misc[3] == 5.0f)) { /* (a model's two bones: not the shadow's and other programs' use of these slots) */
+                /* Layer 5 is the reflection of a shiny model (program 1's second texture), drawn over the same
+                   triangles as its layer 0. With the plain average of the matrices above, its triangles were a
+                   little smaller and elsewhere than the layer's under it, in the in-between pictures only: the
+                   two fought for the depth and the shine came and went with every picture (Perfect Cell's black
+                   parts; seen by the user, reproduced from a recording). Both go the same way now. */
                 int around = bonesInView && !scenery && memcmp(c->screen, q->screen, 64) == 0;
                 interp_bone(q->boneA, c->boneA, t, around, o->boneA);
                 interp_bone(q->boneB, c->boneB, t, around, o->boneB);
@@ -4105,6 +5902,7 @@ static int interp_build(float t, int first) {
 typedef struct InterpPrim {
     uint32_t sig, first; /* first: index of its first vertex */
     uint32_t kind;       /* sig without the number of triangles: how it is drawn */
+    uint32_t base;       /* kind without the texture (interp_kinds_follow) */
     uint32_t view;       /* the view it is drawn in (INTERP_SCISSOR_ID) */
     uint8_t flat2d, tris; /* tris: how many triangles the piece has (a quad: 2) */
 } InterpPrim;
@@ -4122,16 +5920,29 @@ static unsigned gInterpTris, gInterpTrisBlended, gInterpTrisCamera;
 /* Where a vertex the game transformed itself was one picture earlier if the thing it belongs to stood still: back to
    clip space (its q is 1 / w), through the camera's change, and to pixels again. 0 = it cannot be said. */
 static int interp_reproject_with(const float *D, const Vtx *v, float *x, float *y, float *z) {
-    float w, c[4], p[4];
+    float w, c[4], p[4], zs, zadd;
     int i;
 
     if (!(v->q > 1e-20f) || !(v->q < 1e20f)) {
         return 0;
     }
+    /* The depth the game gave the corner: what put() stored is that plus a half and the lead (GS_Z_LEAD). Taken as
+       it is, a far corner (depth about 1000 of 16 million, where one step is a long way) was put back in the world
+       well in front of where it is, and the camera's sideways movement then moved it too far: a distant waterfall
+       jumped sideways in every in-between picture (found by the user). */
+    zadd = depth_frac() ? 0.0f : 0.5f;
+    zs = v->z * sInterpZMax - zadd;
+    if (getenv("BT3_INTERP_ZRAW") != NULL) { /* (testing: the stored depth as it is, the fault this corrects) */
+        zs += zadd;
+        zadd = 0.0f;
+    } else if (!depth_frac() && zs < sInterpZMax - (float)GS_Z_LEAD) {
+        zs -= (float)GS_Z_LEAD;
+        zadd += (float)GS_Z_LEAD;
+    }
     w = 1.0f / v->q;
     c[0] = (v->x + sInterpOffX) * w;
     c[1] = (v->y + sInterpOffY) * w;
-    c[2] = v->z * sInterpZMax * w;
+    c[2] = zs * w;
     c[3] = w;
     for (i = 0; i < 4; i++) {
         p[i] = D[i] * c[0] + D[4 + i] * c[1] + D[8 + i] * c[2] + D[12 + i] * c[3];
@@ -4141,7 +5952,7 @@ static int interp_reproject_with(const float *D, const Vtx *v, float *x, float *
     }
     *x = p[0] / p[3] - sInterpOffX;
     *y = p[1] / p[3] - sInterpOffY;
-    *z = p[2] / p[3] / sInterpZMax;
+    *z = (p[2] / p[3] + zadd) / sInterpZMax; /* (stored the way put() stores it) */
     return 1;
 }
 
@@ -4278,6 +6089,7 @@ static uint32_t interp_prims(InterpPrim *out) {
             out[count].view = INTERP_SCISSOR_ID(d);
             out[count].sig = ((uint32_t)d->tex * 2654435761u) ^ ((uint32_t)d->pipeline * 40503u) ^ (role * 0x9E3779B1u) ^ (tris * 0x85EBCA6Bu) ^ (out[count].view * 0xC2B2AE35u);
             out[count].kind = ((uint32_t)d->tex * 2654435761u) ^ ((uint32_t)d->pipeline * 40503u) ^ (role * 0x9E3779B1u) ^ (out[count].view * 0xC2B2AE35u);
+            out[count].base = ((uint32_t)d->pipeline * 40503u) ^ (role * 0x9E3779B1u) ^ (out[count].view * 0xC2B2AE35u);
             out[count].first = d->first + k;
             out[count].flat2d = d->misc[3] != 0.0f;
             out[count].tris = (uint8_t)tris;
@@ -4318,6 +6130,71 @@ static int interp_kind_find(uint32_t kind, int add) {
     memset(&sInterpKinds[sInterpKindCount], 0, sizeof(sInterpKinds[0]));
     sInterpKinds[sInterpKindCount].kind = kind;
     return (int)sInterpKindCount++;
+}
+
+/* A surface whose texture is another one this tick (a waterfall's water is a few pictures shown in turn; a texture
+   put into GS memory again) is a kind that was not there a tick ago, and the kind it was is gone. Nothing of it was
+   found in the previous picture then, so all of it stayed where this tick has it while the scenery around it was
+   drawn part of the way: a distant waterfall a camera's step to the side for one in-between picture in about
+   twenty-five (found by the user, on a video of his screen). The previous picture's pieces of the kind that is
+   gone are given the new kind's name, where the two are drawn the same way but for the texture. */
+static void interp_kinds_follow(void) {
+    enum { MAXK = 512 };
+    static uint32_t ck[MAXK], cb[MAXK], pk[MAXK], pb[MAXK];
+    uint32_t nc = 0, np = 0, i, j, changed = 0;
+
+    for (i = 0; i < sInterpPrimCount; i++) {
+        for (j = 0; j < nc && ck[j] != sInterpPrims[i].kind; j++) {
+        }
+        if (j == nc && nc < MAXK) {
+            ck[nc] = sInterpPrims[i].kind;
+            cb[nc++] = sInterpPrims[i].base;
+        }
+    }
+    for (i = 0; i < sInterpPrevPrimCount; i++) {
+        for (j = 0; j < np && pk[j] != sInterpPrevPrims[i].kind; j++) {
+        }
+        if (j == np && np < MAXK) {
+            pk[np] = sInterpPrevPrims[i].kind;
+            pb[np++] = sInterpPrevPrims[i].base;
+        }
+    }
+    for (i = 0; i < nc; i++) {
+        uint32_t take = np, a;
+        for (j = 0; j < np && pk[j] != ck[i]; j++) {
+        }
+        if (j < np) {
+            continue; /* it was there */
+        }
+        for (j = 0; j < np; j++) { /* one that is gone, drawn the same way; only if there is exactly one such */
+            if (pb[j] != cb[i]) {
+                continue;
+            }
+            for (a = 0; a < nc && ck[a] != pk[j]; a++) {
+            }
+            if (a < nc) {
+                continue; /* (still there) */
+            }
+            if (take != np) {
+                take = np + 1;
+                break;
+            }
+            take = j;
+        }
+        if (take < np) {
+            for (a = 0; a < sInterpPrevPrimCount; a++) {
+                if (sInterpPrevPrims[a].kind == pk[take]) {
+                    sInterpPrevPrims[a].kind = ck[i];
+                    sInterpPrevPrims[a].sig = ck[i] ^ ((uint32_t)sInterpPrevPrims[a].tris * 0x85EBCA6Bu);
+                }
+            }
+            pk[take] = ck[i];
+            changed = 1;
+        }
+    }
+    if (changed) {
+        qsort(sInterpPrevPrims, sInterpPrevPrimCount, sizeof(InterpPrim), interp_prim_cmp);
+    }
 }
 
 static void interp_static_kinds(void) {
@@ -4392,6 +6269,336 @@ static void interp_static_kinds(void) {
     }
 }
 
+/* ---- the wall at the edge of the map in an in-between picture ------------------------------------------------
+ * The wall is not scenery: the game builds it anew every tick as a patch of 6 x 4 points on the map's cylinder,
+ * centred on the fighter's bearing and height (EftBound_BuildWall), with a texture that is laid out in the world
+ * and scrolls, and cuts its triangles off at the edges of the view before the GS gets them. As pieces moved by the
+ * camera's change it tore: the patch travels with the fighter, and its cut pieces are different ones every tick
+ * (two attempts on the pieces, "none moves if one cannot" and "all move if most can", both looked worse). So the
+ * game hands over the patch itself (Port_WallMesh), and an in-between picture gets the patch part of the way
+ * between the two ticks' (points, texture coordinates, colours), seen by the camera part of its way: the tick's
+ * own wall triangles are taken out of that picture and these put in their place.
+ * The points go through the tick's own world-to-screen matrix and then the camera's change for the part of the
+ * way (sInterpDt), which is how every other piece of scenery gets there. Only the plane in front of the eye is
+ * cut here; the screen's edges are the GPU's. */
+static struct { uint32_t draw, first, count; } sWallPatch[WALL_MAX];
+static int sWallPatches;
+
+typedef struct WallPt { float p[4], s, t, col[4]; } WallPt;
+
+static void wall_lerp_pt(WallPt *o, const WallPt *a, const WallPt *b, float k) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        o->p[i] = a->p[i] + (b->p[i] - a->p[i]) * k;
+        o->col[i] = a->col[i] + (b->col[i] - a->col[i]) * k;
+    }
+    o->s = a->s + (b->s - a->s) * k;
+    o->t = a->t + (b->t - a->t) * k;
+}
+
+/* One triangle of the patch (already at its part of the way, in the world): through the matrices, cut at the eye's
+   plane, written as up to two triangles. Returns the vertices written. */
+static uint32_t wall_tri(Vtx *out, uint32_t room, const WallMesh *m, const WallPt *w3, float wNear, const float *Dt, float zBias) {
+    WallPt in[3], poly[9];
+    int i, k, n = 0;
+    uint32_t made = 0;
+    float fs = (float)(int)w3[0].s, ft = (float)(int)w3[0].t; /* (the game takes the first corner's whole repeats off all three) */
+
+    for (i = 0; i < 3; i++) {
+        float c[4];
+        in[i] = w3[i];
+        in[i].s -= fs;
+        in[i].t -= ft;
+        for (k = 0; k < 4; k++) {
+            c[k] = m->S[k] * w3[i].p[0] + m->S[4 + k] * w3[i].p[1] + m->S[8 + k] * w3[i].p[2] + m->S[12 + k];
+        }
+        for (k = 0; k < 4; k++) {
+            in[i].p[k] = Dt[k] * c[0] + Dt[4 + k] * c[1] + Dt[8 + k] * c[2] + Dt[12 + k] * c[3];
+        }
+    }
+    /* Cut as the game cuts it (EftGfx_DrawPolyScaledZ: five planes, before the division): at the eye's plane and
+       at the edges of the view with its margin (seen in what reaches the GS: x from -29.69 to 541.69, y from -26
+       to 474). Not only for the eye's plane: the GS shades a triangle straight across the screen, so where the
+       corners are decides the colours in between. Left whole, with corners far outside, the wall came out a
+       little brighter towards the top than the game's own (the test BT3_INTERP_WALLTEST showed it). */
+    n = 3;
+    memcpy(poly, in, sizeof(in));
+    for (k = 0; k < 5 && n >= 3; k++) {
+        WallPt next[9];
+        float dist[9];
+        int m2 = 0;
+        for (i = 0; i < n; i++) {
+            const float *q = poly[i].p;
+            dist[i] = k == 0 ? q[3] - wNear :
+                      k == 1 ? q[0] - (sInterpOffX - 29.69f) * q[3] :
+                      k == 2 ? (sInterpOffX + 541.69f) * q[3] - q[0] :
+                      k == 3 ? q[1] - (sInterpOffY - 26.0f) * q[3] : (sInterpOffY + 474.0f) * q[3] - q[1];
+        }
+        for (i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            if (dist[i] >= 0.0f) {
+                next[m2++] = poly[i];
+            }
+            if ((dist[i] >= 0.0f) != (dist[j] >= 0.0f)) {
+                wall_lerp_pt(&next[m2++], &poly[i], &poly[j], dist[i] / (dist[i] - dist[j]));
+            }
+        }
+        n = m2;
+        memcpy(poly, next, sizeof(WallPt) * (size_t)n);
+    }
+    for (i = 2; i < n && made + 3 <= room; i++) {
+#ifdef PORT_BIG_ENDIAN
+        const WallPt *tri[3];
+        tri[0] = &poly[0]; tri[1] = &poly[i - 1]; tri[2] = &poly[i];
+#else
+        const WallPt *tri[3] = {&poly[0], &poly[i - 1], &poly[i]};
+#endif
+        for (k = 0; k < 3; k++) {
+            const WallPt *v = tri[k];
+            Vtx *o = &out[made++];
+            float q = 1.0f / v->p[3], z = v->p[2] * q;
+            int ch;
+            uint8_t bytes[4];
+            z += zBias + (float)GS_Z_LEAD; /* (the lead every piece the game transforms itself has: put()) */
+            z = z < 0.0f ? 0.0f : z > sInterpZMax - 1.0f ? sInterpZMax - 1.0f : z;
+            for (ch = 0; ch < 4; ch++) {
+                float cc = v->col[ch] < 0.0f ? 0.0f : v->col[ch] > 255.0f ? 255.0f : v->col[ch];
+                bytes[ch] = (uint8_t)cc;
+            }
+            o->x = v->p[0] * q - sInterpOffX;
+            o->y = v->p[1] * q - sInterpOffY;
+            o->z = (floorf(z) + 0.5f) / sInterpZMax;
+            o->s = v->s * q * sWallUs;
+            o->t = v->t * q * sWallVs;
+            o->q = q;
+            o->r = bytes[0]; o->g = bytes[1]; o->b = bytes[2]; o->a = bytes[3];
+        }
+    }
+    return made;
+}
+
+static void interp_wall_restore(void) {
+    while (sWallPatches > 0) {
+        sWallPatches--;
+        gsDraws[sWallPatch[sWallPatches].draw].first = sWallPatch[sWallPatches].first;
+        gsDraws[sWallPatch[sWallPatches].draw].count = sWallPatch[sWallPatches].count;
+    }
+    /* (not the vertex count: the back end has emptied the lists, and the tick's own counts are put back for its
+       real picture by interp_counts_restore; a count left here read as "the game has drawn already" and the tick's
+       real picture and its being remembered were dropped) */
+}
+
+static void interp_wall_into(float t, Vtx *buf, int test);
+
+static void interp_wall(float t) {
+    interp_wall_into(t, sInterpBlendVerts, getenv("BT3_INTERP_WALLTEST") != NULL);
+}
+
+/* The tick's real picture, while in-between pictures are shown: its wall drawn the same way, at the tick itself. */
+static void interp_wall_real(void) {
+    if (getenv("BT3_INTERP_WALLGAME") == NULL) { /* (the switch: the game's own triangles in the real picture, to compare) */
+        interp_wall_into(1.0f, gsVerts, 1);
+    }
+}
+
+static void interp_wall_into(float t, Vtx *buf, int test) {
+    static const float kSame[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    /* BT3_INTERP_WALLTEST=1 (with BT3_INTERP_ONLY): the patch as it is at the tick itself, seen by the tick's own
+       camera. The picture must then be the game's own picture of the tick: the test that what is drawn here is
+       what the game draws. */
+    const float *Dt = test ? kSame : sInterpDt;
+    uint32_t ids[4], n;
+    int idx0[4], nids = 0, k, i;
+
+    if (test) {
+        t = 1.0f;
+    }
+
+    sWallPatches = 0;
+    if (getenv("BT3_INTERP_WALLLOG") != NULL && sWallSeq != 0) {
+        uint32_t wd = 0, wv = 0;
+        for (n = 0; n < gsDrawCount; n++) {
+            if (gsDraws[n].wall) { wd++; wv += gsDraws[n].count; }
+        }
+        fprintf(stderr, "wall: frame %u: %d patches handed over so far, %u draws with %u vertices are the wall's (tex0 %llx)\n", gGsFrame, (int)sWallSeq, wd, wv, (unsigned long long)sWallTex0);
+    }
+    if (sWallSeq == 0 || getenv("BT3_INTERP_NOWALL") != NULL) {
+        return;
+    }
+    for (n = 0; n < gsDrawCount; n++) { /* the views the wall is drawn in, the left one first */
+        const GsDraw *d = &gsDraws[n];
+        uint32_t id;
+        if (!d->wall || d->vu || d->native || d->count < 3) {
+            continue;
+        }
+        id = INTERP_SCISSOR_ID(d);
+        for (k = 0; k < nids && ids[k] != id; k++) {
+        }
+        if (k == nids && nids < 4) {
+            for (i = nids; i > 0 && gsDraws[idx0[i - 1]].scissor[0] > d->scissor[0]; i--) {
+                ids[i] = ids[i - 1];
+                idx0[i] = idx0[i - 1];
+            }
+            ids[i] = id;
+            idx0[i] = (int)n;
+            nids++;
+        }
+    }
+    for (k = 0; k < nids; k++) {
+        Vtx *out = &buf[gsVertCount];
+        uint32_t room = MAX_VERTS - gsVertCount, made = 0;
+        float wNear = 0.0f;
+        int mi, first = -1, used = 0;
+
+        if (!interp_view_select(ids[k]) || (!sInterpHaveDt && !test)) {
+            continue; /* a cut, or no camera known: the wall stays this tick's */
+        }
+        for (n = 0; n < gsDrawCount; n++) { /* how near the game lets it come to the eye: the nearest corner it drew */
+            const GsDraw *d = &gsDraws[n];
+            uint32_t j;
+            if (d->wall && !d->vu && !d->native && INTERP_SCISSOR_ID(d) == ids[k]) {
+                for (j = 0; j < d->count; j++) {
+                    float w = gsVerts[d->first + j].q > 0.0f ? 1.0f / gsVerts[d->first + j].q : 0.0f;
+                    if (w > 0.0f && (wNear == 0.0f || w < wNear)) {
+                        wNear = w;
+                    }
+                }
+            }
+        }
+        if (!(wNear > 0.0f)) {
+            continue;
+        }
+        for (mi = 0; mi < WALL_RING && mi < (int)sWallSeq; mi++) { /* from the newest back */
+            const WallMesh *m = &sWallRing[(sWallSeq - 1 - (uint32_t)mi) % WALL_RING], *p = m;
+            float cam[3];
+            int q, c, pi;
+            /* The game hands the patch over once per camera it draws for (both, in a two-player battle, also when
+               only one view is shown): this picture's are those with the matrix its scenery is drawn with. Each
+               once (the newest). */
+            for (pi = 0; pi < (int)nscreens && memcmp(screens[pi], m->S, sizeof(m->S)) != 0; pi++) {
+            }
+            if (pi == (int)nscreens) {
+                continue;
+            }
+            for (pi = 0; pi < mi; pi++) {
+                const WallMesh *o = &sWallRing[(sWallSeq - 1 - (uint32_t)pi) % WALL_RING];
+                if (o->key == m->key && o->culled == m->culled && memcmp(o->S, m->S, sizeof(m->S)) == 0) {
+                    break;
+                }
+            }
+            if (pi < mi) {
+                continue;
+            }
+            used++;
+            /* the same patch a tick before: the one handed over last before this one for the same camera */
+            for (pi = mi + 1; pi < WALL_RING && pi < (int)sWallSeq; pi++) {
+                const WallMesh *o = &sWallRing[(sWallSeq - 1 - (uint32_t)pi) % WALL_RING];
+                if (o->key == m->key && o->second == m->second && o->culled == m->culled) {
+                    p = o;
+                    break;
+                }
+            }
+            for (c = 0; c < 3; c++) {
+                cam[c] = p->cam[c] + (m->cam[c] - p->cam[c]) * t;
+            }
+            for (q = 0; q < m->nq; q++) {
+                WallPt w[4];
+                int j;
+                for (j = 0; j < 4; j++) {
+                    int vi = m->idx[q][j];
+                    const float *a, *b;
+                    float as, at;
+                    if (vi < 0 || vi >= 24) {
+                        break;
+                    }
+                    a = p->v[vi];
+                    b = m->v[vi];
+                    as = a[8];
+                    at = a[9];
+                    /* (the texture's scroll starts again at a whole repeat: the same place, one further) */
+                    if (b[8] - as > 0.5f) { as += 1.0f; } else if (b[8] - as < -0.5f) { as -= 1.0f; }
+                    if (b[9] - at > 0.5f) { at += 1.0f; } else if (b[9] - at < -0.5f) { at -= 1.0f; }
+                    for (c = 0; c < 3; c++) {
+                        w[j].p[c] = a[c] + (b[c] - a[c]) * t;
+                    }
+                    w[j].p[3] = 1.0f;
+                    w[j].s = as + (b[8] - as) * t;
+                    w[j].t = at + (b[9] - at) * t;
+                    for (c = 0; c < 4; c++) {
+                        w[j].col[c] = a[12 + c] + (b[12 + c] - a[12 + c]) * t;
+                    }
+                }
+                if (j < 4) {
+                    continue;
+                }
+                if (m->culled) { /* only the quads that face the camera, as the game decides it */
+                    float e1[3], e2[3], nrm[3], dv[3];
+                    for (c = 0; c < 3; c++) {
+                        e1[c] = w[1].p[c] - w[0].p[c];
+                        e2[c] = w[2].p[c] - w[1].p[c];
+                        dv[c] = w[1].p[c] - cam[c];
+                    }
+                    nrm[0] = e2[1] * e1[2] - e2[2] * e1[1];
+                    nrm[1] = e2[2] * e1[0] - e2[0] * e1[2];
+                    nrm[2] = e2[0] * e1[1] - e2[1] * e1[0];
+                    if (!(nrm[0] * dv[0] + nrm[1] * dv[1] + nrm[2] * dv[2] < 0.0f)) {
+                        continue;
+                    }
+                }
+                {
+#ifdef PORT_BIG_ENDIAN
+                    WallPt ta[3], tb[3];
+#else
+                    WallPt ta[3] = {w[0], w[1], w[2]}, tb[3] = {w[2], w[1], w[3]};
+#endif
+                    /* Two fighters at the same stretch of the wall: two patches in one surface. In the game, which
+                       of them a pixel shows over the other falls to the last bit of its depth, triangle by triangle;
+                       drawn here the bits fall differently and the wall changed its shade in triangles from the real
+                       picture to the in-between one. So each patch is drawn a few depth steps in front of the one
+                       before it (every later one is then drawn over the earlier, everywhere), and the tick's real
+                       picture gets the wall drawn this way too (interp_wall_real), so that the pictures agree. */
+#ifdef PORT_BIG_ENDIAN
+                    /* O cl C89 exige constantes no inicializador de um vetor. */
+                    ta[0] = w[0]; ta[1] = w[1]; ta[2] = w[2];
+                    tb[0] = w[2]; tb[1] = w[1]; tb[2] = w[3];
+#endif
+                    made += wall_tri(out + made, room - made, m, ta, wNear, Dt, 4.0f * (float)(WALL_RING - mi));
+                    made += wall_tri(out + made, room - made, m, tb, wNear, Dt, 4.0f * (float)(WALL_RING - mi));
+                }
+            }
+        }
+        if (getenv("BT3_INTERP_WALLLOG") != NULL) {
+            fprintf(stderr, "wall: frame %u view %d of %d: %d patches are this view's, %u vertices made, nearest w %.2f\n", gGsFrame, k, nids, used, made, wNear);
+        }
+        if (used == 0) {
+            continue; /* none of the patches is this view's: its wall stays this tick's */
+        }
+        /* the tick's own wall triangles of this view give way: the first of its draws takes the new ones, the
+           others (and the first, if there is nothing to show) are drawn as nothing */
+        for (n = 0; n < gsDrawCount; n++) {
+            GsDraw *d = &gsDraws[n];
+            uint32_t j;
+            if (!d->wall || d->vu || d->native || d->count < 3 || INTERP_SCISSOR_ID(d) != ids[k]) {
+                continue;
+            }
+            if (first < 0 && made > 0 && sWallPatches < WALL_MAX) {
+                first = (int)n;
+                sWallPatch[sWallPatches].draw = n;
+                sWallPatch[sWallPatches].first = d->first;
+                sWallPatch[sWallPatches].count = d->count;
+                sWallPatches++;
+                d->first = gsVertCount;
+                d->count = made;
+                gsVertCount += made;
+                continue;
+            }
+            for (j = 1; j < d->count; j++) {
+                buf[d->first + j] = buf[d->first];
+            }
+        }
+    }
+}
+
 static void interp_build_verts(float t) {
     uint32_t i, lo = 0;
     int staticKind = 0;
@@ -4399,6 +6606,7 @@ static void interp_build_verts(float t) {
 
     if (forFrame != gGsFrame) {
         forFrame = gGsFrame;
+        interp_kinds_follow();
         interp_static_kinds();
     }
 
@@ -4718,6 +6926,49 @@ static void interp_counts_restore(void) {
     }
 }
 
+/* A machine that cannot show the asked number of pictures in the time of a tick gets fewer of them, or none: each
+   in-between picture costs what a real one does, so asking for more than fit made the whole game run slowly (on
+   an integrated GPU at 8x and "240": a picture every 186 ms, the fight at an eighth of its speed), and every
+   in-between picture, its faults included, then stood for that long. sInterpCostNs: what showing one picture
+   takes, smoothed; sInterpCap: the most pictures a 33 ms tick may have now (8, 4, 2 or 1). */
+static uint64_t sInterpCostNs;
+static int sInterpCap = 8;
+
+static void interp_cost(uint64_t ns) {
+    static int said;
+    int was = sInterpCap;
+
+    {   /* Not the first pictures of a run: they create the pipelines and load what the first screens need, and
+           took long enough on any machine to switch the in-between pictures off for a moment and say so (seen in
+           the user's log on a fast graphics card: "shows a picture in 12.0 ms" at the logos). */
+        static unsigned seen;
+        if (seen < 300) {
+            seen++;
+            return;
+        }
+    }
+    if (ns > 100000000ull) { /* (one long pause, a load or a stall, does not count for more than this) */
+        ns = 100000000ull;
+    }
+    sInterpCostNs = sInterpCostNs == 0 ? ns : (sInterpCostNs * 7 + ns) / 8;
+    if (getenv("BT3_INTERP_NOCAP") != NULL) {
+        return;
+    }
+    /* down when the pictures take more than 70% of the tick (the rest is the game's own work), up again when one
+       step more would take less than half of it */
+    while (sInterpCap > 1 && sInterpCostNs * (uint64_t)sInterpCap > 33366700ull * 7 / 10) {
+        sInterpCap /= 2;
+    }
+    if (sInterpCap == was && sInterpCap < 8 && sInterpCostNs * (uint64_t)sInterpCap * 2 < 33366700ull / 2) {
+        sInterpCap *= 2;
+    }
+    if (sInterpCap < was && sInterpCap < interp_steps() && !said) {
+        said = 1;
+        fprintf(stderr, "bt3: smooth motion: this machine shows a picture in %.1f ms; fewer in-between pictures are shown while that lasts\n",
+                (double)sInterpCostNs / 1000000.0);
+    }
+}
+
 /* Shows picture `step` of the tick's sInterpSteps: the list replayed `step / steps` of the way from the previous
    tick; the last one is the tick itself. The recorded list has to be in place (interp_counts_restore). */
 static void interp_show(int step) {
@@ -4734,19 +6985,42 @@ static void interp_show(int step) {
         }
         if (getenv("BT3_INTERP_3D") == NULL) { /* (BT3_INTERP_3D=1: the vertex programs' draws only, as the first prototype) */
             interp_build_verts(t);
+            interp_wall(t);
             gsVerts = sInterpBlendVerts;
         }
         gsVuUni = sInterpBlend;
+#ifdef PORT_X360
         BACKEND_FRAME_END();
+#else
+        if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
+            uint64_t t0 = gpu_now();
+            sBackend->frameEnd();
+            interp_cost(gpu_now() - t0);
+        } else {
+            gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
+        }
+        interp_wall_restore();
+#endif
         gsVuUni = real;
         gsVerts = realVerts;
         interp_present_log('B');
         gInterpShown++;
     } else {
         interp_remember(); /* (only now: the in-between pictures were built from the previous tick's copy) */
+#ifdef PORT_X360
         BACKEND_FRAME_END();
+#else
+        interp_wall_real();
+        {
+            uint64_t t0 = gpu_now();
+            sBackend->frameEnd();
+            interp_cost(gpu_now() - t0);
+        }
+        interp_wall_restore();
+#endif
         interp_present_log('R');
         scale_apply();
+        menu_labels_apply();
     }
 }
 
@@ -5149,6 +7423,9 @@ static void desenho_descarta(void) {
     gsAnchor = 0;
     gsSkipped = 0;
     gsNative = 0;
+#ifdef PORT_X360
+    v4_esquece(&sCont); /* (BT3_CENARIO_CONTINUA: a lista recomeçou) */
+#endif
 }
 #endif
 
@@ -5160,6 +7437,7 @@ void GsDraw_DesenhoResumo(void) {
 #ifdef PORT_X360
     {
         extern void Diario_Escrever(const char *formato, ...);
+        int k;
         Diario_Escrever("gs: divis\303\243o: %u retratos (os dois jogos de listas, sem c\303\263pia), %u pedidos de soltar; maior quadro %u "
                         "desenhos, %u v\303\251rtices, %u da VU, %u \303\255ndices, %u constantes; entrega m\303\251dia %.3f ms, pior %.3f ms",
                         sEntregas, sSoltasPedidas, sMaior[0], sMaior[1], sMaior[2], sMaior[3], sMaior[4],
@@ -5171,6 +7449,107 @@ void GsDraw_DesenhoResumo(void) {
                             sVdSeq, VU_JOGOS, sVdEsperas, sVdForcadas, VU_ESPERA_MS,
                             sVdEsperas ? (double)sVdEsperaNs / sVdEsperas / 1e6 : 0.0, (double)sVdEsperaPior / 1e6);
             sVdEsperaPior = 0;
+        }
+        /* (pendência 39) o que a VU1 não coube no trecho, antes calado, e o maior pedido de um quadro contra a capacidade */
+        Diario_Escrever("gs: VU1 sem espa\303\247o na grava\303\247\303\243o (capacidade %u v\303\251rtices e %u \303\255ndices; "
+                        "BT3_VU_VERTS): vu0 %u desenhos (%u v\303\251rtices), vu4 %u (%u), vu6 %u (%u); o maior quadro do trecho "
+                        "pediu %u v\303\251rtices e %u \303\255ndices",
+                        (unsigned)CAP_VU_VERTS, (unsigned)CAP_VU_IDX, sVuSemEspaco[0], sVuSemEspacoV[0], sVuSemEspaco[1],
+                        sVuSemEspacoV[1], sVuSemEspaco[2], sVuSemEspacoV[2], (unsigned)sVuMaiorPedidoV,
+                        (unsigned)sVuMaiorPedidoI);
+        for (k = 0; k < 3; k++) {
+            sVuSemEspaco[k] = 0;
+            sVuSemEspacoV[k] = 0;
+        }
+        sVuMaiorPedidoV = 0;
+        sVuMaiorPedidoI = 0;
+        if (sVistasLiga) { /* (BT3_VISTAS_UNICO) o reaproveitamento no trecho, por quadro */
+            const VuVistas *v = &sVistas;
+            double q = v->quadros ? (double)v->quadros : 1.0;
+            Diario_Escrever("gs: vistas (BT3_VISTAS_UNICO): %u quadros, %u com ele ligado (divididos ou BT3_VISTAS_SEMPRE); por quadro %.1f lotes da VU1, %.1f reaproveitados (%.0f "
+                            "v\303\251rtices e %.0f \303\255ndices n\303\243o gravados), %.1f sem origem \303\272nica, %.1f "
+                            "novos na tabela, %.2f sem vaga, %.2f recusados pela marca; o maior quadro gravou %u v\303\251rtices "
+                            "(sem a chave seriam %u)", v->quadros, v->quadrosAtivos, v->lotes / q, v->reusos / q, v->vertsPoupados / q,
+                            v->idxPoupados / q, v->semOrigem / q, v->novos / q, v->semVaga / q, v->marcaDif / q,
+                            (unsigned)sVistasMaiorV, (unsigned)sVistasMaiorSem);
+            if (v->soma != NULL) {
+                Diario_Escrever("gs: vistas: confer\303\252ncia total (BT3_VISTAS_CONFERE): %u reaproveitamentos conferidos "
+                                "pela soma de todas as palavras do bloco, %u diverg\303\252ncias (a identidade e a marca diriam igual), %u "
+                                "pegos pela marca", v->conferidos, v->divergencias, v->pegasMarca);
+            }
+            vv_zera(&sVistas);
+            sVistasMaiorV = 0;
+            sVistasMaiorSem = 0;
+        }
+        if (sContLiga) { /* (BT3_CENARIO_CONTINUA) a continuação no trecho, por quadro */
+            const V4Cont *c = &sCont;
+            double q = c->quadros ? (double)c->quadros : 1.0;
+            char dec[80];
+            if (gGsFam) {
+                snprintf(dec, sizeof(dec), "%.3f ms por quadro", Gs_FamMs(c->tiques) / q);
+            } else {
+                snprintf(dec, sizeof(dec), "sem medida (BT3_TEMPOS=1 mede)");
+            }
+            Diario_Escrever("gs: continua\303\247\303\243o do cen\303\241rio (BT3_CENARIO_CONTINUA): %u quadros; por quadro %.1f "
+                            "lotes do programa 4, %.1f continuados (sem o estado, o uniforme e o fecho); recusas por quadro: sem "
+                            "anterior %.1f, quadro %.1f, outro desenho %.1f, \303\255ndices %.1f, buffers %.1f, estado do GS %.1f, "
+                            "constantes %.1f, mem\303\263ria do estado %.1f, reaproveitado pelas vistas %.1f; a decis\303\243o %s; "
+                            "mem\303\263ria %u bytes", c->quadros, c->lotes / q, c->continuados / q, c->recusa[V4_SEM_ANTERIOR] / q,
+                            c->recusa[V4_QUADRO] / q, c->recusa[V4_DESENHO] / q, c->recusa[V4_INDICES] / q,
+                            c->recusa[V4_BUFFERS] / q, c->recusa[V4_ESTADO] / q, c->recusa[V4_CONSTANTES] / q,
+                            c->recusa[V4_MEMORIA] / q, c->recusa[V4_VISTAS] / q, dec, (unsigned)sizeof(sCont));
+            if (sContConfere) {
+                Diario_Escrever("gs: continua\303\247\303\243o: confer\303\252ncia (BT3_CENARIO_CONFERE): %u lotes que continuariam "
+                                "conferidos pelo caminho normal, %u diverg\303\252ncias (o caminho normal n\303\243o juntaria ao "
+                                "\303\272ltimo desenho)", c->conferidos, c->divergencias);
+            }
+            v4_zera(&sCont);
+        }
+        if (sCcLiga) { /* (BT3_CENARIO_CADEIA) o trecho */
+            extern void GsVu1_CenarioEnxutoResumo(int final); /* gs_vu1.c (BT3_CENARIO_ENXUTO, antes: o outro zera) */
+            GsVu1_CenarioEnxutoResumo(0);
+            GsVu1_CenarioResumo(sCcQuadros);
+            sCcQuadros = 0;
+        }
+        if (sLcLiga) { /* (BT3_LUTADOR_CADEIA) o trecho */
+            GsVu1_LutadorResumo(sLcQuadros);
+            sLcQuadros = 0;
+        }
+        {
+            extern void Gs_EnvioIgualResumo(void); /* gs_core.c: o trecho do BT3_ENVIO_IGUAL, se ligado */
+            extern void Gs_EnvioOrigemResumo(void); /* gs_core.c: o do BT3_ENVIO_ORIGEM, se ligado */
+            extern void Gs_EnvioPixelResumo(int final); /* gs_core.c: o do BT3_ENVIO_PIXEL, se ligado */
+            Gs_EnvioIgualResumo();
+            Gs_EnvioOrigemResumo();
+            Gs_EnvioPixelResumo(0);
+            {
+                extern void Gs_PaletaResumo(int final); /* gs_core.c: o do BT3_PALETA_RAPIDA, se ligado */
+                Gs_PaletaResumo(0);
+            }
+            {
+                extern void Gs_BrilhoResumo(int final); /* gs_core.c: o do BT3_BRILHO_GPU (ou do BT3_PALETA_DIAG), se ligado */
+                Gs_BrilhoResumo(0);
+            }
+            {
+                extern void Gs_TexAdiadaResumo(int final); /* gs_core.c: o do BT3_TEX_ADIADA, se ligado */
+                Gs_TexAdiadaResumo(0);
+                {
+                    extern void Gs_ClutDiretoResumo(int final); /* gs_core.c: o do BT3_CLUT_DIRETO, se ligado */
+                    Gs_ClutDiretoResumo(0);
+                }
+            }
+            {
+                extern void Gs_CopiaAntesResumo(int final); /* gs_core.c: o do BT3_COPIA_ANTES, se ligado */
+                Gs_CopiaAntesResumo(0);
+            }
+            GsDraw_GifEstadoResumo(0); /* (BT3_GIF_ESTADO) */
+#ifdef GS_GIF_VERT
+            {
+                extern void Gs_GifVertResumo(int final); /* gs_core.c: o decodificador do BT3_GIF_VERTICES, se ligado */
+                Gs_GifVertResumo(0);
+                GsDraw_GifSegueResumo(0);
+            }
+#endif
         }
         return;
     }
@@ -5435,6 +7814,18 @@ static void vu_direto_proximo(void) {
     sVdJogo = k;
     gsVuVerts = sVdV[k];
     gsVuIdx = sVdI[k];
+#ifdef PORT_X360
+    if (sVistasLiga) {
+        /* (BT3_VISTAS_UNICO: nada do quadro anterior vale; parado até o marcador do quadro dividido, a origem também) */
+        GsVu1_OrigemAtiva(vv_quadro(&sVistas, sVistasSempre));
+    }
+    if (sContLiga) { /* (BT3_CENARIO_CONTINUA) nenhum lote continua de um quadro para o outro */
+        v4_esquece(&sCont);
+        sCont.quadros++;
+    }
+    sCcQuadros += sCcLiga; /* (BT3_CENARIO_CADEIA: os quadros do trecho, para o diário) */
+    sLcQuadros += sLcLiga; /* (BT3_LUTADOR_CADEIA) */
+#endif
 }
 
 /* (BT3_VU1_DIRETO=1) no fim do GsGpu_Init, com a divisão e o backend pronto: os jogos de buffers do backend, as capacidades da
@@ -5489,10 +7880,1255 @@ static void vu_direto_liga(void) {
     divisao_log(m);
 }
 
+#ifdef PORT_X360
+/* (BT3_CENARIO_CONTINUA=1, padrão 0; vu4_continua.h) o lote do cenário que continua o anterior; só com o BT3_VU1_DIRETO (a
+   contagem dos quadros é a do rodízio dos buffers). BT3_CENARIO_CONFERE=1: a conferência pelo caminho normal. */
+static void continua_liga(void) {
+    const char *e = getenv("BT3_CENARIO_CONTINUA"), *c = getenv("BT3_CENARIO_CONFERE");
+    if (e == NULL || atoi(e) == 0) {
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_CENARIO_CONTINUA=1 recusado: s\303\263 com o BT3_VU1_DIRETO");
+        return;
+    }
+    memset(&sCont, 0, sizeof(sCont));
+    sContConfere = c != NULL && atoi(c) != 0;
+    sContLiga = 1;
+    divisao_log(sContConfere ? "BT3_CENARIO_CONTINUA=1: o lote do cen\303\241rio que continua o anterior soma os \303\255ndices ao "
+                               "\303\272ltimo desenho sem o estado, o uniforme e o fecho; confer\303\252ncia pelo caminho normal "
+                               "(BT3_CENARIO_CONFERE=1: o lote que continuaria segue o caminho normal)"
+                             : "BT3_CENARIO_CONTINUA=1: o lote do cen\303\241rio que continua o anterior soma os \303\255ndices ao "
+                               "\303\272ltimo desenho sem o estado, o uniforme e o fecho");
+}
+
+/* (BT3_VISTAS_UNICO, padrão 1 desde 13/11/2026; =0 desliga) a tabela do reaproveitamento (vistas_unico.h) e a origem dos vértices no gs_vu1.c; só
+   com o BT3_VU1_DIRETO (os buffers do quadro inteiro na gravação; sem ele a cópia do backend pega cada desenho pela faixa
+   dele). BT3_VISTAS_CONFERE=1: a conferência total, com as somas. Desde 14/11/2026 só nos quadros divididos (o marcador
+   VV_MARCA_DIVIDIDO no GsGpu_Native; vistas_unico.h); BT3_VISTAS_SEMPRE=1: em todo quadro, como antes. */
+static void vistas_liga(void) {
+    const char *e = getenv("BT3_VISTAS_UNICO"), *c = getenv("BT3_VISTAS_CONFERE"), *sp = getenv("BT3_VISTAS_SEMPRE");
+    int conf = c != NULL && atoi(c) != 0;
+    VvEntrada *tab;
+    uint64_t *soma = NULL;
+    char m[400];
+    if (e != NULL && atoi(e) == 0) { /* (13/11/2026) ligado por padrão; BT3_VISTAS_UNICO=0 desliga */
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_VISTAS_UNICO=1 recusado: s\303\263 com o BT3_VU1_DIRETO; cada lote da VU1 grava os v\303\251rtices como antes");
+        return;
+    }
+    tab = (VvEntrada *)malloc(VISTAS_TAM * sizeof(VvEntrada));
+    if (conf) {
+        soma = (uint64_t *)malloc(VISTAS_TAM * sizeof(uint64_t));
+    }
+    if (tab == NULL || (conf && soma == NULL)) {
+        free(tab);
+        free(soma);
+        divisao_log("BT3_VISTAS_UNICO=1: ERRO: sem mem\303\263ria para a tabela; cada lote da VU1 grava os v\303\251rtices como antes");
+        return;
+    }
+    vv_inicia(&sVistas, tab, soma, VISTAS_TAM);
+    GsVu1_OrigemLiga();
+    sVistasSempre = sp != NULL && atoi(sp) != 0;
+    sVistasLiga = 1;
+    sprintf(m, "BT3_VISTAS_UNICO=1: o lote da VU1 com a mesma origem de um lote j\303\241 gravado no quadro reaproveita os "
+               "v\303\251rtices e os \303\255ndices dele (tabela de %u vagas, %u KB)%s; %s", VISTAS_TAM,
+            (unsigned)((VISTAS_TAM * (sizeof(VvEntrada) + (conf ? 8u : 0u))) >> 10),
+            conf ? "; confer\303\252ncia total (BT3_VISTAS_CONFERE=1)" : "",
+            sVistasSempre ? "em todo quadro (BT3_VISTAS_SEMPRE=1)" : "s\303\263 nos quadros divididos (BT3_VISTAS_SEMPRE=1: em todos)");
+    divisao_log(m);
+}
+
+#ifdef PORT_X360
+/* ---- (BT3_CENARIO_CADEIA=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_VU1_DIRETO) a gravação das cadeias do cenário repetidas
+   (port/x360/include/cenario_cadeia.h, gs_vu1.c GsVu1_CenarioCadeia). BT3_CENARIO_CADEIA_CONFERE=1: cada repetição
+   conferida contra o caminho normal numa sombra das listas. BT3_CENARIO_CADEIA_REUSA=0: sem o reaproveitamento dentro do
+   quadro (a mesma cadeia outra vez no quadro, na outra vista, aponta para os índices da primeira). ---- */
+#define CC_PKT64(x) PS2_PKT64(x)
+#include "../../x360/include/cenario_cadeia.h"
+int GsVu1_CenarioLiga(int confere);         /* gs_vu1.c */
+unsigned GsVu1_CenarioBytes(void);
+const void *GsVu1_Constantes(void);         /* gs_vu1.c: a vu.mem (as constantes 0..3 do programa 4) */
+
+/* tudo o que a cadeia desenha cabe no quadro: os vértices, os índices e, por corrida, um desenho do DATE e um da corrida
+   e um uniforme (senão a cadeia vai pelo caminho normal, que decide lote a lote o que cabe; com isto o caminho normal
+   aceitaria todos os lotes) */
+int GsGpu_Vu4CadeiaCabe(uint32_t nv, uint32_t ni, uint32_t ncorr) {
+    return gsVuVertCount + nv <= CAP_VU_VERTS && gsVuIdxCount + ni <= CAP_VU_IDX && gsDrawCount + 2 * ncorr + 1 < CAP_DRAWS &&
+           gsVuUniCount + ncorr < CAP_VU_UNIFORMS;
+}
+
+/* (a conferência) a coleta da repetição e a sombra do caminho normal */
+typedef struct CcItem {
+    GsDraw d;
+    Vu0Uniform u;
+    uint32_t n;
+} CcItem;
+#define CC_SOMBRA_V 16384u
+#define CC_SOMBRA_I 49152u
+#define CC_SOMBRA_D 1024u
+static struct {
+    int coletando, sombra;
+    CcItem *itR, *itS;
+    uint32_t nR, nS, vertR;
+    uint64_t somaR;
+    uint32_t (*faixaR)[4]; /* first, icount, lo, hi de cada corrida da repetição */
+    uint32_t nFaixa;
+    /* a sombra */
+    GsDraw *draws;
+    Vu0Uniform *uni;
+    float *verts;
+    uint32_t *idx, *faixa;
+    unsigned char alfa[CC_SOMBRA_D];
+    /* o real, guardado durante a sombra */
+    GsDraw *rDraws;
+    Vu0Uniform *rUni;
+    float *rVerts;
+    uint32_t *rIdx, *rFaixa;
+    uint32_t rDrawCount, rUniCount, rVertCount, rIdxCount, semente, sementeCount;
+    int rVistas;
+    /* o último desenho real de antes da repetição (a semente da sombra) */
+    int temSem;
+    GsDraw sem;
+    Vu0Uniform semU;
+    uint32_t semF[2];
+} sCcS;
+static uint64_t cc_soma(uint64_t h, const void *p, uint32_t bytes) {
+    const uint32_t *w = (const uint32_t *)p;
+    uint32_t k;
+    for (k = 0; k < bytes / 4; k++) {
+        h = (h ^ w[k]) * 1099511628211ull;
+    }
+    return h;
+}
+static void cc_item(CcItem *it, const GsDraw *d, const Vu0Uniform *u, uint32_t n) {
+    memcpy(&it->d, d, sizeof(*d));
+    it->d.first = 0;
+    it->d.count = 0;
+    it->d.uniform = 0;
+    if (u != NULL) {
+        memcpy(&it->u, u, sizeof(*u));
+    } else {
+        memset(&it->u, 0, sizeof(it->u));
+    }
+    it->n = n;
+}
+/* junta os itens seguidos de mesmo estado e uniforme (a forma canônica: o que desenha o mesmo) */
+static uint32_t cc_canonica(CcItem *it, uint32_t n) {
+    uint32_t i, m = 0;
+    for (i = 0; i < n; i++) {
+        if (m > 0 && it[i].d.native == 0 && it[m - 1].d.native == 0 && memcmp(&it[i].d, &it[m - 1].d, sizeof(GsDraw)) == 0 &&
+            memcmp(&it[i].u, &it[m - 1].u, sizeof(Vu0Uniform)) == 0) {
+            it[m - 1].n += it[i].n;
+            continue;
+        }
+        if (m != i) {
+            it[m] = it[i];
+        }
+        m++;
+    }
+    return m;
+}
+
+int GsGpu_CcColeta(int liga) {
+    sCcS.coletando = liga;
+    if (liga) {
+        sCcS.temSem = gsDrawCount > 0;
+        if (sCcS.temSem) {
+            const GsDraw *ult = &gsDraws[gsDrawCount - 1];
+            sCcS.sem = *ult;
+            memset(&sCcS.semU, 0, sizeof(sCcS.semU));
+            if (ult->vu != 0 && ult->native == 0 && ult->uniform >= 0 && (uint32_t)ult->uniform < gsVuUniCount) {
+                sCcS.semU = gsVuUni[ult->uniform];
+            }
+            sCcS.semF[0] = sVuFaixa[2 * (gsDrawCount - 1)];
+            sCcS.semF[1] = sVuFaixa[2 * (gsDrawCount - 1) + 1];
+        }
+        sCcS.nR = 0;
+        sCcS.vertR = 0;
+        sCcS.somaR = 1469598103934665603ull;
+        sCcS.nFaixa = 0;
+    }
+    return 1;
+}
+
+/* liga -1: a sombra comporta a cadeia?; 1: as listas passam para a sombra (com o último desenho real de semente, para o
+   fecho e o DATE decidirem como no real); 0: as listas voltam, e a sombra contra a coleta (bits: 1 os desenhos, 2 os
+   vértices, 4 os índices da repetição) */
+int GsGpu_CcSombra(int liga, uint32_t nv, uint32_t ni, uint32_t ncorr) {
+    uint32_t i;
+    int d = 0;
+    if (liga < 0) {
+        return sCcS.draws != NULL && nv <= CC_SOMBRA_V && ni <= CC_SOMBRA_I && 2 * ncorr + 2 <= CC_SOMBRA_D;
+    }
+    if (liga) {
+        sCcS.rDraws = gsDraws;
+        sCcS.rUni = gsVuUni;
+        sCcS.rVerts = gsVuVerts;
+        sCcS.rIdx = gsVuIdx;
+        sCcS.rFaixa = sVuFaixa;
+        sCcS.rDrawCount = gsDrawCount;
+        sCcS.rUniCount = gsVuUniCount;
+        sCcS.rVertCount = gsVuVertCount;
+        sCcS.rIdxCount = gsVuIdxCount;
+        sCcS.rVistas = sVistasLiga;
+#ifdef GS_ALFA
+        memcpy(sCcS.alfa, sAlfa[sJogo], CC_SOMBRA_D);
+#endif
+        sCcS.semente = 0;
+        sCcS.sementeCount = 0;
+        memset(sCcS.uni, 0, sizeof(Vu0Uniform));
+        if (sCcS.temSem) { /* (o último desenho de antes da repetição: o fecho e o DATE da sombra decidem como os dela) */
+            sCcS.draws[0] = sCcS.sem;
+            sCcS.draws[0].uniform = 0;
+            sCcS.uni[0] = sCcS.semU;
+            sCcS.faixa[0] = sCcS.semF[0];
+            sCcS.faixa[1] = sCcS.semF[1];
+            sCcS.semente = 1;
+            sCcS.sementeCount = sCcS.sem.count;
+        }
+        gsDraws = sCcS.draws;
+        gsVuUni = sCcS.uni;
+        gsVuVerts = sCcS.verts;
+        gsVuIdx = sCcS.idx;
+        sVuFaixa = sCcS.faixa;
+        gsDrawCount = sCcS.semente;
+        gsVuUniCount = sCcS.semente;
+        gsVuVertCount = 0;
+        gsVuIdxCount = 0;
+        sVistasLiga = 0; /* (a sombra copia todo lote: a tabela do quadro não muda) */
+        sCcS.sombra = 1;
+        return 1;
+    }
+    /* a sombra em itens */
+    sCcS.nS = 0;
+    if (sCcS.semente && gsDraws[0].count != sCcS.sementeCount) {
+        cc_item(&sCcS.itS[sCcS.nS++], &gsDraws[0], &gsVuUni[0], gsDraws[0].count - sCcS.sementeCount);
+    }
+    for (i = sCcS.semente; i < gsDrawCount && sCcS.nS < CC_SOMBRA_D; i++) {
+        const GsDraw *x = &gsDraws[i];
+        cc_item(&sCcS.itS[sCcS.nS++], x, x->native == 0 && x->vu != 0 ? &gsVuUni[x->uniform] : NULL, x->count);
+    }
+    sCcS.nS = cc_canonica(sCcS.itS, sCcS.nS);
+    sCcS.nR = cc_canonica(sCcS.itR, sCcS.nR);
+    if (sCcS.nS != sCcS.nR) {
+        d |= 1;
+    } else {
+        for (i = 0; i < sCcS.nS; i++) {
+            if (memcmp(&sCcS.itS[i], &sCcS.itR[i], sizeof(CcItem)) != 0) {
+                d |= 1;
+                break;
+            }
+        }
+    }
+    if (gsVuVertCount != sCcS.vertR ||
+        cc_soma(1469598103934665603ull, gsVuVerts, gsVuVertCount * 48u) != sCcS.somaR) {
+        d |= 2;
+    }
+    /* as listas de volta */
+    gsDraws = sCcS.rDraws;
+    gsVuUni = sCcS.rUni;
+    gsVuVerts = sCcS.rVerts;
+    gsVuIdx = sCcS.rIdx;
+    sVuFaixa = sCcS.rFaixa;
+    gsDrawCount = sCcS.rDrawCount;
+    gsVuUniCount = sCcS.rUniCount;
+    gsVuVertCount = sCcS.rVertCount;
+    gsVuIdxCount = sCcS.rIdxCount;
+    sVistasLiga = sCcS.rVistas;
+#ifdef GS_ALFA
+    memcpy(sAlfa[sJogo], sCcS.alfa, CC_SOMBRA_D);
+#endif
+    sCcS.sombra = 0;
+    /* os índices que a repetição deixou no buffer real (escrita combinada: só o primeiro e o último de cada corrida) */
+    for (i = 0; i < sCcS.nFaixa; i++) {
+        const uint32_t *f = sCcS.faixaR[i];
+        if (f[1] == 0 || gsVuIdx[f[0]] != f[2] || gsVuIdx[f[0] + f[1] - 1] != f[3]) {
+            d |= 4;
+            break;
+        }
+    }
+    return d;
+}
+
+static int sCcReusa;
+/* (BT3_CENARIO_ENXUTO=1, padrão 0; gs_vu1.c, antes do GsVu1_CenarioCadeia) o estado de cada corrida numa memória com vagas
+   escolhidas pela chave, como a dos lutadores no BT3_LUTADOR_RAPIDO: a memória da VU1 (sEst) guarda um estado por contexto, e
+   cada corrida do cenário de outro material a trocava, então quase toda corrida pedia o draw_state completo. A vaga é só
+   onde procurar: o acerto é o do est_acerta, com a chave inteira (EST_ENTRADA), e o draw_state que deu certo entra pelo
+   est_guarda, como na memória da VU1. A conferência (BT3_CENARIO_ENXUTO_CONFERE) refaz cada acerto pelo draw_state completo
+   e conta os desenhos diferentes. */
+#define CC_EST_VAGAS 128u
+static EstMem sEstCc[CC_EST_VAGAS][2];
+static int sCcEnx, sCcEnxConf, sCcEnxEstraga; /* (sCcEnxEstraga: o BT3_CENARIO_ENXUTO_ESTRAGA, o bit 2 é o do estado) */
+static uint32_t sCcEst[6], sCcEstragos; /* pedidos, pela memória, completos, recusados, acertos refeitos, diferentes */
+static int cc_estado(int ctx, GsDraw *d) {
+    const uint64_t h = gGs.tex0[ctx] ^ (gGs.prim << 23) ^ (gGs.scissor[ctx] * 0x9E3779B97F4A7C15ull) ^ (gGs.frame[ctx] << 7);
+    EstMem *const par = sEstCc[(uint32_t)(h ^ (h >> 29) ^ (h >> 47)) % CC_EST_VAGAS], *const antes = sEstBase;
+    float us, vs;
+    int r;
+    sCcEst[0]++;
+    sEstBase = par;
+    if (est_acerta(ctx, 2, d)) {
+        r = 1;
+        sCcEst[1]++;
+        if ((sCcEnxEstraga & 2) && ++sCcEstragos % 7 == 0) {
+            d->blendc += 1.0f; /* (BT3_CENARIO_ENXUTO_ESTRAGA: o acerto errado de propósito, na cópia; a vaga fica certa) */
+        }
+        if (sCcEnxConf) {
+            GsDraw c;
+            sCcEst[4]++;
+            if (draw_state(ctx, 0, 0, 2, &c, &us, &vs) != 1 || memcmp(&c, d, sizeof(c)) != 0) {
+                sCcEst[5]++;
+            }
+        }
+    } else {
+        r = draw_state(ctx, 0, 0, 2, d, &us, &vs);
+        if (r) {
+            est_guarda(ctx, 2, d, us, vs);
+        } else {
+            par[ctx & 1].valido = 0;
+            sCcEst[3]++;
+        }
+        sCcEst[2]++;
+    }
+    sEstBase = antes;
+    return r;
+}
+/* (BT3_CENARIO_ENXUTO) o número do quadro em gravação (a verificação uma vez por quadro, gs_vu1.c) */
+uint32_t GsGpu_CcQuadro(void) {
+    return sVdSeq;
+}
+/* (BT3_CENARIO_ENXUTO) os contadores do estado, para o diário (gs_vu1.c); quem lê zera */
+void GsGpu_CcEstConta(uint32_t *c) {
+    memcpy(c, sCcEst, sizeof(sCcEst));
+    memset(sCcEst, 0, sizeof(sCcEst));
+}
+/* Uma corrida de lotes de uma cadeia repetida: o GsGpu_DrawVu4 de cada lote, com o estado, o uniforme e o fecho uma vez
+   (os lotes da corrida mandam o mesmo A+D e o mesmo PRIM, então o estado e o uniforme são os mesmos, e o caminho normal
+   juntaria todos num desenho só: os índices seguem um ao outro). Os vértices vêm da cadeia (o UNPACK que pôs o +3 de cada
+   lote), como o Unpack os poria na vu.mem. A mesma corrida já gravada inteira neste quadro (a outra vista) aponta para os índices dela. */
+void GsGpu_DrawVu4Corrida(int ctx, const unsigned char *cadeia, const CcLote *lotes, CcCorrida *c) {
+    Vu0Uniform *pu;
+    GsDraw d;
+    float us, vs;
+    uint32_t j, lo, hi, n0, dc;
+
+    if (sCcEnx) { /* (BT3_CENARIO_ENXUTO) o estado pela memória das vagas */
+        if (!cc_estado(ctx, &d)) {
+            for (j = 1; j < c->nlotes; j++) { /* (o caminho normal pediria o estado a cada lote: os mesmos efeitos) */
+                cc_estado(ctx, &d);
+            }
+            return;
+        }
+    } else if (!DRAW_STATE_VU(ctx, 2, &d, &us, &vs)) {
+        for (j = 1; j < c->nlotes; j++) { /* (o caminho normal pediria o estado a cada lote: os mesmos efeitos) */
+            DRAW_STATE_VU(ctx, 2, &d, &us, &vs);
+        }
+        return;
+    }
+    dc = gsDrawCount;
+    if (!sCcEnx || !(d.misc[1] == 0.0f || (dc != 0 && !gsDraws[dc - 1].native && gsDraws[dc - 1].misc[1] != 0.0f &&
+                                           gsDraws[dc - 1].target == d.target))) {
+        date_snapshot(&d); /* (BT3_CENARIO_ENXUTO: chamado só quando faria algo, a mesma condição da volta dele) */
+    }
+    if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+    }
+    pu = &gsVuUni[gsVuUniCount]; /* (o mesmo uniforme do GsGpu_DrawVu4) */
+    if (vu_const_modo() == 2) {
+        int acerto;
+        pu = vu4_uniforme((const float *)GsVu1_Constantes(), gGs.xyoffset[ctx], gGs.zbuf[ctx], &acerto);
+    } else {
+        vu_limpa_constantes(pu, 2);
+        memcpy(pu->screen, GsVu1_Constantes(), 64);
+        pu->misc[0] = (float)(gGs.xyoffset[ctx] & 0xFFFF) / 16.0f;
+        pu->misc[1] = (float)((gGs.xyoffset[ctx] >> 32) & 0xFFFF) / 16.0f;
+        pu->misc[2] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
+    }
+    d.vu = 2;
+    if (sCcReusa && !sCcS.sombra && c->quadro == sVdSeq && c->quadro != 0 && c->hi < gsVuVertCount &&
+        c->first + c->icount <= gsVuIdxCount) {
+        d.first = c->first;
+        d.count = c->icount;
+        lo = c->lo;
+        hi = c->hi;
+    } else {
+        uint32_t *const idx = gsVuIdx;
+        float *const vv = gsVuVerts;
+        uint32_t n = gsVuIdxCount, v = gsVuVertCount, i;
+        d.first = n;
+        n0 = v;
+        for (j = 0; j < c->nlotes; j++) {
+            const uint32_t cont = lotes[j].count;
+            for (i = 0; i + 2 < cont; i++) { /* strip -> triangles, como no GsGpu_DrawVu4 */
+                idx[n] = v + i;
+                idx[n + 1] = v + i + 1;
+                idx[n + 2] = v + i + 2;
+                n += 3;
+            }
+            memcpy(&vv[v * 12], cadeia + lotes[j].voff, cont * 48);
+            v += cont;
+        }
+        gsVuIdxCount = n;
+        gsVuVertCount = v;
+        d.count = n - d.first;
+        lo = n0;
+        hi = v - 1;
+        c->quadro = sVdSeq;
+        c->first = d.first;
+        c->icount = d.count;
+        c->lo = lo;
+        c->hi = hi;
+    }
+    if (sCcS.coletando) {
+        if (sCcS.nR < CC_SOMBRA_D) {
+            cc_item(&sCcS.itR[sCcS.nR++], &d, pu, d.count);
+        }
+        for (j = 0; j < c->nlotes; j++) {
+            sCcS.somaR = cc_soma(sCcS.somaR, cadeia + lotes[j].voff, lotes[j].count * 48);
+            sCcS.vertR += lotes[j].count;
+        }
+        if (sCcS.nFaixa < CC_SOMBRA_D) {
+            sCcS.faixaR[sCcS.nFaixa][0] = d.first;
+            sCcS.faixaR[sCcS.nFaixa][1] = d.count;
+            sCcS.faixaR[sCcS.nFaixa][2] = lo;
+            sCcS.faixaR[sCcS.nFaixa][3] = hi;
+            sCcS.nFaixa++;
+        }
+    }
+    vu_fecho(&d, pu, lo, hi);
+}
+
+/* as áreas da sombra e da coleta (a conferência do BT3_CENARIO_CADEIA e a do BT3_LUTADOR_CADEIA), uma vez; 0 sem memória */
+static int cc_sombra_aloca(void) {
+    if (sCcS.draws != NULL) {
+        return 1;
+    }
+    sCcS.itR = (CcItem *)malloc(CC_SOMBRA_D * sizeof(CcItem));
+    sCcS.itS = (CcItem *)malloc(CC_SOMBRA_D * sizeof(CcItem));
+    sCcS.faixaR = (uint32_t(*)[4])malloc(CC_SOMBRA_D * 4 * sizeof(uint32_t));
+    sCcS.uni = (Vu0Uniform *)malloc(CC_SOMBRA_D * sizeof(Vu0Uniform));
+    sCcS.verts = (float *)malloc(CC_SOMBRA_V * 48u);
+    sCcS.idx = (uint32_t *)malloc(CC_SOMBRA_I * sizeof(uint32_t));
+    sCcS.faixa = (uint32_t *)malloc(CC_SOMBRA_D * 2 * sizeof(uint32_t));
+    if (sCcS.itR == NULL || sCcS.itS == NULL || sCcS.faixaR == NULL || sCcS.uni == NULL || sCcS.verts == NULL ||
+        sCcS.idx == NULL || sCcS.faixa == NULL) {
+        return 0;
+    }
+    sCcS.draws = (GsDraw *)malloc(CC_SOMBRA_D * sizeof(GsDraw)); /* (por último: é ele que diz que a sombra existe) */
+    return sCcS.draws != NULL;
+}
+
+static void cenario_liga(void) {
+    const char *e = getenv("BT3_CENARIO_CADEIA"), *c = getenv("BT3_CENARIO_CADEIA_CONFERE"), *r = getenv("BT3_CENARIO_CADEIA_REUSA");
+    const char *ex = getenv("BT3_CENARIO_ENXUTO"), *exc = getenv("BT3_CENARIO_ENXUTO_CONFERE"), *exe = getenv("BT3_CENARIO_ENXUTO_ESTRAGA");
+    const int enx = GS_CHAVE(ex) /* padrão 1 no 360 desde 14/11/2026, consolidado 7 */, enxConf = enx && exc != NULL && atoi(exc) != 0;
+    int conf = (c != NULL && atoi(c) != 0) || enxConf; /* (BT3_CENARIO_ENXUTO_CONFERE leva a conferência total junto) */
+    char m[360];
+    if (!GS_CHAVE(e)) {
+        if (enx) {
+            divisao_log("BT3_CENARIO_ENXUTO=1 recusado: s\303\263 com o BT3_CENARIO_CADEIA");
+        }
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_CENARIO_CADEIA=1 recusado: s\303\263 com o BT3_VU1_DIRETO; o cen\303\241rio pelo caminho normal");
+        return;
+    }
+    if (conf && !cc_sombra_aloca()) {
+        divisao_log("BT3_CENARIO_CADEIA=1: ERRO: sem mem\303\263ria para a confer\303\252ncia; o cen\303\241rio pelo caminho normal");
+        return;
+    }
+    if (!GsVu1_CenarioLiga(conf)) {
+        divisao_log("BT3_CENARIO_CADEIA=1: ERRO: sem mem\303\263ria para as cadeias; o cen\303\241rio pelo caminho normal");
+        return;
+    }
+    sCcLiga = 1;
+    sCcReusa = r == NULL || atoi(r) != 0;
+    { /* (BT3_CENARIO_ENXUTO, padrão 0) */
+        extern void GsVu1_CenarioEnxuto(int liga, int confere, int estraga); /* gs_vu1.c */
+        const int estraga = enx && exe != NULL ? atoi(exe) & 3 : 0;
+        sCcEnx = enx;
+        sCcEnxEstraga = estraga;
+        sCcEnxConf = enxConf;
+        GsVu1_CenarioEnxuto(enx, enxConf, estraga);
+        if (enx) {
+            divisao_log(enxConf ? "BT3_CENARIO_ENXUTO=1: a verifica\303\247\303\243o da cadeia uma vez por quadro, o A+D da "
+                                  "compila\303\247\303\243o, o estado pela mem\303\263ria das vagas e o DATE s\303\263 quando faz "
+                                  "algo; confer\303\252ncia (BT3_CENARIO_ENXUTO_CONFERE=1) com a total do BT3_CENARIO_CADEIA"
+                                : "BT3_CENARIO_ENXUTO=1: a verifica\303\247\303\243o da cadeia uma vez por quadro, o A+D da "
+                                  "compila\303\247\303\243o, o estado pela mem\303\263ria das vagas e o DATE s\303\263 quando faz "
+                                  "algo");
+            if (estraga) {
+                divisao_log(estraga == 1 ? "BT3_CENARIO_ENXUTO_ESTRAGA=1: uma corrida em cada sete com o A+D com o bit 0 do dado "
+                                           "trocado (a confer\303\252ncia tem de acusar; a imagem fica errada)"
+                            : estraga == 2 ? "BT3_CENARIO_ENXUTO_ESTRAGA=2: um acerto em cada sete da mem\303\263ria do estado "
+                                             "com o blendc mudado (a confer\303\252ncia tem de acusar; a imagem fica errada)"
+                                           : "BT3_CENARIO_ENXUTO_ESTRAGA=3: o A+D com o bit 0 do dado trocado e o acerto do "
+                                             "estado com o blendc mudado, cada um uma vez em cada sete (a confer\303\252ncia tem "
+                                             "de acusar; a imagem fica errada)");
+            }
+        }
+    }
+    sprintf(m, "BT3_CENARIO_CADEIA=1 (%s): as cadeias do cen\303\241rio (programa 4) compiladas uma vez e repetidas sem o VIF, o Unpack e "
+               "a VU1 de cada lote (%u KB); reaproveitamento dentro do quadro %s (BT3_CENARIO_CADEIA_REUSA)%s",
+            GS_CHAVE_ORIGEM(e), GsVu1_CenarioBytes() >> 10, sCcReusa ? "sim" : "n\303\243o",
+            conf ? "; confer\303\252ncia total contra o caminho normal (BT3_CENARIO_CADEIA_CONFERE=1)" : "");
+    divisao_log(m);
+}
+
+/* ---- (BT3_LUTADOR_CADEIA=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_VU1_DIRETO) a gravação das cadeias dos lutadores repetidas
+   (port/x360/include/lutador_cadeia.h, gs_vu1.c GsVu1_LutadorCadeia). BT3_LUTADOR_CADEIA_CONFERE=1: cada repetição
+   conferida contra o caminho normal na sombra das listas do BT3_CENARIO_CADEIA_CONFERE. BT3_LUTADOR_CADEIA_REUSA=0: sem o
+   reaproveitamento dos índices e dos vértices de um lote dentro do quadro.
+
+   Cada lote vira o que o GsGpu_DrawVu0 faria com ele, na mesma ordem (no programa 0 a camada 0 e a 1 alternadas), sem a busca
+   das vistas, sem o uniforme refeito e sem o fecho completo:
+     - o estado (draw_state_vu) é pedido no primeiro lote da corrida, com o GS como o caminho normal o deixa (quem chama
+       manda o A+D e o PRIM antes); nos lotes seguintes o caminho normal acertaria a memória do estado (as camadas ficam
+       em contextos diferentes e a cadeia só escreve o TEX0 e o PRIM delas), e GsGpu_LcReusa confere isso no fim do
+       primeiro lote, com a mesma condição do est_acerta que não chama o texture_get; senão cada lote refaz tudo
+       (quem chama manda o A+D e o PRIM de novo);
+     - o uniforme depende só das constantes do CALL, do contexto e da camada: montado uma vez por CALL e camada, numa vaga
+       só (os desenhos da camada apontam todos para ela; o backend troca as constantes só quando o índice muda);
+     - os índices e os vértices do lote ficam onde a primeira emissão do quadro os pôs (o LcLote: a camada 1, as outras
+       vistas e o programa 2 apontam para lá), como o BT3_VISTAS_UNICO faria;
+     - o fecho junta ao desenho anterior pelas mesmas regras do vu_fecho (o mesmo estado, os índices contíguos, o mesmo
+       uniforme); a marca do toon (BT3_TOON_UNICO) e o DATE como no GsGpu_DrawVu0. ---- */
+#define LC_PKT64(x) PS2_PKT64(x)
+#include "../../x360/include/lutador_cadeia.h"
+int GsVu1_LutadorLiga(int confere); /* gs_vu1.c */
+void GsVu1_LutadorRapido(int liga);
+void GsVu1_LutadorEnxuto(int liga);
+unsigned GsVu1_LutadorBytes(void);
+void GsVu1_LutadorResumo(unsigned quadros);
+static int sLcReusa;
+/* a camada de uma corrida (0 e 1 do programa 0, 2 do programa 2) */
+static struct {
+    int ok, reusa, ctx, temU, uni;
+    uint64_t prim;      /* o gGs.prim quando o estado foi pedido (o PRIM da camada) */
+    GsDraw d, d0;       /* o estado (com o pipeline da sombra na camada 2) e o que o draw_state_vu devolveu */
+    Tex *etex;          /* a textura que o acerto da memória do estado põe no sLast */
+    Vu0Uniform u;
+} sLcCam[3];
+static struct {
+    uint32_t desenhos, rapidos, estados, gravados, reaproveitados, juntados, estAcertos, estCompletos;
+} sLcD;
+/* (BT3_LUTADOR_RAPIDO=1; padrão 1 no 360 desde 14/11/2026; só com o BT3_LUTADOR_CADEIA) O que ainda sobrava da repetição, no Tag Team de quatro
+   vistas (perfil do console, bt4-consolidado3): o estado pedido no primeiro lote de cada corrida (uns 1.140 por quadro, a
+   maior parte falhas da memória do estado, que guarda um só por contexto e é trocada a cada corrida de outro material) e
+   o desenho de cada lote (o GsGpu_LcDesenha com o fecho completo, uns 3.500 por quadro). Com a chave:
+     - o estado das camadas dos lutadores vem de uma memória do estado com LC_EST_VAGAS pares de vagas (a mesma EstMem, o
+       mesmo est_acerta e o mesmo est_guarda, pelo sEstBase como o BT3_GIF_ESTADO), escolhidos pelo TEX0, o PRIM, a tesoura
+       e o FRAME do contexto: as corridas de cada material, de cada lutador e de cada vista, acertam a sua. A chave da vaga é a
+       inteira do est_acerta (o quadro, os registradores do contexto, o PRIM, o TEXA, a tabela de alvos, a textura viva), então
+       o acerto dá o que o draw_state daria; as vagas sEst da VU1 ficam para os outros programas;
+     - os lotes seguintes da corrida que não refazem o estado (GsGpu_LcReusa) vão de uma vez (GsGpu_LcRapidos): o desenho
+       escrito direto na lista a partir do da corrida, sem a cópia intermediária, e o fecho decidido pelo que se sabe (o
+       anterior com o uniforme da outra camada não junta: os dois diferem no misc.w; com o mesmo uniforme e o mesmo estado,
+       junta só com os índices contíguos), o resto (a marca do toon, o DATE, o alfa, a faixa, a coleta da conferência) como no
+       GsGpu_LcDesenha. */
+#define LC_EST_VAGAS 64u
+static int sLcRapido, sLcEstraga, sLcEnxuto; /* (sLcEnxuto: BT3_LUTADOR_ENXUTO, mais abaixo) */
+static EstMem sEstLc[LC_EST_VAGAS][2];
+static EstMem *sLcEst[3]; /* a vaga do estado de cada camada na corrida */
+
+/* tudo o que a cadeia desenha cabe no quadro, mesmo pelo caminho normal sem as vistas (os vértices e os índices duas vezes,
+   por lote dois desenhos e dois do DATE, dois uniformes): o caminho normal aceitaria todos os lotes */
+int GsGpu_LcCabe(uint32_t nv, uint32_t ni, uint32_t nlotes) {
+    return gsInterp <= 0 && gsVuVertCount + 2 * nv <= CAP_VU_VERTS && gsVuIdxCount + 2 * ni <= CAP_VU_IDX &&
+           gsDrawCount + 4 * nlotes + 1 < CAP_DRAWS && gsVuUniCount + 2 * nlotes < CAP_VU_UNIFORMS;
+}
+
+/* um CALL novo: nenhum uniforme montado */
+void GsGpu_LcInicio(void) {
+    sLcCam[0].temU = sLcCam[1].temU = sLcCam[2].temU = 0;
+}
+
+/* o bloco uniforme do GsGpu_DrawVu0 (as mesmas contas, na mesma ordem) */
+static void lc_uniforme(Vu0Uniform *pu, const float *consts, int ctx, int layer) {
+    memcpy(pu->boneA, &consts[0], 64);
+    memcpy(pu->boneB, &consts[16], 64);
+    memcpy(pu->pivotA, &consts[32], 16);
+    memcpy(pu->pivotB, &consts[36], 16);
+    memcpy(pu->screen, &consts[56], 64);
+    pu->light[0] = consts[40]; pu->light[1] = consts[44]; pu->light[2] = consts[48]; pu->light[3] = consts[52];
+    memcpy(pu->color0, &consts[88], 16);
+    memcpy(pu->color1, &consts[92], 16);
+    pu->misc[0] = (float)(gGs.xyoffset[ctx] & 0xFFFF) / 16.0f;
+    pu->misc[1] = (float)((gGs.xyoffset[ctx] >> 32) & 0xFFFF) / 16.0f;
+    pu->misc[2] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
+    pu->misc[3] = (float)layer;
+    pu->light2[0] = consts[41]; pu->light2[1] = consts[45]; pu->light2[2] = consts[49]; pu->light2[3] = consts[53];
+}
+
+/* o estado da camada no lote de agora (o GS como o hle_program0 / hle_program2 o deixam antes do GsGpu_DrawVu0) */
+void GsGpu_LcEstado(int layer, int ctx, const float *consts) {
+    float us, vs;
+    if (!sLcCam[layer].temU || sLcCam[layer].ctx != ctx) {
+        lc_uniforme(&sLcCam[layer].u, consts, ctx, layer);
+        sLcCam[layer].temU = 1;
+        sLcCam[layer].uni = -1;
+    }
+    sLcCam[layer].ctx = ctx;
+    sLcCam[layer].prim = gGs.prim;
+    sLcCam[layer].reusa = 0;
+    sLcD.estados++;
+    if (sLcRapido) { /* (BT3_LUTADOR_RAPIDO) o draw_state_vu numa vaga da memória escolhida pela chave */
+        uint64_t h = gGs.tex0[ctx] ^ (gGs.prim << 23) ^ (gGs.scissor[ctx] * 0x9E3779B97F4A7C15ull) ^ (gGs.frame[ctx] << 7);
+        EstMem *par = sEstLc[(uint32_t)(h ^ (h >> 29) ^ (h >> 47)) % LC_EST_VAGAS];
+        sEstBase = par;
+        if (est_acerta(ctx, 1, &sLcCam[layer].d)) {
+            sLcCam[layer].ok = 1;
+            sLcD.estAcertos++;
+        } else {
+            sLcCam[layer].ok = draw_state(ctx, 0, 0, 1, &sLcCam[layer].d, &us, &vs);
+            if (sLcCam[layer].ok) {
+                est_guarda(ctx, 1, &sLcCam[layer].d, us, vs);
+            } else {
+                par[ctx & 1].valido = 0;
+            }
+            sLcD.estCompletos++;
+        }
+        sEstBase = sEst;
+        sLcEst[layer] = &par[ctx & 1];
+    } else {
+        sLcCam[layer].ok = DRAW_STATE_VU(ctx, 1, &sLcCam[layer].d, &us, &vs);
+        sLcEst[layer] = &sEst[ctx & 1];
+    }
+    if (sLcCam[layer].ok) {
+        if (!sLcEnxuto) { /* (BT3_LUTADOR_ENXUTO: o GsGpu_LcReusa não compara o desenho) */
+            sLcCam[layer].d0 = sLcCam[layer].d;
+        }
+        if (layer == 2 && sLcCam[layer].d.misc[1] == 1.0f && sLcCam[layer].d.misc[2] != 0.0f) {
+            sLcCam[layer].d.pipeline = pipeline_get(ctx, 0, 1, 1); /* (como no GsGpu_DrawVu0) */
+        }
+    }
+}
+
+/* 1 se o draw_state_vu desta camada nos lotes seguintes da corrida acertaria a memória do estado sem chamar o texture_get
+   (as condições do est_acerta com o PRIM da camada), devolvendo o mesmo estado: então o estado vale como está, e o efeito
+   do acerto (o sLast) é posto por desenho */
+int GsGpu_LcReusa(int layer) {
+    const int ctx = sLcCam[layer].ctx;
+    EstMem *e = sLcEst[layer]; /* (a vaga que o GsGpu_LcEstado usou: a sEst da VU1, ou a do BT3_LUTADOR_RAPIDO) */
+    Tex *t;
+    sLcCam[layer].reusa = 0;
+    if (!sLcCam[layer].ok || !e->valido || e->vu != 1 || e->quadro != gGsFrame || e->alvos != sAlvosMuda ||
+        e->prim != sLcCam[layer].prim || e->t0 != gGs.tex0[ctx] || e->test != gGs.test[ctx] || e->cl != gGs.clamp[ctx] ||
+        e->sc != gGs.scissor[ctx] || e->frame != gGs.frame[ctx] || e->zbuf != gGs.zbuf[ctx] || e->alpha != gGs.alpha[ctx] ||
+        e->fba != gGs.fba[ctx] || e->tex1 != gGs.tex1[ctx] || e->texa != gGs.texa || e->white != gsWhite ||
+        e->pack != sTexPackOn || (!sLcEnxuto && memcmp(&e->d, &sLcCam[layer].d0, sizeof(GsDraw)) != 0)) {
+        return 0;
+    }
+    t = e->tex;
+    if (t != NULL && (e->src >= 0 || e->epoch != gGsPageEpoch || !(t < &sTex[gsTexCount]) || t->tex != e->d.tex ||
+                      t->tex0 != (e->t0 & 0x1FFFFFFFFFFFFFFFull) || t->texa != e->texa || t->gen != e->gen)) {
+        return 0;
+    }
+    sLcCam[layer].etex = t;
+    sLcCam[layer].reusa = 1;
+    return 1;
+}
+
+/* o fecho do vu_fecho com o uniforme da camada numa vaga só */
+static void lc_fecho(GsDraw *d, int layer, uint32_t lo, uint32_t hi) {
+    GsDraw *last;
+    const Vu0Uniform *pu = &sLcCam[layer].u;
+    gsTargets[d->target].draws++;
+    gsTargets[d->target].gen = gGsPageGen[gsTargets[d->target].fbp & 511];
+    last = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+    if (last != NULL && same_state_vu(last, d) && VISTAS_JUNTA(last, d) &&
+        (last->uniform == sLcCam[layer].uni || vu_uniforme_igual(&gsVuUni[last->uniform], pu))) {
+#ifdef GS_ALFA
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, gs_alfa_vu(pu, 0, d->count), 1);
+#endif
+        vu_faixa(gsDrawCount - 1, lo, hi, 1);
+        last->count += d->count;
+        sLcD.juntados++;
+        return;
+    }
+    if (sLcCam[layer].uni < 0) {
+        gsVuUni[gsVuUniCount] = *pu;
+        sLcCam[layer].uni = (int)gsVuUniCount++;
+    }
+    d->uniform = sLcCam[layer].uni;
+#ifdef GS_ALFA
+    gs_alfa_junta(sAlfa[sJogo], gsDrawCount, gs_alfa_vu(pu, 0, d->count), 0);
+#endif
+    vu_faixa(gsDrawCount, lo, hi, 0);
+    gsDraws[gsDrawCount++] = *d;
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_GPU_FALSO)
+#ifdef GS_LOTES
+    GS_RELOGIO();
+    gs_lotes_passo();
+#else
+    GS_RELOGIO();
+#endif
+#else
+    GS_RELOGIO();
+#endif
+}
+
+/* Um lote numa camada: o GsGpu_DrawVu0 dele. vdados são os vértices na cadeia (o +5 do lote, como o Unpack os poria na
+   vu.mem); vident, o lugar deles na vu.mem do caminho normal (a identidade que a marca do toon compara); rapido: o estado da
+   corrida vale (GsGpu_LcReusa), senão o GsGpu_LcEstado deste lote acabou de pedi-lo. */
+void GsGpu_LcDesenha(int layer, int rapido, const unsigned char *vdados, const void *vident, uint32_t count, LcLote *m) {
+    uint32_t toonA = toon_entrada(layer, (const float *)vident, count), toonAntes, lo, hi, dc;
+    GsDraw d;
+
+    if (rapido) {
+        d = sLcCam[layer].d;
+        if (sLcCam[layer].etex != NULL) {
+            sLast = sLcCam[layer].etex; /* (o efeito do acerto do est_acerta) */
+        }
+        sLcD.rapidos++;
+    } else if (!sLcCam[layer].ok) {
+        return; /* (o draw_state recusou: o GsGpu_DrawVu0 volta aqui, depois da marca do toon) */
+    } else {
+        d = sLcCam[layer].d;
+    }
+    sLcD.desenhos++;
+    dc = gsDrawCount;
+    date_snapshot(&d);
+    if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+    }
+#ifdef GS_ALFA
+    sAlfaVu = 0;
+#endif
+    d.vu = 1;
+    if (sLcReusa && !sCcS.sombra && m->quadro == sVdSeq && m->quadro != 0 && m->hi < gsVuVertCount &&
+        m->first + m->icount <= gsVuIdxCount) {
+        d.first = m->first;
+        d.count = m->icount;
+        lo = m->lo;
+        hi = m->hi;
+        sLcD.reaproveitados++;
+    } else {
+        uint32_t *const idx = gsVuIdx;
+        const uint32_t base = gsVuVertCount;
+        uint32_t n = gsVuIdxCount, i;
+        d.first = n;
+        for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como no GsGpu_DrawVu0 */
+            idx[n] = base + i;
+            idx[n + 1] = base + i + 1;
+            idx[n + 2] = base + i + 2;
+            n += 3;
+        }
+        gsVuIdxCount = n;
+        d.count = n - d.first;
+        memcpy(&gsVuVerts[base * 12], vdados, count * 48);
+        gsVuVertCount = base + count;
+        lo = base;
+        hi = base + count - 1;
+        if (!sCcS.sombra) {
+            m->quadro = sVdSeq;
+            m->first = d.first;
+            m->icount = d.count;
+            m->lo = lo;
+            m->hi = hi;
+        }
+        sLcD.gravados++;
+    }
+    toonAntes = gsDrawCount;
+    if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount) {
+        d.src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+    }
+    if (sCcS.coletando) {
+        if (sCcS.nR < CC_SOMBRA_D) {
+            cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, d.count);
+        }
+        sCcS.somaR = cc_soma(sCcS.somaR, vdados, count * 48);
+        sCcS.vertR += count;
+        if (sCcS.nFaixa < CC_SOMBRA_D) {
+            sCcS.faixaR[sCcS.nFaixa][0] = d.first;
+            sCcS.faixaR[sCcS.nFaixa][1] = d.count;
+            sCcS.faixaR[sCcS.nFaixa][2] = lo;
+            sCcS.faixaR[sCcS.nFaixa][3] = hi;
+            sCcS.nFaixa++;
+        }
+    }
+    lc_fecho(&d, layer, lo, hi);
+    if (gsDrawCount == toonAntes + 1) {
+        sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+    }
+}
+
+/* (BT3_LUTADOR_RAPIDO) Os lotes i0 .. i0 + n - 1 de uma corrida cujo estado vale (GsGpu_LcReusa deu 1 nas camadas), cada um
+   com o que o GsGpu_LcDesenha rápido faria, na mesma ordem: prog2 0, as camadas 0 e 1 por lote; 1, a camada 2. b é a
+   cadeia; vmem, a vu.mem (o lugar dos vértices do lote no caminho normal é a identidade da marca do toon: o TOP do lote,
+   BASE nos pares e BASE + OFFSET nos ímpares, mais 5). */
+void GsGpu_LcRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst) {
+    const int c0 = prog2 ? 2 : 0, c1 = prog2 ? 2 : 1;
+    GsDraw *t;
+    uint32_t j, toonA, toonAntes, lo, hi, first, icount, dc;
+    int layer, junta, alto[3];
+
+    for (layer = c0; layer <= c1; layer++) {
+        sLcCam[layer].d.vu = 1;
+#ifdef GS_ALFA
+        alto[layer] = gs_alfa_vu(&sLcCam[layer].u, 0, 1); /* (o count só pesa quando é 0, e todo lote tem índices) */
+#else
+        alto[layer] = 0;
+#endif
+    }
+#ifdef GS_ALFA
+    sAlfaVu = 0;
+#endif
+    for (j = 0; j < n; j++) {
+        LcLote *m = &l[i0 + j];
+        const uint32_t count = m->count;
+        const unsigned char *vd = b + m->voff;
+        const void *vid = vmem + ((((base + (((i0 + j) & 1) ? ofst : 0)) & 0x3FF) + LC_CAB) * 16);
+        for (layer = c0; layer <= c1; layer++) {
+            t = &sLcCam[layer].d;
+            toonA = toon_entrada(layer, (const float *)vid, count);
+            if (sLcCam[layer].etex != NULL) {
+                sLast = sLcCam[layer].etex; /* (o efeito do acerto do est_acerta) */
+            }
+            sLcD.rapidos++;
+            sLcD.desenhos++;
+            dc = gsDrawCount;
+            date_snapshot(t);
+            if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+                cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+            }
+            if (sLcReusa && !sCcS.sombra && m->quadro == sVdSeq && m->quadro != 0 && m->hi < gsVuVertCount &&
+                m->first + m->icount <= gsVuIdxCount) {
+                first = m->first;
+                icount = m->icount;
+                lo = m->lo;
+                hi = m->hi;
+                sLcD.reaproveitados++;
+            } else {
+                uint32_t *const idx = gsVuIdx;
+                const uint32_t vb = gsVuVertCount;
+                uint32_t q = gsVuIdxCount, i;
+                first = q;
+                for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como no GsGpu_DrawVu0 */
+                    idx[q] = vb + i;
+                    idx[q + 1] = vb + i + 1;
+                    idx[q + 2] = vb + i + 2;
+                    q += 3;
+                }
+                gsVuIdxCount = q;
+                icount = q - first;
+                memcpy(&gsVuVerts[vb * 12], vd, count * 48);
+                gsVuVertCount = vb + count;
+                lo = vb;
+                hi = vb + count - 1;
+                if (!sCcS.sombra) {
+                    m->quadro = sVdSeq;
+                    m->first = first;
+                    m->icount = icount;
+                    m->lo = lo;
+                    m->hi = hi;
+                }
+                sLcD.gravados++;
+            }
+            toonAntes = gsDrawCount;
+            if (sCcS.coletando) {
+                GsDraw d = *t;
+                d.first = first;
+                d.count = icount;
+                if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+                    d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
+                }
+                if (sCcS.nR < CC_SOMBRA_D) {
+                    cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
+                }
+                sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
+                sCcS.vertR += count;
+                if (sCcS.nFaixa < CC_SOMBRA_D) {
+                    sCcS.faixaR[sCcS.nFaixa][0] = first;
+                    sCcS.faixaR[sCcS.nFaixa][1] = icount;
+                    sCcS.faixaR[sCcS.nFaixa][2] = lo;
+                    sCcS.faixaR[sCcS.nFaixa][3] = hi;
+                    sCcS.nFaixa++;
+                }
+            }
+            /* o fecho (lc_fecho), decidido pelo que se sabe do anterior */
+            gsTargets[t->target].draws++;
+            gsTargets[t->target].gen = gGsPageGen[gsTargets[t->target].fbp & 511];
+            junta = 0;
+            if (gsDrawCount != 0) {
+                const GsDraw *last = &gsDraws[gsDrawCount - 1];
+                const int outra = layer == 0 ? sLcCam[1].uni : layer == 1 ? sLcCam[0].uni : -1;
+                if (last->native || (!prog2 && outra >= 0 && last->uniform == outra)) {
+                    junta = 0; /* (um nativo não junta; o da outra camada tem outro misc.w no uniforme) */
+                } else {
+                    GsDraw d = *t;
+                    d.first = first;
+                    d.count = icount;
+                    junta = same_state_vu(last, &d) && VISTAS_JUNTA(last, &d) &&
+                            (last->uniform == sLcCam[layer].uni || vu_uniforme_igual(&gsVuUni[last->uniform], &sLcCam[layer].u));
+                }
+            }
+            if (junta) {
+#ifdef GS_ALFA
+                gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, alto[layer], 1);
+#endif
+                vu_faixa(gsDrawCount - 1, lo, hi, 1);
+                gsDraws[gsDrawCount - 1].count += icount;
+                sLcD.juntados++;
+            } else {
+                GsDraw *nd = &gsDraws[gsDrawCount];
+                if (sLcCam[layer].uni < 0) {
+                    gsVuUni[gsVuUniCount] = sLcCam[layer].u;
+                    sLcCam[layer].uni = (int)gsVuUniCount++;
+                }
+                *nd = *t;
+                nd->first = first;
+                nd->count = icount;
+                nd->uniform = sLcCam[layer].uni;
+                if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+                    nd->src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+                }
+#ifdef GS_ALFA
+                gs_alfa_junta(sAlfa[sJogo], gsDrawCount, alto[layer], 0);
+#endif
+                vu_faixa(gsDrawCount, lo, hi, 0);
+                gsDrawCount++;
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_GPU_FALSO)
+#ifdef GS_LOTES
+                GS_RELOGIO();
+                gs_lotes_passo();
+#else
+                GS_RELOGIO();
+#endif
+#else
+                GS_RELOGIO();
+#endif
+            }
+            if (gsDrawCount == toonAntes + 1) {
+                sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+            }
+        }
+    }
+}
+
+/* (BT3_LUTADOR_ENXUTO=1, padrão 0; só com o BT3_LUTADOR_RAPIDO) O custo por desenho dos lutadores (perfil do console com
+   tudo ligado, bt4-consolidado5: uns 3.500 desenhos por quadro, o GsGpu_LcRapidos a 1,1 us e o GsGpu_LcDesenha a 1,6 us por
+   desenho, e um Gs_Gif por camada de cada corrida). Os desenhos, a ordem e o fecho são os mesmos; sai o que é fixo:
+     - o primeiro lote de cada corrida também vai pelo caminho do lote rápido (lc_enx_um), não pelo GsGpu_LcDesenha: o
+       fecho completo só quando o anterior não é conhecido (nativo, ou o uniforme da outra camada, não juntam);
+     - a pergunta do fecho e a do DATE sem cópia do desenho (o estado da corrida é lido no lugar; os campos que o
+       same_state_vu compara são os mesmos), a chamada do date_snapshot só quando ele faria algo, e o desenho copiado para a
+       lista palavra a palavra;
+     - no gs_vu1.c, o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada (lc_pacote_ad), com o PRIM e o
+       contexto da corrida (lc_prim, lc_ctx);
+     - o GsGpu_LcReusa sem a comparação do desenho inteiro com a memória do estado (com o BT3_LUTADOR_RAPIDO a vaga é a do
+       GsGpu_LcEstado, que acabou de pôr ou de copiar o mesmo desenho), e o GsGpu_LcEstado sem guardar a cópia dele. */
+/* (código frio do lc_enx_um, fora dele para o cl não salvar no prólogo do caminho de sempre os registradores que só a coleta
+   da conferência usa; GS_FRIO em gs_internal.h) a sombra da coleta para o desenho que o date_snapshot acabou de pôr */
+static GS_FRIO void lc_enx_coleta_date(uint32_t dc) {
+    if (sCcS.coletando && gsDrawCount != dc && sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &gsDraws[gsDrawCount - 1], NULL, 0);
+    }
+}
+
+/* a coleta do lote (sCcS.coletando): o desenho copiado com a faixa dele, a soma dos vértices e a faixa */
+static GS_FRIO void lc_enx_coleta(int layer, const GsDraw *t, const unsigned char *vd, uint32_t count, uint32_t toonA, uint32_t first,
+                                  uint32_t icount, uint32_t lo, uint32_t hi) {
+    GsDraw d = *t;
+    d.first = first;
+    d.count = icount;
+    if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+        d.src = 1; /* (BT3_LUTADOR_RAPIDO_ESTRAGA=1: o erro de propósito vai também para a coleta) */
+    }
+    if (sCcS.nR < CC_SOMBRA_D) {
+        cc_item(&sCcS.itR[sCcS.nR++], &d, &sLcCam[layer].u, icount);
+    }
+    sCcS.somaR = cc_soma(sCcS.somaR, vd, count * 48);
+    sCcS.vertR += count;
+    if (sCcS.nFaixa < CC_SOMBRA_D) {
+        sCcS.faixaR[sCcS.nFaixa][0] = first;
+        sCcS.faixaR[sCcS.nFaixa][1] = icount;
+        sCcS.faixaR[sCcS.nFaixa][2] = lo;
+        sCcS.faixaR[sCcS.nFaixa][3] = hi;
+        sCcS.nFaixa++;
+    }
+}
+
+/* um lote numa camada: o GsGpu_LcDesenha (rapido 0: o estado acabou de ser pedido) ou o lote do GsGpu_LcRapidos (1) */
+static void lc_enx_um(int layer, int rapido, int prog2, LcLote *m, const unsigned char *vd, const void *vid) {
+    GsDraw *t = &sLcCam[layer].d;
+    const uint32_t count = m->count;
+    uint32_t toonA = toon_entrada(layer, (const float *)vid, count), toonAntes, lo, hi, first, icount, k;
+    int junta, alto;
+
+    if (rapido) {
+        if (sLcCam[layer].etex != NULL) {
+            sLast = sLcCam[layer].etex; /* (o efeito do acerto do est_acerta) */
+        }
+        sLcD.rapidos++;
+    } else if (!sLcCam[layer].ok) {
+        return; /* (o draw_state recusou: o GsGpu_DrawVu0 volta aqui, depois da marca do toon) */
+    }
+    sLcD.desenhos++;
+    t->vu = 1;
+    { /* o date_snapshot, chamado só quando faria algo (a mesma condição da volta dele) */
+        const GsDraw *prev = gsDrawCount ? &gsDraws[gsDrawCount - 1] : NULL;
+        if (!(t->misc[1] == 0.0f || (prev != NULL && !prev->native && prev->misc[1] != 0.0f && prev->target == t->target))) {
+            const uint32_t dc = gsDrawCount;
+            date_snapshot(t);
+            if (sCcS.coletando) {
+                lc_enx_coleta_date(dc);
+            }
+        }
+    }
+#ifdef GS_ALFA
+    sAlfaVu = 0;
+#endif
+    if (sLcReusa && !sCcS.sombra && m->quadro == sVdSeq && m->quadro != 0 && m->hi < gsVuVertCount &&
+        m->first + m->icount <= gsVuIdxCount) {
+        first = m->first;
+        icount = m->icount;
+        lo = m->lo;
+        hi = m->hi;
+        sLcD.reaproveitados++;
+    } else {
+        uint32_t *const idx = gsVuIdx;
+        const uint32_t vb = gsVuVertCount;
+        uint32_t q = gsVuIdxCount, i;
+        first = q;
+        for (i = 0; i + 2 < count; i++) { /* strip -> triangles, como no GsGpu_DrawVu0 */
+            idx[q] = vb + i;
+            idx[q + 1] = vb + i + 1;
+            idx[q + 2] = vb + i + 2;
+            q += 3;
+        }
+        gsVuIdxCount = q;
+        icount = q - first;
+        memcpy(&gsVuVerts[vb * 12], vd, count * 48);
+        gsVuVertCount = vb + count;
+        lo = vb;
+        hi = vb + count - 1;
+        if (!sCcS.sombra) {
+            m->quadro = sVdSeq;
+            m->first = first;
+            m->icount = icount;
+            m->lo = lo;
+            m->hi = hi;
+        }
+        sLcD.gravados++;
+    }
+    toonAntes = gsDrawCount;
+    if (sCcS.coletando) {
+        lc_enx_coleta(layer, t, vd, count, toonA, first, icount, lo, hi);
+    }
+    /* o fecho (lc_fecho): o anterior nativo ou com o uniforme da outra camada não junta; senão as regras do vu_fecho, com o
+       estado da corrida no lugar do desenho (o same_state_vu não lê o first, o count, o src nem o uniform) */
+    gsTargets[t->target].draws++;
+    gsTargets[t->target].gen = gGsPageGen[gsTargets[t->target].fbp & 511];
+    junta = 0;
+    if (gsDrawCount != 0) {
+        const GsDraw *last = &gsDraws[gsDrawCount - 1];
+        const int outra = layer == 0 ? sLcCam[1].uni : layer == 1 ? sLcCam[0].uni : -1;
+        if (!last->native && !(!prog2 && outra >= 0 && last->uniform == outra)) {
+            junta = same_state_vu(last, t) &&
+                    ((!sVistasLiga && !sCcLiga && !sLcLiga) || vv_contiguo(last->first, last->count, first)) &&
+                    (last->uniform == sLcCam[layer].uni || vu_uniforme_igual(&gsVuUni[last->uniform], &sLcCam[layer].u));
+        }
+    }
+#ifdef GS_ALFA
+    alto = gs_alfa_vu(&sLcCam[layer].u, 0, icount);
+#else
+    alto = 0;
+#endif
+    if (junta) {
+#ifdef GS_ALFA
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount - 1, alto, 1);
+#endif
+        vu_faixa(gsDrawCount - 1, lo, hi, 1);
+        gsDraws[gsDrawCount - 1].count += icount;
+        sLcD.juntados++;
+    } else {
+        uint32_t *nd = (uint32_t *)&gsDraws[gsDrawCount];
+        const uint32_t *ts = (const uint32_t *)t;
+        if (sLcCam[layer].uni < 0) {
+            gsVuUni[gsVuUniCount] = sLcCam[layer].u;
+            sLcCam[layer].uni = (int)gsVuUniCount++;
+        }
+        for (k = 0; k < sizeof(GsDraw) / 4; k++) { /* (palavra a palavra: o memcpy de 140 bytes era uma chamada por desenho) */
+            nd[k] = ts[k];
+        }
+        gsDraws[gsDrawCount].first = first;
+        gsDraws[gsDrawCount].count = icount;
+        gsDraws[gsDrawCount].uniform = sLcCam[layer].uni;
+        if (toonA != 0xFFFFFFFFu && toonA + 1 == gsDrawCount && !sLcEstraga) {
+            gsDraws[gsDrawCount].src = 1; /* (BT3_TOON_UNICO) os mesmos vértices e a mesma contagem do desenho anterior */
+        }
+#ifdef GS_ALFA
+        gs_alfa_junta(sAlfa[sJogo], gsDrawCount, alto, 0);
+#endif
+        vu_faixa(gsDrawCount, lo, hi, 0);
+        gsDrawCount++;
+#if defined(PORT_BIG_ENDIAN) || defined(BT3_GPU_FALSO)
+#ifdef GS_LOTES
+        GS_RELOGIO();
+        gs_lotes_passo();
+#else
+        GS_RELOGIO();
+#endif
+#else
+        GS_RELOGIO();
+#endif
+    }
+    if (gsDrawCount == toonAntes + 1) {
+        sToonAnt.desenho = toonAntes; /* (abriu um desenho; só é lido com a chave) */
+    }
+}
+
+/* (BT3_LUTADOR_ENXUTO) o lote i da cadeia b na camada (o estado acabou de ser pedido); vmem, base e ofst como no
+   GsGpu_LcRapidos */
+void GsGpu_LcEnxLote(int prog2, int layer, const unsigned char *b, LcLote *l, uint32_t i, const unsigned char *vmem, uint32_t base,
+                     uint32_t ofst) {
+    lc_enx_um(layer, 0, prog2, &l[i], b + l[i].voff, vmem + (lc_topo(base, ofst, i) + LC_CAB) * 16);
+}
+
+/* (BT3_LUTADOR_ENXUTO) o GsGpu_LcRapidos */
+void GsGpu_LcEnxRapidos(int prog2, const unsigned char *b, LcLote *l, uint32_t i0, uint32_t n, const unsigned char *vmem, uint32_t base,
+                        uint32_t ofst) {
+    uint32_t j;
+    for (j = 0; j < n; j++) {
+        LcLote *m = &l[i0 + j];
+        const unsigned char *vd = b + m->voff;
+        const void *vid = vmem + (lc_topo(base, ofst, i0 + j) + LC_CAB) * 16;
+        if (prog2) {
+            lc_enx_um(2, 1, 1, m, vd, vid);
+        } else {
+            lc_enx_um(0, 1, 0, m, vd, vid);
+            lc_enx_um(1, 1, 0, m, vd, vid);
+        }
+    }
+}
+
+/* (a conferência) 0: guarda a memória do estado, o sLast e a marca do toon de antes da repetição; 1: guarda os da
+   repetição e põe de volta os de antes (a sombra começa de onde o caminho normal começaria); 2: 1 se os do caminho normal
+   (a sombra) diferem dos da repetição (a marca do toon sem o número do desenho, que na sombra é outro) */
+static struct {
+    EstMem est[2];
+    Tex *last;
+    const float *tv;
+    uint32_t tn, tdes;
+    int tlayer;
+} sLcG[2];
+int GsGpu_LcGuarda(int modo) {
+    int k = modo == 0 ? 0 : 1;
+    if (modo < 2) {
+        memcpy(sLcG[k].est, sEst, sizeof(sEst));
+        sLcG[k].last = sLast;
+        sLcG[k].tv = sToonAnt.v;
+        sLcG[k].tn = sToonAnt.n;
+        sLcG[k].tdes = sToonAnt.desenho;
+        sLcG[k].tlayer = sToonAnt.layer;
+        if (modo == 1) {
+            memcpy(sEst, sLcG[0].est, sizeof(sEst));
+            sLast = sLcG[0].last;
+            sToonAnt.v = sLcG[0].tv;
+            sToonAnt.n = sLcG[0].tn;
+            sToonAnt.desenho = sLcG[0].tdes;
+            sToonAnt.layer = sLcG[0].tlayer;
+        }
+        return 0;
+    }
+    /* (com o BT3_LUTADOR_RAPIDO a repetição usa as próprias vagas da memória do estado e não toca a sEst, que a sombra muda: o
+       resultado de cada estado é conferido nos desenhos) */
+    return (!sLcRapido && memcmp(sEst, sLcG[1].est, sizeof(sEst)) != 0) || sLast != sLcG[1].last || sToonAnt.v != sLcG[1].tv ||
+           sToonAnt.n != sLcG[1].tn || sToonAnt.layer != sLcG[1].tlayer ||
+           (sToonAnt.desenho == 0xFFFFFFFFu) != (sLcG[1].tdes == 0xFFFFFFFFu);
+}
+
+/* os contadores do desenho, para o diário do gs_vu1.c (quem lê zera) */
+void GsGpu_LcConta(uint32_t *c) {
+    c[0] = sLcD.desenhos;
+    c[1] = sLcD.rapidos;
+    c[2] = sLcD.estados;
+    c[3] = sLcD.gravados;
+    c[4] = sLcD.reaproveitados;
+    c[5] = sLcD.juntados;
+    c[6] = sLcD.estAcertos;
+    c[7] = sLcD.estCompletos;
+    memset(&sLcD, 0, sizeof(sLcD));
+}
+
+/* (BT3_LUTADOR_RAPIDO) o número do quadro em gravação (o mesmo do reaproveitamento dos lotes; 0 antes do primeiro) */
+uint32_t GsGpu_LcQuadro(void) {
+    return sVdSeq;
+}
+
+static void lutador_liga(void) {
+    const char *e = getenv("BT3_LUTADOR_CADEIA"), *c = getenv("BT3_LUTADOR_CADEIA_CONFERE"), *r = getenv("BT3_LUTADOR_CADEIA_REUSA");
+    int conf = c != NULL && atoi(c) != 0;
+    char m[360];
+    if (!GS_CHAVE(e)) {
+        return;
+    }
+    if (!sVuDir) {
+        divisao_log("BT3_LUTADOR_CADEIA=1 recusado: s\303\263 com o BT3_VU1_DIRETO; os lutadores pelo caminho normal");
+        return;
+    }
+    if (conf && !cc_sombra_aloca()) {
+        divisao_log("BT3_LUTADOR_CADEIA=1: ERRO: sem mem\303\263ria para a confer\303\252ncia; os lutadores pelo caminho normal");
+        return;
+    }
+    if (!GsVu1_LutadorLiga(conf)) {
+        divisao_log("BT3_LUTADOR_CADEIA=1: ERRO: sem mem\303\263ria para as cadeias; os lutadores pelo caminho normal");
+        return;
+    }
+    sLcLiga = 1;
+    sLcReusa = r == NULL || atoi(r) != 0;
+    {
+        const char *rp = getenv("BT3_LUTADOR_RAPIDO"), *es = getenv("BT3_LUTADOR_RAPIDO_ESTRAGA");
+        sLcRapido = GS_CHAVE(rp);
+        sLcEstraga = sLcRapido && es != NULL && atoi(es) != 0;
+        GsVu1_LutadorRapido(sLcRapido);
+        if (sLcRapido) {
+            sprintf(m, "BT3_LUTADOR_RAPIDO=1 (%s)", GS_CHAVE_ORIGEM(rp));
+            divisao_log(m);
+            divisao_log(sLcEstraga ? "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
+                                     "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro; "
+                                     "BT3_LUTADOR_RAPIDO_ESTRAGA=1: a marca do toon tirada de prop\303\263sito nos lotes "
+                                     "r\303\241pidos (a confer\303\252ncia TEM de contar diverg\303\252ncias; s\303\263 para "
+                                     "ver o verificador falhar)"
+                                   : "BT3_LUTADOR_RAPIDO=1: a mem\303\263ria do estado dos lutadores por chave, os lotes seguintes da "
+                                     "corrida de uma vez e a verifica\303\247\303\243o da cadeia uma vez por quadro");
+        }
+    }
+    { /* (BT3_LUTADOR_ENXUTO; padrão 1 no 360 desde 14/11/2026, "0" desliga; só com o BT3_LUTADOR_RAPIDO) */
+        const char *ex = getenv("BT3_LUTADOR_ENXUTO");
+        sLcEnxuto = sLcRapido && GS_CHAVE(ex);
+        GsVu1_LutadorEnxuto(sLcEnxuto);
+        if (sLcEnxuto) {
+            char me[320];
+            sprintf(me, "BT3_LUTADOR_ENXUTO=1 (%s): o primeiro lote da corrida pelo caminho do lote r\303\241pido, o fecho e o DATE "
+                        "sem c\303\263pia do desenho, o A+D das duas camadas num Gs_Gif s\303\263 tirado da compila\303\247\303\243o "
+                        "e o GsGpu_LcReusa sem comparar o desenho inteiro", GS_CHAVE_ORIGEM(ex));
+            divisao_log(me);
+        } else if (GS_CHAVE(ex)) {
+            divisao_log("BT3_LUTADOR_ENXUTO=1 recusado: s\303\263 com o BT3_LUTADOR_RAPIDO");
+        }
+    }
+    sprintf(m, "BT3_LUTADOR_CADEIA=1 (%s): as cadeias dos lutadores (programas 0 e 2) compiladas uma vez e repetidas sem o VIF, o "
+               "Unpack, a VU1, a busca das vistas e o uniforme de cada lote (%u KB); reaproveitamento dentro do quadro %s "
+               "(BT3_LUTADOR_CADEIA_REUSA)%s",
+            GS_CHAVE_ORIGEM(e), GsVu1_LutadorBytes() >> 10, sLcReusa ? "sim" : "n\303\243o",
+            conf ? "; confer\303\252ncia total contra o caminho normal (BT3_LUTADOR_CADEIA_CONFERE=1)" : "");
+    divisao_log(m);
+}
+#endif
+#endif
+
 /* A entrega, na thread de gravação, no lugar do frameEnd. */
 static void desenho_entrega(void) {
     unsigned char limpa[MAX_TARGETS];
-    uint32_t i, c[5];
+    uint32_t i, c[5], nLimpa;
     int k;
     uint64_t t0, dt, f0, f1;
 #ifdef PORT_X360
@@ -5531,6 +9167,26 @@ static void desenho_entrega(void) {
             sMaior[k] = c[k];
         }
     }
+#ifdef PORT_X360
+    /* (pendência 39) o pedido da VU1 neste quadro: o que entrou mais o que não coube */
+    if (c[2] + sVuPedidoV > sVuMaiorPedidoV) {
+        sVuMaiorPedidoV = c[2] + sVuPedidoV;
+    }
+    if (c[3] + sVuPedidoI > sVuMaiorPedidoI) {
+        sVuMaiorPedidoI = c[3] + sVuPedidoI;
+    }
+    sVuPedidoV = 0;
+    sVuPedidoI = 0;
+    if (sVistasLiga) { /* (BT3_VISTAS_UNICO) o maior quadro: o que gravou e o que gravaria sem reaproveitar */
+        if (c[2] > sVistasMaiorV) {
+            sVistasMaiorV = c[2];
+        }
+        if (c[2] + sVistasPoupQuadro > sVistasMaiorSem) {
+            sVistasMaiorSem = c[2] + sVistasPoupQuadro;
+        }
+        sVistasPoupQuadro = 0;
+    }
+#endif
     /* o jogo em que a gravação gravou vai como está; ela passa para o outro no fim desta função */
     sRetrato.draws = gsDraws;
     sRetrato.verts = gsVerts;
@@ -5571,7 +9227,20 @@ static void desenho_entrega(void) {
     /* o cleared da gravação (o risco 1): ligado aqui para todo alvo com desenho não nativo, mais o que a regra do backend
        pedir; o do desenho fica na cópia da tabela que vai no retrato */
     memset(limpa, 0, sizeof(limpa));
-    for (i = 0; i < c[0]; i++) {
+    nLimpa = c[0];
+#ifdef PORT_X360
+    {   /* (BT3_ENTREGA_UNICA) com a chave e a entrega do backend, a passada fica para ela: a entrega do gs_d3d.cpp apaga o
+           limpa[] e o refaz do zero (na passada única com as outras), e esta passada pela lista inteira ia fora */
+        static int eu = -1;
+        if (eu < 0) {
+            eu = GS_CHAVE(getenv("BT3_ENTREGA_UNICA")); /* padrão 1 no 360 desde 14/11/2026 */
+        }
+        if (eu && sBackend->entrega != NULL) {
+            nLimpa = 0;
+        }
+    }
+#endif
+    for (i = 0; i < nLimpa; i++) {
         if (gsDraws[i].native == 0 && gsDraws[i].target >= 0 && gsDraws[i].target < MAX_TARGETS) {
             limpa[gsDraws[i].target] = 1;
         }
@@ -5686,11 +9355,74 @@ static void vu_faixa_confere(void) {
 }
 #endif
 
+/* ---- frame skipping ------------------------------------------------------------------------------------------
+ * The game advances one step per picture and knows no other clock, so a machine that needs longer than a tick
+ * to show a picture ran the game itself slowly. When the game is more than a vertical blank behind its grid as a
+ * picture is finished, the NEXT tick is computed without being drawn (its drawing is left out the way a re-run
+ * frame's is: GS_NO_PICTURE) and nothing is shown for it; the grid (plat_stub.c: a blank that is already due is
+ * not waited for) then catches up. At most kSkipMax ticks in a row, so that something is shown at least every
+ * fifth tick; a machine too slow for that slows down as before. Setting "frame_skip" (F1, Video), on by default.
+ * Only helps where the showing is what takes the time (a weak graphics chip), not the computing. */
+int gsSkipFrame;
+static int sSkipOn = -1, sSkipRun;
+static unsigned sSkipped; /* (BT3_GS_VERBOSE) */
+
+int GsDraw_FrameSkip(void) {
+    if (sSkipOn < 0) {
+        sSkipOn = getenv("BT3_FRAME_SKIP") != NULL ? atoi(getenv("BT3_FRAME_SKIP")) != 0 : Port_Setting("frame_skip", 1) != 0;
+    }
+    return sSkipOn;
+}
+
+void GsDraw_FrameSkipSet(int on) {
+    sSkipOn = on != 0;
+    Port_SettingSave("frame_skip", sSkipOn);
+}
+
+static void skip_decide(void) {
+    extern int Port_PaceBehindUs(void);        /* plat_stub.c */
+    extern volatile int gPortNetWindowClose;   /* (any picture the settings or online window waits for is shown) */
+    extern int gPortOverlayOpen;
+    int behind = Port_PaceBehindUs();
+#ifdef PORT_X360
+    int skip = 0;
+#else
+    int skip = GsDraw_FrameSkip() && getenv("BT3_UNCAPPED") == NULL && getenv("BT3_SHOT") == NULL && !gPortOverlayOpen &&
+               behind > (int)(Port_BlankNs() / 1000ull) && sSkipRun < 4;
+#endif
+
+    if (getenv("BT3_SKIP_FORCE") != NULL) { /* testing: every other tick is left out, whatever the clock says */
+        skip = sSkipRun == 0;
+    }
+
+    (void)gPortNetWindowClose;
+    sSkipRun = skip ? sSkipRun + 1 : 0;
+    sSkipped += (unsigned)skip;
+    gsSkipFrame = skip;
+    if (getenv("BT3_GS_VERBOSE") != NULL && gGsFrame % 120 == 0 && sSkipped != 0) {
+        fprintf(stderr, "skip: %u ticks were not shown in the last 120 pictures (the game was %d.%d ms behind just now)\n", sSkipped, behind / 1000, behind / 100 % 10);
+        sSkipped = 0;
+    }
+}
+
 void GsGpu_FrameEnd(void) {
 #ifdef PORT_BIG_ENDIAN /* tratamento do desfoque */
     sDesfoque.cadeia = 0;
 #endif
     if (gPortResim) { /* a frame that is only being re-run: nothing was recorded, nothing is shown */
+        return;
+    }
+    if (gsSkipFrame) {
+        /* A skipped tick: nothing was recorded. The tick before's last pictures, if any are still waiting, are
+           shown now (its real one); nothing can be blended over the gap, so the next tick has no in-between
+           picture. */
+        if (sInterpNext != 0) {
+            GsGpu_InterpPump(0, 1);
+        }
+        sInterpPrevCount = 0;
+        sInterpPrevPrimCount = 0;
+        gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0;
+        skip_decide();
         return;
     }
 #ifdef BT3_GS_ESPERAS
@@ -5755,8 +9487,8 @@ void GsGpu_FrameEnd(void) {
             unsigned blanks = gPortVBlanks - sInterpLastBlank;
             sInterpLastBlank = gPortVBlanks;
             blanks = blanks < 1 ? 1 : blanks > 2 ? 2 : blanks;
-            sInterpSteps = interp_steps() * (int)blanks / 2;
-            sInterpTickNs = (uint64_t)blanks * 16683350ull;
+            sInterpSteps = (interp_steps() < sInterpCap ? interp_steps() : sInterpCap) * (int)blanks / 2;
+            sInterpTickNs = (uint64_t)blanks * Port_BlankNs();
         }
         if (gsInterp > 0) {
             interp_signatures(sInterpSig);
@@ -5797,10 +9529,12 @@ void GsGpu_FrameEnd(void) {
                 gInterpPaired = gInterpUnpaired = gInterpCamera = gInterpTris = gInterpTrisBlended = 0;
             }
         } else {
+            uint64_t t1;
             if (gsInterp > 0) {
                 interp_remember();
                 gInterpSkipped++;
             }
+#ifdef PORT_X360
 #ifdef PORT_X360
             if (gPicos != 0) { /* (sem a divisão: a gravação e o desenho na mesma thread, sem espera entre eles) */
                 uint32_t pc[5];
@@ -5813,8 +9547,14 @@ void GsGpu_FrameEnd(void) {
             }
 #endif
             BACKEND_FRAME_END();
+#else
+            t1 = gpu_now();
+            sBackend->frameEnd();
+            interp_cost(gpu_now() - t1);
+#endif
             interp_present_log('S');
             scale_apply();
+            menu_labels_apply();
         }
     }
 #ifdef PORT_X360
@@ -5822,4 +9562,5 @@ void GsGpu_FrameEnd(void) {
 #else
     gGpuEndNs += gpu_now() - t0;
 #endif
+    skip_decide();
 }

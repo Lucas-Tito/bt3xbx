@@ -1,0 +1,24 @@
+# BT4, do menu principal (cursor no Duelo, como o bt4_painel.txt deixa) a salvar pelas Opções e voltar ao menu (sem
+# "fim"). CIMA 3 leva ao primeiro item, CIMA 2 dá a volta até as Opções; o seletor salvar/carregar começa em salvar; cada
+# pergunta do McFlow começa no "não".
+marca antes_salvar
+aperta CIMA 3
+quadros 20
+aperta CIMA 2
+quadros 20
+aperta X ate tela 62
+quadros 150
+aperta X
+quadros 40
+aperta X
+espera mcflow 12 max 300
+repete ate mcflow 0 max 3000
+    quadros 50
+    aperta ESQUERDA
+    quadros 10
+    aperta X
+volta
+marca salvo
+quadros 60
+aperta TRIANGULO
+quadros 60

@@ -196,6 +196,7 @@ typedef struct {
     unsigned ordem[PARES];
     unsigned nBuffer, descartadas, despejos, faixas[AMOSTRA_CLASSES][FAIXAS];
     unsigned limiarMs, longoMs;
+    const char *prefixo; /* o começo das linhas do despejo: "amostra" no padrão */
 } Estado;
 
 static Estado *s;
@@ -213,7 +214,20 @@ int AmostraHist_Iniciar(void *memoria, unsigned tamanho, unsigned limiarMs, unsi
     s = (Estado *)memoria;
     s->limiarMs = limiarMs;
     s->longoMs = longoMs;
+    s->prefixo = "amostra";
     return 1;
+}
+
+void AmostraHist_Usar(void *memoria) {
+    if (memoria != NULL) {
+        s = (Estado *)memoria;
+    }
+}
+
+void AmostraHist_Prefixo(const char *prefixo) {
+    if (s != NULL && prefixo != NULL) {
+        s->prefixo = prefixo;
+    }
 }
 
 void AmostraHist_Guardar(const AmostraUma *u) {
@@ -324,11 +338,11 @@ static void Tabela(unsigned d, const char *classe, const char *nome, const Entra
         }
         p += (unsigned)strlen(linha + p);
         if ((i + 1) % POR_LINHA == 0 || i + 1 == m) {
-            Diario_Escrever("amostra: d%u %s %s%s", d, classe, nome, linha);
+            Diario_Escrever("%s: d%u %s %s%s", s->prefixo, d, classe, nome, linha);
             p = 0;
         }
     }
-    Diario_Escrever("amostra: d%u %s %s: %u entradas, %u despejadas", d, classe, nome, n, m);
+    Diario_Escrever("%s: d%u %s %s: %u entradas, %u despejadas", s->prefixo, d, classe, nome, n, m);
 }
 
 void AmostraHist_Despejar(const char *motivo, const char *cabecalho) {
@@ -339,13 +353,13 @@ void AmostraHist_Despejar(const char *motivo, const char *cabecalho) {
         return;
     }
     d = ++s->despejos;
-    Diario_Escrever("amostra: d%u começo (%s): %s; limiar %u ms, longo %u ms", d, motivo, cabecalho, s->limiarMs,
+    Diario_Escrever("%s: d%u começo (%s): %s; limiar %u ms, longo %u ms", s->prefixo, d, motivo, cabecalho, s->limiarMs,
                     s->longoMs);
     for (c = 0; c < AMOSTRA_CLASSES; c++) {
         k = &s->classes[c];
-        Diario_Escrever("amostra: d%u %s: %u quadros, %.1f ms, %u amostras (armadilha %u, varredura %u, sem Iar %u, "
+        Diario_Escrever("%s: d%u %s: %u quadros, %.1f ms, %u amostras (armadilha %u, varredura %u, sem Iar %u, "
                         "nada %u), %u descartadas, %u fora das tabelas",
-                        d, kClasses[c], k->quadros, k->ms, k->amostras, k->tipos[AMOSTRA_ARMADILHA],
+                        s->prefixo, d, kClasses[c], k->quadros, k->ms, k->amostras, k->tipos[AMOSTRA_ARMADILHA],
                         k->tipos[AMOSTRA_VARREDURA], k->tipos[AMOSTRA_SEM_IAR], k->tipos[AMOSTRA_NADA], k->descartadas,
                         k->fora);
         p = 0;
@@ -356,7 +370,7 @@ void AmostraHist_Despejar(const char *motivo, const char *cabecalho) {
                 p += (unsigned)strlen(linha + p);
             }
         }
-        Diario_Escrever("amostra: d%u %s durações (ms:quadros)%s", d, kClasses[c], linha);
+        Diario_Escrever("%s: d%u %s durações (ms:quadros)%s", s->prefixo, d, kClasses[c], linha);
         if (k->amostras == 0) {
             continue;
         }
@@ -364,5 +378,5 @@ void AmostraHist_Despejar(const char *motivo, const char *cabecalho) {
         Tabela(d, kClasses[c], "par", k->pares, PARES, 1);
         Tabela(d, kClasses[c], "pilha", k->inclusivas, INCLUSIVAS, 0);
     }
-    Diario_Escrever("amostra: d%u fim", d);
+    Diario_Escrever("%s: d%u fim", s->prefixo, d);
 }

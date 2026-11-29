@@ -4,6 +4,13 @@
 #define GS_INTERNAL_H
 #include <stdint.h>
 
+/* Código frio (diagnóstico, conferência, despejo) que mora fora da função quente que o chama: o cl embute a função
+   estática de um uso só e, se algum caminho frio da quente precisa de registradores não voláteis, ela os salva todos
+   no prólogo (__savegprlr_NN) mesmo no caminho comum. No 360 o c89.py troca o atributo por __declspec(noinline). */
+#ifndef GS_FRIO
+#define GS_FRIO __attribute__((noinline))
+#endif
+
 /* Byte order (docs/x360/formatos/gpu.md). What the game hands the GS is 32-bit words of the host's order (DMA and
    VIF codes, VU memory) with every 64-bit field as two of them, the low one first, as on the PS2: PS2_PKT64 turns
    such a field loaded as a native 64-bit number into its value (and a value into the field). GS memory (sVram) and
@@ -203,6 +210,21 @@ void GsGpu_FrameEnd(void);
    uploads and vertex programs that later frames count on, but no draw is recorded, nothing is shown, and no
    sound starts. (gs/state.c) */
 extern int gPortResim;
+/* The frame being computed is not shown because the machine is behind (gs_draw.c: frame skipping). Its drawing
+   is left out the way a re-run frame's is; the game itself (and its sound) go on as always. */
+extern int gsSkipFrame;
+#define GS_NO_PICTURE (gPortResim || gsSkipFrame)
+
+/* (BT3_GIF_VERTICES=1, padrão 0) Os vértices diretos da GIF: o decodificador de um GIFtag inteiro (gs_core.c, gv_entra) e a
+   continuação de um desenho com o mesmo estado (gs_draw.c, segue_*). gGsGifVert: -1 ainda não lida, 0 desligada, 1 ligada;
+   gGsGifVertConf: BT3_GIF_VERTICES_CONFERE=1. gGsGifVertGrava: na conferência do decodificador, o GsGpu_Draw entrega a
+   chamada a ele antes de desenhar (a gravação do caminho de sempre). */
+#if defined(BT3_GS_ESPERAS) && (defined(PORT_BIG_ENDIAN) || defined(BT3_TESTE_VU1)) && (defined(PORT_X360) || defined(BT3_TESTE_GIF_VERT))
+#define GS_GIF_VERT 1
+extern int gGsGifVert, gGsGifVertConf, gGsGifVertDiag; /* (gGsGifVertDiag: BT3_GIF_VERTICES_DIAG=1, as contagens do diagnóstico) */
+void Gs_GifVertLe(void);
+extern void (*gGsGifVertGrava)(int type, int ctx, const GsVertex *v);
+#endif
 
 /* Settings are read from the environment all over the renderer, some of them for every batch a model sends
    (tens of thousands of times per frame). The C library's getenv is cheap on Linux and slow on Windows (a lock
@@ -218,5 +240,16 @@ const char *Port_GetEnv(const char *name);
 #else
 #define getenv(name) (__extension__({ static const char *v_; static int k_; if (!k_) { v_ = Port_GetEnv(name); k_ = 1; } v_; }))
 #endif
+
+
+/* (14/11/2026) as chaves de otimização já provadas no console: ausente = ligada no 360 (PORT_X360) e desligada fora dele;
+   "0" desliga e "1" liga em qualquer lugar. GS_CHAVE_ORIGEM diz de onde veio o estado, para o diário. */
+#ifdef PORT_X360
+#define GS_CHAVE_PADRAO 1
+#else
+#define GS_CHAVE_PADRAO 0
+#endif
+#define GS_CHAVE(e) ((e) != NULL ? atoi(e) != 0 : GS_CHAVE_PADRAO)
+#define GS_CHAVE_ORIGEM(e) ((e) != NULL ? "pelo environment.txt" : "por padr\303\243o")
 
 #endif

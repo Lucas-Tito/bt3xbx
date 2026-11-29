@@ -28,6 +28,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gs_internal.h"
+#include "../../include/plat_songs.h"
+#include "../../../include/battle/tag_capacity.h"
 
 /* (F6, etapa 5) On the Xbox 360 a stream is read in blocks by a thread of its own (port/x360/src/som/fluxo.c), never on
    the game's thread: no read when a stream starts (the file, nor its header for the length), none while it plays. The
@@ -53,9 +55,11 @@ extern void Som360_CustoJogo(int tipo, unsigned us); /* time spent on the game's
 #endif
 
 enum { ADXT_STAT_STOP = 0, ADXT_STAT_PLAYING = 3, ADXT_STAT_PLAYEND = 5 };
-#define MAX_PLAYERS 16
+#define MAX_PLAYERS TAG_ADX_CAPACITY
 #define FRAME 18
 #define PAN_AUTO (-128)
+#define ST_CAP 12288   /* sample pairs a stretcher holds */
+#define ST_OV_MAX 512  /* the longest overlap (8 ms at 48 kHz is 384) */
 
 typedef struct Player {
     SDL_AudioStream *stream;
@@ -64,12 +68,15 @@ typedef struct Player {
     uint32_t size, data;    /* file size; offset of the first frame */
     uint32_t channels, rate, total;
     int loop;
+    int battleMusic, randomMusic;
     uint32_t loopStart, loopEnd; /* samples */
     uint32_t pos;           /* next sample */
     int c1, c2;
     int hist[2][2];
     int loopHist[2][2];     /* hist as it was when decoding reached the loop's first frame */
     int stat, paused;
+    uint64_t testSamples;    /* non-silent samples submitted in the opt-in audio check */
+    int testAudio;
     int vol;                /* 0.1 dB, 0 = full, -960 and below = silent */
     int pan[2];             /* per input channel: -15 left .. 15 right, PAN_AUTO */
 #ifdef PORT_FLUXO_BLOCOS
@@ -81,23 +88,37 @@ typedef struct Player {
     int novo;               /* (360) the first sound not out yet */
     unsigned t0;            /* (360) when it was started */
 #endif
+    /* the game speed's time stretch (stretch_feed): decoded sound waiting to be laid out, and the end of the
+       piece laid out last, which the next one is faded over */
+    int16_t stIn[ST_CAP * 2], stTail[ST_OV_MAX * 2];
+    int stN, stHasTail;
+    double stSkip;
 } Player;
 
 static Player sPlayers[MAX_PLAYERS];
+extern int gPortMusicFollows; /* (below, with the volumes) */
 
 /* plat_sndstate.c: which players exist and, counted in vertical blanks, what they report: the part of this that is
    the game's state. The second is used when the state must not depend on the sound device (sByTicks). */
 typedef struct PortAdxView { int stat, paused, left, vol, pan[2]; char path[256]; } PortAdxView;
 extern int gPortAdxCount;
+extern int gPortAdxMusicMode[MAX_PLAYERS];
+extern unsigned gPortBattleMusicUnlocked;
 extern PortAdxView gPortAdxView[MAX_PLAYERS];
 
+extern int Port_NetActive(void); /* net.c */
 static int by_ticks(void) {
     extern int Port_NetSession(void); /* net.c */
+    extern int TagNet_Enabled(void);
     static int on = -1;
     if (on < 0) {
         on = getenv("BT3_SYNCTEST") != NULL || getenv("BT3_SOUND_TICKS") != NULL;
     }
-    return on || Port_NetSession();
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    return on;
+#else
+    return on || Port_NetSession() || TagNet_Enabled();
+#endif
 }
 
 /* The length of an ADX file in vertical blanks (59.94 a second), -1 if it loops, 0 if it cannot be read. */
@@ -130,16 +151,66 @@ static int adx_blanks(const char *path) {
     return rate == 0 ? 0 : (int)(((uint64_t)total * 60000 + (uint64_t)rate * 1001 - 1) / ((uint64_t)rate * 1001)) + 1;
 }
 
-static void view_start(Player *p, const char *path) {
+/* How long a stream of the ORIGINAL disc lasts, by its place in the data (plat_adxlen_tab.h); 0 when the table does
+   not know the file. */
+#include "../plat_adxlen_tab.h"
+static int disc_blanks(const char *path) {
+    const char *at = strstr(path, "pzs3us2/"), *name;
+    int fid, i;
+
+    if (at != NULL && sscanf(at + 8, "%d.bin", &fid) == 1 && strchr(at + 8, '/') == NULL) {
+        return fid >= 0 && fid < ADXLEN_COUNT ? kAdxLen[fid] : 0;
+    }
+    name = strrchr(path, '/');
+    name = name != NULL ? name + 1 : path;
+    for (i = 0; i < (int)(sizeof(kAdxLenLoose) / sizeof(kAdxLenLoose[0])); i++) {
+        if (strcmp(name, kAdxLenLoose[i].name) == 0 && strstr(path, "disc/DATA/") != NULL) {
+            return kAdxLenLoose[i].blanks;
+        }
+    }
+    return 0;
+}
+
+/* What the game is told about a stream it starts: playing, and for how many blanks. `found`: the file is there.
+   In an online match the length is the original disc's file's, from the table, whatever file this copy has in
+   that place: the game waits for voice lines to end (the fight's intro and win talk, src/battle/btl_seq.c; the
+   menus' guides), and a player's own sound files (a voice mod under mods/, a replaced file, a missing one) must
+   not make their copy wait longer or shorter than the other's. With "Skip logos" fixed this was the other way two
+   copies came apart: one voice line of another length on one side and the fight began on another blank
+   (2026-10-13). What is HEARD is the player's own file, as long as it lasts. Outside a match nothing changes. */
+static void view_start(Player *p, const char *path, int found) {
     PortAdxView *v = &gPortAdxView[p - sPlayers];
-    int blanks = adx_blanks(path);
+    int own = found ? adx_blanks(path) : 0, blanks = own;
+
+    if (by_ticks() && Port_NetActive() && disc_blanks(path) != 0) {
+        blanks = disc_blanks(path);
+        if (blanks != own) {
+            static int said;
+            if (!said++) {
+                fprintf(stderr, "bt3: net: a sound stream here is not the original's length (%d blanks, the original %d): the match counts with the original's\n", own, blanks);
+            }
+        }
+    }
+    gPortAdxMusicMode[p-sPlayers]=0;
     v->stat = blanks != 0 ? ADXT_STAT_PLAYING : ADXT_STAT_STOP;
     v->left = blanks;
     snprintf(v->path, sizeof(v->path), "%s", path);
+    if (getenv("BT3_SND_VERBOSE") != NULL && by_ticks()) {
+        fprintf(stderr, "adx: player %d: %s counts as %d blanks (this copy's file: %d)\n", (int)(p - sPlayers), path, blanks, own);
+    }
 }
 static SDL_AudioDeviceID sDevice;
 static int sMono, sTried;
 static unsigned sFeedCalls; /* callbacks from SDL so far (BT3_SND_VERBOSE prints it at a stop) */
+
+/* Optional game-only audio for local showcase captures. Each chunk records
+   its game frame, so the recording tool can trim it with the GPU screenshots. */
+static void SDLCALL capture_mix(void *user, const SDL_AudioSpec *spec, float *buffer, int bytes) {
+    FILE *file=(FILE *)user;
+    uint32_t header[4]={gGsFrame,(uint32_t)spec->freq,(uint32_t)spec->channels,(uint32_t)bytes};
+    fwrite(header,sizeof(header),1,file);
+    fwrite(buffer,1,bytes,file);
+}
 
 extern int Port_FilePath(int ptid, int flid, const char *fname, char *out, int size); /* plat_file.c */
 
@@ -157,6 +228,15 @@ static int device(void) {
                 fprintf(stderr, "bt3: no sound device: %s\n", SDL_GetError());
             }
             else {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+                /* A captura de som usa o gravador do port. */
+#else
+                const char *capture=getenv("BT3_CAPTURE_AUDIO");
+                if(capture && getenv("BT3_TAG_SHOWCASE")) {
+                    FILE *file=fopen(capture,"wb");
+                    if(file)SDL_SetAudioPostmixCallback(sDevice,capture_mix,file);
+                }
+#endif
                 SDL_ResumeAudioDevice(sDevice);
                 fprintf(stderr, "bt3: sound: %s\n", SDL_GetCurrentAudioDriver());
             }
@@ -264,8 +344,125 @@ static int decode(Player *p, int16_t *out, int frames) {
     return n;
 }
 
+/* What a player hands to the sound device. BT3_SND_DUMP=<file> (testing): the music player's, as it is handed
+   over (16 bits, stereo, the file's rate), to look at without listening. */
+static void put_pcm(Player *p, SDL_AudioStream *stream, const int16_t *data, int bytes) {
+    static FILE *dump;
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        dump = getenv("BT3_SND_DUMP") != NULL ? fopen(getenv("BT3_SND_DUMP"), "wb") : NULL;
+    }
+    if (dump != NULL && p == &sPlayers[0]) {
+        fwrite(data, 1, (size_t)bytes, dump);
+        fflush(dump);
+    }
+    if (p->testAudio) {
+        for (int i = 0; i < bytes / 2; i++) if (data[i]) p->testSamples++;
+    }
+    SDL_PutAudioStreamData(stream, data, bytes);
+}
+
+/* Reads the actual SDL decode path, not the game's reported playback state.
+ * The fixture is opt-in and uses SDL's dummy device on automated runs. */
+int Port_TagAudioProbe(int mask, int paused) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* A prova do mixer do port substitui o dispositivo SDL do PC. */
+    (void)mask; (void)paused; return 0;
+#else
+
+    uint64_t before[MAX_PLAYERS] = {0};
+    uint32_t positions[MAX_PLAYERS] = {0};
+    int pass = 1;
+    for (int i = 0; i < MAX_PLAYERS; i++) if ((uint32_t)mask & (UINT32_C(1) << i)) {
+        Player *p = &sPlayers[i];
+        if (!p->stream) return 0;
+        SDL_LockAudioStream(p->stream);
+        before[i] = p->testSamples;
+        positions[i] = p->pos;
+        pass &= p->paused == paused && SDL_GetAudioStreamGain(p->stream) > 0;
+        SDL_UnlockAudioStream(p->stream);
+    }
+    SDL_Delay(200);
+    for (int i = 0; i < MAX_PLAYERS; i++) if ((uint32_t)mask & (UINT32_C(1) << i)) {
+        Player *p = &sPlayers[i];
+        SDL_LockAudioStream(p->stream);
+        uint64_t after = p->testSamples;
+        pass &= paused ? after == before[i] && p->pos == positions[i] : after > 0 && p->pos != positions[i];
+        fprintf(stderr,"tag audio channel=%d paused=%d nonzero=%llu delta=%llu gain=%.3f\n",
+            i,p->paused,(unsigned long long)after,(unsigned long long)(after-before[i]),SDL_GetAudioStreamGain(p->stream));
+        SDL_UnlockAudioStream(p->stream);
+    }
+    return pass;
+#endif
+}
+
+/* The game at another speed than its own (an online match at 120%, the Cheats tab's speed): a stream has to end
+   that much sooner or later, because the game counts its length in vertical blanks, but played faster it would
+   also sound higher ("the audio is pitched at 120%", reported). So it is played at its own pitch and made shorter
+   or longer in time, the way emulators do it at such speeds: pieces of 40 ms are laid one after the other with
+   8 ms faded into the previous one, each taken (40 - 8) * speed ms after the last, and within 15 ms of that the
+   place where it fits what was heard last (the largest correlation with the previous piece's end), which is what
+   keeps a tone from stuttering. Returns the bytes handed to the stream; 0 = the file has ended. */
+static int stretch_feed(Player *p, SDL_AudioStream *stream, int speedMilli) {
+    int seq = (int)p->rate * 40 / 1000, ov = (int)p->rate * 8 / 1000, seek = (int)p->rate * 15 / 1000;
+    int16_t out[4096 * 2];
+    int best = 0, k, i, body, need, skip, ended = 0;
+    double bestSum = -1e30;
+
+    if (ov > ST_OV_MAX) { ov = ST_OV_MAX; }
+    if (seq > 4096) { seq = 4096; }
+    body = seq - ov;
+    p->stSkip += (double)body * (double)speedMilli / 1000.0;
+    skip = (int)p->stSkip;
+    p->stSkip -= (double)skip;
+    need = seek + seq > skip ? seek + seq : skip;
+    while (p->stN < need && !ended) {
+        int n = p->stN + 16 * 32 <= ST_CAP ? decode(p, &p->stIn[p->stN * 2], 16) : 0;
+        ended = n == 0;
+        p->stN += n;
+    }
+    if (p->stN < seek + seq) { /* the end of the file: what is left, as it is */
+        int n = p->stN;
+        if (n > 0) {
+            put_pcm(p, stream, p->stIn, n * 4);
+        }
+        p->stN = 0;
+        p->stHasTail = 0;
+        return n * 4;
+    }
+    if (p->stHasTail) {
+        for (k = 0; k < seek; k += 2) { /* (every other place: fine enough, half the work) */
+            double sum = 0.0;
+            for (i = 0; i < ov; i += 2) {
+                sum += (double)((int)p->stTail[i * 2] + p->stTail[i * 2 + 1]) * (double)((int)p->stIn[(k + i) * 2] + p->stIn[(k + i) * 2 + 1]);
+            }
+            if (sum > bestSum) {
+                bestSum = sum;
+                best = k;
+            }
+        }
+        for (i = 0; i < ov; i++) {
+            float w = (float)i / (float)ov;
+            out[i * 2] = (int16_t)((float)p->stTail[i * 2] * (1.0f - w) + (float)p->stIn[(best + i) * 2] * w);
+            out[i * 2 + 1] = (int16_t)((float)p->stTail[i * 2 + 1] * (1.0f - w) + (float)p->stIn[(best + i) * 2 + 1] * w);
+        }
+    } else {
+        memcpy(out, p->stIn, (size_t)ov * 4);
+    }
+    memcpy(&out[ov * 2], &p->stIn[(best + ov) * 2], (size_t)(body - ov) * 4);
+    memcpy(p->stTail, &p->stIn[(best + body) * 2], (size_t)ov * 4);
+    p->stHasTail = 1;
+    if (skip > p->stN) { skip = p->stN; }
+    memmove(p->stIn, &p->stIn[skip * 2], (size_t)(p->stN - skip) * 4);
+    p->stN -= skip;
+    put_pcm(p, stream, out, body * 4);
+    return body * 4;
+}
+
 /* SDL's audio thread wants `additional` more bytes from this player (the stream is locked while this runs). */
 static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, int total) {
+    extern int Port_SpeedMilli(void); /* plat_stub.c: the match's speed online, else the player's own; 1000 = the game's */
     Player *p = user;
     int16_t buf[32 * 2 * 16];
 
@@ -273,6 +470,26 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
 
     (void)total;
     while (additional > 0 && p->stat == ADXT_STAT_PLAYING && !p->paused) {
+        int speed = Port_SpeedMilli();
+        if ((p->loop || p->battleMusic) && p - sPlayers <= 1 && gPortMusicFollows <= 0) {
+            speed = 1000;
+        }
+        if (speed != 1000) {
+            int n = stretch_feed(p, stream, speed);
+            if (n == 0) {
+                p->stat = ADXT_STAT_PLAYEND;
+                break;
+            }
+            additional -= n;
+            continue;
+        }
+        if (p->stN > 0) { /* (the speed went back to the game's own: what the stretcher still held) */
+            put_pcm(p, stream, p->stIn, p->stN * 4);
+            additional -= p->stN * 4;
+            p->stN = 0;
+            p->stHasTail = 0;
+            continue;
+        }
         int n = decode(p, buf, 16);
 #ifdef PORT_FLUXO_BLOCOS
         if (n == 0 && p->falta) {
@@ -284,7 +501,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
             p->stat = ADXT_STAT_PLAYEND;
             break;
         }
-        SDL_PutAudioStreamData(stream, buf, n * 4);
+        put_pcm(p, stream, buf, n * 4);
         additional -= n * 4;
 #ifdef PORT_FLUXO_BLOCOS
 #ifdef PORT_X360
@@ -301,11 +518,26 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
     }
 }
 
-int gPortMusicPercent = 100, gPortSePercent = 100; /* the settings overlay's volumes */
+/* The settings overlay's volumes. The game keeps its sounds apart by itself, and the four follow that:
+     music   the first stream player ("BGM")
+     stage   the second ("MAP": a stage's background sound, the only thing stg_b.c plays there) and the stage's
+             effect bank (slot 3)
+     voices  the two voice players and the two fighters' effect banks (slots 4 and 5)
+     effects the rest: the two effect players, the common banks */
+int gPortMusicPercent = 100, gPortSePercent = 100, gPortVoicePercent = 100, gPortStagePercent = 100;
+/* "Music follows game speed" (Audio tab, setting music_follows_speed, off by default). Off: music and a stage's
+   background that loop are played as they are at any game speed: the game never waits for the end of a loop, so
+   nothing has to fit, and the songs are heard untouched. What plays once (a jingle, a spoken line) is always
+   fitted to the speed, because the game counts its length in vertical blanks. */
+int gPortMusicFollows = -1; /* (-1: not read from the settings yet) */
+
+extern float PortA11y_StreamGain(const void *player); /* a11y.c: the voices are lower in the menus */
 
 static void apply_volume(Player *p) {
     if (p->stream != NULL) {
-        SDL_SetAudioStreamGain(p->stream, p->vol <= -960 ? 0.0f : (float)pow(10.0, (double)p->vol / 200.0) * (float)gPortMusicPercent / 100.0f);
+        int ch = (int)(p - sPlayers); /* (the game makes its six players in the order of include/sys/adx.h) */
+        int percent = ch == 0 ? gPortMusicPercent : ch == 1 ? gPortStagePercent : ch >= 4 && ch < 14 ? gPortVoicePercent : gPortSePercent;
+        SDL_SetAudioStreamGain(p->stream, p->vol <= -960 ? 0.0f : (float)pow(10.0, (double)p->vol / 200.0) * (float)percent / 100.0f * PortA11y_StreamGain(p));
     }
 }
 
@@ -325,6 +557,7 @@ static void stop(Player *p) {
     p->fluxo = NULL;
     p->pendente = p->vista = p->falta = 0;
 #endif
+    p->battleMusic = p->randomMusic = 0;
 }
 
 /* An online match computes with the default voice set on both sides (net.c). A player who chose the other one hears
@@ -384,6 +617,8 @@ static void start(Player *p, const char *path) {
         return; /* a frame that is only being re-run starts the stream that is playing already: it plays on */
     }
     stop(p);
+    p->testSamples = 0;
+    p->testAudio = getenv("BT3_TAG_TEST_AUDIO") != NULL;
     snprintf(p->path, sizeof(p->path), "%s", path);
     if (!device()) {
         return;
@@ -441,9 +676,16 @@ static void start(Player *p, const char *path) {
         fprintf(stderr, "bt3: sound stream: %s\n", SDL_GetError());
         return;
     }
+    p->stN = 0;
+    p->stHasTail = 0;
+    p->stSkip = 0.0;
+    if (gPortMusicFollows < 0) {
+        extern int Port_Setting(const char *name, int def); /* plat_settings.c */
+        gPortMusicFollows = Port_Setting("music_follows_speed", 0) != 0;
+    }
     if (getenv("BT3_SND_VERBOSE") != NULL) {
-        fprintf(stderr, "adx: start %s: %u ch, %u Hz, %.1f s, loop %d, volume %d (0.1 dB), paused %d\n", path, p->channels, p->rate,
-                (double)p->total / (double)p->rate, p->loop, p->vol, p->paused);
+        fprintf(stderr, "adx: player %d: start %s: %u ch, %u Hz, %.1f s, loop %d, volume %d (0.1 dB), paused %d\n", (int)(p - sPlayers), path,
+                p->channels, p->rate, (double)p->total / (double)p->rate, p->loop, p->vol, p->paused);
     }
     p->stat = ADXT_STAT_PLAYING;
     apply_volume(p);
@@ -643,6 +885,93 @@ unsigned Port_AdxFluxosTarde(void) {
 }
 #endif
 
+/* Battle music is presentation, not a source of rollback inputs. The game
+   sees one continuing music channel; advancing this local playlist never
+   touches its RNG, file queue, or recorded voice timings. */
+static char battleSongs[256 + PORT_SONG_MAX][512];
+static int battleSongCount;
+static uint64_t musicRandom;
+
+static void battle_music_policy(Player *p, int random) {
+    if(p->stream) SDL_LockAudioStream(p->stream);
+    p->battleMusic=1;p->randomMusic=random;
+    if(random) {
+        if(p->loop) p->total=p->loopEnd;
+        p->loop=0;
+    } else if(!p->loop && p->total>=32) {
+        p->loopStart=0;p->loopEnd=p->total;p->loop=1;
+    }
+    /* Opt-in runtime test: exercise the actual decoder's end transition. */
+    const char *test=getenv("BT3_TEST_MUSIC_SECONDS");
+    if(test && atoi(test)>0 && p->rate) {
+        uint64_t end=(uint64_t)p->rate*atoi(test);
+        if(end<p->total) {p->total=(uint32_t)end;p->loopEnd=p->total;p->loopStart=0;}
+    }
+    if(p->stream) SDL_UnlockAudioStream(p->stream);
+}
+
+/* Ordinary menu songs also repeat. Jingles and spoken lines never opt in. */
+void Port_MusicRepeat(void *adxt) {
+    Player *p=adxt;
+    if(!p)return;
+    gPortAdxMusicMode[p-sPlayers]=1;
+    if(gPortAdxView[p-sPlayers].stat==ADXT_STAT_PLAYING)gPortAdxView[p-sPlayers].left=-1;
+    if(gPortResim)return;
+    if(p->stream)SDL_LockAudioStream(p->stream);
+    if(!p->loop && p->total>=32) {p->loopStart=0;p->loopEnd=p->total;p->loop=1;}
+    if(p->stream)SDL_UnlockAudioStream(p->stream);
+}
+
+void Port_BattleMusicBegin(int random, unsigned unlocked) {
+    Player *p=&sPlayers[0]; int i;
+    gPortBattleMusicUnlocked=unlocked;
+    gPortAdxMusicMode[0]=random?3:2;
+    if(gPortAdxView[0].stat==ADXT_STAT_PLAYING)gPortAdxView[0].left=-1;
+    if(gPortResim)return;
+    battleSongCount=0;
+    if(random) {
+        int bt4=PortGame_IsBT4(), count=bt4?PortGame_MusicCount():20;
+        for(i=0;i<count+(!bt4?gPortSongCount:0);i++) {
+            int track=i<count?PortGame_MusicAt(i):gPortSongOffsets[i-count];
+            if(!bt4 && i<count && !(unlocked&(1u<<i)))continue;
+            int file=PORT_BGM_FILE(track);
+            char path[512];
+            if(Port_FilePath(PortGame_Partition(file),PortGame_FileIndex(file),NULL,path,sizeof(path))) {
+                FILE *f=fopen(path,"rb");unsigned char header[2];
+                int valid=f && fread(header,1,2,f)==2 && header[0]==0x80 && !header[1];
+                if(f)fclose(f);
+                if(valid && battleSongCount<256+PORT_SONG_MAX)
+                    snprintf(battleSongs[battleSongCount++],512,"%s",path);
+            }
+        }
+    }
+    battle_music_policy(p,random);
+    if(getenv("BT3_SND_VERBOSE"))fprintf(stderr,"battle music: %s, %d playlist tracks\n",random?"random":"repeat",battleSongCount);
+}
+
+void Port_BattleMusicTick(void) {
+    Player *p=&sPlayers[0]; int ended=0, random, index=-1,i,n=0;
+    char path[512];
+    if(gPortResim || !p->stream || !p->battleMusic)return;
+    SDL_LockAudioStream(p->stream);
+    ended=p->stat==ADXT_STAT_PLAYEND && !p->paused;
+    SDL_UnlockAudioStream(p->stream);
+    if(!ended || SDL_GetAudioStreamAvailable(p->stream)>0)return;
+    random=p->randomMusic;snprintf(path,sizeof(path),"%s",p->path);
+    if(random && battleSongCount>1) {
+        /* Reservoir sampling excludes the song that just ended. */
+        if(!musicRandom)musicRandom=SDL_GetTicksNS()|1;
+        for(i=0;i<battleSongCount;i++)if(strcmp(battleSongs[i],path)) {
+            musicRandom^=musicRandom<<13;musicRandom^=musicRandom>>7;musicRandom^=musicRandom<<17;
+            if(musicRandom%(++n)==0)index=i;
+        }
+        if(index>=0)snprintf(path,sizeof(path),"%s",battleSongs[index]);
+    }
+    if(getenv("BT3_SND_VERBOSE"))fprintf(stderr,"battle music: next %s\n",path);
+    start(p,path);
+    battle_music_policy(p,random);
+}
+
 /* ------------------------------------------------------------------------------- the library's functions */
 
 void ADXT_Init(void) {}
@@ -655,6 +984,7 @@ void *ADXT_Create(int maxnch, void *work, int worksize) {
     memset(p, 0, sizeof(*p));
     p->pan[0] = p->pan[1] = PAN_AUTO;
     memset(&gPortAdxView[p - sPlayers], 0, sizeof(PortAdxView));
+    gPortAdxMusicMode[p-sPlayers]=0;
     gPortAdxView[p - sPlayers].pan[0] = gPortAdxView[p - sPlayers].pan[1] = PAN_AUTO;
     return p;
 }
@@ -668,19 +998,33 @@ void ADXT_StartAfs(void *adxt, int patid, int fid) {
     unsigned t0 = Som360_Agora();
 #endif
 
+#ifdef PORT_BIG_ENDIAN
     if (adxt != NULL && Port_FilePath(patid, fid, NULL, path, sizeof(path))) {
 #ifdef PORT_FLUXO_BLOCOS
         if (start_fluxo(adxt, path)) {
             view_fluxo(adxt, path);
         } else {
             start(adxt, path);
-            view_start(adxt, path);
+            view_start(adxt, path, 1);
         }
 #else
         start(adxt, path);
-        view_start(adxt, path);
+        view_start(adxt, path, 1);
 #endif
     }
+#else
+    if (adxt != NULL) {
+        int found = Port_FilePath(patid, fid, NULL, path, sizeof(path));
+        if (found) {
+            extern void PortA11y_StreamStart(const char *path); /* a11y_game.c: a voice with its line shown as text */
+            start(adxt, path);
+            PortA11y_StreamStart(path);
+        }
+        if (found || (by_ticks() && Port_NetActive() && disc_blanks(path) != 0)) { /* (a match: counted even when this copy lacks the file) */
+            view_start(adxt, path, found);
+        }
+    }
+#endif
 #ifdef PORT_X360
     Som360_CustoJogo(2, Som360_Agora() - t0);
 #endif
@@ -692,19 +1036,31 @@ void ADXT_StartFname(void *adxt, char *fname) {
     unsigned t0 = Som360_Agora();
 #endif
 
+#ifdef PORT_BIG_ENDIAN
     if (adxt != NULL && Port_FilePath(0, 0, fname, path, sizeof(path))) {
 #ifdef PORT_FLUXO_BLOCOS
         if (start_fluxo(adxt, path)) {
             view_fluxo(adxt, path);
         } else {
             start(adxt, path);
-            view_start(adxt, path);
+            view_start(adxt, path, 1);
         }
 #else
         start(adxt, path);
-        view_start(adxt, path);
+        view_start(adxt, path, 1);
 #endif
     }
+#else
+    if (adxt != NULL) {
+        int found = Port_FilePath(0, 0, fname, path, sizeof(path));
+        if (found) {
+            start(adxt, path);
+        }
+        if (found || (by_ticks() && Port_NetActive() && disc_blanks(path) != 0)) {
+            view_start(adxt, path, found);
+        }
+    }
+#endif
 #ifdef PORT_X360
     Som360_CustoJogo(2, Som360_Agora() - t0);
 #endif
@@ -714,6 +1070,7 @@ void ADXT_Stop(void *adxt) {
     if (adxt != NULL) {
         stop(adxt);
         gPortAdxView[(Player *)adxt - sPlayers].stat = ADXT_STAT_STOP;
+        gPortAdxMusicMode[(Player *)adxt-sPlayers]=0;
     }
 }
 
@@ -817,6 +1174,12 @@ void Port_AdxResync(void) {
             p->paused = v->paused;
             if (v->stat == ADXT_STAT_PLAYING && v->path[0] != '\0') {
                 start(p, v->path);
+                /* Room/match state transfers restart local audio too. Keep
+                   its playlist policy instead of silently reverting to a
+                   one-shot song after returning from an online match. */
+                if(i==0 && gPortAdxMusicMode[i]>=2)
+                    Port_BattleMusicBegin(gPortAdxMusicMode[i]==3,gPortBattleMusicUnlocked);
+                else if(gPortAdxMusicMode[i]==1)Port_MusicRepeat(p);
             }
         }
     }

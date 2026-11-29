@@ -1,0 +1,85 @@
+# BT4 (imagem de teste): a técnica 4 (Ultimate Blast) do Broly Super Saiyan 3 (personagem 209) na arena 46
+# (pzs4us1/01568, Archipelago - Noon). Pendência 33: no console a câmera da técnica (pzs4us2/02209) caiu em
+# ColNode_TestBox. Do boot ao disparo, só botões: Duelo 1P contra 2P (o lado 2 fica parado, para o COM não matar o
+# Broly na carga), Broly SSJ3 no lado 0, arena na linha 7, coluna 1 da grade, ki e estoque de Blast cheios, Sparking!
+# e LT + BAIXO + Y (comando 110). Pede BT3_DESBLOQUEIO=1. "rastreia camera" põe a pose da câmera de cada quadro no
+# rastro, em bits: a x86 e a PPC têm de dar as mesmas linhas.
+inclui boot.txt
+rastreia luta
+rastreia camera
+quadros 90
+aperta BAIXO 3                    # História, Ultimate Battle, Torneio, Duelo
+aperta X ate tela 38              # DuelMenu
+quadros 120
+aperta BAIXO                      # 1P contra 2P: o segundo lado fica parado (sem entrada), não mata o Broly na carga
+aperta X
+quadros 40
+aperta X                          # luta simples
+espera tela 39 max 600            # CharSel
+quadros 150
+# jogador 1: BAIXO 13 vezes leva à linha 17 (as linhas 14 a 16 não têm célula); DIREITA: Broly SSJ3 (209)
+jogador 1
+aperta BAIXO 13
+quadros 20
+aperta DIREITA
+quadros 20
+marca broly_escolhido
+aperta X
+quadros 60
+# o jogador 2: a segunda célula (o cursor já está nela), qualquer lutador
+jogador 2
+aperta X
+quadros 60
+# itens e cor dos dois no mesmo quadro
+juntos X X 4
+quadros 60
+juntos X X 4
+quadros 90
+marca dois_antes
+jogador 2
+aperta X
+quadros 90
+marca dois_prontos
+quadros 20
+jogador 1
+# arena: linha 7, coluna 1 (BAIXO 6 vezes) = arena 46, pzs4us1/01568
+aperta BAIXO 6
+quadros 30
+marca arena_escolhida
+quadros 20
+aperta X
+quadros 100
+marca depois_arena
+quadros 20
+# confirmações que a seleção do BT4 ainda pede até a luta começar (como no ensaio duelo)
+repete ate luta max 4000
+    aperta X
+    quadros 60
+volta
+marca ponto carga
+espera seq 3 max 2400
+marca combate
+# o Sparking! pede um estoque de Blast (100000): vem de golpes que acertam o COM
+ritmo 4 8
+repete ate blast 0 100000 max 6000
+    aperta DIREITA+QUADRADO 3
+    aperta QUADRADO 4
+volta
+marca blast_cheio
+# Sparking!: carga de ki até encher, e a carga continua até o modo de poder máximo (a ação 0x36)
+ritmo 20 2
+aperta L2 ate acao 0 0x37 max 300
+marca carga_comecou
+ritmo 200 2
+aperta L2 ate poder 0 30000 max 3000   # ki cheio e estoque de Blast: a carga enche o poder máximo (Sparking!)
+marca poder_cheio
+quadros 200
+marca sparking
+quadros 120
+# técnica 4: LT + BAIXO + Y (comando 110, ações 0x105 e seguintes)
+ritmo 6 6
+aperta L2+BAIXO+TRIANGULO ate acao 0 0x105-0x12F max 600
+marca tecnica4
+quadros 600
+marca depois
+fim

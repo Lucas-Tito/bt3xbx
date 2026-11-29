@@ -45,6 +45,7 @@ ALFA=""; [ "$BT3_ALFA_ORIGEM" = 1 ] && ALFA="-D BT3_ALFA_ORIGEM" && echo "   bui
 [ "${BT3_GS_LOTES:-0}" = 1 ] && ALFA="$ALFA -D BT3_GS_LOTES" && echo "   build com os lotes: BT3_GS_LOTES"
 docker run --rm --user "$(id -u):$(id -g)" -e BT3_CARIMBO="$CARIMBO" -e BT3_VERSAO="$BT3_VERSAO" -e BT3_GS_LOTES="${BT3_GS_LOTES:-0}" -e BT3_ALFA_ORIGEM="$BT3_ALFA_ORIGEM" -e BT3_PERFIL_CADEIA="${BT3_PERFIL_CADEIA:-0}" -v "$RAIZ":/app -w /app bt3xbx-ferramentas python3 port/x360/tools/c89.py $OUT/c89 | tail -2
 
+python3 port/x360/tools/tag_cxx03.py $OUT/cxx/tag_stage.cpp
 echo "== 2. compilação (cl.exe)"
 CLFLAGS="-c -Ox -Oi -fp:precise -fp:except- -GS- -Gy -GF -MT -W3 -Zi"
 # (F5, seção 35) BT3_PERFIL_CADEIA=1: a build de perfil, com as marcas do diagnóstico da CPU (gs/cadeia_cpu.h) e, desde a
@@ -60,18 +61,18 @@ docker run --rm -v "$RAIZ":/app -v "$XDK_DIR/lib/xbox":/xdk/lib/xbox:ro -w /app 
   ok=0
   # os shaders: compilados aqui, nunca no boot
   H=port/x360/src/gs/gs_d3d.hlsl
-  for e in vs_gs:vs_3_0:kGsVs:gs_vs ps_gs:ps_3_0:kGsPs:gs_ps ps_gs_bloco:ps_3_0:kGsBlocoPs:gs_bloco_ps vs_gs_baixo:vs_3_0:kGsBaixoVs:gs_baixo_vs ps_gsz:ps_3_0:kGsZPs:gsz_ps ps_tabela:ps_3_0:kTabelaPs:tabela_ps ps_contorno:ps_3_0:kContornoPs:contorno_ps ps_filme:ps_3_0:kFilmePs:filme_ps vs_copia:vs_3_0:kCopiaVs:copia_vs ps_copia:ps_3_0:kCopiaPs:copia_ps ps_zcor:ps_3_0:kZCorPs:zcor_ps ps_zprof:ps_3_0:kZProfPs:zprof_ps vs_vu0:vs_3_0:kVu0Vs:vu0_vs vs_vu4:vs_3_0:kVu4Vs:vu4_vs vs_vu6:vs_3_0:kVu6Vs:vu6_vs ps_gs_triv:ps_3_0:kGsTrivPs:gs_triv_ps ps_gsz_triv:ps_3_0:kGsZTrivPs:gsz_triv_ps ps_gs_tex:ps_3_0:kGsTexPs:gs_tex_ps ps_gs_sem:ps_3_0:kGsSemPs:gs_sem_ps ps_gsz_tex:ps_3_0:kGsZTexPs:gsz_tex_ps ps_gsz_sem:ps_3_0:kGsZSemPs:gsz_sem_ps ps_gs_semt:ps_3_0:kGsSemTPs:gs_semt_ps ps_gsz_semt:ps_3_0:kGsZSemTPs:gsz_semt_ps ps_tabela_z:ps_3_0:kTabelaZPs:tabela_z_ps ps_tabela_ids:ps_3_0:kTabelaIdsPs:tabela_ids_ps ps_gs_af:ps_3_0:kGsAfPs:gs_af_ps vs_gs_af:vs_3_0:kGsAfVs:gs_af_vs ps_copia_af:ps_3_0:kCopiaAfPs:copia_af_ps ps_fxaa:ps_3_0:kFxaaPs:fxaa_ps; do
+  for e in vs_gs:vs_3_0:kGsVs:gs_vs ps_gs:ps_3_0:kGsPs:gs_ps ps_gs_bloco:ps_3_0:kGsBlocoPs:gs_bloco_ps vs_gs_baixo:vs_3_0:kGsBaixoVs:gs_baixo_vs ps_gsz:ps_3_0:kGsZPs:gsz_ps ps_tabela:ps_3_0:kTabelaPs:tabela_ps ps_contorno:ps_3_0:kContornoPs:contorno_ps ps_filme:ps_3_0:kFilmePs:filme_ps vs_copia:vs_3_0:kCopiaVs:copia_vs ps_copia:ps_3_0:kCopiaPs:copia_ps ps_zcor:ps_3_0:kZCorPs:zcor_ps ps_zprof:ps_3_0:kZProfPs:zprof_ps vs_vu0:vs_3_0:kVu0Vs:vu0_vs vs_vu4:vs_3_0:kVu4Vs:vu4_vs vs_vu6:vs_3_0:kVu6Vs:vu6_vs ps_gs_triv:ps_3_0:kGsTrivPs:gs_triv_ps ps_gsz_triv:ps_3_0:kGsZTrivPs:gsz_triv_ps ps_gs_tex:ps_3_0:kGsTexPs:gs_tex_ps ps_gs_sem:ps_3_0:kGsSemPs:gs_sem_ps ps_gsz_tex:ps_3_0:kGsZTexPs:gsz_tex_ps ps_gsz_sem:ps_3_0:kGsZSemPs:gsz_sem_ps ps_gs_semt:ps_3_0:kGsSemTPs:gs_semt_ps ps_gsz_semt:ps_3_0:kGsZSemTPs:gsz_semt_ps ps_tabela_z:ps_3_0:kTabelaZPs:tabela_z_ps ps_tabela_ids:ps_3_0:kTabelaIdsPs:tabela_ids_ps ps_gs_af:ps_3_0:kGsAfPs:gs_af_ps ps_gs_red:ps_3_0:kGsRedPs:gs_red_ps ps_gs_red_af:ps_3_0:kGsRedAfPs:gs_red_af_ps vs_gs_af:vs_3_0:kGsAfVs:gs_af_vs ps_copia_af:ps_3_0:kCopiaAfPs:copia_af_ps ps_fxaa:ps_3_0:kFxaaPs:fxaa_ps vs_vu0_toon:vs_3_0:kVu0ToonVs:vu0_toon_vs ps_gsz_toon:ps_3_0:kGsZToonPs:gsz_toon_ps ps_toon_a:ps_3_0:kToonAPs:toon_a_ps ps_toon_b:ps_3_0:kToonBPs:toon_b_ps ps_toon_q:ps_3_0:kToonQPs:toon_q_ps ps_toon_f:ps_3_0:kToonFPs:toon_f_ps; do
     IFS=: read n t v a <<< "$e"
     wine /xdk/bin/win32/fxc.exe /nologo /T $t /E $n /Fh '"$OUT"'/shaders/$a.h /Vn $v $H > '"$OUT"'/shaders/$a.txt 2>&1 || { cat '"$OUT"'/shaders/$a.txt; ok=1; }
   done
   # o backend do GS: com os headers do GS do port (C) e o stdint.h que o cl não tem
-  for f in port/x360/src/gs/*.cpp; do
+  for f in port/x360/src/gs/*.cpp '"$OUT"'/cxx/*.cpp; do
     n=$(basename ${f%.*})
     INCLUDE="Z:/xdk/include/xbox;Z:/xdk/include/crt" wine /xdk/bin/win32/cl.exe -nologo -D _XBOX -D PORT_X360 -D PORT_BIG_ENDIAN \
       '"$CLFLAGS $PERFIL $ALFA"' -TP -EHsc -GR- -Iport/x360/src -Iport/src/gs -Iport/x360/src/gs/cl -I'"$OUT"'/shaders \
       -Fo'"$OUT"'/x360/$n.obj -Fd'"$OUT"'/x360/ $f > '"$OUT"'/x360/$n.txt 2>&1 || { cat '"$OUT"'/x360/$n.txt; ok=1; }
   done
-  for f in port/x360/src/diario.c port/x360/src/iso360.c port/x360/src/iso_instalar.c port/x360/src/save_importa.c port/x360/src/f2/*.c port/x360/src/f2/*.cpp port/x360/src/som/*.c port/x360/src/som/*.cpp $(ls port/x360/conv/*.c | grep -v conv_tool); do
+  for f in port/x360/src/hibrido_carga.c port/x360/src/diario.c port/x360/src/iso360.c port/x360/src/iso_instalar.c port/x360/src/save_importa.c port/x360/src/f2/*.c port/x360/src/f2/*.cpp port/x360/src/som/*.c port/x360/src/som/*.cpp $(ls port/x360/conv/*.c | grep -v conv_tool); do
     n=$(basename ${f%.*}); t=-TC; case $f in *.cpp) t="-TP -EHsc -GR-";; esac
     INCLUDE="Z:/xdk/include/xbox;Z:/xdk/include/crt" wine /xdk/bin/win32/cl.exe -nologo -D _XBOX -D BT3_VERSAO_NUM='"$BT3_VERSAO"' '"$CLFLAGS"' $t \
       -Iport/x360/src -Iport/x360/conv -Ibuild/x360/iso -Fo'"$OUT"'/x360/$n.obj -Fd'"$OUT"'/x360/ $f > '"$OUT"'/x360/$n.txt 2>&1 || { cat '"$OUT"'/x360/$n.txt; ok=1; }

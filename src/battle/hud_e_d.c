@@ -6,6 +6,9 @@
 #include "sys/pad_watch.h"
 #include "sys/adx.h"
 #include "sys/snd.h"
+#ifdef PORT
+#include "battle/tag_team.h"
+#endif
 
 /*
  * Pause request, 0x22F998-0x22FC40. Not part of the HUD: it remembers how many pads may pause the battle (2 in
@@ -29,6 +32,16 @@ void BtlPause_Reset(void) {
 
 /* Battle start: sets the number of pads that may pause. */
 void BtlPause_Init(s32 padCount) {
+#ifdef PORT
+    if(TagTeam_Active()) {
+        s32 i;
+        padCount=1;
+        for(i=0;i<PAD_COUNT;i++) {
+            s32 actor=TagTeam_ControlActor(i);
+            if(actor>=0 && TagTeam_Player(actor)==i) padCount=i+1;
+        }
+    }
+#endif
     BtlPause_GetWork()->padCount = padCount;
     BtlPause_Reset();
 }
@@ -48,20 +61,35 @@ s32 BtlPause_CheckOpen(void) {
     s32 i;
 
     for (i = 0; i < work->padCount; i++) {
+#ifdef PORT
+        /* A deliberately rebound Start belongs to targeting during combat. */
+        if(TagTeam_ControlMask(TagTeam_ControlActor(i)) & PAD_START) continue;
+#endif
         if (gPad[i].gamePressed & BTL_PAUSE_START) {
             work->pad = i;
             return 1;
         }
     }
     if (Battle_GetMode() != 7) {
+#ifdef PORT
+        /* (online nothing stops the fight, btl_seq.c: a pad pulled out does not either) */
+        extern int Port_NetActive(void);
+        if (Port_NetActive()) {
+            return 0;
+        }
+#endif
         if (PadWatch_GetMissing(&port)) {
             work->pad = port;
             Battle_GetWork()->flags |= BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU;
             Adx_PauseSeVoice();
-            Snd_SetPause(4, 1);
+            Snd_SetPause(TagTeam_Active() ? 0xF4 : 4, 1);
             return 0;
         }
-    } else if (gPad[0].gamePressed & BTL_PAUSE_START) {
+    } else if ((gPad[0].gamePressed & BTL_PAUSE_START)
+#ifdef PORT
+               && !(TagTeam_ControlMask(TagTeam_ControlActor(0)) & PAD_START)
+#endif
+    ) {
         return 1;
     }
     return 0;

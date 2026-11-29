@@ -12,7 +12,7 @@ int Conv_Icones360(conv_u8 *buf, conv_ofs tam, const ConvIcone360 *arte, unsigne
     conv_ofs folha, fim, tabela, pix[18], clut[18], tamanho[18], a, b;
     unsigned i, j;
     const conv_u8 *e;
-    if (tam < 52 || be32(buf) != 11 || n != 18 || arte == NULL) goto invalido;
+    if (tam < 52 || (be32(buf) != 11 && be32(buf) != 23) || n != 18 || arte == NULL) goto invalido;
     folha = be32(buf + 8 * 4);
     fim = be32(buf + 9 * 4);
     if (folha > tam || fim > tam || fim < folha || fim - folha != 0x8640) goto invalido;

@@ -77,7 +77,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include "diario.h"
+#include "f2/memoria360.h"
 extern "C" {
 #include "gs_internal.h"
 #include "gs_draw.h"
@@ -122,7 +124,16 @@ int Port_AspectMilli(void);  /* plat_stub.c */
 #include "gs_af_ps.h"     /* (720p, BT3_AFIADO: ps_gs_af, vs_gs_af e ps_copia_af; ver afiado_init) */
 #include "gs_af_vs.h"
 #include "copia_af_ps.h"
+#include "gs_red_ps.h"    /* (pendência 27: ps_gs_red e ps_gs_red_af, a arte 2D reduzida da vista; ver reduzida_init) */
+#include "gs_red_af_ps.h"
 #include "fxaa_ps.h"       /* (720p, BT3_FXAA: ps_fxaa; ver fxaa_init) */
+#include "vu0_toon_vs.h"   /* (pendência 28, BT3_TOON_UNICO: vs_vu0_toon, ps_gsz_toon e os do autoteste; ver toon_init) */
+#include "gsz_toon_ps.h"
+#include "toon_a_ps.h"
+#include "toon_b_ps.h"
+#include "toon_q_ps.h"
+#include "toon_f_ps.h"
+#include "../../include/toon_par.h"
 
 #include "../som/som360.h"
 #include "escala.h"
@@ -2171,6 +2182,19 @@ static D3DPixelShader *sPsRap[2][2];  /* [z][com textura]: ps_gs_sem, ps_gs_tex,
 static D3DPixelShader *sPsSemT[2];    /* (BT3_OTIM_SEMTEX) [z]: ps_gs_semt, ps_gsz_semt */
 static D3DPixelShader *sPsTabFonte[2]; /* [0] ps_tabela_z (a névoa pela profundidade), [1] ps_tabela_ids */
 static unsigned env_num(const char *nome, unsigned padrao);
+/* (pendência 28, BT3_TOON_UNICO=1; padrão 0) as duas camadas do programa 0 (a textura do modelo e a rampa do toon) de uma
+   parte do lutador num desenho só, quando o estado do par prova a equivalência (toon_par; o critério de estado em
+   port/x360/include/toon_par.h). Sem a chave nada daqui roda: sToon é 0, o prepara nunca recebe o E_TOON e os caches do
+   estágio 5 nunca saem do "nada posto". */
+#define E_TOON 6            /* o estado do prepara do desenho único (1 primitivas do GS, 2 a 4 a VU1, 5 a chave da arte afiada) */
+#define TOON_PIPE 0x10000   /* o sCurPipe do desenho único: o índice do pipeline de A mais isto (nunca um índice de verdade) */
+static int sToon;
+static D3DVertexShader *sVsToon;
+static D3DPixelShader *sPsToon;
+static GsTex sToonTex = (GsTex)-1; /* a textura de B posta no estágio 5 */
+static int sToonSamp = -1;         /* o sampler de B posto no estágio 5 */
+static float sToonC[8];            /* o c10 e o c11 postos (o modo e o misc de B) */
+static int sToonTemC;
 /* (no trecho de 60 quadros, do desenho) o que as otimizações fizeram (otim_log) */
 static struct {
     unsigned psRap, psSem, psGs, limpaN, limpaRets, dateN, dateVazio, dateFora;
@@ -2349,22 +2373,70 @@ static int afiado_usa(const GsDraw *d, int estado) {
            d->target < sQ->targetCount && sQ->targets[d->target].fbp == (uint32_t)sQ->fbp;
 }
 
+/* (Pendência 27, 13/11/2026; o gs_d3d.hlsl, reduzida_le) A arte 2D reduzida da vista do Tag Team com a tela dividida: o
+   HUD de cada vista é o do jogo levado a 0,5 pelo gs_draw.c (tagHudViewport), que sob PORT_X360 põe a escala da vista no
+   orig[2] desses desenhos (o orig[2] só serve ao pacote de texturas, modo 3, que o 360 não tem; a arte do jogo é o modo 1
+   e fica com 0 em todo desenho sem redução: a lista de desenhos sem redução é a de antes, byte a byte). O bilinear do jogo
+   no pixel da borda da peça lia a linha da folha de fora dela (a linha embaixo da barra de vida e do retrato, com o afiado
+   ligado ou não). Esses desenhos vão pelo ps_gs_red (sem o afiado: o canto do pixel do GS) ou pelo ps_gs_red_af (com o
+   bit 1 do afiado: o centro do pixel de saída), com a caixa da peça nos vértices (chamadas_af, o vs_gs_af e a declaração
+   dele), o sampler no ponto e o filtro do jogo no c8, como o ps_gs_af. BT3_VISTA_PECA=0 volta ao de antes (para
+   comparar). Os desenhos sem a marca não passam por aqui. */
+static unsigned sRedPeca, sRedDes; /* sRedDes: os desenhos pelo ps_gs_red no trecho (afiado_log) */
+static D3DPixelShader *sPsGsRed[2];
+
+static void reduzida_init(void) {
+    sRedPeca = env_num("BT3_VISTA_PECA", 1) != 0;
+    if (!sRedPeca) {
+        Diario_Escrever("gs_d3d: BT3_VISTA_PECA=0: a arte 2D reduzida da vista do Tag Team lida como antes (sem a caixa da peça)");
+        return;
+    }
+    if (FAILED(sDev->CreatePixelShader((const DWORD *)kGsRedPs, &sPsGsRed[0])) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kGsRedAfPs, &sPsGsRed[1])) ||
+        (sVsGsAf == NULL && FAILED(sDev->CreateVertexShader((const DWORD *)kGsAfVs, &sVsGsAf))) ||
+        (sDeclGsAf == NULL && FAILED(sDev->CreateVertexDeclaration(kElemGsAf, &sDeclGsAf)))) {
+        Diario_Escrever("gs_d3d: ERRO: o ps_gs_red, o ps_gs_red_af, o vs_gs_af ou a declaração deles não foi criado; a arte 2D "
+                        "reduzida da vista fica como antes");
+        sRedPeca = 0;
+        return;
+    }
+    Diario_Escrever("gs_d3d: a arte 2D reduzida da vista do Tag Team presa à peça (BT3_VISTA_PECA=1), pelo %s",
+                    (sAfiado & AF_ARTE) ? "ps_gs_red_af (o centro do pixel de saída)" : "ps_gs_red (o canto do pixel do GS)");
+}
+
+/* um desenho de arte 2D do jogo (modo 1, o misc.w da arte 2D) reduzido na vista e marcado pelo gs_draw.c, no buffer do quadro */
+static int reduzida_usa(const GsDraw *d, int estado) {
+    return sRedPeca && estado == 1 && !d->vu && d->orig[2] != 0.0f && d->orig[3] == 0.0f && d->misc[3] > 0.0f &&
+           d->mode[0] == 1 && d->target >= 0 && d->target < sQ->targetCount && sQ->targets[d->target].fbp == (uint32_t)sQ->fbp;
+}
+
 static void afiado_log(unsigned t) {
     if (sAfiado & AF_ARTE) {
         Diario_Escrever("gs_d3d:   afiado, por quadro: %.1f desenhos de arte 2D pelo ps_gs_af", (double)sAfDes / t);
     }
+    if (sRedPeca && sRedDes != 0) {
+        Diario_Escrever("gs_d3d:   vista, por quadro: %.1f desenhos de arte 2D reduzida pelo ps_gs_red", (double)sRedDes / t);
+    }
     sAfDes = 0;
+    sRedDes = 0;
 }
 
 /* O pixel shader de um desenho de primitivas (estado 1) ou da VU1 (2 a 4): o ps_gs, ou o ps_gsz com o recorte pelo w; com as
    chaves, uma variante */
 static D3DPixelShader *ps_escolhe(const GsDraw *d, int estado) {
     int z = estado >= 2 && sCorte;
+    if (estado == E_TOON) {
+        return sPsToon; /* (BT3_TOON_UNICO: o toon_par só funde quando os dois iriam pelo ps_gsz_tex) */
+    }
     if (sPsTrivial & (estado >= 2 ? 2u : 1u)) {
         return sPsTriv[z];
     }
     if (!d->vu && d->mode[0] == 2 && d->orig[0] != 0.0f && sEscF > 1.0f) {
         return sPsGsBloco;
+    }
+    if (reduzida_usa(d, estado)) { /* (pendência 27; antes do afiado, que também pegaria o desenho) */
+        sRedDes++;
+        return sPsGsRed[(sAfiado & AF_ARTE) ? 1 : 0];
     }
     if (afiado_usa(d, estado)) {
         sAfDes++;
@@ -2822,7 +2894,13 @@ static float sCurTexW = 1.0f, sCurTexH = 1.0f;
 static float sCurEsc[2]; /* o c6 do gs_pixel posto (0: nenhum ainda) */
 static unsigned sLutaVista, sPassoAPasso;
 
+/* (pendência 28) os campos do sampler que cada estágio já tem no D3D: sampler_campo, aplica_sampler */
+enum { SA_MIN, SA_MAG, SA_MIP, SA_VIES, SA_U, SA_V, SA_BORDA, SA_CAMPOS };
+static DWORD sSampVal[4][SA_CAMPOS];
+static int sSampTem[4];
+
 static void esquece_estado(void) {
+    memset(sSampTem, 0, sizeof(sSampTem)); /* (os campos do sampler: sampler_campo) */
     sCurPipe = -1;
     sCurSamp = -1;
     sCurTex = (GsTex)-1;
@@ -2832,6 +2910,9 @@ static void esquece_estado(void) {
     sCurBlendc = -1.0f;
     sEstadoGs = 0;
     sCurUni = -1;
+    sToonTex = (GsTex)-1; /* (BT3_TOON_UNICO: o estágio 5 e o c10/c11) */
+    sToonSamp = -1;
+    sToonTemC = 0;
 }
 
 /* ((A - B) * C >> 7) + D: k 0 nada, 1 um, 2 C, 3 -C, 4 1 - C, 5 1 + C (o 1 + C sai como um, como no gs_gl.c) */
@@ -2877,23 +2958,59 @@ static void aplica_pipe(int pipe) {
                                       p->ztst == 2 ? D3DCMP_GREATEREQUAL : D3DCMP_GREATER));
 }
 
+/* (BT3_TOON_UNICO) o pipeline do desenho único: o de A (a máscara e a profundidade, que o toon_par exige iguais às do par)
+   sem mistura, pois o ps_gsz_toon já devolve o que A e B deixariam. Só o desenho único o põe; ele não está na tabela de
+   pipelines (que é da gravação), e o sCurPipe dele nunca é um índice de verdade. */
+static void aplica_pipe_toon(int pipe) {
+    CadeiaEscopo ca(-1, CA_PIPE);
+    Pipe *p = &sPipes[pipe];
+    if (TOON_PIPE + pipe == sCurPipe) {
+        return;
+    }
+    sCurPipe = TOON_PIPE + pipe;
+    aplica_blend(0);
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_COLORWRITEENABLE, ((p->wmask & GS_CC_R) ? D3DCOLORWRITEENABLE_RED : 0) |
+                                                     ((p->wmask & GS_CC_G) ? D3DCOLORWRITEENABLE_GREEN : 0) |
+                                                     ((p->wmask & GS_CC_B) ? D3DCOLORWRITEENABLE_BLUE : 0) |
+                                                     ((p->wmask & GS_CC_A) ? D3DCOLORWRITEENABLE_ALPHA : 0)));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZENABLE, TRUE));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZWRITEENABLE, p->zwrite ? TRUE : FALSE));
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetRenderState(D3DRS_ZFUNC, p->ztst == 0 ? D3DCMP_NEVER : p->ztst == 1 ? D3DCMP_ALWAYS :
+                                      p->ztst == 2 ? D3DCMP_GREATEREQUAL : D3DCMP_GREATER));
+}
+
+/* (pendência 28, 12/11/2026) os valores que cada estágio já tem no D3D, campo por campo: o sampler muda em ~95% dos
+   desenhos dos lutadores, mas quase sempre num campo só, e os cinco eram regravados (~10 mil chamadas por quadro). Só o
+   aplica_sampler escreve nos samplers (o gs_d3d.cpp inteiro e o resto do port/x360/src); o esquece_estado zera tudo. */
+
+static void sampler_campo(DWORD estagio, int campo, D3DSAMPLERSTATETYPE tipo, DWORD v) {
+    if (estagio < 4 && (sSampTem[estagio] & (1 << campo)) && sSampVal[estagio][campo] == v) {
+        return;
+    }
+    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, tipo, v));
+    if (estagio < 4) {
+        sSampVal[estagio][campo] = v;
+        sSampTem[estagio] |= 1 << campo;
+    }
+}
+
 /* bit 0 linear, bit 1 U preso na borda, bit 2 V (bit 3, os níveis menores de um pacote, não existe aqui) */
 static void aplica_sampler(DWORD estagio, int s) {
     CadeiaEscopo ca(-1, CA_SAMPLER);
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MINFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MAGFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
+    sampler_campo(estagio, SA_MIN, D3DSAMP_MINFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    sampler_campo(estagio, SA_MAG, D3DSAMP_MAGFILTER, (s & 1) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
     /* (BT3_MIPMAP) entre os níveis, linear; nas texturas de um nível só (as pequenas, os alvos) não muda nada */
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MIPFILTER, sMipmap ? D3DTEXF_LINEAR : D3DTEXF_NONE));
+    sampler_campo(estagio, SA_MIP, D3DSAMP_MIPFILTER, sMipmap ? D3DTEXF_LINEAR : D3DTEXF_NONE);
     if (sMipmap && sMipVies != 0.0f) {
         DWORD d;
         memcpy(&d, &sMipVies, 4);
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_MIPMAPLODBIAS, d));
+        sampler_campo(estagio, SA_VIES, D3DSAMP_MIPMAPLODBIAS, d);
     }
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_ADDRESSU, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 2) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP));
-    CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_ADDRESSV, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 4) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP));
+    sampler_campo(estagio, SA_U, D3DSAMP_ADDRESSU, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 2) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+    sampler_campo(estagio, SA_V, D3DSAMP_ADDRESSV, (s & 0x100) ? D3DTADDRESS_BORDER : (s & 4) ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
     if (s & 0x100) {
         /* (720p, etapa 2) um alvo como textura além da área: preto transparente, o que a parte limpa do alvo de 1024 dava */
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetSamplerState(estagio, D3DSAMP_BORDERCOLOR, 0));
+        sampler_campo(estagio, SA_BORDA, D3DSAMP_BORDERCOLOR, 0);
     }
 }
 
@@ -3114,15 +3231,15 @@ static void prof_solta(int i) {
 /* Antes de refazer a lista (nada dela está na GPU ainda e as texturas do quadro estão protegidas do descarte): a textura
    de profundidade de cada alvo em que algum desenho escreve z. Na gravação: na entrega com a divisão, no começo do
    frame_end sem ela. */
+static unsigned char sProfQuer[MAX_TARGETS]; /* (prof_garante; a conferência do BT3_ENTREGA_UNICA o lê) */
+static void prof_cria_quer(const GsQuadro *q, const unsigned char *quer);
 static void prof_garante(const GsQuadro *q) {
-    static unsigned char quer[MAX_TARGETS];
-    static unsigned falas;
+    unsigned char *quer = sProfQuer;
     uint32_t n;
-    int i;
     if (sModoZ == 0) {
         return;
     }
-    memset(quer, 0, sizeof(quer));
+    memset(quer, 0, MAX_TARGETS);
     for (n = 0; n < q->drawCount; n++) {
         const GsDraw *d = &q->draws[n];
         if (d->native == 0 && d->count != 0 && d->target >= 0 && d->target < q->targetCount &&
@@ -3130,6 +3247,13 @@ static void prof_garante(const GsQuadro *q) {
             quer[d->target] = 1;
         }
     }
+    prof_cria_quer(q, quer);
+}
+
+/* (prof_garante e o BT3_ENTREGA_UNICA) a textura de profundidade de cada alvo em quer[] que ainda não tem */
+static void prof_cria_quer(const GsQuadro *q, const unsigned char *quer) {
+    static unsigned falas;
+    int i;
     for (i = 0; i < q->targetCount; i++) {
         if (!quer[i] || sProf[i].tex != NULL || (sProf[i].falhou != 0 && gGsFrame < sProf[i].falhou + 60)) {
             continue;
@@ -3834,7 +3958,7 @@ static void ed_plano(const GsQuadro *q) {
             continue;
         }
         if (d->native != 0) {
-            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native >= 100) {
+            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native == 6 || d->native == 7 || d->native >= 100) {
                 grande[t] = 1; /* (as nativas e o filme entram no alvo e pedem a vaga grande) */
                 ent[t] += t != cur;
                 cur = t;
@@ -4031,7 +4155,7 @@ static void lotes_guarda_plano(const GsQuadro *q) {
             continue;
         }
         if (d->native != 0) {
-            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native >= 100) {
+            if (d->native == 1 || d->native == 3 || d->native == 4 || d->native == 6 || d->native == 7 || d->native >= 100) {
                 grande[t] = 1; /* (as nativas e o filme entram no alvo e pedem a vaga grande) */
                 ent[t] += t != cur;
                 cur = t;
@@ -4786,6 +4910,7 @@ static void vu_init(void) {
 }
 
 static void nat_init(void);
+static void toon_init(void); /* (pendência 28, BT3_TOON_UNICO) */
 
 /* (F5, etapa 8) Os tempos por passada (BT3_TEMPOS=0 desliga): o relógio (o mftb contra o QueryPerformanceCounter), o
    verificador das marcas (64 marcas seguidas têm de voltar escritas e em ordem; o controle, uma marca a mais que não
@@ -5308,7 +5433,9 @@ static int d3d_init(void) {
     }
     gsScale = 1;
     area_init(); /* (720p, etapa 2) */
-    if ((getenv("BT3_TESTE_VIDEO") && atoi(getenv("BT3_TESTE_VIDEO"))) || sizeof(Vtx) != 28 || sizeof(GsDraw) != 128) { /* o mesmo layout dos dois lados (cl/stdint.h) */
+    /* o mesmo layout dos dois lados (cl/stdint.h). GsDraw: 132 desde a v0.1.37 (c39c5c25 acrescentou `wall`).
+       BT3_TESTE_VIDEO=1 força a recusa, para provar a falha de vídeo (decisão 43). */
+    if ((getenv("BT3_TESTE_VIDEO") && atoi(getenv("BT3_TESTE_VIDEO"))) || sizeof(Vtx) != 28 || sizeof(GsDraw) != 132) {
         Diario_Escrever("gs_d3d: ERRO: Vtx %u bytes, GsDraw %u bytes", (unsigned)sizeof(Vtx), (unsigned)sizeof(GsDraw));
         return 0;
     }
@@ -5393,10 +5520,12 @@ static int d3d_init(void) {
     prof_autoteste();
     otim_init(); /* (720p, retomada: antes do autoteste das nativas, que passa pelos shaders da névoa) */
     afiado_init(); /* (720p, BT3_AFIADO) */
+    reduzida_init(); /* (pendência 27: depois do afiado, que diz qual dos dois shaders e pode já ter criado o vs_gs_af) */
     fxaa_init();   /* (720p, BT3_FXAA) */
     msaa_init();   /* (F8, BT3_MSAA: depois do autoteste da profundidade, que ele repete nas de 2 amostras; antes do ed_init) */
     ed_init(tilesCor); /* (720p, BT3_EDRAM_RESIDENTE: depois do autoteste da profundidade, que escolhe o sModoZ) */
     nat_init(); /* (F5, etapa 7, segunda parte) */
+    toon_init(); /* (pendência 28, BT3_TOON_UNICO: depois do nat_init, que lê o BT3_CORTE) */
     tempo_init(); /* (F5, etapa 8) */
     gPicos = env_num("BT3_PICOS", 0); /* (F5, etapa 8, picos) */
     sFilmeLog = env_num("BT3_FILME_LOG", 0) == 1;
@@ -5621,7 +5750,7 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
     static D3DPixelShader *sCurPs; /* (720p, retomada) o posto, que só vale com sEstadoGs == estado */
     float c[16];
     int x0 = d->scissor[0], y0 = d->scissor[1], x1 = d->scissor[0] + d->scissor[2], y1 = d->scissor[1] + d->scissor[3];
-    int borda = 0, af = afiado_usa(d, estado), samp;
+    int borda = 0, af = afiado_usa(d, estado) || reduzida_usa(d, estado), samp; /* (e a reduzida da vista: a mesma entrada) */
     int baixo = !d->vu && d->orig[3] != 0.0f;
     int chave = baixo ? 6 : af ? 5 : estado; /* (BT3_AFIADO) a arte 2D afiada: o vs_gs_af e a declaração com a caixa */
 
@@ -5646,7 +5775,7 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
     }
     if (sEstadoGs != chave) {
         CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexDeclaration(estado >= 2 ? sDeclVu : af ? sDeclGsAf : sDeclGs));
-        CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexShader(estado >= 2 ? sVsVu[estado - 2] : baixo ? sVsGsBaixo : af ? sVsGsAf : sVsGs));
+        CADEIA_CHAMADA(CA_ESTADO, sDev->SetVertexShader(estado == E_TOON ? sVsToon : estado >= 2 ? sVsVu[estado - 2] : baixo ? sVsGsBaixo : af ? sVsGsAf : sVsGs));
         /* (F5, etapa 7, segunda parte) a VU1 com o recorte pelo w: a profundidade por pixel (ps_gsz, vu_pos); (720p,
            retomada) com as chaves, a variante do desenho (ps_escolhe) */
         if (sComumGpu && sTempo.quadro) sComumApi[C_PS]++;
@@ -5678,7 +5807,11 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
         float bc[4] = {sEscF, 0.0f, 0.0f, 0.0f};
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(10, bc, 1));
     }
-    aplica_pipe(d->pipeline);
+    if (estado == E_TOON) {
+        aplica_pipe_toon(d->pipeline);
+    } else {
+        aplica_pipe(d->pipeline);
+    }
     if (d->tex != sCurTex) {
         D3DTexture *t = (D3DTexture *)(d->tex != 0 ? d->tex : (GsTex)sBranco);
         D3DSURFACE_DESC desc;
@@ -5721,6 +5854,12 @@ static int prepara(const GsDraw *d, int estado, Ret *area) {
            a arte 2D conta os texels nele, e o c6 leva o uv à textura de verdade (1 com a área de 1024 x 1024) */
         c[14] = (float)GS_W;
         c[15] = (float)GS_H;
+    }
+    if (!af && c[7] == 0.0f) {
+        /* (pendência 28) o tamanho da textura (alvo.zw) só é lido pelo afiado e pela arte 2D (misc.w != 0, gs_pixel no
+           gs_d3d.hlsl): nos outros desenhos (os lutadores) ele mudava a cada textura e reenviava as quatro constantes */
+        c[14] = 0.0f;
+        c[15] = 0.0f;
     }
     if (!sTemC || memcmp(c, sCurC, sizeof(c)) != 0) {
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(0, c, 4));
@@ -5841,6 +5980,9 @@ static void desenha_vu(const GsDraw *d, uint32_t ini) {
     if (!prepara(d, 1 + d->vu, &a)) {
         return;
     }
+    if (d->vu == 1) {
+        cadeia_tex_vu(d->tex); /* (só na build de perfil) a alternância das texturas dos lutadores */
+    }
     if (d->uniform != sCurUni) {
         CADEIA_CHAMADA(CA_UNIFORME, sDev->SetVertexShaderConstantF(VU_C0, (const float *)&sQ->vuUni[d->uniform], sizeof(Vu0Uniform) / 16));
         sCurUni = d->uniform;
@@ -5848,6 +5990,102 @@ static void desenha_vu(const GsDraw *d, uint32_t ini) {
     desenha_comum(d, ini, &a);
     sConta.vuFeitos[d->vu - 1]++;
     sConta.vuTri[d->vu - 1] += d->count / 3;
+}
+
+/* (pendência 28, BT3_TOON_UNICO) o par do desenho n: TOON_FUNDE (n e n + 1 num desenho só, desenha_vu_toon), TOON_SO_A (B
+   não deixa nada: só A), o motivo de não fundir (toon_par.h), ou -1 quando n e n + 1 não são as duas camadas do programa 0.
+   O n já passou pelo laço do quadro (desenhável, no alvo posto). A mesma geometria vem da gravação (gs_draw.c,
+   GsGpu_DrawVu0): com a chave, o desenho da camada 1 aberto logo depois da chamada da camada 0 com os mesmos vértices e a
+   mesma contagem, que abriu o desenho anterior, leva src 1; daí, com a mesma contagem aqui (nada se juntou a B depois), os
+   índices e os vértices dos dois são os mesmos. Os vértices não se leem aqui: com o BT3_VU1_DIRETO eles estão em memória
+   de escrita combinada, que a CPU lê devagar. */
+static int toon_par(const GsQuadro *q, uint32_t n, uint32_t fim) {
+    const GsDraw *a = &q->draws[n], *b = a + 1;
+    const Vu0Uniform *ua, *ub;
+    const Pipe *pa, *pb;
+    ToonLado la, lb;
+    int e;
+    if (n + 1 >= fim || a->vu != 1 || b->vu != 1 || a->native != 0 || b->native != 0) {
+        return -1;
+    }
+    ua = &q->vuUni[a->uniform];
+    ub = &q->vuUni[b->uniform];
+    if (ua->misc[3] != 0.0f || ub->misc[3] != 1.0f) {
+        return -1;
+    }
+    if (a->target != b->target || memcmp(a->scissor, b->scissor, sizeof(a->scissor)) != 0) {
+        return TOON_R_ALVO;
+    }
+    pa = &sPipes[a->pipeline];
+    pb = &sPipes[b->pipeline];
+    la.bkey = pa->bkey; la.ztst = pa->ztst; la.zwrite = pa->zwrite; la.wmask = (int)pa->wmask;
+    lb.bkey = pb->bkey; lb.ztst = pb->ztst; lb.zwrite = pb->zwrite; lb.wmask = (int)pb->wmask;
+    /* (o byte do BLENDFACTOR como o prepara o põe) */
+    la.fator = (int)(a->blendc * 255.0f + 0.5f);
+    la.fator = la.fator < 0 ? 0 : la.fator > 255 ? 255 : la.fator;
+    lb.fator = (int)(b->blendc * 255.0f + 0.5f);
+    lb.fator = lb.fator < 0 ? 0 : lb.fator > 255 ? 255 : lb.fator;
+    e = toon_estados(&la, &lb);
+    if (e != TOON_FUNDE && (e != TOON_SO_A || lb.zwrite)) {
+        return e; /* (TOON_SO_A: B sem cor e sem profundidade não precisa de mais nada) */
+    }
+    if (b->src != 1 || a->count != b->count || pa->topo != 0 || pb->topo != 0) {
+        return TOON_R_GEOM;
+    }
+    /* o uniforme inteiro fora da camada (misc.w): da gravação vêm as mesmas constantes, e o misc.xyz é do contexto */
+    if (memcmp(ua, ub, offsetof(Vu0Uniform, misc) + 3 * sizeof(float)) != 0 || memcmp(ua->light2, ub->light2, sizeof(ua->light2)) != 0) {
+        return TOON_R_UNI;
+    }
+    if (e == TOON_SO_A) {
+        return e; /* (B que reescreve a profundidade de A: a mesma geometria basta; o shader e o buffer dele não importam) */
+    }
+    if (sVuIni[n + 1] == ~0u) {
+        return TOON_R_FORA;
+    }
+    /* os dois iriam pelo ps_gsz_tex (ps_escolhe): textura da memória do GS, sem DATE, sem arte 2D, sem teste de alfa, com o
+       BT3_OTIM_PS e o recorte pelo w, sem o trivial */
+    if (!(sOtim & OT_PS) || !sCorte || sPsTrivial != 0 || a->mode[0] != 1 || b->mode[0] != 1 || a->misc[1] != 0.0f ||
+        b->misc[1] != 0.0f || a->misc[3] != 0.0f || b->misc[3] != 0.0f || a->mode[3] != 0 || b->mode[3] != 0) {
+        return TOON_R_SHADER;
+    }
+    return TOON_FUNDE;
+}
+
+/* (BT3_TOON_UNICO) o par a (camada 0) e b (camada 1) num desenho só, nos índices de a (ini): o estado de a no prepara (a
+   textura no estágio 0, o c0 a c3, a tesoura, o uniforme; o pipeline de a sem mistura), a textura e o sampler de b no
+   estágio 5 e o modo e o misc de b no c10 e no c11 (o ps_gsz_toon) */
+static void desenha_vu_toon(const GsDraw *a, const GsDraw *b, uint32_t ini) {
+    CadeiaEscopo ca(CA_VU0, CA_RESTO);
+    Ret r;
+    float c[8];
+
+    if (!prepara(a, E_TOON, &r)) {
+        return;
+    }
+    cadeia_tex_vu(a->tex); /* (só na build de perfil: a textura do estágio 0) */
+    if (b->tex != sToonTex) {
+        if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+        CADEIA_CHAMADA(CA_TEXTURA, sDev->SetTexture(5, (D3DTexture *)(b->tex != 0 ? b->tex : (GsTex)sBranco)));
+        sToonTex = b->tex;
+    }
+    if (b->sampler != sToonSamp) {
+        aplica_sampler(5, b->sampler);
+        sToonSamp = b->sampler;
+    }
+    c[0] = (float)b->mode[0]; c[1] = (float)b->mode[1]; c[2] = (float)b->mode[2]; c[3] = (float)b->mode[3];
+    memcpy(c + 4, b->misc, sizeof(b->misc));
+    if (!sToonTemC || memcmp(c, sToonC, sizeof(c)) != 0) {
+        CADEIA_CHAMADA(CA_UNIFORME, sDev->SetPixelShaderConstantF(10, c, 2));
+        memcpy(sToonC, c, sizeof(c));
+        sToonTemC = 1;
+    }
+    if (a->uniform != sCurUni) {
+        CADEIA_CHAMADA(CA_UNIFORME, sDev->SetVertexShaderConstantF(VU_C0, (const float *)&sQ->vuUni[a->uniform], sizeof(Vu0Uniform) / 16));
+        sCurUni = a->uniform;
+    }
+    desenha_comum(a, ini, &r);
+    sConta.vuFeitos[0]++;
+    sConta.vuTri[0] += a->count / 3;
 }
 
 /* F5, etapa 6: os vértices e os índices dos desenhos da VU1 do quadro (as três famílias) vão para um par de buffers da GPU, o
@@ -5858,6 +6096,7 @@ static void desenha_vu(const GsDraw *d, uint32_t ini) {
    cujos desenhos são todos da VU1 que não couberam não é desenhado); sem ela, no frame_end. A cópia (vu_copia) é do
    desenho. */
 static uint32_t sVuCabem; /* (vu_plano) desenhos da VU1 que couberam */
+static void vu_plano_pedido(const uint32_t *pedV, const uint32_t *pedI);
 static void vu_plano(const GsQuadro *q) {
     uint32_t n, f, lo, hi, nv = 0, ni = 0, pedV[3] = {0, 0, 0}, pedI[3] = {0, 0, 0};
 
@@ -5897,7 +6136,16 @@ static void vu_plano(const GsQuadro *q) {
         ni += d->count;
         sVuCabem++;
     }
-    for (f = 0; f < 3; f++) { /* o pedido, mesmo o que não coube */
+    vu_plano_pedido(pedV, pedI);
+}
+
+/* (vu_plano e o BT3_ENTREGA_UNICA) o pedido, mesmo o que não coube; guardado para a conferência */
+static uint32_t sVuPedV[3], sVuPedI[3];
+static void vu_plano_pedido(const uint32_t *pedV, const uint32_t *pedI) {
+    uint32_t f;
+    for (f = 0; f < 3; f++) {
+        sVuPedV[f] = pedV[f];
+        sVuPedI[f] = pedI[f];
         if (pedV[f] > sConta.vuMaxV[f]) sConta.vuMaxV[f] = pedV[f];
         if (pedI[f] > sConta.vuMaxI[f]) sConta.vuMaxI[f] = pedI[f];
     }
@@ -5956,6 +6204,16 @@ static void mem_buffers(const GsQuadro *q) {
     if (q->vuIdxCount > sMem.maxIdx) sMem.maxIdx = q->vuIdxCount;
     if (q->vuUniCount > sMem.maxUni) sMem.maxUni = q->vuUniCount;
     if (q->drawCount > sMem.maxDraws) sMem.maxDraws = q->drawCount;
+    if (gX360Log) { /* (pendência 37) o pico da execução inteira e da luta, no diário "memoria: pico" */
+        static int config = 0;
+        if (!config) {
+            const unsigned cap[5] = {MAX_VERTS, MAX_VU_VERTS, MAX_VU_IDX, MAX_VU_UNIFORMS, MAX_DRAWS};
+            const unsigned tam[5] = {sizeof(Vtx), 12 * sizeof(float), sizeof(uint32_t), sizeof(Vu0Uniform), sizeof(GsDraw)};
+            Mem360_QuadroConfig(cap, tam);
+            config = 1;
+        }
+        Mem360_Quadro(q->vertCount, q->vuVertCount, q->vuIdxCount, q->vuUniCount, q->drawCount);
+    }
 }
 
 static void log_memoria_zera(void) {
@@ -6197,6 +6455,8 @@ static void log_tempos(double msQuadro) {
     tempo_zera();
 }
 
+static void turno_log(unsigned t); /* (BT3_VISTAS_TURNO, com as nativas 6 e 7) */
+static void eu_log(int final);     /* (BT3_ENTREGA_UNICA) */
 static void log_quadros(void) {
     if (!gX360Log) return;
     /* os tempos sem os quadros que tiveram captura (cada uma pesa centenas de ms e encobria o resto) */
@@ -6219,6 +6479,7 @@ static void log_quadros(void) {
         sAfDes = 0; /* (720p, BT3_AFIADO) */
         sFxaaN = 0; /* (720p, BT3_FXAA) */
         memset(&sEd, 0, sizeof(sEd)); /* (720p, BT3_EDRAM_RESIDENTE) */
+        turno_log(0); /* (BT3_VISTAS_TURNO: só zera) */
         return;
     }
     if (q == 0) {
@@ -6255,6 +6516,8 @@ static void log_quadros(void) {
     fxaa_log(t);   /* (720p, BT3_FXAA) */
     ed_log(t);   /* (720p, BT3_EDRAM_RESIDENTE) */
     ms_log();    /* (F8, BT3_MSAA) */
+    turno_log(t); /* (BT3_VISTAS_TURNO) */
+    eu_log(0);    /* (BT3_ENTREGA_UNICA) */
     log_tempos(sConta.msQuadro / q);
     log_memoria();
     if (sDiv) {
@@ -6778,6 +7041,150 @@ static void nat_contorno(const GsDraw *d, uint32_t n, int *cur) {
     sConta.natCont++;
 }
 
+/* ---- (BT3_VISTAS_TURNO=1, padrão 0) as vistas por turno: as nativas 6 e 7 (port/x360/include/vistas_turno.h) -------------
+
+   No Tag Team com 3 ou 4 vistas o jogo desenha metade delas por quadro; no ponto P (depois da última passada 3D, antes do
+   HUD) ele manda, no buffer do quadro, "repõe" (native 7) para cada vista fora da vez e depois "guarda" (native 6) para cada
+   desenhada, com o retângulo da vista (src: o código de 5 bits; a tesoura: o retângulo do GS). A imagem guardada é uma
+   textura do tamanho de um alvo (sTurnoTex, a mesma forma das texturas de alvo), criada na gravação no primeiro quadro com
+   as nativas e nunca solta (o tamanho de um alvo a mais, só com a chave). Guardar é um Resolve do retângulo da EDRAM para o
+   mesmo lugar dela (alinhado a 8 para fora: o que passa da vista é da vizinha já reposta, ou da borda entre as vistas, que
+   ninguém repõe); repor é a cópia do retângulo exato de volta para a EDRAM, sem mistura nem profundidade, por cima do que
+   as passadas de tela cheia deixaram ali sobre a tela limpa. A profundidade da vista reposta fica a da limpeza: depois de
+   P só vem o 2D. Com o MSAA o Resolve faz a média das amostras e a cópia escreve as duas iguais: a vista reposta tem a
+   mesma imagem que a tela mostrou dela. sTurnoValido diz que códigos já foram guardados nesta textura: repor um que não
+   foi é contado (semImagem, tem de dar 0) e deixa a vista como está. Sem a textura o backend liga gVistasTurnoSem e o
+   jogo volta a desenhar todas as vistas. */
+extern "C" volatile int gVistasTurnoLigado; /* (vistas_turno360.c, na primeira decisão) a chave: sem ela nada se procura */
+extern "C" volatile int gVistasTurnoSem;    /* 1: a textura não coube; o jogo para de revezar */
+volatile int gVistasTurnoLigado, gVistasTurnoSem;
+static D3DTexture *sTurnoTex;    /* (gravação) */
+static unsigned sTurnoVer;       /* (gravação) +1 a cada textura nova */
+static int sTurnoW, sTurnoH;     /* (gravação) o tamanho dela */
+static D3DTexture *sTurnoTexD;   /* (desenho, sincroniza_alvos) */
+static unsigned sTurnoVerD;
+static unsigned sTurnoValido;    /* (desenho) bits por código de retângulo guardado nesta textura */
+static struct {
+    unsigned guardas, repostas, semImagem, semTex;
+    double guardaPx, repostaPx;
+} sTurnoC;
+
+/* (na gravação, com a profundidade: prof_garante) a textura da imagem guardada, no primeiro quadro que tem as nativas */
+static int sTurnoAchou = -1; /* (a conferência do BT3_ENTREGA_UNICA) a procura do último turno_garante: -1 não procurou */
+static void turno_cria(void);
+/* 1: a lista tem de ser procurada (a chave ligada e a textura ainda não criada); com a textura, confere o tamanho dela */
+static int turno_procura(void) {
+    if (!gVistasTurnoLigado || gVistasTurnoSem) {
+        return 0;
+    }
+    if (sTurnoTex != NULL) {
+        if (sTurnoW != sAlvoW || sTurnoH != sAlvoH) {
+            gVistasTurnoSem = 1;
+            Diario_Escrever("gs_d3d: ERRO: vistas por turno: os alvos mudaram de tamanho (%dx%d para %dx%d) no quadro %u; o jogo "
+                            "volta a desenhar todas as vistas", sTurnoW, sTurnoH, sAlvoW, sAlvoH, gGsFrame);
+        }
+        return 0;
+    }
+    return 1;
+}
+static void turno_garante(const GsQuadro *q) {
+    uint32_t n;
+    sTurnoAchou = -1;
+    if (!turno_procura()) {
+        return;
+    }
+    for (n = 0; n < q->drawCount && q->draws[n].native != 6 && q->draws[n].native != 7; n++) {
+    }
+    sTurnoAchou = n != q->drawCount;
+    if (n == q->drawCount) {
+        return;
+    }
+    turno_cria();
+}
+/* (turno_garante e o BT3_ENTREGA_UNICA) a textura da imagem guardada, no primeiro quadro com as nativas */
+static void turno_cria(void) {
+    {
+        const char *antes = (const char *)gGsD3dEtapaGrav;
+        gGsD3dEtapaGrav = "criando a textura das vistas por turno";
+        sTurnoTex = alvo_com_espaco();
+        gGsD3dEtapaGrav = antes;
+    }
+    if (sTurnoTex == NULL) {
+        gVistasTurnoSem = 1;
+        Diario_Escrever("gs_d3d: ERRO: vistas por turno: a textura da imagem guardada (%u KB) não coube no quadro %u (%u MB "
+                        "livres, piso %u); o jogo volta a desenhar todas as vistas", tam_alvo() >> 10, gGsFrame, mb_livres(),
+                        sMem.pisoMb);
+        return;
+    }
+    sTurnoW = sAlvoW;
+    sTurnoH = sAlvoH;
+    sTurnoVer++;
+    Diario_Escrever("gs_d3d: vistas por turno: a textura da imagem guardada (%dx%d, %u KB) no quadro %u; %u MB livres", sAlvoW,
+                    sAlvoH, tam_alvo() >> 10, gGsFrame, mb_livres());
+}
+
+/* native 6: o retângulo da vista, da EDRAM para a imagem guardada */
+static void turno_guarda(const GsDraw *d, uint32_t n, int *cur) {
+    CadeiaEscopo ca(CA_NATIVA, CA_RESTO);
+    Ret r;
+    D3DRECT fonte;
+    D3DPOINT destino;
+    if (sTurnoTexD == NULL || !sQ->targets[d->target].cleared) {
+        sTurnoC.semTex++;
+        return;
+    }
+    if (!nat_ret(d, &r)) {
+        return;
+    }
+    nat_entra(d->target, n, cur);
+    tempo_poe(T_COR_RES);
+    alinha8(&r);
+    if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+    sDev->SetTexture(0, NULL); /* (o destino do Resolve não fica preso como textura) */
+    sCurTex = (GsTex)-1;
+    fonte.x1 = r.x0; fonte.y1 = r.y0; fonte.x2 = r.x1; fonte.y2 = r.y1;
+    destino.x = r.x0; destino.y = r.y0;
+    if (sComumGpu && sTempo.quadro) sComumApi[C_RESOLVE]++;
+    sDev->Resolve(D3DRESOLVE_RENDERTARGET0, &fonte, sTurnoTexD, &destino, 0, 0, NULL, 0.0f, 0, NULL);
+    sTurnoValido |= 1u << (d->src & 31);
+    sTurnoC.guardas++;
+    sTurnoC.guardaPx += (double)(r.x1 - r.x0) * (r.y1 - r.y0);
+}
+
+/* native 7: o retângulo exato da vista, da imagem guardada para a EDRAM */
+static void turno_repoe(const GsDraw *d, uint32_t n, int *cur) {
+    CadeiaEscopo ca(CA_NATIVA, CA_RESTO);
+    Ret r;
+    if (sTurnoTexD == NULL || !((sTurnoValido >> (d->src & 31)) & 1u) || !sQ->targets[d->target].cleared) {
+        sTurnoC.semImagem++;
+        return;
+    }
+    if (!nat_ret(d, &r)) {
+        return;
+    }
+    nat_entra(d->target, n, cur);
+    tempo_poe(T_COR_VOLTA);
+    copia(sTurnoTexD, sPostaW, sPostaH, (float)r.x0, (float)r.y0, (float)r.x1, (float)r.y1, (float)r.x0 / sAlvoW,
+          (float)r.y0 / sAlvoH, (float)r.x1 / sAlvoW, (float)r.y1 / sAlvoH, 0);
+    if (sComumGpu && sTempo.quadro) sComumApi[C_TEX]++;
+    sDev->SetTexture(0, NULL); /* (ela é destino do próximo Resolve) */
+    sCurTex = (GsTex)-1;
+    ret_une(&sSujo, r.x0, r.y0, r.x1, r.y1);
+    sTurnoC.repostas++;
+    sTurnoC.repostaPx += (double)(r.x1 - r.x0) * (r.y1 - r.y0);
+}
+
+/* (log_quadros) a linha do trecho; t: os quadros dele */
+static void turno_log(unsigned t) {
+    if (t != 0 && sTurnoC.guardas + sTurnoC.repostas + sTurnoC.semImagem + sTurnoC.semTex != 0) {
+        Diario_Escrever("gs_d3d:   vistas por turno, por quadro: %.2f guardadas (%.0f mil pixels) e %.2f repostas (%.0f mil "
+                        "pixels); %u repostas sem imagem guardada e %u guardas sem a textura (esperado 0)",
+                        (double)sTurnoC.guardas / t, sTurnoC.guardaPx / t / 1000.0, (double)sTurnoC.repostas / t,
+                        sTurnoC.repostaPx / t / 1000.0, sTurnoC.semImagem, sTurnoC.semTex);
+    }
+    memset(&sTurnoC, 0, sizeof(sTurnoC));
+}
+
 /* (F5, etapa 7, segunda parte) FBA num desenho que mistura pelo alfa da fonte. No PC o FBA liga o bit 7 só no byte à
    parte e o fator da mistura é o alfa calculado; aqui o alfa gravado é o mesmo da mistura, e o FBA a deixava opaca
    (os grupos transparentes do estágio). 1: duas passadas (desenha_fba). */
@@ -6835,7 +7242,7 @@ static void chamadas(const GsDraw *d, uint32_t ini) {
         CADEIA_CHAMADA(CA_INDICES, sDev->DrawIndexedVertices(D3DPT_TRIANGLELIST, 0, ini, d->count));
         return;
     }
-    if (afiado_usa(d, 1)) { /* (o prepara pôs o vs_gs_af e a declaração com a caixa) */
+    if (afiado_usa(d, 1) || reduzida_usa(d, 1)) { /* (o prepara pôs o vs_gs_af e a declaração com a caixa) */
         chamadas_af(d, tipo, porPrim);
         return;
     }
@@ -7183,6 +7590,166 @@ static void nat_autoteste(int forcado) {
     gGsD3dEtapa = "antes do primeiro quadro";
 }
 
+/* ---- (pendência 28, BT3_TOON_UNICO) o desenho único das duas camadas do programa 0: os shaders e o autoteste ---------- */
+
+/* um quadrado de 256 x 256 no canto do alvo (W x H) com o pixel shader ps; a mistura e as máscaras são do chamador */
+static void toon_quadrado(D3DPixelShader *ps) {
+    struct { float x, y, u, v; } q[4];
+    float x1 = 256.0f / sAlvoW * 2.0f - 1.0f, y1 = 1.0f - 256.0f / sAlvoH * 2.0f;
+    q[0].x = -1.0f; q[0].y = 1.0f; q[1].x = x1; q[1].y = 1.0f; q[2].x = -1.0f; q[2].y = y1; q[3].x = x1; q[3].y = y1;
+    q[0].u = q[0].v = q[1].u = q[1].v = q[2].u = q[2].v = q[3].u = q[3].v = 0.0f;
+    sDev->SetVertexDeclaration(sDeclCopia);
+    sDev->SetVertexShader(sVsCopia);
+    sDev->SetPixelShader(ps);
+    sDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(q[0]));
+}
+
+/* os bytes diferentes entre as duas leituras: d[0..3] fora do meio de um byte por canal (R, G, B, A), d[4] no meio exato
+   (a coluna ou a linha 128, onde o valor do azul cai bem no meio entre dois bytes); *x e *y: o primeiro fora do meio */
+static void toon_compara(const unsigned *l0, const unsigned *l1, unsigned d[5], int *px, int *py, unsigned *v0, unsigned *v1) {
+    unsigned i, c;
+    memset(d, 0, 5 * sizeof(unsigned));
+    *px = *py = -1;
+    for (i = 0; i < 256u * 256u; i++) {
+        unsigned x = i % 256u, y = i / 256u, dif = l0[i] ^ l1[i];
+        if (dif == 0) {
+            continue;
+        }
+        if (x == 128 || y == 128) {
+            d[4]++;
+            continue;
+        }
+        for (c = 0; c < 4; c++) {
+            d[c] += ((dif >> (c == 0 ? 16 : c == 1 ? 8 : c == 2 ? 0 : 24)) & 255) != 0;
+        }
+        if (*px < 0) {
+            *px = (int)x; *py = (int)y; *v0 = l0[i]; *v1 = l1[i];
+        }
+    }
+}
+
+/* Antes do primeiro quadro: as duas hipóteses de que a conta do ps_gsz_toon depende, no Xenos, sobre 256 x 256 pares de
+   valores (o ps_toon_*: a varredura do intervalo no vermelho e no verde, e no azul a 1/4096 de byte do meio de um byte):
+     1. o alvo de 8 bits guarda a cor da fonte arredondada como o shader a arredonda (floor(x * 255 + 0,5)): A pelo
+        ps_toon_a contra o mesmo valor já arredondado pelo ps_toon_q, sem mistura;
+     2. a sequência de verdade (fundo 0x80402010; A com a mistura de A, 0x64 com FIX 0x80: a fonte pelo BLENDFACTOR 255 e o
+        destino pelo inverso; B com a de B, 0x62 com FIX 0x80: REVSUBTRACT, só RGB) deixa o mesmo que a composição do
+        ps_toon_f escrita sem mistura.
+   Qualquer diferença fora do meio exato de um byte (que os dados reais não alcançam com as cores 0x80 do jogo, e que é
+   contado à parte) desliga o desenho único. 1: passou. */
+static int toon_autoteste(void) {
+    static unsigned l0[256 * 256], l1[256 * 256];
+    D3DVIEWPORT9 vp = {0, 0, (DWORD)sAlvoW, (DWORD)sAlvoH, 0.0f, 1.0f};
+    D3DPixelShader *ps[4] = {NULL, NULL, NULL, NULL};
+    D3DTexture *res[2] = {NULL, NULL};
+    unsigned dq[5], dc[5], va = 0, vb = 0, wa = 0, wb = 0, k;
+    int qx, qy, cx, cy, ok = 0;
+    const DWORD rgb = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
+    /* as chaves de mistura do gs_draw.c (blend_key) para 0x64 e 0x62: k0, k1 e C = 2 (o FIX) */
+    const uint32_t bkA = 1u | 2u << 1 | 4u << 4 | 2u << 7, bkB = 1u | 3u << 1 | 1u << 4 | 2u << 7;
+
+    if (FAILED(sDev->CreatePixelShader((const DWORD *)kToonAPs, &ps[0])) || FAILED(sDev->CreatePixelShader((const DWORD *)kToonBPs, &ps[1])) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kToonQPs, &ps[2])) || FAILED(sDev->CreatePixelShader((const DWORD *)kToonFPs, &ps[3])) ||
+        FAILED(sDev->CreateTexture(256, 256, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &res[0], NULL)) || res[0] == NULL ||
+        FAILED(sDev->CreateTexture(256, 256, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &res[1], NULL)) || res[1] == NULL) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: os shaders ou as texturas do autoteste não foram criados");
+    } else {
+        gGsD3dEtapa = "autoteste do desenho único das camadas do toon";
+        if (sComumGpu && sTempo.quadro) sComumApi[C_ALVO]++;
+        sDev->SetRenderTarget(0, sEdramCor);
+        sDev->SetDepthStencilSurface(NULL);
+        sDev->SetViewport(&vp);
+        sDev->SetRenderState(D3DRS_ZENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        sDev->SetRenderState(D3DRS_BLENDFACTOR, 0xFFFFFFFFu);
+        /* 1. o arredondamento */
+        for (k = 0; k < 2; k++) {
+            sDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+            if (sComumGpu && sTempo.quadro) sComumApi[C_LIMPA]++;
+            sDev->Clear(0, NULL, D3DCLEAR_TARGET, 0, 0.0f, 0);
+            aplica_blend(0);
+            toon_quadrado(ps[k == 0 ? 0 : 2]);
+            at_resolve(res[k]);
+        }
+        ok = at_le(res[0], 256, 256, l0) && at_le(res[1], 256, 256, l1);
+        toon_compara(l0, l1, dq, &qx, &qy, &va, &vb);
+        /* 2. a composição */
+        for (k = 0; k < 2; k++) {
+            sDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+            if (sComumGpu && sTempo.quadro) sComumApi[C_LIMPA]++;
+            sDev->Clear(0, NULL, D3DCLEAR_TARGET, 0x80402010u, 0.0f, 0);
+            if (k == 0) {
+                aplica_blend(bkA);
+                toon_quadrado(ps[0]);
+                sDev->SetRenderState(D3DRS_COLORWRITEENABLE, rgb);
+                aplica_blend(bkB);
+                toon_quadrado(ps[1]);
+            } else {
+                aplica_blend(0);
+                toon_quadrado(ps[3]);
+            }
+            at_resolve(res[k]);
+        }
+        ok = ok && at_le(res[0], 256, 256, l0) && at_le(res[1], 256, 256, l1);
+        toon_compara(l0, l1, dc, &cx, &cy, &wa, &wb);
+        Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste em 65536 pixels: arredondamento do alvo contra o do shader, bytes "
+                        "diferentes R %u G %u B %u A %u (no meio exato de um byte, à parte: %u); a sequência A e B com as "
+                        "misturas do jogo contra a composição do ps_gsz_toon, R %u G %u B %u A %u (no meio exato: %u)",
+                        dq[0], dq[1], dq[2], dq[3], dq[4], dc[0], dc[1], dc[2], dc[3], dc[4]);
+        if (qx >= 0) {
+            Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste, o primeiro do arredondamento: pixel %d,%d, alvo %08x, shader %08x",
+                            qx, qy, va, vb);
+        }
+        if (cx >= 0) {
+            Diario_Escrever("gs_d3d: BT3_TOON_UNICO: autoteste, o primeiro da composição: pixel %d,%d, sequência %08x, "
+                            "composição %08x", cx, cy, wa, wb);
+        }
+        ok = ok && dq[0] + dq[1] + dq[2] + dq[3] == 0 && dc[0] + dc[1] + dc[2] + dc[3] == 0;
+        sDev->BlockUntilIdle();
+    }
+    for (k = 0; k < 4; k++) {
+        if (ps[k] != NULL) ps[k]->Release();
+    }
+    for (k = 0; k < 2; k++) {
+        if (res[k] != NULL) res[k]->Release();
+    }
+    if (sComumGpu && sTempo.quadro) sComumApi[C_ALVO]++;
+    sDev->SetRenderTarget(0, sTela);
+    sDev->SetDepthStencilSurface(NULL);
+    esquece_estado();
+    gGsD3dEtapa = "antes do primeiro quadro";
+    return ok;
+}
+
+/* BT3_TOON_UNICO (padrão 1 desde 13/11/2026; =0 desliga): os shaders do desenho único e o autoteste; desligado se algo faltar ou não bater */
+static void toon_init(void) {
+    sToon = env_num("BT3_TOON_UNICO", 1) != 0; /* (13/11/2026) ligada por padrão */
+    if (!sToon) {
+        return;
+    }
+    if (!(sOtim & OT_PS) || !sCorte || sPsTrivial != 0) {
+        Diario_Escrever("gs_d3d: BT3_TOON_UNICO=1 recusada: o desenho único só reproduz o ps_gsz_tex (exige o BT3_OTIM_PS, o "
+                        "BT3_CORTE e nenhum BT3_PS_TRIVIAL); as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    if (FAILED(sDev->CreateVertexShader((const DWORD *)kVu0ToonVs, &sVsToon)) ||
+        FAILED(sDev->CreatePixelShader((const DWORD *)kGsZToonPs, &sPsToon))) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: o vs_vu0_toon ou o ps_gsz_toon não foi criado; as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    if (!toon_autoteste()) {
+        Diario_Escrever("gs_d3d: ERRO: BT3_TOON_UNICO: o autoteste não bateu; as camadas ficam em dois desenhos");
+        sToon = 0;
+        return;
+    }
+    Diario_Escrever("gs_d3d: BT3_TOON_UNICO=1: as duas camadas do programa 0 (a textura do modelo e a rampa do toon) de uma "
+                    "parte num desenho só quando o estado do par prova a equivalência (port/x360/include/toon_par.h); B que "
+                    "não escreve nada é pulado");
+}
+
 /* os ajustes (BT3_NATIVOS, BT3_FBA, BT3_CORTE), a cópia dos ids e o autoteste */
 static void nat_init(void) {
     const char *e = getenv("BT3_NATIVOS");
@@ -7333,6 +7900,11 @@ static void tela_copia(D3DTexture *t) {
    divisão. O sResidente e o sZDono são -1 aqui (o frame_end acaba com sai_da_edram e prof_entrega). */
 static void sincroniza_alvos(void) {
     int i;
+    if (sTurnoVerD != sTurnoVer) { /* (BT3_VISTAS_TURNO) a textura nova: nada guardado nela ainda */
+        sTurnoVerD = sTurnoVer;
+        sTurnoTexD = sTurnoTex;
+        sTurnoValido = 0;
+    }
     for (i = 0; i < MAX_TARGETS; i++) {
         if (sAlvoD[i].ver != sAlvos[i].ver) {
             sAlvoD[i].ver = sAlvos[i].ver;
@@ -7450,6 +8022,7 @@ static void frame_end(void) {
     if (!q->dividido) { /* (com a divisão, a gravação fez na entrega) */
         gGsD3dEtapa = "fim do quadro: texturas de profundidade";
         prof_garante(q);
+        turno_garante(q); /* (BT3_VISTAS_TURNO) */
         sincroniza_alvos();
     }
     tempo_poe(T_OUTROS);
@@ -7611,6 +8184,16 @@ static void frame_end(void) {
             gGsD3dEtapa = "fim do quadro: refazendo a lista";
             continue;
         }
+        if (d->native == 6 || d->native == 7) {
+            gGsD3dEtapa = "fim do quadro: nativa, vistas por turno";
+            if (d->native == 6) {
+                turno_guarda(d, n, &cur);
+            } else {
+                turno_repoe(d, n, &cur);
+            }
+            gGsD3dEtapa = "fim do quadro: refazendo a lista";
+            continue;
+        }
         if (d->native != 0) {
             sConta.semNativo[d->native & 7]++;
             continue;
@@ -7640,7 +8223,27 @@ static void frame_end(void) {
         msEst = d->target == sMsAlvo ? ms_desenho_poe(d) : 0; /* (BT3_MSAA_2D, BT3_MSAA_A2C; sem a chave, sMsAlvo é -1) */
         if (d->vu) {
             diagnostico_inicio(&tv);
-            desenha_vu(d, sVuIni[n]);
+            if (sToon && d->vu == 1) {
+                /* (pendência 28, BT3_TOON_UNICO) as duas camadas do programa 0 num desenho só, ou B pulado quando não deixa
+                   nada; o resto do laço para B (o alvo posto, o MSAA do desenho) é o mesmo de A, que o toon_par exige */
+#ifdef BT3_GS_LOTES
+                int tp = toon_par(q, n, ate);
+#else
+                int tp = toon_par(q, n, q->drawCount);
+#endif
+                cadeia_toon(tp);
+                if (tp == TOON_FUNDE) {
+                    desenha_vu_toon(d, d + 1, sVuIni[n]);
+                    n++;
+                } else {
+                    desenha_vu(d, sVuIni[n]);
+                    if (tp == TOON_SO_A) {
+                        n++;
+                    }
+                }
+            } else {
+                desenha_vu(d, sVuIni[n]);
+            }
             msVu += diagnostico_ms(&tv);
         } else {
             desenha(d);
@@ -7857,6 +8460,7 @@ static void lotes_prepara(const GsQuadro *q) {
        só trocam na entrega final; não zerar sPendGrav nem o cleared da gravação. */
     vu_plano(q);
     prof_garante(q);
+    turno_garante(q); /* (BT3_VISTAS_TURNO) */
     sincroniza_alvos();
 }
 static void lotes_desenha(const GsQuadro *q, uint32_t ate) { frame_parte(q, ate, 0); }
@@ -7914,6 +8518,151 @@ extern "C" void GsD3d_Soltar(void) {
     }
 }
 
+/* (BT3_ENTREGA_UNICA=1, padrão 0) as quatro passadas da entrega pelos desenhos numa só, com a linha seguinte pedida antes
+   (port/x360/include/entrega_unica.h). BT3_ENTREGA_UNICA_CONFERE=1 (com a chave): a passada única roda à parte, as quatro
+   de antes rodam e valem, e o que a única deu (o plano da VU1, o pedido, o cleared, as profundidades, a procura do turno)
+   é comparado com elas; as diferenças contam divergências no diário. */
+#define EU_PIPE_Z(p) (sPipes[(p)].zwrite && sPipes[(p)].ztst != 0)
+#include "../../include/entrega_unica.h"
+static struct {
+    int lido, modo; /* modo: 0 desligada, 1 a passada única, 2 a conferência */
+    uint32_t *ini, *lo, *nv; /* (a conferência) a saída da única à parte */
+    EuSaida s;
+    int semBuffers, procuraTurno;
+    unsigned quadros, conferidos, divergentes, divIni, divCabem, divPedido, divLimpa, divQuer, divTurno;
+    unsigned tQuadros, tConferidos, tDivergentes, tDivIni, tDivCabem, tDivPedido, tDivLimpa, tDivQuer, tDivTurno;
+} sEu;
+
+static int eu_liga(void) {
+    if (!sEu.lido) {
+        const char *e = getenv("BT3_ENTREGA_UNICA"), *c = getenv("BT3_ENTREGA_UNICA_CONFERE");
+        sEu.lido = 1;
+        sEu.modo = GS_CHAVE(e) ? 1 : 0; /* padrão 1 no 360 desde 14/11/2026, "0" desliga */
+        if (sEu.modo && c != NULL && atoi(c) != 0) {
+            sEu.ini = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.lo = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.nv = (uint32_t *)malloc(MAX_DRAWS * sizeof(uint32_t));
+            sEu.modo = sEu.ini != NULL && sEu.lo != NULL && sEu.nv != NULL ? 2 : 1;
+        }
+        if (sEu.modo) {
+            Diario_Escrever("gs_d3d: BT3_ENTREGA_UNICA=1 (%s): a entrega numa passada s\303\263 pelos desenhos (o plano da VU1, o "
+                            "cleared, as profundidades e a procura das vistas por turno)%s", GS_CHAVE_ORIGEM(e), sEu.modo == 2 ?
+                            "; confer\303\252ncia total (BT3_ENTREGA_UNICA_CONFERE=1): a passada \303\272nica roda \303\240 parte "
+                            "e as quatro de antes valem e s\303\243o comparadas" : "");
+        }
+    }
+    return sEu.modo;
+}
+
+static void eu_entrada(const GsQuadro *q, EuEntrada *e) {
+    e->draws = q->draws;
+    e->drawCount = q->drawCount;
+    e->vuFaixa = q->vuFaixa;
+    e->vuJogo = q->vuJogo;
+    e->vuVertCount = q->vuVertCount;
+    e->capV = sVuCapV;
+    e->capI = sVuCapI;
+    e->semBuffers = sVuCapV == 0 || (q->vuJogo < 0 && sVuVb[0] == NULL); /* (o começo do vu_plano) */
+    e->targetCount = q->targetCount;
+    e->modoZ = sModoZ;
+    e->procuraTurno = turno_procura();
+}
+
+/* a passada única no lugar do vu_plano, do cleared, do prof_garante e do turno_garante */
+static void entrega_unica(const GsQuadro *q, unsigned char *limpa) {
+    EuEntrada e;
+    eu_entrada(q, &e);
+    sEu.s.vuIni = sVuIni;
+    sEu.s.vuLo = sVuLo;
+    sEu.s.vuNv = sVuNv;
+    eu_passada(&e, &sEu.s);
+    sVuCabem = sEu.s.cabem;
+    if (!e.semBuffers) {
+        vu_plano_pedido(sEu.s.pedV, sEu.s.pedI);
+    }
+    memcpy(limpa, sEu.s.limpa, MAX_TARGETS);
+    if (sModoZ != 0) {
+        prof_cria_quer(q, sEu.s.quer);
+    }
+    sTurnoAchou = -1;
+    if (sEu.s.achouTurno) {
+        turno_cria();
+    }
+    sEu.quadros++;
+}
+
+/* (a conferência) a passada única à parte, antes das quatro de antes */
+static void eu_confere_antes(const GsQuadro *q) {
+    EuEntrada e;
+    eu_entrada(q, &e);
+    sEu.semBuffers = e.semBuffers;
+    sEu.procuraTurno = e.procuraTurno;
+    sEu.s.vuIni = sEu.ini;
+    sEu.s.vuLo = sEu.lo;
+    sEu.s.vuNv = sEu.nv;
+    eu_passada(&e, &sEu.s);
+}
+
+/* (a conferência) depois das quatro: o que a única deu tem de ser o que elas deram */
+static void eu_confere_depois(const GsQuadro *q, const unsigned char *limpa) {
+    uint32_t n, f;
+    int d = 0, di = 0, dp = 0;
+    for (n = 0; n < q->drawCount; n++) {
+        if (sEu.ini[n] != sVuIni[n] || (sVuIni[n] != ~0u && q->vuJogo < 0 && (sEu.lo[n] != sVuLo[n] || sEu.nv[n] != sVuNv[n]))) {
+            di = 1;
+        }
+    }
+    if (!sEu.semBuffers) {
+        for (f = 0; f < 3; f++) {
+            dp |= sEu.s.pedV[f] != sVuPedV[f] || sEu.s.pedI[f] != sVuPedI[f];
+        }
+    }
+    sEu.divIni += di;
+    sEu.divPedido += dp;
+    sEu.divCabem += sEu.s.cabem != sVuCabem;
+    sEu.divLimpa += memcmp(sEu.s.limpa, limpa, MAX_TARGETS) != 0;
+    sEu.divQuer += sModoZ != 0 && memcmp(sEu.s.quer, sProfQuer, MAX_TARGETS) != 0;
+    sEu.divTurno += sTurnoAchou != -1 && sTurnoAchou != sEu.s.achouTurno;
+    d = di || dp || sEu.s.cabem != sVuCabem || memcmp(sEu.s.limpa, limpa, MAX_TARGETS) != 0 ||
+        (sModoZ != 0 && memcmp(sEu.s.quer, sProfQuer, MAX_TARGETS) != 0) ||
+        (sTurnoAchou != -1 && sTurnoAchou != sEu.s.achouTurno) || (sTurnoAchou == -1 && sEu.procuraTurno);
+    sEu.conferidos++;
+    sEu.divergentes += d;
+    sEu.quadros++;
+}
+
+/* o trecho (com os logs do gs_d3d) e, com final 1, a rodada inteira (o Port_Sair: a janela do roteiro emudece os trechos) */
+static void eu_log(int final) {
+    unsigned q, c, dv, di, dc, dp, dl, dq, dt;
+    if (sEu.modo == 0) {
+        return;
+    }
+    sEu.tQuadros += sEu.quadros; sEu.tConferidos += sEu.conferidos; sEu.tDivergentes += sEu.divergentes;
+    sEu.tDivIni += sEu.divIni; sEu.tDivCabem += sEu.divCabem; sEu.tDivPedido += sEu.divPedido;
+    sEu.tDivLimpa += sEu.divLimpa; sEu.tDivQuer += sEu.divQuer; sEu.tDivTurno += sEu.divTurno;
+    if (final) {
+        q = sEu.tQuadros; c = sEu.tConferidos; dv = sEu.tDivergentes; di = sEu.tDivIni; dc = sEu.tDivCabem;
+        dp = sEu.tDivPedido; dl = sEu.tDivLimpa; dq = sEu.tDivQuer; dt = sEu.tDivTurno;
+    } else {
+        q = sEu.quadros; c = sEu.conferidos; dv = sEu.divergentes; di = sEu.divIni; dc = sEu.divCabem;
+        dp = sEu.divPedido; dl = sEu.divLimpa; dq = sEu.divQuer; dt = sEu.divTurno;
+    }
+    if (sEu.modo == 1) {
+        Diario_Escrever("gs_d3d: entrega numa passada (BT3_ENTREGA_UNICA)%s: %u entregas pela passada \303\272nica",
+                        final ? ", a rodada inteira" : "", q);
+    } else {
+        Diario_Escrever("gs_d3d: entrega numa passada: confer\303\252ncia total (BT3_ENTREGA_UNICA_CONFERE)%s: %u entregas "
+                        "conferidas, %u com diverg\303\252ncia (plano da VU1 %u, cabem %u, pedido %u, cleared %u, "
+                        "profundidades %u, turno %u)", final ? ", a rodada inteira" : "", c, dv, di, dc, dp, dl, dq, dt);
+    }
+    sEu.quadros = sEu.conferidos = sEu.divergentes = sEu.divIni = sEu.divCabem = sEu.divPedido = 0;
+    sEu.divLimpa = sEu.divQuer = sEu.divTurno = 0;
+}
+
+extern "C" void GsD3d_EntregaResumo(int final) {
+    eu_log(final);
+}
+
 /* (degrau 2, etapa 4) A entrega, na gravação, com o retrato pronto e o desenho parado (gs_draw.c, desenho_entrega): o que o
    frame_end fazia do lado da gravação e o que passa de um lado ao outro.
      - o last do alvo mostrado (o GsDraw_TargetGet que o frame_end chamava);
@@ -7944,18 +8693,33 @@ static void entrega(const GsQuadro *q, unsigned char *limpa) {
 #ifdef BT3_GS_ESPERAS
     GS_FAM_INI(ft);
 #endif
-    vu_plano(q);
-    memset(limpa, 0, MAX_TARGETS);
-    for (n = 0; n < q->drawCount; n++) {
-        const GsDraw *d = &q->draws[n];
-        if (d->native == 0 && d->target >= 0 && d->target < MAX_TARGETS && !(d->vu && sVuIni[n] == ~0u)) {
-            limpa[d->target] = 1;
+    if (eu_liga() == 1) { /* (BT3_ENTREGA_UNICA) as quatro passadas numa só */
+        entrega_unica(q, limpa);
+#ifdef BT3_GS_ESPERAS
+        GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
+#endif
+    } else {
+        int confere = eu_liga() == 2;
+        if (confere) {
+            eu_confere_antes(q);
+        }
+        vu_plano(q);
+        memset(limpa, 0, MAX_TARGETS);
+        for (n = 0; n < q->drawCount; n++) {
+            const GsDraw *d = &q->draws[n];
+            if (d->native == 0 && d->target >= 0 && d->target < MAX_TARGETS && !(d->vu && sVuIni[n] == ~0u)) {
+                limpa[d->target] = 1;
+            }
+        }
+#ifdef BT3_GS_ESPERAS
+        GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
+#endif
+        prof_garante(q);
+        turno_garante(q); /* (BT3_VISTAS_TURNO) */
+        if (confere) {
+            eu_confere_depois(q, limpa);
         }
     }
-#ifdef BT3_GS_ESPERAS
-    GS_FAM_PASSO(GS_FAM_E_PLANO, ft);
-#endif
-    prof_garante(q);
     alvos_sem_textura(limpa);
 #ifdef BT3_GS_ESPERAS
     GS_FAM_PASSO(GS_FAM_E_ALVOS, ft);

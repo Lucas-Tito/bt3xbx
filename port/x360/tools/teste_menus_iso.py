@@ -21,7 +21,7 @@ def exigir(ok, mensagem):
         raise ValueError(mensagem)
 
 
-def abrir(b, ordem):
+def abrir(b, ordem, exato=True):
     """Leitor BPE independente do C, com expansão limitada ao rawSize."""
     bruto, pack = struct.unpack_from(ordem + 'II', b)
     exigir(0 < bruto <= 0x900000 and pack <= len(b) - 8, 'cabeçalho BPE inválido')
@@ -57,11 +57,11 @@ def abrir(b, ordem):
                 else:
                     pilha.extend(reversed(tabela[ch]))
         p += n
-    exigir(p == fim and len(out) == bruto, 'tamanho BPE diferente')
+    exigir(p == fim and (len(out) == bruto if exato else 0 < len(out) <= bruto), 'tamanho BPE diferente')
     return bytes(out)
 
 
-def conferir(lib, nome, original, convertido):
+def conferir(lib, nome, original, convertido, reserva=False):
     exigir(len(original) == len(convertido), 'tamanho do arquivo mudou')
     formato = lib.Conv_FormatoDe(nome.encode()).decode()
     if formato == 'menu_bpe':
@@ -69,18 +69,31 @@ def conferir(lib, nome, original, convertido):
     else:
         n = int.from_bytes(original[:4], 'little')
         exigir(int.from_bytes(convertido[:4], 'big') == n, 'contagem externa mudou')
-        offsets = struct.unpack_from('<' + 'I' * (n + 1), original, 4)
-        exigir(struct.unpack_from('>' + 'I' * (n + 1), convertido, 4) == offsets, 'tabela externa mudou')
-        secoes = [(a, b, i + 1) for i, (a, b) in enumerate(zip(offsets, offsets[1:])) if a != b]
+        compacta = int.from_bytes(original[4:8], 'little') == (n + 1) * 4
+        palavras = n if compacta else n + 1
+        offsets = struct.unpack_from('<' + 'I' * palavras, original, 4)
+        exigir(struct.unpack_from('>' + 'I' * palavras, convertido, 4) == offsets, 'tabela externa mudou')
+        if compacta:
+            offsets += (len(original),)
+        if 3 <= n <= 31 and offsets[0] == 128 and not any(offsets[2:]):
+            exigir(offsets[0] == 128 and 128 < offsets[1] <= len(original) and not any(offsets[2:]),
+                   'variante CharRef inválida')
+            exigir(not any(original[offsets[1]:]) and not any(convertido[offsets[1]:]), 'cauda CharRef inválida')
+            secoes = [(offsets[0], offsets[1], 1)]
+        else:
+            secoes = [(a, b, i + 1) for i, (a, b) in enumerate(zip(offsets, offsets[1:])) if a != b]
     for a, b, i in secoes:
         f = lib.Conv_FormatoSecao(nome.encode(), i)
         exigir(f is not None, f'{nome}: seção {i} sem formato')
-        raw = abrir(original[a:b], '<')
+        exigir(int.from_bytes(original[a:a+4], 'little') == int.from_bytes(convertido[a:a+4], 'big'),
+               f'{nome} seção {i}: reserva mudou')
+        raw = abrir(original[a:b], '<', exato=not reserva)
         esperado = C.create_string_buffer(raw, len(raw))
         marcas = C.create_string_buffer(len(raw))
         msg = C.create_string_buffer(256)
         exigir(lib.Conv_Formato(f, f, esperado, len(raw), marcas, msg, 256) == 1, msg.value.decode())
-        exigir(abrir(convertido[a:b], '>') == esperado.raw, f'{nome} seção {i}: conteúdo diferente')
+        exigir(abrir(convertido[a:b], '>', exato=not reserva) == esperado.raw,
+               f'{nome} seção {i}: conteúdo diferente')
     return len(secoes)
 
 
@@ -137,7 +150,8 @@ def main():
     cab = bytearray(32); struct.pack_into('<I', cab, 0x14, ax + 32)
     dx = bytes(cab) + original
     def julgar(b):
-        return memdiff.pelo_formato(ax, dx, bytes(cab) + b, marcas, original, convertido)[2]['fora-do-formato']
+        return memdiff.pelo_formato(ax, dx, bytes(cab) + b, marcas,
+                                   original=original, convertido=convertido)[2]['fora-do-formato']
     exigir(julgar(convertido) == 0, 'memória íntegra reprovada')
     exigir(julgar(antigo.raw) > 0, 'memória crua passou')
     ruim = bytearray(convertido); ruim[-1] ^= 1

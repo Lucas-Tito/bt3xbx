@@ -19,8 +19,17 @@
  */
 
 extern void *memset(void *dst, s32 c, u32 n);
+#ifdef PORT_X360
+/* (pendência 37) o pico de uso da RAM de som, só com BT3_LOG=1 (port/x360/src/f2/memoria360.c) */
+extern void Mem360_Reserva(int quem, unsigned bytes);
+extern void Mem360_SpuAlloc(int endereco, int bytes);
+extern void Mem360_SpuFree(int bytes);
+#endif
 
-extern SpuBlock gSpuHeapBlocks[SPU_HEAP_BLOCKS];
+static SpuBlock nativeSpuBlocks[64];
+#undef SPU_HEAP_BLOCKS
+#define SPU_HEAP_BLOCKS 64
+#define gSpuHeapBlocks nativeSpuBlocks
 
 /* Marks a descriptor unused. */
 void SpuBlock_Clear(SpuBlock *block) {
@@ -75,6 +84,9 @@ SpuBlock *SpuHeap_FindBlock(s32 addr, s32 byEnd) {
 void SpuHeap_Init(void) {
     memset(gSpuHeapBlocks, 0, sizeof(gSpuHeapBlocks));
     SpuBlock_SetFree(&gSpuHeapBlocks[0], SPU_HEAP_BASE, SPU_HEAP_SIZE);
+#ifdef PORT_X360
+    Mem360_Reserva(1, SPU_HEAP_SIZE);
+#endif
 }
 
 /* Reserves `size` bytes (rounded up to 16) in the lowest free range that fits; returns the SPU address. */
@@ -101,6 +113,9 @@ s32 SpuHeap_Alloc(s32 size) {
     }
     SpuBlock_SetUsed(used, fit->addr, size);
     SpuBlock_SetFree(fit, fit->addr + used->size, fit->size - used->size);
+#ifdef PORT_X360
+    Mem360_SpuAlloc(used->addr, used->size);
+#endif
     return used->addr;
 }
 
@@ -113,6 +128,9 @@ void SpuHeap_Free(s32 addr) {
     s32 merge;
 
     block = SpuHeap_FindBlock(addr, 0);
+#ifdef PORT_X360
+    Mem360_SpuFree(block->size);
+#endif
     end = block->addr + block->size;
     merge = 0;
     prev = SpuHeap_FindBlock(addr, 1);

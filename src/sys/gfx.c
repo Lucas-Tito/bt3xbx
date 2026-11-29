@@ -179,12 +179,24 @@ void Gfx_BeginFrame(void) {
  */
 void Gfx_EndFrame(s32 vsyncs) {
     Fade_DrawScreen();
+#ifdef PORT
+    /* The PC exit question uses the game's animated memory-card dialog above the current screen. */
+    extern void PortQuit_Draw(int vsyncs);
+    PortQuit_Draw(vsyncs); /* (the blanks this frame lasts: a fight's frame is two) */
+#endif
     FontIcon_Tick(vsyncs);
     PadWatch_Update();
     PadWatch_Draw();
     Dbg_ProfColor(gBattleProf, 0x80404040);
     Dbg_EndFrame();
     Vu0_CheckState();
+#ifdef PORT_BIG_ENDIAN
+    {   /* (BT3_COPIA_ANTES, port/x360/include/copia_antes.h) a lista do quadro está fechada: os REF pequenos dela copiados
+           aqui, enquanto a gravação ainda lê a anterior, e não na entrega (o Port_GsVif1Chain do Dma_Flush) */
+        extern void Port_GsCopiaAntes(void);
+        Port_GsCopiaAntes();
+    }
+#endif
     sceGsSyncPath(0, 0);
     Vsync_Wait(vsyncs);
     gGfx.frame++;

@@ -1,0 +1,4 @@
+# F9: boot do perfil BT4 com cartão próprio, até o menu principal.
+inclui boot.txt
+quadros 120
+fim

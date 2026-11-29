@@ -989,6 +989,12 @@ roteiros. As cinco etapas e os limites desta integração estão em
 - (15/11) **A 1.2.0 é a primeira release com BT4 e Tag Team**, e leva o conversor de Windows (`converter.bat`, branch
   `conv-windows`) no pacote. As notas são o que mudou desde a 1.1.0.
 
+**11/11/2026, objetos de estágio sem definição (decisão do mantenedor, opção 1 de três):** o estágio 58 do B14 tem 19
+objetos e 11 definições; o `StgObj_LoadDef` lia além da tabela e o 360 tirava dali outros valores que o PS2 e o PC
+(o banco pela imagem recusou). No perfil BT4, objeto sem definição recebe vida 0, tipo 0 e nenhum pai (-1), nas duas
+builds. Deixa de copiar o lixo do PS2 nesses objetos; o BT3 não muda. Alternativas recusadas: reproduzir os bytes do
+PS2 na receita, ou recusar o estágio.
+
 ## 41. F8: modificadas pelo executável USA, partes fora dos AFS e recusa de formatos incompatíveis (4/11/2026)
 
 Aplicação da tarefa `conversor-mods`, com a opção conservadora nela autorizada:
@@ -1031,6 +1037,27 @@ Julgamento da rodada final: Opções reprovada na x86 crua; instaladores host e 
 O Duelo passa, com nove imagens iguais, sem ler as oito entradas em questão. Isso fecha a investigação registrada,
 mas mantém pendente o aceite pedido; o resultado global do serviço não aprova a PT-BR.
 
+
+### Proposta para confirmação no console: mods por pacote ou pasta
+
+A tarefa `mods-caminho` implementa as decisões do mantenedor de 7/11/2026:
+[formato e fluxo](mods.md), pacote recomendado e pasta solta preservada com
+aviso vermelho, identidade cumulativa separada dos saves, marca estável nos
+relatórios e rótulo manual `modded-setup`. Na coexistência, por caminho,
+a opção conservadora é pacote antes do solto, e ambos antes da ISO. Pacote
+inválido ou de outra base bloqueia o jogo, sem fallback silencioso. Não muda
+BT4 nem amplia as famílias cruas aprovadas pelo piloto. A implementação WSL
+não constitui aprovação de imagem, texto novo de recusa ou custo no Xenon;
+a revisão do console continua pendente.
+
+**Revisão no console, 9/11/2026 (branch `mods-telas`).** O aviso desenhado à mão esperava um A sem dizer nada e
+parecia travado. Fica decidido: o aviso "Unsupported" do pacote usa a mesma pergunta da conversão da ISO (OK e Cancel
+selecionáveis, Cancel ao abrir, B cancela); Cancel volta ao dashboard sem registrar o aviso como visto. As recusas do
+pacote (outra base, falha de verificação) são erros e usam a janela do sistema, como as recusas da ISO no boot, com os
+textos aprovados sem a frase "Press A to exit.". A tela vermelha dos arquivos soltos fica como estava. Títulos
+"Load mods" e "Cannot load mods" aprovados em 11/11/2026. A frase "Press A to continue or B to exit." foi
+recusada. Fica para o lançamento das próximas versões: o Bad Avatar sem DashLaunch fecha a janela do sistema sozinho
+(motivo da pergunta própria da conversão), o que afeta todas as recusas e a caixa de queda.
 
 ## 42. F8: a imagem da luta com os tratamentos de desfoque do PC, a distância a 25% e mipmap gerado (05/11/2026)
 
@@ -1132,3 +1159,119 @@ o jogo.
    lentos com qualquer um deles desligado), o mantenedor decidiu não cortar mais nada. A aura a cada 2 quadros
    (`BT3_AURA_METADE`, branches `bt4-aura-metade` e `bt4-aura3`) não entra, e o pedido do item 5 fica cancelado. O único
    corte que muda a imagem continua o turno das vistas do item 1.
+
+## 45. Conversor global: a junção das frentes A a D e o que vai na release 1.2.0 (19/11/2026)
+
+Respostas do mantenedor às entregas das frentes A (conversão tolerante), B (nada de mod específico), C (verificadores)
+e D (BT4 que muda de tamanho). O `dev` já tem a 44; o conv-global para na 43, e esta entra só para registrar.
+
+1. **Junção.** Aprovado juntar conv-verificador, conv-generico, conv-tolerante e conv-bt4tam no conv-global, refazer as
+   provas da junção e gerar o `.xex` para a sessão de console convglobal1. Conflito previsto no `roteiros.sh`: a
+   frente A pôs `--tolerante` e a C trocou `LARGURA_CONHECIDA` por `CLASSES_LARGURA`; valem as duas.
+2. **Frente B, nada de específico de mod.** Entrada extra no AFS2: aceitar, crua, com teto de 70000. Em
+   `conv/hibrido.c:86` generalizar (`id >= 3398` no AFS1, qualquer id no AFS0), como a regra do inventário. As regras R2
+   a R7 passam a critério estrutural. Testes e ferramentas com ISO de mod (R10 a R13) recebem a ISO por argumento. O
+   gerador genérico de roteiro de duelo, missão e História fica para depois. Os documentos históricos com ids da Latino
+   e da BR ficam como registro.
+3. **Frente C, verificadores.** O 448 s2 (`Flash_ClipSetUv`, u32 onde a receita marca byte, valor sempre 0xFFFFFFFF,
+   que existe também na USA) entra como classe aceita, mas só vale se o valor lido for igual nas duas larguras. O
+   memdiff aceita resto curto pelo deslocamento de um fragmento ancorado do mesmo bloco. Consertar a testemunha do gdb
+   (`EftBubble_Init`) e o validador (`EftPropShotMgr`, `BtlTaskList_Create` heap#412, `BtlMgrChr+0x28f4`).
+4. **Frente A, conversão tolerante.** Os 10 casos que ainda param levam AVISO com lutador e traje (a tela vermelha é só
+   dos testes, como na decisão 43). Antes de implementar, responder por que quebra, se dá para não quebrar e se quebra
+   também no PC: no PC e no PS2 os bytes são lidos crus; a parada é só do 360, porque o pedaço ruim pega bytes de um
+   vizinho já convertido com outra largura ou não tem fim pela estrutura (VIF). Pedido seguinte: lutar na x86 com os
+   dados crus em cada caso (Latino 52/3, 81/1, 70; BR 79/0, 70, 122, 133), converter o pedaço emprestado a partir de
+   uma cópia crua do vizinho e, no VIF sem fim, tomar o END adiante, provando x86 crua e PPC iguais; o aviso fica só
+   para o que sobrar. A cauda do lábio crua só vale se for nula. As duas regras sem pedaço cru (textos fora de ordem,
+   sentinela compartilhado) entram também na receita estrita, e provar que a USA e o BT4 normal não mudam é muito
+   importante. O 02183 da BR (u16 lido onde a receita marca byte) se investiga junto da C3.
+5. **Frente D, BT4 que muda de tamanho.** Corrigir a guarda em `btl_obj.c:1193` (passa o tamanho do arquivo em vez da
+   capacidade). Texto aceito: "Copy the {N} files in {pasta} ({lista}) into the game folder on the console (next to
+   default.xex). Nothing else is needed." O mantenedor não tem mod real de BT4.
+6. **Release 1.2.0.** Vai sem o conversor global; a correção do `confere voz` vai numa release seguinte, com o
+   conversor. O trabalho anterior ao conversor global (rel-1.2.0) vai para a main e vira release; a configuração da
+   máquina recusa push na main pelo orquestrador, e os textos públicos passam pela leitura dele antes.
+7. **Otimizações de roteiros do dwnhl.** Trazer para cá as que foram feitas em `~/Documentos/dwnhl`, investigando antes o
+   que são, sem propor às cegas.
+
+Pendentes das frentes (B2, B3, B4, C1 a C3, A1 a A4, D1) são outra tarefa, que espera o aceite do mantenedor.
+
+## 46. Conversor global: como sai nas releases (23/11/2026)
+
+O conversor global sai como **1.3.0-alpha**, marcada como pre-release no GitHub (nunca como "Latest"), e é publicada
+antes da 1.2.0: assim quem procura a versão mais nova não pega a alpha por engano, já que a 1.2.0 fica segurada até a
+alpha ficar pronta e as duas saem juntas.
+
+## 47. Conversor global depois da junção 2 (23/11 e 24/11/2026)
+
+1. **Gancho big-endian aceito** em `BtlScene_GetPackEntry` (o alias da conversão, `gBtlPackAlias`), sempre dentro de
+   `PORT_BIG_ENDIAN` com a linha original no `#else`.
+2. **Arquivos de textura de personagem com pacote de imagem incoerente passam a carregar.** No modelo, o registro passa
+   ao pacote de outro registro do mesmo tamanho que fecha (o quadro de olho que a luta natural não pede vira cópia do
+   quadro 1); no pacote de efeitos, o registro fica com tamanho 0 e não é enviado. Escolhido em vez do aviso porque no
+   PS2 os dois casos já eram só imagem estragada, e a escrita de alfa cai em registros de golpe que o jogo não lê (o
+   índice só vai de 0 a `BTL_ATK_COUNT` - 1).
+3. **A técnica que lê o pedaço ruim passa por prova longa na PPC** (x86 crua contra PPC, pela imagem híbrida, com
+   `BT3_HASH` e imagens), antes de se dar o caso por fechado.
+4. **Os scripts de prova de luta** (`luta.sh` e `compara.py`) entram em `port/x360/tools`.
+5. **Os testes de dublagem guardam ids e resultados esperados por ISO num JSON fora do repositório**, como a sonda,
+   e não no código; sem o JSON o teste avisa que pulou e por quê.
+
+## 48. Rodadas de roteiro mais rápidas (23/11/2026)
+
+Motivo: a luta em time custava 2h26 por roteiro e 81% disso era a PPC no emulador, com o resto em série sem
+necessidade. Cortes adotados: o rastreio grava em `.tmp` e renomeia no fim (um processo cortado não deixa arquivo
+truncado); teto de compilações simultâneas (`BT3_JOBS`, padrão 8); o hash da memória inteira desligado na PPC, onde
+nenhum comparador lê essa coluna (`HASH_MEM=1` devolve); o GS cortado depois da última imagem da lista, no mesmo quadro
+do roteiro nos dois lados e dito no resumo (`GS_CORTE=0` desliga); e a x86 em paralelo com a PPC (`PIPE=1`). A prova de
+equivalência é a comparação rodada a rodada (veredito, rastro, leituras, saves, imagens, quadros da luta) entre a
+árvore antes e depois, que deu igual; o resumo tem de conferir que os dois lados cortaram no mesmo ponto.
+
+## 49. Conversor global depois da junção 3 (25/11/2026)
+
+1. **O instalador híbrido usa 8 MiB a mais de memória** (uma janela de leitura e um acumulador de escrita de 4 MiB cada)
+   para ler e gravar só em múltiplos de 2048 bytes, com buffer alinhado a 128, como o DMA do console exige (a falha de
+   29/10). O ganho de velocidade da conversão com buffers maiores ou leitura e escrita sobrepostas no híbrido fica de
+   fora: não se propõe.
+2. **O C3 fica como pendência conhecida na 1.3.0-alpha, sem entrar no verificador.** A diferença do anel de pontos do
+   rastro da lâmina (`EftBlade`, a PPC uma amostra à frente da x86) já existia na 1.2.0, não muda vida, posições,
+   relógio nem sorteios da luta, e só mexe no desenho do rastro. Como a causa não está provada (hipótese: o limiar
+   `Vec3_Length(d) <= 1.0f` do `EftBlade_AddPoint` arredondando diferente), o verificador não a aceita como conhecida.
+   Depois da alpha, uma investigação curta prova a causa; aí se escolhe entre a classe conhecida e fazer a PPC arredondar
+   igual naquela função.
+
+## 50. Sessão de console do conversor global (28/11/2026)
+
+1. A sessão `convglobal2` passou no console: a build nova igual à 1.2.0 dentro do ruído na USA e no BT4; a Latino em
+   partes por roteiro e à mão; o console converteu sozinho uma ISO modificada crua de 4,19 GB (18 minutos, saída
+   byte a byte igual à do conversor de PC) e o jogo abriu com ela.
+2. Mod que redesenha os ícones dos botões (o `pzs3us1/00004.bin` fora do catálogo da USA vai cru e a carga não troca a
+   arte) fica com os botões do PS2. Não se corrige; as notas da release explicam.
+3. A tela de progresso da conversão passa a contar a checagem da origem na porcentagem, que nunca volta, e o indicador
+   gira pelo relógio (no caminho híbrido ele ficava parado e a checagem ficava em 0% por minutos). O texto "até 15
+   minutos" fica, e a barra continua dividida pelos bytes. A 1.2.0 não tem o defeito (só converte a USA) e não recebe a
+   correção. As notas da 1.3 avisam que a conversão de ISO modificada é mais lenta.
+4. O aviso por lutador e traje para os arquivos que ainda param (proposta da junção 2) não entra: fica a caixa
+   genérica de falha.
+5. O aviso "Unsupported ISO detected..." continua na alpha como está: depois da conversão, com o título "Convert ISO"
+   e um botão só, "Convert". Trabalho futuro, aceito como direção: o aviso antes da cópia, depois da checagem da
+   origem, com OK e Cancel (Cancel volta à dashboard sem converter); ou, no mínimo, título próprio e botão OK depois
+   da conversão. Texto novo espera o mantenedor.
+6. O teste do caminho real do usuário sem `environment.txt` (o título achando a ISO crua sozinho) foi dispensado.
+
+## 51. Textos da 1.3.0-alpha (29/11/2026)
+
+1. Nenhum nome de mod, lutador, id ou autor nos textos públicos: "two modified ISOs (translation and dubbing mods)".
+2. A triagem das issues não muda nesta versão: relato de ISO modificada segue fechado com `modded-setup`.
+3. As mensagens da conversão no console ficam como estão. O aviso de ISO de origem acima de 4 GB fica, embora o
+   FATX não deixe um arquivo desse tamanho chegar à pasta do jogo.
+4. A parte da pasta `mods` do README encurtou para uma frase: os soltos não são verificados e os desconhecidos não
+   são convertidos. Segue sem decisão a divergência entre `mods.md` (a pasta solta conserva a conversão na abertura) e a
+   decisão 45 (mods soltos sem conversão na carga).
+5. A issue #6 do GitHub (Goku criança contra Nam no modo História: na cena, o Goku derrubado desliza para a direita e
+   some ao levantar, relatada na 1.1.0) não se resolve nesta versão; a investigação fica para depois das releases.
+6. A decisão 46 vale como está: a alpha sai antes, como pre-release, e a 1.2.0 logo depois, como Latest.
+7. Ficam fora dos problemas conhecidos o rastro da lâmina (C3, decisão 49 item 2) e os 8 MiB do instalador híbrido.
+   O README abre com "THIS VERSION IS AN ALPHA" em caixa alta. A frase sobre a abertura mais lenta de uma ISO
+   modificada sai, por não ter sido medida.

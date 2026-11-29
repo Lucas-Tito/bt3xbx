@@ -29,8 +29,10 @@ def validar_fluxo(texto, sha=None):
     # Cada byte da original lido uma vez na passagem; só os índices do inventário
     # (menos de 1 MiB) são lidos de novo, para conferir o cache com o lote inteiro.
     m = re.search(r"origem=(\d+) escrita=(\d+) relidos=(\d+) duplicados=(\d+)", texto)
-    exigir(m and int(m[2]) == pc.TAMANHO and int(m[1]) - int(m[4]) == pc.TAMANHO and int(m[4]) < 1024 * 1024,
-           "E/S repetiu bytes da origem além dos índices ou não escreveu exatamente uma ISO")
+    # (Conversor global, 2a: a USA voltou a não ter pré-conferência; além dos índices, só os dois executáveis que o
+    # inventário autentica, uns 2,6 MB.)
+    exigir(m and int(m[2]) == pc.TAMANHO and int(m[1]) - int(m[4]) == pc.TAMANHO and int(m[4]) < 4 * 1024 * 1024,
+           "E/S repetiu bytes da origem além dos índices e dos executáveis, ou não escreveu exatamente uma ISO")
     exigir(re.search(rf"conversão: \d+ lotes alinhados a 2048 bytes", texto), "lotes ausentes do registro")
     # Releitura integral: a ISO inteira mais índices e selo, nada a menos.
     m = re.search(r"relidos=(\d+) duplicados=", texto)
@@ -62,7 +64,7 @@ def compilar(pasta, adaptador=None, nucleo=None):
     preparar(pasta / "selo")
     exe = pasta / "teste_instalar"
     fontes = sorted((raiz / "port/x360/conv").glob("*.c"))
-    subprocess.run([os.environ.get("CC", "gcc"), "-std=gnu89", "-O2", "-Wall", "-Wextra", "-Werror",
+    subprocess.run([os.environ.get("CC", "gcc"), "-std=gnu89", "-D_FILE_OFFSET_BITS=64", "-O2", "-Wall", "-Wextra", "-Werror",
                     "-Wdeclaration-after-statement", "-pthread", "-Wno-unused-function", "-Wno-stringop-truncation",
                     "-I" + str(raiz / "port/x360/src/teste_instalar"),
                     "-I" + str(raiz / "port/x360/src"), "-I" + str(raiz / "port/x360/conv"),
@@ -165,7 +167,7 @@ def main():
     for falha, codigo in (("espaco",2),("leitura",1),("escrever",3),("sincronizar",3),
                            ("alocar",3),("evento1",3),("evento2",3),("evento3",3),("evento4",3),
                            ("thread1",3),("thread2",3),("origem",1),
-                           ("fechar",3),("reabrir",3),("truncar",5),("publicar",6)):
+                           ("fechar",3),("reabrir",3),("truncar",3),("publicar",6)):
         rodar(exe, args.origem, d, codigo, falha)
         exigir(not (d / "bt3-x360.tmp").exists(), f"temporário sobrou: {falha}")
         if falha == "publicar":
@@ -177,7 +179,7 @@ def main():
     # Porcentagem de etapa que volta a zero na releitura (o comportamento antigo)
     # num núcleo mutante: converte certo, mas o verificador do registro recusa.
     nucleo = (pc.RAIZ / "port/x360/conv/iso_conv.c").read_text()
-    de = "progresso(io, IC_VERIFICAR, IsoContas_Verificacao(&contas, iso, pos >> 10), total);"
+    de = "progresso(io, IC_VERIFICAR, IsoContas_Verificacao(&contas, iso, (conv_u32)(pos >> 10)), total);"
     exigir(de in nucleo, "mutação do progresso não encontrou alvo")
     mutante = d / "progresso"
     mutante.mkdir()
@@ -224,7 +226,7 @@ def main():
     h = hashes(convertido)
     rodar(exe,args.origem,d,6)
     exigir(hashes(convertido) == h, "destino existente mudou")
-    rodar(exe,convertido,d,6)
+    rodar(exe,convertido,d,6)  # a mesma recusa da 1.2.0: a USA convertida tem o tamanho da USA e a saída já existe
     print("ok: retomada do zero, saída existente e reconversão recusada", flush=True)
     validar_fluxo(sucesso.stdout, h[1])
     # O verificador das métricas precisa rejeitar cópias de um registro real.

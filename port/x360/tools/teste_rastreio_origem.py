@@ -58,8 +58,8 @@ def main():
             s = fonte
             if variante != 'integro':
                 for indice in ('i', 'k'):
-                    s = s.replace(f'anotar_uso(sAnel[{indice}].original,',
-                                  f'anotar_uso(origem(sAnel[{indice}].addr),')
+                    s = s.replace(f'anotar_uso(sAnel[{indice}].addr, sAnel[{indice}].size, sAnel[{indice}].pc, sAnel[{indice}].origem)',
+                                  f'anotar_uso(sAnel[{indice}].addr, sAnel[{indice}].size, sAnel[{indice}].pc, origem(sAnel[{indice}].addr))')
                 assert s != fonte
             (p / 'rastreio.c').write_text(s)
             subprocess.run(['clang', '-m32', '-std=gnu89', '-O2', '-ffunction-sections',

@@ -39,6 +39,7 @@ void SDL_DestroyAudioStream(SDL_AudioStream *s);
 bool SDL_BindAudioStream(SDL_AudioDeviceID d, SDL_AudioStream *s);
 bool SDL_SetAudioStreamGetCallback(SDL_AudioStream *s, SDL_AudioStreamCallback cb, void *u);
 bool SDL_PutAudioStreamData(SDL_AudioStream *s, const void *b, int n);
+int SDL_GetAudioStreamAvailable(SDL_AudioStream *s);
 bool SDL_ClearAudioStream(SDL_AudioStream *s);
 bool SDL_LockAudioStream(SDL_AudioStream *s);
 bool SDL_UnlockAudioStream(SDL_AudioStream *s);
@@ -54,6 +55,7 @@ static inline void SDL_DestroyAudioStream(SDL_AudioStream *s) { (void)s; }
 static inline bool SDL_BindAudioStream(SDL_AudioDeviceID d, SDL_AudioStream *s) { (void)d; (void)s; return false; }
 static inline bool SDL_SetAudioStreamGetCallback(SDL_AudioStream *s, SDL_AudioStreamCallback cb, void *u) { (void)s; (void)cb; (void)u; return false; }
 static inline bool SDL_PutAudioStreamData(SDL_AudioStream *s, const void *b, int n) { (void)s; (void)b; (void)n; return false; }
+static inline int SDL_GetAudioStreamAvailable(SDL_AudioStream *s) { (void)s; return 0; }
 static inline bool SDL_ClearAudioStream(SDL_AudioStream *s) { (void)s; return false; }
 static inline bool SDL_LockAudioStream(SDL_AudioStream *s) { (void)s; return false; }
 static inline bool SDL_UnlockAudioStream(SDL_AudioStream *s) { (void)s; return false; }

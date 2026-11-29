@@ -24,8 +24,16 @@ extern int gsScale;
    desenho_entrega), cada um com uns 31 MiB no 360: perto de nove vezes o maior quadro medido (13.182 vértices de CPU, 53.618
    da VU, 128.907 índices, 2.253 constantes, 2.517 desenhos), menos as constantes, as de antes. O que não cabe é pulado na
    gravação, como antes. */
+#ifdef PORT_X360
+/* (pendencia 37) No 360, dois jogos destas listas custavam ~31 MiB; o maior quadro medido do BT4 (Tag Team em quatro vistas e
+   1x1 pesado) foi 13.407 vertices de CPU: 32768 e pelo menos 2 vezes o pico. Os desenhos ficam como antes: com o buffer da
+   VU1 que nao corta mais, as quatro vistas chegaram a 12.288 desenhos (o teto do primeiro corte, 13/11/2026). */
+#define MAX_VERTS 32768
+#define MAX_DRAWS (1 << 14)
+#else
 #define MAX_VERTS 470000
 #define MAX_DRAWS (1 << 14)
+#endif
 #define MAX_VU_VERTS 260000
 #define MAX_VU_IDX (1 << 19)
 #else
@@ -35,7 +43,11 @@ extern int gsScale;
 #define MAX_VU_IDX (1 << 20)
 #endif
 #define MAX_TARGETS 24
-#define MAX_VU_UNIFORMS 8192
+/* Four views can submit all four fighters plus scenery in each view. The old
+ * 8192 limit silently truncated the bottom views midway through their models.
+ * Keep indices within the interpolation path's signed 16-bit range. */
+/* (pendencia 37) o corte para 12288 no 360 bateu no teto com as quatro vistas (12.246 em 13/11/2026): fica 32768 */
+#define MAX_VU_UNIFORMS 32768
 #define MAX_TEX 8192
 #define TEX_BUCKETS 32768 /* a power of two, four times MAX_TEX */
 #define MAX_CLUTS 64
@@ -75,6 +87,8 @@ typedef struct GsTarget {
 
 /* One recorded primitive. Everything inside is GS state or a handle a back end made (`tex`, `pipeline`); a
    back end replays the list by rebuilding its passes around the current target and calling the pipeline. */
+extern float gsZMax; /* gs_draw.c */
+
 typedef struct GsDraw {
     int vu;      /* 1, 2, 3: vertex programs' vertices (gsVuVerts, uniform block at `uniform`); 0: gsVerts */
     int uniform;
@@ -94,6 +108,7 @@ typedef struct GsDraw {
     float orig[4];  /* a texture pack's replacement: xy = the original texture's size in texels, z = its largest alpha */
     float blendc;
     int scissor[4]; /* x, y, width, height, at SCALE */
+    int wall;       /* triangles of the wall at the edge of the map (gs_draw.c, Port_WallMesh): in-between pictures draw it anew */
 } GsDraw;
 
 /* The formats a texture pack's replacement can be in (matches gs_texpack.h's TexPackImage.format). */
@@ -249,6 +264,8 @@ typedef struct GsBackend {
     void (*lotesDesenha)(const GsQuadro *q, uint32_t ate);
 #endif
 #endif
+    int (*targetRead)(int i, uint8_t *rgba); /* target i's picture as 512 x 448 RGBA, top row first; 0 = not read */
+    void (*targetCopy)(int src, int dst);    /* the colour of target src into target dst, as it is now */
 } GsBackend;
 
 extern GsBackend sVulkanBackend; /* gs_gpu.c */
@@ -266,5 +283,8 @@ void GsDraw_DesenhoPararJa(void); /* uma queda: o desenho sai sem esperar e solt
 void GsDraw_DesenhoCaiu(void);    /* a thread de desenho caiu (no AoMorrer dela) */
 #endif
 #endif
+int GsDraw_DateRegion(uint32_t k, int *x, int *y, int *w, int *h); /* what the snapshot at draw k has to cover (0: nothing) */
+
+void GsGpu_TitlePoll(void); /* gs_draw.c */
 
 #endif

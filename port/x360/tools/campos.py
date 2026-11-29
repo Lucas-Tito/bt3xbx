@@ -128,6 +128,29 @@ def marcas(t):
     if k is not None:
         cache[k] = bytes(m)
     return bytes(m)
+
+def marcas_disco(t, size):
+    # Recursos e fila são duas vistas do mesmo bloco; só a cauda cresce.
+    mt = bytearray(marcas(t))
+    fila = marcas(gdb.lookup_type("EftDiscMgr"))
+    if size != (len(fila)+15)//16*16 or len(mt) > size:
+        raise ValueError("alocação do gerente de discos não corresponde ao tipo real")
+    cabeca = int(gdb.parse_and_eval("&((EftDiscMgr*)0)->head"))
+    mt += b"\x00" * (size-len(mt))
+    mt[cabeca:len(fila)] = fila[cabeca:]
+    mesh = marcas(gdb.lookup_type("EftMesh"))
+    for campo in ("modelA", "modelB"):
+        inicio = int(gdb.parse_and_eval("&((EftODiscRes*)0)->"+campo))
+        if len(mesh) != int(gdb.parse_and_eval("sizeof(((EftODiscRes*)0)->"+campo+")")):
+            raise ValueError("modelo do gerente de discos incompatível com EftMesh")
+        mt[inicio:inicio+len(mesh)] = mesh
+    return mt
+
+def marcas_pool(t, size, dono):
+    # O GDB pode preservar o typedef ou devolver a vista struct do mesmo tipo.
+    if dono == "EftDiscMgr_Init" and t.strip_typedefs().tag == "EftODiscRes":
+        return marcas_disco(t, size)
+    return bytearray(marcas(t))
 '''
 
 GLOBAIS = MARCAS_PY + r'''
@@ -254,15 +277,7 @@ class PoolAloc(gdb.Breakpoint):
             if "sizeof(EftTShotFxMgr)" in linha0: t = gdb.lookup_type("EftShotFxWork")
         sal = caller.find_sal()
         if t:
-            mt = bytearray(marcas(t))
-            if caller.name() == "EftDiscMgr_Init" and size == 0x660:
-                # As duas vistas se completam: recursos em eft_o.h, fila de discos em eft_p.h.
-                fila = marcas(gdb.lookup_type("EftDiscMgr"))
-                mt += b"\x00" * (size-len(mt))
-                mt[0x554:len(fila)] = fila[0x554:]
-                mesh = marcas(gdb.lookup_type("EftMesh"))
-                mt[0x420:0x4b0] = mesh
-                mt[0x4b0:0x540] = mesh
+            mt = marcas_pool(t, size, caller.name())
             pool_tipos[str(t)] = mt.hex()
         info = (slot, size, caller.name(), sal.line, str(t) if t else None)
         fr.select()
@@ -272,7 +287,7 @@ class PoolReset(gdb.Breakpoint):
     def stop(self):
         slot = int(gdb.parse_and_eval("slot"))
         mgr = int(gdb.parse_and_eval("*(unsigned*)&gBtlPool"))
-        if not mgr or not (int(gdb.parse_and_eval("*(unsigned*)%d" % (mgr+0x98))) & (2 << slot)):
+        if not mgr:
             return False
         for a in list(pool_vivos):
             if pool_vivos[a][0] == slot: del pool_vivos[a]
@@ -281,7 +296,7 @@ class PoolLivre(gdb.Breakpoint):
     def stop(self):
         slot = int(gdb.parse_and_eval("slot"))
         mgr = int(gdb.parse_and_eval("*(unsigned*)&gBtlPool"))
-        if not mgr or not (int(gdb.parse_and_eval("*(unsigned*)%d" % (mgr+0x98))) & (2 << slot)):
+        if not mgr or not (int(gdb.parse_and_eval("((BtlPool*)%d)->arenaMask" % mgr)) & (2 << slot)):
             pool_vivos.pop(int(gdb.parse_and_eval("(unsigned)ptr")),None)
         return False
 class PoolLimpa(gdb.Breakpoint):
@@ -514,6 +529,21 @@ def escrever_decl(caminho):
             f.write(f"{nome}\t{tipo}\t{nptr}\t{ndim}\n")
 
 
+def fontes_das_globais(dados=pathlib.Path("port/build/gen/data"),
+                      esqueleto=pathlib.Path("port/data")):
+    """Exige as tabelas completas antes de comparar as globais sem DWARF."""
+    fontes = sorted(dados.glob("*.s"))
+    esperados = {p.name for p in esqueleto.glob("*.s")}
+    encontrados = {p.name for p in fontes}
+    if not esperados or encontrados != esperados:
+        faltam = sorted(esperados - encontrados)
+        extras = sorted(encontrados - esperados)
+        raise ValueError("tabelas das globais ausentes ou incompletas; execute "
+                         "python3 port/tools/gen_data.py --asm asm; "
+                         f"faltam: {faltam}; extras: {extras}")
+    return fontes
+
+
 def globais_do_s(nm, saida, mapa):
     """As variáveis do jogo definidas nos .s de port/build/gen/data (as tabelas e o .bss do executável, sem tipo no
     DWARF: o clang não grava a declaração extern) pela largura que o elftipos.py tirou do código C (mapa.tsv: objeto,
@@ -536,7 +566,7 @@ def globais_do_s(nm, saida, mapa):
             q = l.split()
             if q and not l.endswith(":"):
                 usados.add(q[-1])
-    objetos = [elftipos.Objeto(arq) for arq in sorted(pathlib.Path("port/build/gen/data").glob("*.s"))]
+    objetos = [elftipos.Objeto(arq) for arq in fontes_das_globais()]
     ext, ptrs = {}, {}
     for o in objetos:
         rot = sorted(o.rotulos.items(), key=lambda x: x[1])
@@ -632,6 +662,12 @@ def main():
             sys.exit("sem contexto de memória do vblank pedido")
         return
     if a[:1] == ["--globais"] and len(a) >= 3:
+        # Falhar antes do GDB e das execuções do jogo, em vez de produzir
+        # um mapa só das variáveis C e centenas de classes ambíguas depois.
+        try:
+            fontes_das_globais()
+        except ValueError as erro:
+            sys.exit(str(erro))
         # as variáveis de dado do programa (nm), com o endereço: o gdb escolhe entre estáticas do mesmo nome por ele
         nm = subprocess.run(["nm", "-n", a[1]], capture_output=True, text=True).stdout.splitlines()
         with open(a[2] + ".nomes", "w") as f:

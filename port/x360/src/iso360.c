@@ -5,7 +5,7 @@
  * plat_fcache.c, plat_mem.c, snd_adx.c): <raiz>/disc/<arquivo do disco>, <raiz>/pzs3usN/NNNNN.bin (a entrada NNNNN
  * do AFS DATA/PZS3USN.AFS) e <raiz>/mods/<o mesmo caminho>. Com uma ISO na pasta do .xex, o fopen do shim
  * (port/x360/shim/stdio.h, Port_X360Fopen em posix360.c) entrega esses caminhos a Iso_Abrir:
- *   - mods/...    arquivo de verdade, como no PC;
+ *   - mods/...    pacote já convertido, ou arquivo de verdade como no PC;
  *   - disc/...    o arquivo da ISO (ISO 9660, sem extensões: nomes em maiúsculas com ";1");
  *   - pzsN/...    a entrada do AFS dentro da ISO.
  * A carga exige a ISO convertida (decisão 23): o PC ou iso_instalar.c a prepara antes do jogo. Iso_Iniciar identifica o volume
@@ -15,7 +15,7 @@
  * vem na ordem do 360: é lida inteira na abertura, sem Conv_Arquivo; o resto (fluxos de som, filmes) é lido da ISO
  * a cada fread. Os menus BPE já trazem o conteúdo convertido. Folhas e animações ainda usam os ganchos do
  * jogo (port/x360/conv/conv_jogo.c). Um arquivo de mods/ ou de uma pasta solta (sem ISO) está no formato do PS2 e
- * o que tem conversor se converte ao abrir (Iso_DeArquivo; os mods/ ficam assim até as últimas fases). O arquivo
+ * o que tem conversor se converte ao abrir (Iso_DeArquivo); um pacote já convertido é atendido antes da pasta. O arquivo
  * aberto é um IsoArq do vetor sAbertos, e as funções de stdio do shim (Port_X360Fread...) reconhecem um IsoArq
  * pelo endereço e mandam o resto para a CRT. Caminho sob a raiz que não é do disco (fases e músicas de fora,
  * port/src/plat_stages.c, plat_songs.c) vai para o arquivo de verdade.
@@ -33,6 +33,11 @@
 #include "diario.h"
 #include "iso360.h"
 #include "conv.h"
+#include "iso_imagem.h"
+#include "hibrido.h"
+#include "hibrido_carga.h"
+#include "mods360.h"
+#include "../conv/iso_partes.h" /* IP_MANIFESTO, o nome público do conjunto dos conversores */
 #include "f2/blocos.h"
 
 void Port_Abortar(void);
@@ -45,12 +50,17 @@ int Filme360_BlocoKb(void); /* f2/filme360.c: BT3_FILME e BT3_FILME_BLOCO_KB */
 
 typedef struct IsoArq {
     int usado;
+    int mod;
+    const conv_u8 *semantica;
     __int64 ini;            /* posição na ISO */
     long tam, pos;
     unsigned char *dados;   /* convertido (lido inteiro), ou NULL: lido da ISO a cada fread */
     Blocos *blocos;         /* (F6, etapa 6) um filme com BT3_FILME=1: lido em blocos, o seguinte adiantado (f2/blocos.c) */
     int filme;              /* 1: um .PSS com BT3_FILME=1 (os blocos se abrem na primeira leitura; 2: não abriram) */
-    char nome[16];
+    /* o nome lógico ("pzs3us1/00004.bin", 17 caracteres): o Port_HbCarga tira dele o formato (Conv_FormatoDe). Com 16
+       bytes ele saía "pzs3us1/00004.b", sem formato, e a carga parava em "arquivo cru sem contrato" no primeiro
+       arquivo CRU_LE (achado pela Latino pelo .idx no harness; o 360 passa pelo mesmo Iso_Ler) */
+    char nome[32];
 } IsoArq;
 
 typedef struct Afs { volatile int lido; __int64 ini; unsigned n; unsigned *tab; } Afs; /* tab: deslocamento e tamanho */
@@ -68,7 +78,8 @@ static int sIniciado;
 static int sRecusada; /* ISO_* do iso360.h: o jogo não começa se houver recusa */
 static __int64 sIsoTam, sVolumeTam;
 static unsigned sRaizLba, sRaizTam;
-static Afs sAfs[3];
+static Afs sAfs[4];
+static int sBT4;
 static IsoArq sAbertos[MAX_ABERTOS];
 static char sNomeIso[512];
 
@@ -84,6 +95,14 @@ static double ms_desde(LARGE_INTEGER antes) {
 unsigned gPicosIsoN;
 unsigned __int64 gPicosIsoBytes, gPicosIsoTiques;
 
+static unsigned le32(const unsigned char *p) {
+    return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
+}
+
+/* As partes de qualquer .idx (o índice BT3X360-PARTES v1 da 1.2.0 e do BT4, e a v2 do conjunto dos conversores,
+   bt3-x360.idx e bt3-x360.000...): um transporte só, decidido pela versão do índice. */
+#include "iso_partes.h"
+
 static int ler(__int64 pos, void *buf, unsigned long n) {
     LARGE_INTEGER p, t0 = {0}, t1;
     DWORD lidos = 0;
@@ -95,7 +114,12 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
     p.QuadPart = pos;
     if (gX360Log) QueryPerformanceCounter(&t0);
     EnterCriticalSection(trava);
-    ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
+    if (sNPartes) {
+        ok = partes_ler(propria ? 1 : 0, pos, buf, n);
+        if (ok) lidos = n;
+    } else {
+        ok = SetFilePointerEx(h, p, NULL, FILE_BEGIN) && ReadFile(h, buf, n, &lidos, NULL);
+    }
     LeaveCriticalSection(trava);
     if (gX360Log) {
         QueryPerformanceCounter(&t1);
@@ -104,10 +128,6 @@ static int ler(__int64 pos, void *buf, unsigned long n) {
         gPicosIsoTiques += (unsigned __int64)(t1.QuadPart - t0.QuadPart);
     }
     return ok && lidos == n;
-}
-
-static unsigned le32(const unsigned char *p) {
-    return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
 }
 
 static void hexa(const unsigned char *p, unsigned n, char *s) {
@@ -120,41 +140,64 @@ static void hexa(const unsigned char *p, unsigned n, char *s) {
     s[n * 2] = '\0';
 }
 
-/* A marca da ISO convertida no PC (decisão 23, docs/x360/formatos/iso-convertida.md): 512 bytes em 0x3DF400 que
-   começam por "BT3X360-ISO" e cinco zeros. A versão 3 exige também as duas transições de cenário convertidas. */
+static HbManifesto sHibrido;
+static int imagem_ler(void *,int,conv_u64,void *,unsigned);
+
+/* USA: selo v4 histórico no AFS0. Modificada: selo v5 no setor de sistema, offset 80.
+   Ambos têm tamanho de 64 bits e procedência; versões e posições não se confundem. */
 static int tem_marca(const char *caminho) {
     static unsigned char m[MARCA_TAM];
     static char md5[33], fontes[65], exe[65];
-    unsigned i, zeros = 0;
+    unsigned i, zeros = 0, zeros_antes=0, marca_pos=MARCA_POS;
+    int modificada=0;
     if (!ler(MARCA_POS, m, MARCA_TAM)) {
         Diario_Escrever("iso: %s: a leitura da marca em 0x%X falhou (imagem menor que o esperado?)", caminho, MARCA_POS);
         return -1;
     }
-    if (memcmp(m, "BT3X360-ISO\0\0\0\0\0", 16) != 0) {
-        for (i = 0; i < MARCA_TAM; i++) {
-            zeros += m[i] == 0;
-        }
-        Diario_Escrever("iso: %s sem a marca da ISO convertida em 0x%X (%s): recusada", caminho, MARCA_POS,
-                        zeros == MARCA_TAM ? "a região está zerada, como na ISO original" : "bytes desconhecidos");
-        return zeros == MARCA_TAM ? 0 : -1;
+    if (memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+        for(i=0;i<MARCA_TAM;i++)zeros_antes+=m[i]==0;
+        marca_pos=IM_MARCA_MOD;
+        if(!ler(marca_pos,m,MARCA_TAM))return -1;
+        if(memcmp(m,"BT3X360-ISO\0\0\0\0\0",16)) {
+    {
+        int hb=Hb_Carregar(NULL,imagem_ler,(conv_u64)sIsoTam,&sHibrido);
+        if(hb<0) {Diario_Escrever("iso: manifesto híbrido ou conjunto corrompido");return -1;}
+        if(hb>0) {Diario_Escrever("iso: manifesto híbrido v1 autenticado, %u arquivos",sHibrido.n);return 1;}
     }
-    if (le32(m + 16) != ISO_MARCA_VERSAO) {
-        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16), ISO_MARCA_VERSAO);
+            for(i=0;i<MARCA_TAM;i++)zeros+=m[i]==0;
+            if (zeros==MARCA_TAM && (sIsoTam!=3020816384U || zeros_antes==MARCA_TAM)) {
+                Diario_Escrever("iso: %s: sem marca de conversão, região zerada como na original", caminho);
+                return 0;
+            }
+            Diario_Escrever("iso: %s: sem marca de conversão reconhecida, bytes desconhecidos", caminho);
+            return -1;
+        }
+    }
+    modificada=marca_pos==IM_MARCA_MOD;
+    if (le32(m + 16) != (modificada?ISO_MARCA_MOD_VERSAO:ISO_MARCA_VERSAO)) {
+        Diario_Escrever("iso: conversão versão %u, esperada %u: recusada como não convertida", le32(m + 16),
+                        modificada ? ISO_MARCA_MOD_VERSAO : ISO_MARCA_VERSAO);
         return -2;
     }
-    if (le32(m + 20) != MARCA_TAM || le32(m + 24) != 3020816384U || le32(m + 28) != 0) return -1;
+    if (le32(m+20)!=MARCA_TAM ||
+        ((conv_u64)le32(m+24)|((conv_u64)le32(m+28)<<32))!=(conv_u64)sIsoTam ||
+        (modificada && memcmp(m+144,"modificada\0",11)) ||
+        (!modificada && sIsoTam!=3020816384U))return -1;
+    Diario_Escrever("iso: origem %s",modificada?"modificada":"USA original");
     hexa(m + 32, 16, md5);
     hexa(m + 80, 32, fontes);
     hexa(m + 112, 32, exe);
     Diario_Escrever("iso: marca da ISO convertida em 0x%X: versão %u, marca de %u bytes, origem de %.0f bytes com MD5 "
-                    "%s; fontes dos conversores %s; conv_tool %s", MARCA_POS, le32(m + 16), le32(m + 20),
+                    "%s; fontes dos conversores %s; conv_tool %s", marca_pos, le32(m + 16), le32(m + 20),
                     (double)le32(m + 24) + (double)le32(m + 28) * 4294967296.0, md5, fontes, exe);
     return 1;
 }
 
 static Afs *afs(int n);
 
-static int achar(const char *caminho, __int64 *ini, long *tam);
+static int achar(const char *caminho, __int64 *ini, unsigned *tam);
+
+#include "iso_bt4.h"
 
 static unsigned be32(const unsigned char *p) {
     return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | (unsigned)p[3];
@@ -218,15 +261,20 @@ static int cnf_valor(const char *cnf, const char *chave, const char *valor) {
 
 /* A identificação vem antes da marca, que só faz sentido no layout da USA conhecida. Não calcula hashes no 360:
    a autenticação integral da original continua no instalador do PC (decisão 23). */
+static int imagem_ler(void *ctx,int qual,conv_u64 p,void *b,unsigned n) {
+    (void)ctx;(void)qual;return ler((__int64)p,b,n);
+}
 static int identificar(void) {
     unsigned char pvd[SETOR];
     char cnf[1025];
     __int64 ini;
-    long tam;
+    unsigned tam;
     unsigned setores, i;
     int r, usa;
     LARGE_INTEGER tamanho;
-    if (!GetFileSizeEx(sIso, &tamanho) || tamanho.QuadPart < 17 * SETOR) {
+    if (sNPartes) tamanho.QuadPart = sIsoTam;
+    else if (!GetFileSizeEx(sIso, &tamanho)) return ISO_ILEGIVEL;
+    if (tamanho.QuadPart < 17 * SETOR) {
         return ISO_ILEGIVEL;
     }
     sIsoTam = tamanho.QuadPart;
@@ -235,7 +283,7 @@ static int identificar(void) {
     }
     setores = le32(pvd + 80);
     sVolumeTam = (__int64)setores * SETOR;
-    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam != sVolumeTam ||
+    if (setores < 18 || setores != be32(pvd + 84) || sIsoTam < sVolumeTam || sIsoTam % SETOR ||
         pvd[128] != 0 || pvd[129] != 8 || pvd[130] != 8 || pvd[131] != 0 ||
         !registro_valido(pvd + 156, 34) || (pvd[181] & 2) == 0) {
         return ISO_ILEGIVEL;
@@ -258,10 +306,26 @@ static int identificar(void) {
     }
     cnf[tam] = '\0';
     Diario_Escrever("iso: volume %.32s, %u setores; SYSTEM.CNF: %s", pvd + 40, setores, cnf);
-    if (!usa || sVolumeTam != (__int64)3020816384u ||
+    if (cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_219.78;1") &&
+        cnf_valor(cnf, "VER", "1.00") && cnf_valor(cnf, "VMODE", "NTSC")) {
+        return bt4_identificar();
+    }
+    if (
         !cnf_valor(cnf, "BOOT2", "cdrom0:\\SLUS_216.78;1") ||
         !cnf_valor(cnf, "VER", "1.00") || !cnf_valor(cnf, "VMODE", "NTSC")) {
         return ISO_NAO_SUPORTADA;
+    }
+    /* A USA exata segue como na 1.2.0. Outro volume com o executável da USA (uma modificada, crua ou pelo
+       conjunto híbrido) só passa com os dois executáveis e os índices autenticados (iso_imagem.c). */
+    if (!usa || sIsoTam != (__int64)3020816384u || sVolumeTam != sIsoTam) {
+        IsoImagem im;
+        char erro[240];
+        int ok;
+        memset(&im,0,sizeof(im));im.ler=imagem_ler;im.tamanho=(conv_u64)sIsoTam;im.convertida=1;
+        im.entradas=(ImEntrada *)malloc(IM_MAX_ENTRADAS*sizeof(ImEntrada));
+        if(!im.entradas)return ISO_ILEGIVEL;
+        ok=IsoImagem_Inventariar(&im,erro,sizeof(erro));free(im.entradas);
+        if(!ok){Diario_Escrever("iso: %s",erro);return ISO_NAO_SUPORTADA;}
     }
     return ISO_OK;
 }
@@ -269,35 +333,54 @@ static int identificar(void) {
 static int tentar(const char *caminho) {
     int motivo, marca;
     DWORD erro;
-    sIso = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    size_t nc = strlen(caminho);
+    bt4_limpar();
+    sNPartes = 0;
+    free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
+    if (nc >= 4 && strcmp(caminho + nc - 4, ".idx") == 0) {
+        motivo = partes_abrir(caminho);
+        if (motivo != ISO_OK) return motivo;
+    } else {
+        sIso = CreateFile(caminho, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     if (sIso == INVALID_HANDLE_VALUE) {
         erro = GetLastError();
         Diario_Escrever("iso: não abriu %s (erro %u)", caminho, (unsigned)erro);
         return erro == ERROR_FILE_NOT_FOUND || erro == ERROR_PATH_NOT_FOUND ? ISO_AUSENTE : ISO_ILEGIVEL;
     }
     motivo = identificar();
-    if (motivo == ISO_OK) {
+    if (motivo == ISO_OK && !sBT4) {
         marca = tem_marca(caminho);
         /* Convertida por outra versão do conversor: o usuário vê o mesmo pedido de conversão da original. */
         motivo = marca > 0 ? ISO_OK : marca == 0 || marca == -2 ? ISO_ORIGINAL : ISO_ILEGIVEL;
     }
     Diario_Escrever("iso: %s: identificação e marca, resultado %d", caminho, motivo);
     if (motivo != ISO_OK) {
-        CloseHandle(sIso);
+        bt4_limpar();
+        if (sNPartes) partes_fechar(0);
+        else CloseHandle(sIso);
+        sNPartes = 0;
+        free(sHibrido.b);memset(&sHibrido,0,sizeof(sHibrido));
         sIso = INVALID_HANDLE_VALUE;
     }
     return motivo;
 }
 
-/* Todas as .iso da pasta do .xex até achar uma convertida compatível. BT3_ISO é explícito: sem outra tentativa.
-   Sem convertida, prefere o diagnóstico da USA original, que permite orientar a conversão. */
+/* Os nomes públicos, nesta ordem: bt4-x360.idx, bt3-x360.iso, bt3-x360.iso.idx (decisão do mantenedor, 12/11/2026: com as
+   duas imagens boas na pasta, abre o BT4; quem instala o BT4 por cima de uma pasta do BT3 cai no BT4). Depois, todas as
+   .iso da pasta do .xex até achar uma convertida compatível. A primeira imagem boa vence, e uma recusada não esconde a
+   boa que vem depois. BT3_ISO é explícito: sem outra tentativa.
+   Sem nenhuma boa, a recusa mostrada não depende da ordem das tentativas: é a da primeira que não é ausente na precedência
+   de antes (bt3-x360.iso, bt3-x360.iso.idx, bt4-x360.idx), e a USA original, que permite orientar a conversão, vale mais
+   que qualquer outra recusa das .iso. */
 void Iso_Iniciar(void) {
     WIN32_FIND_DATA d;
     HANDLE h = INVALID_HANDLE_VALUE;
     char caminho[512];
     const char *escolhido = getenv("BT3_ISO");
     int pedida = escolhido != NULL && escolhido[0] != '\0';
-    int i, motivo;
+    int i, m_bt4 = ISO_AUSENTE, m_iso = ISO_AUSENTE, m_idx = ISO_AUSENTE, m_man = ISO_AUSENTE;
+    int motivo;
     LARGE_INTEGER t0;
 
     if (sIniciado) {
@@ -310,10 +393,34 @@ void Iso_Iniciar(void) {
     if (pedida) {
         strncpy(caminho, escolhido, sizeof(caminho) - 1);
     } else {
-        /* Nome público preferido, mesmo com outras imagens na pasta. */
-        sRecusada = tentar("game:\\" ISO_NOME);
+        /* Imagem do BT4 em partes, pelo nome próprio dela, antes das do BT3. */
+        m_bt4 = tentar("game:\\" ISO_NOME_BT4_IDX);
+        if (m_bt4 == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME_BT4_IDX); goto carregar; }
+        /* O nome público do BT3, mesmo com outras imagens na pasta. */
+        m_iso = tentar("game:\\" ISO_NOME);
+        if (m_iso == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME); goto carregar; }
+        /* Partes do BT3 preparadas no PC: o índice é a entrada do transporte. */
+        m_idx = tentar("game:\\" ISO_NOME ".idx");
+        if (m_idx == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" ISO_NOME ".idx"); goto carregar; }
+        /* O conjunto dos conversores (índice v2, bt3-x360.idx), depois dos nomes da 1.2.0. */
+        m_man = tentar("game:\\" IP_MANIFESTO);
+        if (m_man == ISO_OK) { sRecusada = ISO_OK; strcpy(sNomeIso, "game:\\" IP_MANIFESTO); goto carregar; }
+        /* Nenhuma boa: a recusa que já se mostrava. A primeira que não é ausente, na ordem BT3, partes do BT3,
+           conjunto híbrido, BT4; a recusa da imagem que está lá vale mais que a ausência de outra. */
+        sRecusada = m_iso;
         strcpy(sNomeIso, "game:\\" ISO_NOME);
-        if (sRecusada == ISO_OK) goto carregar;
+        if (m_idx != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_idx;
+            strcpy(sNomeIso, "game:\\" ISO_NOME ".idx");
+        }
+        if (m_man != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_man;
+            strcpy(sNomeIso, "game:\\" IP_MANIFESTO);
+        }
+        if (m_bt4 != ISO_AUSENTE && sRecusada == ISO_AUSENTE) {
+            sRecusada = m_bt4;
+            strcpy(sNomeIso, "game:\\" ISO_NOME_BT4_IDX);
+        }
         h = FindFirstFile("game:\\*.iso", &d);
         if (h == INVALID_HANDLE_VALUE) return;
     }
@@ -323,6 +430,10 @@ void Iso_Iniciar(void) {
         }
         caminho[sizeof(caminho) - 1] = '\0';
         motivo = tentar(caminho);
+        if(pedida && motivo==ISO_AUSENTE && !_stricmp(caminho,"game:\\" ISO_NOME)) {
+            motivo=tentar("game:\\" IP_MANIFESTO);
+            strcpy(caminho,"game:\\" IP_MANIFESTO);
+        }
         if (motivo == ISO_OK || sRecusada == ISO_OK || sRecusada == ISO_AUSENTE || motivo == ISO_ORIGINAL) {
             sRecusada = motivo;
             strncpy(sNomeIso, caminho, sizeof(sNomeIso) - 1);
@@ -338,15 +449,18 @@ void Iso_Iniciar(void) {
         return;
     }
 carregar:
-    Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
+    if(sHibrido.b)Diario_Escrever("iso: %s; carga pelo manifesto híbrido",sNomeIso);
+    else Diario_Escrever("iso: %s; os arquivos com conversor já vêm convertidos: a carga só lê (sem Conv_Arquivo)", sNomeIso);
     /* (F6) as três tabelas aqui, antes das threads: a do PZS3US2.AFS (65.201 entradas, 509 KiB) era lida no primeiro
        ADX da partição 2, dentro do afs(), na thread do jogo e com a trava comum */
     QueryPerformanceCounter(&t0);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < (sBT4 ? 4 : 3); i++) {
         afs(i);
     }
-    Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
-    sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (sBT4) Diario_Escrever("iso: as tabelas dos quatro volumes lidas no boot em %.1f ms", ms_desde(t0));
+    else Diario_Escrever("iso: as tabelas dos três AFS lidas no boot em %.1f ms", ms_desde(t0));
+    if (sNPartes) partes_leitora(sNomeIso);
+    else sIsoLeitora = CreateFile(sNomeIso, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (sIsoLeitora == INVALID_HANDLE_VALUE) {
         Diario_Escrever("iso: o segundo handle (o da leitura dos fluxos de som) não abriu (erro %u): ela lê pelo comum",
                         (unsigned)GetLastError());
@@ -372,6 +486,10 @@ int Iso_Recusada(void) {
 /* O caminho escolhido, inclusive quando recusado pela busca automática. */
 const char *Iso_Pedida(void) {
     return sNomeIso;
+}
+
+int Iso_BT4Convertida(void) {
+    return sBT4 && sRecusada == ISO_OK;
 }
 
 /* Compara um nome do caminho com o do registro (sem caixa, sem o ";1" da versão nem o "." de quem não tem
@@ -404,7 +522,7 @@ static int mesmo_nome(const char *a, size_t na, const unsigned char *b, unsigned
 }
 
 /* "DATA/PZS3US1.AFS" -> posição e tamanho na ISO; 0 se não há, -1 se ilegível. Registros não cruzam setores. */
-static int achar(const char *caminho, __int64 *ini, long *tam) {
+static int achar(const char *caminho, __int64 *ini, unsigned *tam) {
     unsigned lba = sRaizLba, dirTam = sRaizTam;
     unsigned char setor[SETOR];
     const char *p = caminho;
@@ -454,11 +572,8 @@ static int achar(const char *caminho, __int64 *ini, long *tam) {
             return 0;
         }
         if (ultimo) {
-            if (dirTam > 0x7FFFFFFFu) {
-                return 0; /* tamanho em long de 32 bits: nenhum arquivo do disco passa disso (os AFS se leem por entrada) */
-            }
             *ini = (__int64)lba * SETOR;
-            *tam = (long)dirTam;
+            *tam = dirTam;
             return 1;
         }
         p = fim + 1;
@@ -477,7 +592,8 @@ static Afs *afs(int n) {
     unsigned *tab = NULL;
     unsigned i, cont = 0;
     __int64 ini = 0;
-    long tam;
+    unsigned tam;
+    if (sBT4) return a->lido && a->tab != NULL ? a : NULL;
     if (a->lido) { /* já lida: sem trava */
         __lwsync(); /* a tabela gravada antes do `lido` */
         return a->tab != NULL ? a : NULL;
@@ -547,6 +663,8 @@ static IsoArq *novo(__int64 ini, long tam) {
         Diario_Escrever("iso: mais de %d arquivos abertos", MAX_ABERTOS);
         return NULL;
     }
+    r->mod = 0;
+    r->semantica = NULL;
     r->ini = ini;
     r->tam = tam;
     r->pos = 0;
@@ -591,6 +709,10 @@ int Iso_FilmeEspera(double *ms, unsigned *esperas) {
    Iso_Abrir copia dali, e na saída tudo volta (Iso_PrecargaLiberar). Só as entradas que o Iso_Abrir já leria inteiras
    (as que têm conversor); um teto de memória para o bloco. */
 #define PRECARGA_TETO (24L * 1024 * 1024)
+/* (13/11/2026) BT4: as prévias das 99 arenas (0x6B9 a 0x71B, ~13 MB) e os retratos dos 250 personagens (0x71C a 0x815,
+   ~14 MB) do pzs4us1. Teto maior e um teto por arquivo: o 0x815 tem 4 MB e não é retrato. */
+#define PRECARGA_TETO_BT4 (32L * 1024 * 1024)
+#define PRECARGA_ARQ_BT4 (512L * 1024)
 static unsigned char **sPre;
 static long *sPreTam;
 static int sPreParte = -1, sPrePrimeiro, sPreN;
@@ -651,9 +773,12 @@ void Iso_Precarregar(int parte, int primeiro, int ultimo) {
     QueryPerformanceCounter(&t0);
     for (i = 0; i < n; i++) {
         long tam = (long)a->tab[(primeiro + i) * 2 + 1];
-        _snprintf(rel, sizeof(rel) - 1, "pzs3us%d/%05d.bin", parte, primeiro + i);
+        _snprintf(rel, sizeof(rel) - 1, sBT4 ? "pzs4us%d/%05d.bin" : "pzs3us%d/%05d.bin", parte, primeiro + i);
         rel[sizeof(rel) - 1] = 0;
-        if (tam <= 0 || Conv_FormatoDe(rel) == NULL || total + tam > PRECARGA_TETO) {
+        /* (no BT3 só as entradas que o Iso_Abrir já leria inteiras, as que têm conversor; no BT4 a imagem já vem
+           convertida, e o Iso_Abrir serve da pré-carga qualquer entrada do bloco) */
+        if (tam <= 0 || (sBT4 ? tam > PRECARGA_ARQ_BT4 || total + tam > PRECARGA_TETO_BT4
+                              : Conv_FormatoDe(rel) == NULL || total + tam > PRECARGA_TETO)) {
             continue;
         }
         sPre[i] = (unsigned char *)malloc((size_t)tam);
@@ -666,15 +791,45 @@ void Iso_Precarregar(int parte, int primeiro, int ultimo) {
         total += tam;
         lidos++;
     }
-    Diario_Escrever("iso: pré-carga de pzs3us%d/%05d a %05d: %d arquivos, %ld KB em %.1f ms", parte, primeiro, ultimo,
-                    lidos, total >> 10, ms_desde(t0));
+    Diario_Escrever("iso: pré-carga de pzs%dus%d/%05d a %05d: %d arquivos, %ld KB em %.1f ms", sBT4 ? 4 : 3, parte,
+                    primeiro, ultimo, lidos, total >> 10, ms_desde(t0));
 }
 
 /* rel: o caminho sob a raiz de dados, com '/' ("pzs3us1/00042.bin", "disc/SLUS_216.78"). NULL se não há, e
    ISO_SEM se não há ISO (aí o chamador abre o arquivo de verdade). */
+/* BT4: toda abertura recusada vai ao diário (a carga que fica esperando um arquivo não existente mostrava só tela
+   preta); com BT3_LOG_ABRIR=1, também cada abertura aceita, com o tamanho. Só log, nenhuma mudança de comportamento. */
+static int log_abrir(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("BT3_LOG_ABRIR");
+        v = e != NULL && e[0] == '1';
+    }
+    return v;
+}
+
+static void *abrir_bt4_log(const char *rel, void *r, long tam) {
+    if (r == NULL) {
+        Diario_Escrever("iso: BT4 recusou abrir %s", rel);
+    } else if (log_abrir() && r != (void *)-1) {
+        Diario_Escrever("iso: BT4 abriu %s (%ld bytes)", rel, tam);
+    } else if (log_abrir()) {
+        Diario_Escrever("iso: BT4 %s fora da imagem (arquivo de verdade)", rel);
+    }
+    return r;
+}
+
+static void *abrir_interno(const char *rel, long *ptam);
+
 void *Iso_Abrir(const char *rel) {
+    long tam = -1;
+    void *r = abrir_interno(rel, &tam);
+    return sBT4 ? abrir_bt4_log(rel, r, tam) : r;
+}
+
+static void *abrir_interno(const char *rel, long *ptam) {
     __int64 ini;
-    long tam;
+    unsigned tam;
     int part = -1, ent = -1;
     char resto[8];
     IsoArq *r;
@@ -685,34 +840,101 @@ void *Iso_Abrir(const char *rel) {
     if (sRecusada) {
         return NULL; /* (o jogo nem começa; por garantia, nada da ISO recusada) */
     }
-    if (sIso == INVALID_HANDLE_VALUE || strncmp(rel, "mods/", 5) == 0) {
+    if (sBT4 && strncmp(rel, "mods/", 5) == 0) return NULL;
+    if (!strncmp(rel, "mods/", 5)) {
+        const conv_u8 *e = Mods360_Achar(rel + 5);
+        if (e) {
+            const conv_u8 *a = e + 128;
+            r = novo((__int64)Hb_Ler64(a + 8), (long)Hb_Ler32(a + 16));
+            if (!r) return NULL;
+            r->mod = 1;
+            if (Conv_FormatoDe(rel + 5)) {
+                r->semantica = a;
+                strncpy(r->nome, rel + 5, sizeof(r->nome) - 1);
+                r->dados = (unsigned char *)malloc((size_t)r->tam + 1);
+                if (!r->dados || !Mods360_Ler(r->ini, r->dados, r->tam) ||
+                    !Hb_ConferirEntrada(a, r->dados, r->tam)) {
+                    Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
+                }
+            } else if (!Mods360_Conferir(e)) {
+                Diario_Escrever("mods: falha de integridade na abertura: %s",rel + 5);Port_Abortar();
+            }
+            return r;
+        }
+        return (void *)-1;
+    }
+    if (sIso == INVALID_HANDLE_VALUE) {
         return (void *)-1;
     }
     if (strncmp(rel, "disc/", 5) == 0) {
         if (achar(rel + 5, &ini, &tam) <= 0) {
             return NULL;
         }
-    } else if (sscanf(rel, "pzs3us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 2 &&
+    } else if (sBT4 && bt4_cauda_achar(rel, &ini, &tam)) {
+        /* Metadados já autenticados, pela mesma API usada para as entradas. */
+    } else if (sBT4 && strlen(rel) == 17 &&
+               sscanf(rel, "pzs4us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 3 &&
                strcmp(resto, "bin") == 0) {
         Afs *a = afs(part);
+        if (a == NULL || ent < 0 || (unsigned)ent >= a->n) return NULL;
+        ini = a->ini + a->tab[ent * 2];
+        tam = (long)a->tab[ent * 2 + 1];
+    } else if (sscanf(rel, "pzs3us%1d/%5d.%3s", &part, &ent, resto) == 3 && part >= 0 && part <= 2 &&
+               strcmp(resto, "bin") == 0) {
+        Afs *a;
+        if (sBT4) return NULL;
+        a = afs(part);
         if (a == NULL || ent < 0 || (unsigned)ent >= a->n) {
             return NULL;
         }
         ini = a->ini + a->tab[ent * 2];
-        tam = (long)a->tab[ent * 2 + 1];
+        tam = a->tab[ent * 2 + 1];
     } else {
         return (void *)-1; /* sob a raiz mas não do disco (fases, músicas de fora): o arquivo de verdade */
     }
-    r = novo(ini, tam);
+    if(tam>0x7fffffffU) {
+        Diario_Escrever("iso: entrada individual acima de 2 GiB: %s",rel);return NULL;
+    }
+    *ptam = (long)tam;
+    r = novo(ini, (long)tam);
     if (r == NULL) {
         return NULL;
     }
-    if (Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
+    /* (conversor global, etapa 2b) BT4 modificado: a entrada crua se lê inteira e se converte aqui, uma vez por
+       abertura, da pré-carga ou do disco (iso_bt4.h). As outras seguem como na imagem normal. */
+    if (sBT4 && sBT4NCru && part >= 0) {
+        const unsigned char *e = bt4_cru_achar(part, ent);
+        if (e != NULL) {
+            int pre = sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
+                      sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam;
+            bt4_cru_abrir(r, rel, e, pre ? sPre[ent - sPrePrimeiro] : NULL);
+            return r;
+        }
+    }
+    /* (pendência 34, BT4) a entrada que está na pré-carga da seleção vem da memória, inteira; as outras seguem lidas da
+       ISO a cada fread */
+    if (sBT4 && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
+        sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam) {
+        r->dados = (unsigned char *)malloc((size_t)tam + 1);
+        if (r->dados != NULL) {
+            memcpy(r->dados, sPre[ent - sPrePrimeiro], (size_t)tam);
+            Diario_Escrever("iso: %s, %ld bytes: da pré-carga", rel, tam);
+            return r;
+        }
+    }
+    if(sHibrido.b && strncmp(rel,"disc/",5)) {
+        r->semantica=Hb_Entrada(&sHibrido,(unsigned)part,(unsigned)ent);
+        if(!r->semantica || Hb_Ler64(r->semantica+8)!=(conv_u64)ini || Hb_Ler32(r->semantica+16)!=tam) {
+            Diario_Escrever("iso: arquivo fora do contrato híbrido: %s",rel);Port_Abortar();
+        }
+        strncpy(r->nome,rel,sizeof(r->nome)-1);r->nome[sizeof(r->nome)-1]=0;
+    }
+    if (!sBT4 && Conv_FormatoDe(rel) != NULL) { /* lido inteiro como antes, para a carga ler da memória; já convertido */
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
         r->dados = (unsigned char *)malloc((size_t)tam + 1);
         if (r->dados != NULL && sPre != NULL && part == sPreParte && ent >= sPrePrimeiro && ent < sPrePrimeiro + sPreN &&
-            sPre[ent - sPrePrimeiro] != NULL && sPreTam[ent - sPrePrimeiro] == tam) {
+            sPre[ent - sPrePrimeiro] != NULL && (unsigned long)sPreTam[ent - sPrePrimeiro] == tam) {
             memcpy(r->dados, sPre[ent - sPrePrimeiro], (size_t)tam); /* (pendência 34: sem disco) */
             Diario_Escrever("iso: %s, %ld bytes: da pré-carga", rel, tam);
             return r;
@@ -720,6 +942,9 @@ void *Iso_Abrir(const char *rel) {
         if (r->dados == NULL || !ler(ini, r->dados, (unsigned long)tam)) {
             Diario_Escrever("iso: %s (%ld bytes): sem memória ou leitura falhou", rel, tam);
             Port_Abortar();
+        }
+        if(r->semantica && !Hb_ConferirEntrada(r->semantica,r->dados,tam)) {
+            Diario_Escrever("iso: hash do arquivo híbrido mudou: %s",rel);Port_Abortar();
         }
         Diario_Escrever("iso: %s, %ld bytes: leitura %.1f ms (da ISO convertida, sem conversão)", rel, tam,
                         ms_desde(t0));
@@ -785,8 +1010,15 @@ size_t Iso_Ler(void *buf, size_t tam, size_t n, void *f) {
             return 0;
         }
         quer = (size_t)g - (size_t)g % tam;
-    } else if (quer > 0 && !ler(r->ini + r->pos, buf, (unsigned long)quer)) {
+    } else if (quer > 0 && !(r->mod ? Mods360_Ler(r->ini + r->pos, buf, (unsigned)quer) :
+                           ler(r->ini + r->pos, buf, (unsigned long)quer))) {
         return 0;
+    }
+    if(r->semantica && r->dados && quer) {
+        if(!r->mod && (r->pos || quer!=(size_t)r->tam)) {
+            Diario_Escrever("iso: carga parcial fora do piloto: %s",r->nome);Port_Abortar();
+        }
+        Port_HbCarga(r->nome,buf,(unsigned)quer,Hb_Ler32(r->semantica+20));
     }
     r->pos += (long)quer;
     return quer / tam;
@@ -832,4 +1064,13 @@ int Iso_Fechar(void *f) {
 int Iso_Caractere(void *f) {
     unsigned char c;
     return Iso_Ler(&c, 1, 1, f) == 1 ? c : EOF;
+}
+
+/* Identidade original autenticada pelo instalador, sem reler a ISO inteira no boot. */
+int Iso_BaseMods(conv_u8 base[32]) {
+    unsigned char m[MARCA_TAM];
+    if (sHibrido.b) {memcpy(base,sHibrido.b+40,32);return 1;}
+    if (sIso == INVALID_HANDLE_VALUE || !ler(MARCA_POS,m,sizeof(m)) ||
+        memcmp(m,"BT3X360-ISO\0\0\0\0\0",16) || le32(m+16)!=ISO_MARCA_VERSAO) return 0;
+    Mod_BaseUsa(base);return 1;
 }

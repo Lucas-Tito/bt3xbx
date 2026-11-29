@@ -46,7 +46,9 @@ void *memset(void *, s32, u32);
 
 extern StgAmb gStgAmb;
 
-void sceGsSetDefStoreImage(void *sp, s16 sbp, s16 sbw, s16 spsm, s16 x, s16 y, s16 w, s16 h);
+/* Returns int as in the SDK: with `void` the first call of ScrXfade_StoreHalf does not set v0 and the scheduler
+   orders the instructions in front of it differently. */
+s32 sceGsSetDefStoreImage(void *sp, s16 sbp, s16 sbw, s16 spsm, s16 x, s16 y, s16 w, s16 h);
 s32 sceGsExecStoreImage(void *sp, void *dst);
 void FlushCache(s32 mode);
 void GfxClut_InitPacket(void *tex, u16 arg);
@@ -488,6 +490,14 @@ s32 BtlStage_GetChangeTarget(void) {
     if (!BtlStage_IsReady()) {
         return -1;
     }
+#ifdef PORT
+    /* B14 stores the actual destination as a signed byte, rather than BT3's
+       two-value destruction category. This also covers the added maps. */
+    if (PortGame_IsBT4()) {
+        kind = ((s8 *)gBtlStage->data->info)[0xD];
+        return kind >= 0 && kind < PortGame_StageCount() ? kind : -1;
+    }
+#endif
     kind = gBtlStage->data->info->changeKind;
     if (kind == 1) {
         return 0xF;
@@ -497,6 +507,24 @@ s32 BtlStage_GetChangeTarget(void) {
     }
     return -1;
 }
+
+#ifdef PORT
+/* B14 only (SLUS_219.78 0x240940, called by BtlLoad_StepStageChange at 0x127498 where BT3 picks 0x1BF for the
+   destination 3 and 0x1C0 for the others): the stage-change transition file is 0x1BB plus the signed byte at +0xC of
+   the stage's info record (the one whose +0xD is the destination, above), read from the stage being left; 0x1BB with
+   no stage or no stage data, as there. The six B14 files differ: 0x1C0 (pzs4us1/00447), the one BT3's choice gives
+   for every destination but 3, has no light on the planet (no group flag 0x800) and particle textures whose CLUTs
+   are all zero, which is the planet alone without the explosion (pendência 41); the disc's stages ask for it only on
+   four stages, the Earth stages ask for 0x1BF. */
+s32 BtlStage_GetTransitionFile(void) {
+    s32 id = 0x1BB;
+
+    if (gBtlStage != NULL && gBtlStage->data != NULL) {
+        id += ((s8 *)gBtlStage->data->info)[0xC];
+    }
+    return id;
+}
+#endif
 
 /* Advances the stage timers; raises bit 2 for the frame a timer wraps. */
 void BtlStage_UpdateTimers(void) {
@@ -931,7 +959,7 @@ void StgAmb_Start(void) {
         gStgAmb.update = StgAmb_Update22;
         break;
     }
-    MapBgm_Play(id + 0x10BA4);
+    MapBgm_Play(id + DISC_RESOURCE(0x10BA4, 0x916));
     StgAmb_SetBgmVolume(0);
 }
 
@@ -1001,7 +1029,6 @@ void ScrXfade_Capture(void) {
 }
 
 /* Reads w x h pixels at frame block `sbp` into buffer `index` and builds the packet that uploads them again. */
-#if 0 /* 4 of 121 instructions differ: before the first call the original emits `sra a1,a0,16` / `move a0,sp` ahead of the two `addu` that form p and e; this C emits the two `addu` first. Everything else is identical. Second cleanup, about 30 more variants, none changed the four instructions: declaration / assignment order of p, e, tag; xf as a local or gScrXfade at each use; `&xf->chain[index]` (53 differ); sbp as s32 with a cast at the call, a local copy of sbp or si; other prototypes for sceGsSetDefStoreImage; `&p[14]` for the image address; p or e assigned after the call (34+ differ). In the second scheduling pass the two `addu` and the two argument loads have equal priority, so the order comes from the first pass, where this C schedules the `addu` of p early (it feeds the load of buf[index], which is on the path to sceGsExecStoreImage); the original must have had that chain one step shorter or the argument chain one step longer. */
 void ScrXfade_StoreHalf(s16 sbp, u16 w, u16 h, s32 index) {
     u8 si[0x70];
     ScrXfade *xf = gScrXfade;
@@ -1055,9 +1082,6 @@ void ScrXfade_StoreHalf(s16 sbp, u16 w, u16 h, s32 index) {
     p[1] = PS2_PKT64(GS_TEXFLUSH);
     p[0] = PS2_PKT64(0);
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/battle/stg_b", ScrXfade_StoreHalf);
-#endif
 
 /* Uploads the captured halves as a 512 x 448 texture at block `tbp` and draws it over the frame. */
 void ScrXfade_Draw(s32 unused, s32 tbp, u8 alpha) {
@@ -1494,7 +1518,7 @@ void ScrWarp_UpdateAll(void) {
         }
         if (!(o->flags & 2)) {
             if (Battle_IsSplitScreen() && !BtlScene_IsSingleView()) {
-                Mtx_Copy(&m, &gBtlCam->views[o->view].view.world2screen);
+                Mtx_Copy(&m, &BtlCam_GetNativeView(o->view)->view.world2screen);
             } else {
                 Vu0Screen_StoreMtx(&m);
             }

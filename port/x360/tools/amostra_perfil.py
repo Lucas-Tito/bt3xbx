@@ -2,10 +2,11 @@
 """O resultado do amostrador da thread do jogo (port/x360/src/f2/amostra360.cpp, BT3_AMOSTRA): lê um despejo do
 bt3xbx.log, confere que o .map é da mesma build e soma as amostras por função.
 
-    amostra_perfil.py resolver LOG MAPA [--despejo N] [--topo 40] [--json SAIDA]
+    amostra_perfil.py resolver LOG MAPA [--despejo N] [--topo 40] [--json SAIDA] [--prefixo amostra-grav]
         O relatório: por classe de quadro (normal, lento, longo), o tempo próprio (o Iar), o inclusivo (a função em
         qualquer ponto da pilha) e os pares folha/chamador; e o que mais cresce do quadro normal para o lento, em ms por
-        quadro. Recusa (sai com 1) se as âncoras ou o carimbo do ligador do despejo não batem com o .map.
+        quadro. Recusa (sai com 1) se as âncoras ou o carimbo do ligador do despejo não batem com o .map. --prefixo
+        amostra-grav: o histograma da thread de gravação (BT3_AMOSTRA_ALVO=gravacao ou ambas).
     amostra_perfil.py sintetico MAPA PASTA
         Um roteiro para o teste no host (teste_amostra/teste.c hist) com contagens conhecidas, e o esperado.json.
     amostra_perfil.py conferir OBTIDO.json ESPERADO.json
@@ -69,12 +70,13 @@ class Mapa:
         return f"{n} [{o}]"
 
 
-def ler_despejos(log):
+def ler_despejos(log, prefixo="amostra"):
     """{n: despejo} com o cabeçalho, as contas e as tabelas de cada classe."""
     despejos = {}
+    linha = re.compile(re.escape(prefixo) + r": d(\d+) (.*)$")
     for l in open(log, errors="replace"):
         l = l.rstrip("\r\n")
-        m = re.match(r"amostra: d(\d+) (.*)$", l)
+        m = linha.match(l)
         if not m:
             continue
         n, resto = int(m.group(1)), m.group(2)
@@ -201,9 +203,9 @@ def relatorio(d, somas, topo):
 
 def resolver(a):
     mapa = Mapa(a.mapa)
-    despejos = ler_despejos(a.log)
+    despejos = ler_despejos(a.log, a.prefixo)
     if not despejos:
-        print(f"amostra_perfil: nenhum despejo do amostrador em {a.log}")
+        print(f"amostra_perfil: nenhum despejo do amostrador ({a.prefixo}) em {a.log}")
         return 1
     n = a.despejo if a.despejo is not None else max(despejos)
     if n not in despejos:
@@ -360,6 +362,7 @@ def main():
     r.add_argument("--despejo", type=int)
     r.add_argument("--topo", type=int, default=40)
     r.add_argument("--json")
+    r.add_argument("--prefixo", default="amostra")
     t = sub.add_parser("trava")
     t.add_argument("log")
     t.add_argument("mapa")

@@ -18,6 +18,13 @@ extern s32 gHeapUnk78[HEAP_COUNT];
 
 void Heap_ReportBadFree(void);
 
+#ifdef PORT_X360
+/* (pendência 37) o pico de uso do heap, só com BT3_LOG=1 (port/x360/src/f2/memoria360.c) */
+extern void Mem360_Reserva(int quem, unsigned bytes);
+extern void Mem360_HeapAlloc(int bytes);
+extern void Mem360_HeapFree(int bytes);
+#endif
+
 u32 Heap_BlockData(HeapBlock *block) {
     return (u32)block + sizeof(HeapBlock);
 }
@@ -70,7 +77,11 @@ HeapBlock *Heap_NextBlock(HeapBlock *block) {
 }
 
 void Heap_Create(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    s32 size = 0x56FB000 - (u32)D_3BE71C;
+#else
     s32 size = 0x1EFB000 - (u32)D_3BE71C;
+#endif
     HeapBlock *start;
 
     size += Mem_Align4Pad(size);
@@ -79,6 +90,9 @@ void Heap_Create(void) {
     gHeapEnd[0] = (HeapBlock *)((u8 *)start + size);
     gHeapStart[0] = start;
     Heap_InitFreeBlock(start, size);
+#ifdef PORT_X360
+    Mem360_Reserva(0, (u32)size);
+#endif
 }
 
 HeapBlock *Heap_FindBlock(u32 data) {
@@ -194,6 +208,9 @@ HeapBlock *Heap_AllocBlock(s32 size, u32 align, s32 fromTail, s32 heap) {
         need = block->size;
     }
     Heap_InitUsedBlock(block, need, size, align, fromTail);
+#ifdef PORT_X360
+    Mem360_HeapAlloc(block->size);
+#endif
     return block;
 }
 
@@ -202,6 +219,15 @@ void Heap_FreeBlock(HeapBlock *block) {
     HeapBlock *next;
     s32 merge = 0;
 
+#ifdef PORT_X360
+    Mem360_HeapFree(block->size);
+#endif
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbInvalidar(void *, unsigned);
+        Port_HbInvalidar((void *)block->data,(unsigned)block->dataSize);
+    }
+#endif
     Heap_InitFreeBlock(block, block->size);
     prev = Heap_PrevBlock(block);
     next = Heap_NextBlock(block);
@@ -240,7 +266,13 @@ void Heap_Init(void) {
 }
 
 void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
-    HeapBlock *block = Heap_AllocBlock(size, align, fromTail, heap);
+    HeapBlock *block;
+    if (size >= 0x10000 && align <= 0x40) {
+        extern unsigned Port_GameBigAlloc(int size);
+        unsigned address = Port_GameBigAlloc(size);
+        if (address) return (void *)address;
+    }
+    block = Heap_AllocBlock(size, align, fromTail, heap);
     void *data = NULL;
 
     if (block != NULL) {
@@ -251,6 +283,12 @@ void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
 
 void Heap_Free(void *ptr) {
     HeapBlock *block;
+#ifdef PORT_BIG_ENDIAN
+    {
+        extern void Port_HbInvalidar(void *,unsigned);
+        Port_HbInvalidar(ptr,1);
+    }
+#endif
 
 #ifdef PORT
     {

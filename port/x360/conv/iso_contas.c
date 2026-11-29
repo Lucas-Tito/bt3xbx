@@ -39,3 +39,13 @@ conv_u32 IsoContas_Passagem(const IcContas *c, conv_u32 pos_kib) { return 2 * po
 conv_u32 IsoContas_Verificacao(const IcContas *c, conv_u32 iso, conv_u32 pos_kib) {
     return 2 * iso + c->extra_total + pos_kib;
 }
+unsigned IsoContas_Porcento(conv_u32 *maximo, conv_u32 feito, conv_u32 total) {
+    conv_u32 pc = *maximo;
+    if (total) {
+        conv_u32 novo = feito >= total ? 100U : (conv_u32)((double)feito * 100.0 / total);
+        if (novo > pc)
+            pc = novo;
+    }
+    *maximo = pc;
+    return pc;
+}

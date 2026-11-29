@@ -5,8 +5,9 @@
 #include "f2/iso_tela.h"
 #include "iso_instalar.h"
 #include "iso_conv.h"
+#include "f2/iso_tela_desenho.h"
 unsigned gApresentados, gCriadas, gConvertidas, gLimpas, gLidos, gPorta;
-int gLimpar = 1, gConverter, gThreadFalha;
+int gLimpar = 1, gConverter, gThreadFalha, gHibrido;
 const char *gRoteiro = "";
 void TesteExigir(bool ok, const char *msg) {
     if (!ok) {
@@ -22,7 +23,10 @@ extern "C" void Diario_Escrever(const char *formato, ...) {
     std::putchar('\n');
     va_end(a);
 }
-extern "C" int IsoInstalar_Limpar(void) {
+extern "C" int IsoInstalar_Hibrido(void) {return gHibrido;}
+extern "C" const char *IsoInstalar_Recusado(void) {return "pzs3us1/00453.bin";}
+int IsoInstalar_Limpar(const char *origem) {
+    (void)origem;
     gLimpas++;
     return gLimpar;
 }
@@ -49,6 +53,7 @@ static const char kPresos[] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.L.A.A";
 static const char kEspera[] = "........................................A";
 static const Caso kCasos[] = {
     {"sucesso", ".L.A.A", 1, 1, 6},
+    {"hibrido", ".L.A.A.A", 1, 1, 8},
     {"esquerda_direita", ".R.L.A.A", 1, 1, 8},
     {"analogico", ".l.A.A", 1, 1, 6},
     {"analogico_fraco", ".w.A", 0, 0, 4},
@@ -64,6 +69,7 @@ static const Caso kCasos[] = {
     {"thread", ".A", 0, 0, 2},
     {"espaco", ".L.A.A", 0, 1, 6},
     {"destino", ".L.A.A", 0, 1, 6},
+    {"tamanho", ".L.A.A", 0, 1, 6},
     {"falha", ".L.A.A", 0, 1, 6},
     {"falha_b", ".L.A.B", 0, 1, 6},
 };
@@ -79,6 +85,7 @@ int main(int argc, char **argv) {
     if (!c)
         return 2;
     gRoteiro = c->roteiro;
+    gHibrido = !std::strcmp(c->nome,"hibrido");
     if (!std::strcmp(c->nome, "outra_porta"))
         gPorta = 2;
     if (!std::strcmp(c->nome, "limpeza"))
@@ -89,9 +96,16 @@ int main(int argc, char **argv) {
         gConverter = IC_ESPACO;
     else if (!std::strcmp(c->nome, "destino"))
         gConverter = IC_DESTINO;
+    else if (!std::strcmp(c->nome, "tamanho"))
+        gConverter = IC_ORIGEM_GRANDE;
     else if (!std::strncmp(c->nome, "falha", 5))
         gConverter = IC_IO;
     r = IsoTela_Converter(&dev, "game:\\bt3.iso");
+    if (!std::strcmp(c->nome, "tamanho")) {
+        D3DDevice esperado;
+        telaPergunta(&esperado, "DEV", ISO_CONV_FALHA_TITULO, NULL, ISO_CONV_TAMANHO, ISO_CONV_OK, NULL, 0);
+        TesteExigir(dev.desenho == esperado.desenho, "aviso de tamanho não orientou usar o PC e copiar partes");
+    }
     TesteExigir(r == c->retorno, "reinício incorreto");
     TesteExigir(gLimpas == (gThreadFalha ? 0U : 1U), "não limpou o parcial na próxima abertura");
     TesteExigir(gConvertidas == (unsigned)c->convertidas, "conversões diferentes do esperado");

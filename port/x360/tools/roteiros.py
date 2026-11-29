@@ -44,10 +44,10 @@ das chamadas de Sprite_Unpack (docs/x360/formatos/menus-modos.md).
                                             gravado, não só em memória
     roteiros.py larguras CONV RASTREIO --prog X86R
                                             (F4, etapa 9a) a saída do conv_tool --mapa que saiu com 1 só pelas posições
-                                            de LARGURA_CONHECIDA: 0 se nenhum arquivo deu erro, todo "com outra
-                                            largura" está na lista e cada uma foi lida no rastreio da x86r (RASTREIO,
-                                            pelo programa X86R) só pelas funções da entrada (o roteiros.sh aceita então
-                                            a saída 1 do conv_tool)
+                                            de CLASSES_LARGURA: 0 se nenhum arquivo deu erro, todo "com outra
+                                            largura" tem classe pela largura e cada uma foi lida no rastreio da x86r
+                                            (RASTREIO, pelo programa X86R) só pelas funções da classe, qualquer que
+                                            seja a posição (o roteiros.sh aceita então a saída 1 do conv_tool)
     roteiros.py f5 NOME LOG [--carimbo C]   (F5, etapa 3) um roteiro da F5 (f5_duelo, f5_treino) numa rodada (a saída da
                                             x86 ou da PPC, ou o bt3xbx.log do 360): o log da build C, o fim alcançado,
                                             a luta montada, cada ação exigida confirmada no estado do jogo e na matriz,
@@ -73,36 +73,36 @@ from passos import mesma_origem  # noqa: E402
 # O conteúdo que cada chamada descomprime (menus-modos.md): "NNN sK" é a seção K do pacote de menu de índice NNN; um
 # nome é uma faixa de arquivos inteiros (FAIXAS).
 CONTEUDO = {
-    "menu_a.c:55": "449 s2", "menu_a_c.c:56": "449 s1",
-    "menu_a_d.c:76": "episodio", "menu_a_d.c:132": "460 s2", "menu_a_d.c:140": "saga",
-    "menu_b_c.c:79": "460 s2", "menu_b_c.c:113": "saga", "menu_b_d.c:147": "460 s1",
-    "menu_c_c.c:180": "460 s3", "menu_c_c.c:188": "saga", "menu_c_c.c:203": "fundo_resultado",
-    "menu_c_d.c:25": "460 s4",
-    "menu_c_e.c:226": "retrato", "menu_c_e.c:300": "estagio", "menu_c_e.c:400": "461 s2", "menu_c_e.c:409": "448 s2",
-    "menu_c_e.c:746": "retrato", "menu_c_e.c:759": "estagio",
-    "menu_e_b.c:290": "retrato", "menu_e_b.c:367": "estagio", "menu_e_b.c:469": "448 s2",
-    "menu_e_b.c:771": "retrato", "menu_e_b.c:784": "estagio",
-    "menu_g_c.c:195": "448 s1",
-    "menu_h_b.c:49": "463 s1", "menu_h_b.c:125": "retrato", "menu_h_b.c:861": "retrato",
-    "menu_h_d.c:650": "461 s1", "menu_h_d.c:1221": "pagina_treino",
-    "menu_i_b.c:24": "473 s2", "menu_i_c.c:173": "473 s3",
-    "menu_i_d.c:98": "retrato", "menu_i_d.c:172": "450 s2", "menu_i_d.c:346": "retrato",
-    "menu_j_b.c:59": "450 s1", "menu_j_b.c:123": "convite", "menu_k_d.c:24": "fundo_torneio",
-    "menu_k_f.c:31": "chave", "menu_k_f.c:811": "retrato", "menu_k_f.c:818": "retrato",
-    "menu_k_f.c:848": "retrato", "menu_k_f.c:855": "retrato",
-    "menu_l_b.c:83": "retrato", "menu_l_b.c:154": "451 s4", "menu_l_b.c:266": "retrato",
-    "menu_m_b.c:184": "retrato", "menu_m_b.c:272": "451 s4", "menu_m_b.c:433": "retrato",
-    "menu_n_b.c:98": "ub_cursos", "menu_n_c.c:140": "ub_ranking", "menu_n_c.c:720": "retrato",
-    "menu_n_c.c:727": "retrato", "menu_n_d.c:53": "451 s3", "menu_o_b.c:63": "451 s6", "menu_o_d.c:146": "451 s2",
-    "menu_p_b.c:67": "451 s3", "menu_p_c.c:70": "451 s1",
-    "menu_q_b.c:899": "sim_dia", "menu_q_b.c:1976": "retrato", "menu_q_b.c:1983": "retrato",
-    "menu_r_c.c:38": "451 s3", "menu_r_d.c:53": "451 s5", "menu_s_b.c:93": "451 s2", "menu_s_c.c:30": "451 s3",
-    "menu_u_g.c:60": "retrato", "menu_u_h.c:542": "452 s3", "menu_u_h.c:550": "estagio", "menu_v_b.c:759": "retrato",
-    "menu_v_d.c:146": "452 s2", "menu_w_c.c:133": "452 s1", "menu_x_c.c:39": "453 s1",
-    "menu_y_b.c:957": "retrato", "menu_y_b.c:1008": "459 s2", "menu_y_b.c:1020": "retrato",
-    "menu_z_c.c:211": "459 s1", "menu_z_d.c:535": "retrato", "menu_z_d.c:958": "459 s3",
-    "menu_za_d.c:254": "459 s4", "late_a.c:555": "472 s2", "late_a_c.c:52": "472 s2",
-    "loading.c:166": "folha", "mcflow_a.c:2636": "mcflow",
+    "menu_a.c:MainMenu_Init:1": "449 s2", "menu_a_c.c:Title_Init:1": "449 s1",
+    "menu_a_d.c:ModeMenu_UpdateImage:1": "episodio", "menu_a_d.c:ModeMenu_Init:1": "460 s2", "menu_a_d.c:ModeMenu_Init:2": "saga",
+    "menu_b_c.c:HistOutro_Init:1": "460 s2", "menu_b_c.c:HistOutro_Init:2": "saga", "menu_b_d.c:HistSel_Init:1": "460 s1",
+    "menu_c_c.c:HistResult_Init:1": "460 s3", "menu_c_c.c:HistResult_Init:2": "saga", "menu_c_c.c:HistResult_Init:3": "fundo_resultado",
+    "menu_c_d.c:HistSave_Init:1": "460 s4",
+    "menu_c_e.c:CharSel_UpdateFaceLoad:1": "retrato", "menu_c_e.c:CharSel_UpdateStageLoad:1": "estagio", "menu_c_e.c:CharSel_Init:1": "461 s2", "menu_c_e.c:CharSel_Init:2": "448 s2",
+    "menu_c_e.c:CharSel_Init:3": "retrato", "menu_c_e.c:CharSel_Init:4": "estagio",
+    "menu_e_b.c:TeamSel_UpdateFaceLoad:1": "retrato", "menu_e_b.c:TeamSel_UpdateStageLoad:1": "estagio", "menu_e_b.c:TeamSel_Init:1": "448 s2",
+    "menu_e_b.c:TeamSel_Init:2": "retrato", "menu_e_b.c:TeamSel_Init:3": "estagio",
+    "menu_g_c.c:DuelMenu_Init:1": "448 s1",
+    "menu_h_b.c:CharRef_Init:1": "463 s1", "menu_h_b.c:CharRef_Init:2": "retrato", "menu_h_b.c:CharRef_UpdateImage:1": "retrato",
+    "menu_h_d.c:Train_Init:1": "461 s1", "menu_h_d.c:Train_UpdateImage:1": "pagina_treino",
+    "menu_i_b.c:BootCard_Init:1": "473 s2", "menu_i_c.c:FirstRun_Main:1": "473 s3",
+    "menu_i_d.c:EntrySel_UpdateImage:1": "retrato", "menu_i_d.c:EntrySel_Init:1": "450 s2", "menu_i_d.c:EntrySel_Init:2": "retrato",
+    "menu_j_b.c:TourMenu_Init:1": "450 s1", "menu_j_b.c:TourMenu_Init:2": "convite", "menu_k_d.c:TourBg_Init:1": "fundo_torneio",
+    "menu_k_f.c:Bracket_Load:1": "chave", "menu_k_f.c:Bracket_UpdateImages:1": "retrato", "menu_k_f.c:Bracket_UpdateImages:2": "retrato",
+    "menu_k_f.c:Bracket_LoadImages:1": "retrato", "menu_k_f.c:Bracket_LoadImages:2": "retrato",
+    "menu_l_b.c:SoloSel_UpdateImage:1": "retrato", "menu_l_b.c:SoloSel_Init:1": "451 s4", "menu_l_b.c:SoloSel_Init:2": "retrato",
+    "menu_m_b.c:UbTeamSel_UpdateFaceLoad:1": "retrato", "menu_m_b.c:UbTeamSel_Init:1": "451 s4", "menu_m_b.c:UbTeamSel_Init:2": "retrato",
+    "menu_n_b.c:UbzSel_Init:1": "ub_cursos", "menu_n_c.c:UbRank_Init:1": "ub_ranking", "menu_n_c.c:UbRank_UpdateFaceLoad:1": "retrato",
+    "menu_n_c.c:UbRank_UpdateFaceLoad:2": "retrato", "menu_n_d.c:UbResult_Init:1": "451 s3", "menu_o_b.c:DiscFusion_Init:1": "451 s6", "menu_o_d.c:MisSel_Init:1": "451 s2",
+    "menu_p_b.c:MisResult_Init:1": "451 s3", "menu_p_c.c:UbMenu_Init:1": "451 s1",
+    "menu_q_b.c:SimDay_Init:1": "sim_dia", "menu_q_b.c:SimDay_UpdateFaceLoad:1": "retrato", "menu_q_b.c:SimDay_UpdateFaceLoad:2": "retrato",
+    "menu_r_c.c:SimResult_Init:1": "451 s3", "menu_r_d.c:SimTop_Init:1": "451 s5", "menu_s_b.c:SurvSel_Init:1": "451 s2", "menu_s_c.c:SurvResult_Init:1": "451 s3",
+    "menu_u_g.c:EvoZ_Init:1": "retrato", "menu_u_h.c:EvoZ_Load:1": "452 s3", "menu_u_h.c:EvoZ_Load:2": "estagio", "menu_v_b.c:EvoZ_UpdateFace:1": "retrato",
+    "menu_v_d.c:Shop_Init:1": "452 s2", "menu_w_c.c:EvoTop_Init:1": "452 s1", "menu_x_c.c:Option_Init:1": "453 s1",
+    "menu_y_b.c:DcList_UpdateFace:1": "retrato", "menu_y_b.c:DcList_Init:1": "459 s2", "menu_y_b.c:DcList_Init:2": "retrato",
+    "menu_z_c.c:DcMenu_Init:1": "459 s1", "menu_z_d.c:DcPass_UpdateFace:1": "retrato", "menu_z_d.c:DcPass_Init:1": "459 s3",
+    "menu_za_d.c:ReplayMenu_Init:1": "459 s4", "late_a.c:Shen_Init:1": "472 s2", "late_a_c.c:ShenSave_Init:1": "472 s2",
+    "loading.c:Load_InitScreen:1": "folha", "mcflow_a.c:McFlow_Init:1": "mcflow",
 }
 
 # arquivos inteiros (um contêiner BPE no deslocamento 0), por índice na partição 1 (menus-modos.md 1)
@@ -121,73 +121,125 @@ CONHECIDOS = {
     # os textos e as bocas da luta, formatos/historia-luta.md)
 }
 
-# Posições que o --mapa dá "com outra largura" e que estão certas, uma a uma (arquivo, deslocamento, largura lida pelo
-# rastreio, largura trocada pelo conversor): valores s32 que o jogo só lê pela metade baixa, para os quais o conv_tool
-# não tem classe. O valor é (porquê, leitores): a posição só está certa se TODO leitor estreito dela no big-endian
-# lê a metade certa (PS2_LOW ou uma struct permutada), e isso depende de quem lê, não da posição (o GSDT de um roteiro
-# é um pool de constantes deduplicadas: a mesma posição pode ser operando de vários comandos). Por isso a entrada
-# guarda as funções que a leram no rastreio da x86r (as do mapa.tsv.conflitos e as do "rastreio.py resumo"), e o
-# "larguras" falha se o rastreio da rodada mostrar outra, ou se a lista de leitores do rastreio estiver cheia (4 pcs:
-# pode haver um leitor que ele não anotou). O "confere" aceita a linha "contra o mapa" de um arquivo só se cada
-# posição com outra largura dele estiver aqui (o conv_tool lista as 10 primeiras: --detalhe); qualquer outra é erro.
-LARGURA_CONHECIDA = {
-    # O menu mede o count do sprite como duas metades de 16 bits; o ramo big-endian de
-    # BtlMenu_GetWidth reconstitui a cadeia temporária pelas metades do u32 nativo.
-    ("pzs3us1/00005.bin", 0x7AC42, 2, 128): (
-        "metade alta do count do sprite, recomposta por BtlMenu_GetWidth", {"Font_ReadChar"}),
-    ("pzs3us1/00005.bin", 0x8CF02, 2, 128): (
-        "metade alta do count do sprite, recomposta por BtlMenu_GetWidth", {"Font_ReadChar"}),
-    # EftOColor tem quatro u8; a atribuição da struct copia quatro bytes, sem inverter.
-    ("pzs3us1/01432.bin", 0x18954, 4, 1): (
-        "cópia de EftOColor (quatro bytes) em EftRays_SetKey", {"EftRays_SetKey"}),
-    # o roteiro de evento da luta do primeiro episódio da História (formatos/historia-luta.md 2.6): no GSDT, 301 e 125
-    # são só operandos do comando 12 (SetMember, BtlScriptCmd_SetMember), os itens id[1] e id[2] de um membro (os
-    # operandos 8 e 9), lidos pela metade baixa pelo PS2_LOW do BattleSetup_SetMemberByItemIds (battle_load.c:1579, a
-    # cópia items) e, pela cópia em work->items, pelo BtlFacadeItem do BtlFacade_SetMemberItems (btl_facade.c:218,
-    # permutada em PORT_BIG_ENDIAN); trocados como u32, os dois leem a metade certa no big-endian
-    ("pzs3us1/00510.bin", 0x2368, 2, 4): (
-        "id de item s32 do GSDT (comando 12, item 1) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
-    ("pzs3us1/00510.bin", 0x236C, 2, 4): (
-        "id de item s32 do GSDT (comando 12, item 2) lido pela metade baixa",
-        {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"}),
+# Casos do --mapa "com outra largura" (ou "não trocadas") que estão certos, reconhecidos pelo LEITOR e não pela posição
+# (conversor global, frente C): cada classe é uma largura lida pelo rastreio, a largura que o conversor marcou e as
+# funções do jogo que leem os bytes. Uma posição só é aceita se o rastreio da rodada mostrar que TODO leitor dela está
+# na classe (e a lista de leitores do rastreio não encheu: 8 pcs, pode haver um leitor não anotado). Assim o veredito
+# vale para qualquer ISO, a USA ou uma modificada que desloque os arquivos, sem uma posição na lista. Cada classe foi
+# provada pelo rastreio como o caso da USA: o mesmo leitor, o mesmo campo, a mesma largura.
+#   (nome, lidos, trocados, leitores, porquê)
+# "trocados" é a marca do conversor naquela posição (2, 4 ou 8: a largura de outro número; CONV_CONT = 128: o meio de
+# um número; 1: byte). Os leitores são as funções que leram a posição (coluna 6 do rastreio) ou, se ela só foi copiada
+# como vetor (tamanhos 0), as que copiaram (coluna 11).
+CLASSES_LARGURA = [
+    ("count do sprite do menu", 2, 128, {"Font_ReadChar"},
+     "metade alta do count do sprite, recomposta por BtlMenu_GetWidth (src/battle/hud_0_b.c): o ramo big-endian "
+     "reconstitui a cadeia temporária pelas metades do u32 nativo"),
+    ("EftOColor", 4, 1, {"EftRays_SetKey"},
+     "cópia de EftOColor (quatro bytes) em EftRays_SetKey: a atribuição da struct copia quatro bytes, sem inverter"),
+    # o roteiro de evento da luta (formatos/historia-luta.md 2.6): no GSDT, os ids de item do comando 12 (SetMember,
+    # BtlScriptCmd_SetMember) são s32 lidos pela metade baixa pelo PS2_LOW do BattleSetup_SetMemberByItemIds
+    # (battle_load.c, a cópia items) e, pela cópia em work->items, pelo BtlFacadeItem do BtlFacade_SetMemberItems
+    # (btl_facade.c, permutada em PORT_BIG_ENDIAN); trocados como u32, os dois leem a metade certa no big-endian. O GSDT
+    # é um pool de constantes deduplicadas: a mesma posição pode ser operando de vários comandos, e por isso o leitor
+    # decide, não a posição
+    ("id de item do comando 12", 2, 4, {"BattleSetup_SetMemberByItemIds", "BtlFacade_SetMemberItems"},
+     "id de item s32 do GSDT (comando 12) lido pela metade baixa"),
+    # A instrumentação lê a cópia inteira de ShenWish como oito bytes (__asan_loadN_noabort); a atribuição da struct
+    # em ShenList_Fill copia dois s32 independentes. x86r: dois mov de 32 bits; PPC: dois lwz e dois stw, sem trocar
+    # as metades
+    ("ShenWish", 8, 4, {"ShenList_Fill"},
+     "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct"),
+    # Lábio de um arquivo parcial (carga tolerante, conversor global, A4): quando os índices de lábio de um modelo
+    # apontam para depois do fim dele, BtlObj_SetSubState lê count e keys[count-1].frame (u16) no resto do buffer, que
+    # guarda bytes de outro arquivo carregado antes no mesmo lugar (a leitura "como no PS2"; no 02183 da BR, texturas
+    # que a receita marca como byte ou como outro número). O valor é lixo nas duas máquinas (a PPC lê o u16 grande
+    # da mesma sequência de bytes), e só mexe na duração da boca. Só vale na rodada que carregou algum arquivo com
+    # lábio parcial (conv-parcial.txt, --parcial): sem ele um SetSubState lendo byte é defeito da receita
+    ("lábio além do fim de arquivo parcial", 2, 1, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
+    ("lábio além do fim de arquivo parcial", 2, 4, {"BtlObj_SetSubState"},
+     "frame do lábio (u16) lido por BtlObj_SetSubState no resto do buffer, depois do fim de um arquivo com lábio parcial", True),
+]
 
-}
-# A instrumentação lê a cópia inteira de ShenWish como oito bytes (__asan_loadN_noabort); a atribuição da struct
-# em ShenList_Fill copia dois s32 independentes. x86r: dois mov de 32 bits; PPC: dois lwz e dois stw, sem trocar
-# as metades. Só as sete posições do grupo do dragão 1, lidas por essa função, foram alcançadas e provadas.
-for _i in range(7):
-    LARGURA_CONHECIDA[("pzs3us1/00472.bin@0x1DE80#bpe", 0x6a0 + _i * 8, 8, 4)] = (
-        "cópia de ShenWish (id s32 e kind u32), dois números de 32 bits preservados na atribuição da struct",
-        {"ShenList_Fill"})
+PARCIAL_LABIO = False  # a rodada carregou arquivo com lábio parcial (definir_parcial)
 
-NOTAS_CONV = []  # (conv(): as posições de LARGURA_CONHECIDA achadas, para o confere dizer)
+
+def definir_parcial(caminho):
+    """liga as classes que exigem lábio parcial se o conv-parcial.txt da rodada tem "parcial: lábio" """
+    global PARCIAL_LABIO
+    try:
+        PARCIAL_LABIO = any(": parcial: lábio" in l for l in pathlib.Path(caminho).read_text(errors="replace").splitlines())
+    except OSError:
+        PARCIAL_LABIO = False
+    return PARCIAL_LABIO
+
+
+def classe_largura(lidos, trocados):
+    """as classes de CLASSES_LARGURA para essa largura lida e essa marca do conversor (as que exigem lábio parcial, só
+    na rodada que o tem)"""
+    return [c for c in CLASSES_LARGURA if c[1] == lidos and c[2] == trocados and (len(c) < 6 or not c[5] or PARCIAL_LABIO)]
+
+
+NOTAS_CONV = []  # (conv(): as posições de CLASSES_LARGURA achadas pela largura, para o confere dizer)
 
 # O caminho essencial da decisão 22 (menus-modos.md 4: 16 pendentes, 5 com gancho)
-ESSENCIAL = {"menu_a.c:55", "menu_c_e.c:226", "menu_c_e.c:300", "menu_c_e.c:400", "menu_c_e.c:409", "menu_c_e.c:746",
-             "menu_c_e.c:759", "menu_e_b.c:290", "menu_e_b.c:367", "menu_e_b.c:469", "menu_e_b.c:771",
-             "menu_e_b.c:784", "menu_g_c.c:195", "menu_h_d.c:650", "menu_h_d.c:1221", "menu_x_c.c:39",
-             "menu_a_c.c:56", "menu_i_b.c:24", "menu_i_c.c:173", "loading.c:166", "mcflow_a.c:2636"}
+ESSENCIAL = {"menu_a.c:MainMenu_Init:1", "menu_c_e.c:CharSel_UpdateFaceLoad:1", "menu_c_e.c:CharSel_UpdateStageLoad:1", "menu_c_e.c:CharSel_Init:1", "menu_c_e.c:CharSel_Init:2", "menu_c_e.c:CharSel_Init:3",
+             "menu_c_e.c:CharSel_Init:4", "menu_e_b.c:TeamSel_UpdateFaceLoad:1", "menu_e_b.c:TeamSel_UpdateStageLoad:1", "menu_e_b.c:TeamSel_Init:1", "menu_e_b.c:TeamSel_Init:2",
+             "menu_e_b.c:TeamSel_Init:3", "menu_g_c.c:DuelMenu_Init:1", "menu_h_d.c:Train_Init:1", "menu_h_d.c:Train_UpdateImage:1", "menu_x_c.c:Option_Init:1",
+             "menu_a_c.c:Title_Init:1", "menu_i_b.c:BootCard_Init:1", "menu_i_c.c:FirstRun_Main:1", "loading.c:Load_InitScreen:1", "mcflow_a.c:McFlow_Init:1"}
 
 
-def chave(onde):
-    """"src/menu/menu_a.c:55 MainMenu_Init" -> "menu_a.c:55" """
-    arq, resto = onde.split(":", 1)
-    return f"{pathlib.Path(arq).name}:{resto.split()[0]}"
+def lista_chamadas(estrita=True):
+    """[(chave estável, situação, arquivo, função, linha)], na ordem do fonte.
+
+    A linha só localiza o retorno no DWARF; o inventário usa função e ordem.
+    Uma chamada acrescentada exige conteúdo explícito, sem aceitar chave ausente.
+    """
+    res, erros, _ = unpacks.levantar()
+    if erros:
+        raise ValueError(f"inventário inválido: {erros}")
+    ordem = collections.Counter()
+    out = []
+    for situacao, onde, _ in res:
+        if situacao == "bpe-direto":
+            continue
+        pos, func = onde.split()
+        arq, linha = pos.rsplit(":", 1)
+        arq = pathlib.Path(arq).name
+        ordem[(arq, func)] += 1
+        k = f"{arq}:{func}:{ordem[(arq, func)]}"
+        out.append((k, situacao, arq, func, int(linha)))
+    if estrita and {k for k, *_ in out} != set(CONTEUDO):
+        raise ValueError("chamadas e CONTEUDO diferentes: " +
+                         str(sorted({k for k, *_ in out} ^ set(CONTEUDO))))
+    return out
 
 
-def lista_unpacks():
-    """{chave: (situação, função)} das 82 chamadas (unpacks.py)"""
-    res, _, _ = unpacks.levantar()
-    return {chave(onde): (s, onde.split()[1]) for s, onde, _ in res if s != "bpe-direto"}
+def lista_unpacks(estrita=True):
+    """{arquivo:função:ordem: (situação, função)} das 82 chamadas.
+
+    estrita=False deixa a diferença com CONTEUDO para inventario_coerente, que a relata antes do cruzamento."""
+    return {k: (s, f) for k, s, _, f, _ in lista_chamadas(estrita)}
+
+
+def inventario_coerente(todas):
+    """Recusa tabelas desatualizadas antes de cruzar as chamadas da rodada."""
+    erros = []
+    for nomes, motivo in ((todas.keys() - CONTEUDO.keys(), "sem conteúdo cadastrado"),
+                          (CONTEUDO.keys() - todas.keys(), "conteúdo sem chamada no fonte"),
+                          (ESSENCIAL - todas.keys(), "essencial sem chamada no fonte")):
+        erros.extend(f"  DIFERENÇA: inventário: {k}: {motivo}" for k in sorted(nomes))
+    for erro in erros:
+        print(erro)
+    return not erros
 
 
 def linhas_de_chamada():
-    """{(arquivo, função): [linhas das chamadas]}, para casar o addr2line com a chamada mais próxima"""
+    """{(arquivo, função): [(linha, chave)]}, para localizar o retorno."""
     out = collections.defaultdict(list)
-    for k, (s, f) in lista_unpacks().items():
-        arq, n = k.split(":")
-        out[(arq, f)].append(int(n))
+    for k, _, arq, func, linha in lista_chamadas():
+        out[(arq, func)].append((linha, k))
     return out
 
 
@@ -221,16 +273,17 @@ def chamadas(log, prog):
         n = int(n) if n.isdigit() else 0
         # a linha da chamada no fonte: a mais próxima que não passa da que o addr2line deu (o comando pode ter várias
         # linhas; e há chamadas em linhas seguidas, como as de Bracket_UpdateImages, :805 e :806)
-        antes = [c for c in cand if c <= n]
-        onde[r] = (arq, func, max(antes) if antes else (min(cand) if cand else n))
+        antes = [c for c in cand if c[0] <= n]
+        if not cand:
+            raise ValueError(f"retorno sem chamada no inventário: {arq}:{func}:{n}")
+        onde[r] = max(antes)[1] if antes else min(cand)[1]
     out = []
     for vb, modo, r in ev:
-        arq, func, n = onde[r]
-        k = f"{arq}:{n}"
+        k = onde[r]
         # CharSel_Init: o compilador juntou as duas chamadas do pacote (:400 no treino, modo 45; :409 no duelo) numa
         # só (menu_c_e.c, CharSel_Init): o modo diz qual
-        if k in ("menu_c_e.c:400", "menu_c_e.c:409"):
-            k = "menu_c_e.c:400" if modo == 45 else "menu_c_e.c:409"
+        if k in ("menu_c_e.c:CharSel_Init:1", "menu_c_e.c:CharSel_Init:2"):
+            k = "menu_c_e.c:CharSel_Init:1" if modo == 45 else "menu_c_e.c:CharSel_Init:2"
         out.append((vb, modo, k))
     return out
 
@@ -258,46 +311,52 @@ def classe(nome, dados):
 
 def leitores(rastreio, prog, chaves):
     """{(arquivo, deslocamento): (funções que leram, cheia)} das posições dadas, pelos pcs que o rastreio da x86r gravou
-    (port/x360/headless/rastreio.c: até 4 pcs diferentes por posição, a coluna 6; com os 4 ocupados pode haver outro
-    leitor que ele não anotou). Posição que o rastreio não tem fica de fora."""
+    (port/x360/headless/rastreio.c: até 8 pcs diferentes por posição, a coluna 6, as vagas vazias com zero; com todas as vagas
+    ocupadas pode haver outro leitor que ele não anotou, e o mesmo vale para as rodadas antigas, de 4 vagas). Posição que o rastreio não tem fica de fora."""
     padroes = "".join(f"{a}\t{o}\t\n" for a, o in chaves)
     linhas = subprocess.run(["grep", "-aF", "-f", "-", rastreio], input=padroes, capture_output=True,
                             text=True).stdout.splitlines()
     pcs_de = {}
+    cheias = {}
     for l in linhas:
         c = l.split("\t")
         k = (c[0], int(c[1])) if len(c) > 5 and c[1].isdigit() else None
         if k in chaves:
             col = 5
-            if k == ("pzs3us1/01432.bin", 0x18954) and int(c[2]) == 0 and len(c) > 10 and int(c[6]) == 4:
-                col = 10  # atribuição de struct, comprovada pela PC da cópia desta rodada
-            pcs_de[k] = pcs_de.get(k, []) + [[int(p, 16) for p in c[col].split(",") if int(p, 16)]]
+            if int(c[2]) == 0 and len(c) > 10 and int(c[6]) > 0:
+                col = 10  # só copiada como vetor (atribuição de struct): as funções que copiaram
+            # (o rastreio grava todas as vagas da lista, as vazias com zero: a lista encheu quando nenhuma vaga ficou vazia,
+            # seja com 4 vagas, nas rodadas antigas, seja com 8)
+            vagas = [int(p, 16) for p in c[col].split(",")]
+            pcs_de[k] = pcs_de.get(k, []) + [[pc for pc in vagas if pc]]
+            cheias.setdefault(k, False)
+            cheias[k] = cheias[k] or 0 not in vagas
     todos = sorted({pc for ls in pcs_de.values() for pcs in ls for pc in pcs})
     # (o nome pelo addr2line, como em chamadas(); o rastreio.py não se importa: ele roda o main() ao carregar)
     a2l = subprocess.run(["addr2line", "-f", "-e", prog] + [hex(pc) for pc in todos], capture_output=True, text=True,
                          stdin=subprocess.DEVNULL).stdout.split("\n") if todos else []
     nome = {pc: a2l[2 * i] for i, pc in enumerate(todos)}
-    return {k: ({nome[pc] for pcs in ls for pc in pcs}, any(len(pcs) >= 4 for pcs in ls)) for k, ls in pcs_de.items()}
+    return {k: ({nome[pc] for pcs in ls for pc in pcs}, cheias[k]) for k, ls in pcs_de.items()}
 
 
 def confere_leitores(rastreio, prog):
-    """As posições de LARGURA_CONHECIDA achadas (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se
-    cada uma foi lida só pelas funções da entrada, e a lista do rastreio não encheu."""
+    """As posições achadas pela largura (NOTAS_CONV) contra os leitores que o rastreio da rodada viu: True se cada uma
+    foi lida só pelas funções de UMA classe de CLASSES_LARGURA da largura dela, e a lista do rastreio (8 pcs) não encheu."""
     chaves = {(k[0], k[1]) for k in NOTAS_CONV}
     vistos = leitores(rastreio, prog, chaves)
     ok = True
     for k in NOTAS_CONV:
-        _, previstos = LARGURA_CONHECIDA[k]
+        classes = classe_largura(k[2], k[3])
         fs, cheia = vistos.get((k[0], k[1]), (set(), False))
         erros = []
         if not fs:
             erros.append("o rastreio não tem a posição (leitores não conferidos)")
-        if fs - previstos:
-            erros.append(f"lida também por {', '.join(sorted(fs - previstos))} (a entrada de LARGURA_CONHECIDA só "
-                         f"aceita {', '.join(sorted(previstos))}): confira se o novo leitor usa a largura e a posição certas no "
-                         "big-endian")
+        elif not any(not (fs - c[3]) for c in classes):
+            previstos = sorted(set().union(*[c[3] for c in classes]))
+            erros.append(f"lida por {', '.join(sorted(fs))}, e a classe da largura ({k[2]} lidos, {k[3]} trocados) só aceita "
+                         f"{', '.join(previstos)}: confira se o leitor usa a largura e a posição certas no big-endian")
         if cheia:
-            erros.append("a lista de leitores do rastreio encheu (4 pcs): pode haver um leitor não anotado")
+            erros.append("a lista de leitores do rastreio encheu (8 pcs): pode haver um leitor não anotado")
         for e in erros:
             print(f"  DIFERENÇA: {k[0]} 0x{k[1]:X}: {e}")
         if not erros:
@@ -322,11 +381,11 @@ def conv(caminho):
         m = re.match(r"  contra o mapa: (\d+) posições; (\d+) iguais, (\d+) com outra largura, (\d+) não trocadas", l)
         if m:
             outra, nao = int(m.group(3)), int(m.group(4))
-            conhecidas = [(ultimo, *x) for x in largura if (ultimo, *x) in LARGURA_CONHECIDA]
+            conhecidas = [(ultimo, *x) for x in largura if classe_largura(x[1], x[2])]
             if ultimo is None:
                 out["?"] = f"ERRO: linha \"contra o mapa\" sem arquivo antes: {l.strip()}"
             elif (outra or nao) and len(largura) == outra + nao and len(conhecidas) == outra + nao:
-                NOTAS_CONV.extend(conhecidas)  # (todas as divergentes estão em LARGURA_CONHECIDA: certo)
+                NOTAS_CONV.extend(conhecidas)  # (todas têm classe pela largura: os leitores se conferem depois)
             elif (outra or nao) and not out[ultimo].startswith("ERRO"):
                 out[ultimo] = f"ERRO: {l.strip()}"
             largura = []
@@ -655,6 +714,22 @@ OWNER_NA_PILHA = {
 
 
 def conhecida(regiao, desl, tam, tela=None, estado=""):
+    # Tag Team: 14 bancos ampliam o gerente. Só o ponteiro iopBuf deste dono,
+    # com quatro bytes exatos, pode variar por alocação no host.
+    if (regiao == "heap:0x470" and desl == 0x428 and tam == 4 and
+            re.search(r", SndMgr de Snd_Init@snd\.c:\d+ <", estado)):
+        return "SndMgr.iopBuf: ponteiro sceSifAllocIopHeap do host, fora da memória do jogo"
+    # (C3, o +0x28f4 do BtlMgrChr) O w do Vec4 savedRot do lutador (fighter + 0x12BC, include/battle/btl_char_ctl.h): o
+    # BtlActSwitch_SaveEntryPlacement monta `rot` na pilha com x, y e z e passa por BtlChar_SetSavedPlacement, que copia
+    # o Vec4 inteiro (Vec4_Copy), então o w é lixo de pilha, outro em cada build. Visto no gdb da x86 (watch no
+    # endereço: o único escritor é esse Vec4_Copy, w = 0x31 na x86 e um ponteiro de heap na PPC). Só x, y e z são lidos
+    # (BtlChar_Place usa rot->y, e nenhum código lê o w de uma rotação de lutador: grep de rot.w e rot->w só acha
+    # gravações). Só esses quatro bytes, no roster (BtlMgrChr de BtlChar_AllocAll, um bloco de n * 0x1600): nem outro
+    # campo, nem outro dono do mesmo tamanho.
+    m = re.fullmatch(r"heap:0x([0-9a-f]+)", regiao)
+    if (m is not None and int(m.group(1), 16) % 0x1600 == 0 and tam == 4 and desl % 0x1600 == 0x12BC and
+            re.search(r", BtlMgrChr \(de gBtlChars->chars\) de BtlChar_AllocAll@", estado)):
+        return "BtlMgrChr.savedRot.w: lixo de pilha copiado por Vec4_Copy (BtlChar_SetSavedPlacement), nunca lido"
     # Só esses ponteiros de 4 bytes (o owner; e o overArg com o owner ao lado, 8 bytes, nas telas com caixas de
     # texto), na tela da tabela, com o tipo e a cadeia de alocação conferidos por --donos. Nem slots/frames, nem os
     # números vizinhos, nem outro dono do mesmo tamanho recebem a explicação.
@@ -693,6 +768,11 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
         print(f"{pre}DIFERENÇA: memória: sem {caminho} (a PPC não chegou ao vblank do dump?)")
         return False
     linhas = p.read_text(errors="replace").splitlines()
+    pacotes_gpu = {m.group(1): int(m.group(2), 16) for l in linhas if
+                   (m := re.fullmatch(r'pacote DMA validado: (heap#\d+) capacidade (0x[0-9a-f]+)', l))}
+    retratos_bracket = {m[1]: m[2] for l in linhas if (m := re.fullmatch(
+        r'cauda retrato Bracket validada: (heap#\d+) (pzs3us1_\d{5}\.bin@0x0#bpe\.marcas) '
+        r'\[0x20560,0x20800\)', l))}
     ok = True
     if "contexto vivo: ok" not in linhas:
         print(f"{pre}DIFERENÇA: memória sem contexto vivo validado")
@@ -710,7 +790,8 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
     for l in linhas:
         if l.startswith(("marcas ambíguas", "marcas iguais", "--marcas-vivas", "--marcas-tam", "livres:", "--tipos:",
                          "--donos:", "aliases CharRef:", "não inicializado:", "ponteiros Shen:",
-                         "restos antecipados:", "restos ambíguos:", "restos:", "referências antecipadas:")):
+                         "restos antecipados:", "restos ambíguos:", "restos:", "referências antecipadas:",
+                         "cauda retrato Bracket validada:")):
             print(f"{pre}  {l}")
     if not any(l.startswith("--tipos: ") for l in linhas):
         print(f"{pre}DIFERENÇA: memória: o memdiff sem --tipos (as globais sem o tipo)")
@@ -778,6 +859,11 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
     # pelo tamanho, iguais ou ambíguo), que BUFFER_IMAGEM_VAZIO nunca cobre
     com_marcas = {b for l in linhas if l.startswith("marcas") for b in re.findall(r"\bheap#\d+\b", l)}
     vazios = []  # (região, chave, {classe: palavras}) aceitas por BUFFER_IMAGEM_VAZIO
+    for l in linhas:
+        if l.startswith("captura RGB24 "):
+            print(f"{pre}  {l}")
+            if not l.endswith("fora-do-formato 0"):
+                ok = False
     # região a região: as classes suspeitas contra CLASSES_CONHECIDAS, e os trechos um a um contra a lista
     regiao, chave_r, esperados, vistos = None, None, 0, 0
     estado = ""
@@ -795,6 +881,9 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
             regiao, esperados, vistos = m.group(1), int(m.group(4)), 0
             estado = m.group(2) or ""
             chave_r = chave_regiao(regiao, m.group(2))
+            if regiao in pacotes_gpu and chave_r != f'heap:{pacotes_gpu[regiao]:#x}':
+                print(f"{pre}DIFERENÇA: memória: {regiao} com capacidade DMA diferente do pedido")
+                ok = False
             # (num bloco do heap, o deslocamento dos trechos conta do começo dos dados, HeapBlock.data: o enchimento de
             # alinhamento entre o cabeçalho e os dados muda de um bloco para outro)
             md0 = re.search(r"dados \+(0x[0-9a-f]+)", m.group(2) or "")
@@ -802,7 +891,7 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
             cl = classes_da_linha(m.group(3))
             for c in SUSPEITAS:
                 somadas[c] += cl.get(c, 0)
-            if chave_r == PACOTE_GPU:
+            if chave_r == PACOTE_GPU or regiao in pacotes_gpu:
                 ruins = [c for c in PROIBIDAS_EM_PACOTE if cl.get(c)]
                 if ruins:
                     print(f"{pre}DIFERENÇA: memória: {regiao} (pacotes da GPU) com palavras {', '.join(ruins)}: "
@@ -826,13 +915,20 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
                 continue
             for c in SUSPEITAS:
                 n = cl.get(c, 0)
-                if not n or (chave_r == PACOTE_GPU and c in PROIBIDAS_EM_PACOTE):
+                if not n or ((chave_r == PACOTE_GPU or regiao in pacotes_gpu) and c in PROIBIDAS_EM_PACOTE):
                     continue  # (nos pacotes da GPU as proibidas já são diferença, acima)
                 teto = next((t[c] for r, t, _ in CLASSES_CONHECIDAS if r == chave_r and c in t), None)
                 # (no fim, a tela em que o roteiro termina: o historia_novo acaba na lista de episódios, tela 7)
                 t_cl = tela if tela is not None else tela_fim
                 fora_da_tela = chave_r in SO_NAS_TELAS and not (t_cl is not None and str(t_cl).isdigit() and
                                                                   int(t_cl) in SO_NAS_TELAS[chave_r])
+                # Sem ampliar SO_NAS_TELAS: só o retrato apontado pela chave viva,
+                # com todo o conteúdo marcado conforme e o mesmo teto da cauda.
+                if (str(t_cl) == '35' and chave_r == 'heap:0x20800' and c == 'igual-sem-inverter' and
+                        regiao in retratos_bracket and
+                        any(re.fullmatch(r'marcas '+re.escape(regiao+' '+retratos_bracket[regiao])+
+                                         r': conforme [1-9]\d*, fora-do-formato 0', l) for l in linhas)):
+                    fora_da_tela = False
                 if fora_da_tela:
                     teto = None  # (só nas telas de SO_NAS_TELAS)
                 if teto is None or n > teto:
@@ -848,7 +944,7 @@ def memoria(caminho, pre="", tela=None, dados="gamedata", tela_fim=None, roteiro
         if m and regiao is not None:
             vistos += 1
             ender, tam, d = int(m.group(1), 16), int(m.group(2), 16), int(m.group(4), 16)
-            if chave_r == PACOTE_GPU:
+            if chave_r == PACOTE_GPU or regiao in pacotes_gpu:
                 if tam in FORMAS_GPU.get(ender % 16, ()):
                     explicados["pacotes da GPU"] += 1
                 else:
@@ -1361,6 +1457,7 @@ def main():
     ap.add_argument("arqs", nargs="*")
     ap.add_argument("--prog")
     ap.add_argument("--conv")
+    ap.add_argument("--parcial", help="conv-parcial.txt da rodada: liga as classes que exigem lábio parcial")
     ap.add_argument("--dados", default="gamedata")
     ap.add_argument("--hash", nargs=2)
     ap.add_argument("--mem")
@@ -1390,6 +1487,8 @@ def main():
         return semmapa(a)
     if a.acao == "save":
         return confere_saves(*a.arqs[:3])
+    if a.parcial:
+        definir_parcial(a.parcial)
     if a.acao == "larguras":
         if len(a.arqs) < 2 or not a.prog:
             print("larguras CONV RASTREIO --prog X86R: sem o rastreio e o programa os leitores não se conferem")
@@ -1398,9 +1497,9 @@ def main():
         for n, r in sorted(erros.items()):
             print(f"  {n}: {r}")
         for k in NOTAS_CONV:
-            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {LARGURA_CONHECIDA[k][0]}")
+            print(f"  conhecida: {k[0]} 0x{k[1]:X} ({k[2]} lidos, {k[3]} trocados): {' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
         ok = not erros and NOTAS_CONV and confere_leitores(a.arqs[1], a.prog)
-        print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de LARGURA_CONHECIDA")
+        print("conv_tool: só larguras conhecidas" if ok else "conv_tool: erro fora de CLASSES_LARGURA")
         return 0 if ok else 1
     if a.acao == "memoria":
         ok = memoria(a.arqs[0], tela=a.tela, dados=a.dados, roteiro=a.roteiro, lidos=a.lidos)
@@ -1464,7 +1563,9 @@ def main():
         print(f"iguais ({len(x)} linhas)")
         return 0
 
-    todas = lista_unpacks()
+    todas = lista_unpacks(estrita=a.acao not in ("confere", "soma"))
+    if a.acao in ("confere", "soma") and not inventario_coerente(todas):
+        return 1
     if a.acao == "chamadas":
         ev = chamadas(a.arqs[0], a.prog)
         cont = collections.Counter(k for _, _, k in ev)
@@ -1500,7 +1601,7 @@ def main():
             erros += 1
     for k in NOTAS_CONV:
         print(f"  NOTA: {k[0]} 0x{k[1]:X} contra o mapa com outra largura ({k[2]} lidos, {k[3]} trocados), conhecida: "
-              f"{LARGURA_CONHECIDA[k][0]}")
+              f"{' ou '.join(c[4] for c in classe_largura(k[2], k[3]))}")
     # o que não é de menu e saiu sem conversor (fora do disc/, que o jogo lê por outro caminho): só as exceções
     # conhecidas, uma a uma
     for nome, r in sorted(resultado.items()):

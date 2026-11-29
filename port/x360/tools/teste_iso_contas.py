@@ -39,6 +39,8 @@ def main():
             ("batida que não avança", "iso_contas.c", "    c->batidas++;\n", "", "batidas não avançaram"),
             ("sons contados como dados de luta", "iso_contas.c", 'strcmp(formato, "som")', 'strcmp(formato, "soms")', "formato som"),
             ("menus fora da categoria", "iso_contas.c", 'strncmp(formato, "menu_", 5)', 'strncmp(formato, "menu", 0)', None),
+            ("porcentagem sem o maior já mostrado", "iso_contas.c", "        if (novo > pc)\n            pc = novo;\n",
+             "        pc = novo;\n", "voltou depois de um recomeço"),
             ("verificação que retrocede", "iso_contas.c", "return 2 * iso + c->extra_total + pos_kib;", "return 2 * iso + pos_kib;",
              "retrocedeu"),
         ]

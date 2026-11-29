@@ -9,6 +9,9 @@
  *                        S tipo folha chamador f1 f2 ...   uma amostra (endereços em hexadecimal)
  *                        Q quadros ms           o quadro do jogo terminou
  *                        D motivo               despeja
+ *                        U k                    o histograma corrente: 0 o primeiro, 1 o segundo (iniciado no primeiro
+ *                                               uso, com o C corrente), como o do jogo e o da gravação no 360
+ *                        P prefixo              o começo das linhas do despejo do histograma corrente
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -206,8 +209,9 @@ static int Pilha(void) {
 /* ---- o roteiro dos histogramas ------------------------------------------------------------------------------------ */
 
 static int Hist(void) {
-    static char memoria[4 * 1024 * 1024];
+    static char memoria[4 * 1024 * 1024], segunda[4 * 1024 * 1024], prefixo[2][64];
     char linha[2048], cabecalho[1024] = "sem cabeçalho", *p, *fim;
+    int segundaIniciada = 0, corrente = 0;
     unsigned limiar = 40, longo = 400, q;
     double ms;
     AmostraUma u;
@@ -260,6 +264,18 @@ static int Hist(void) {
             break;
         case 'D':
             AmostraHist_Despejar(linha + 2, cabecalho);
+            break;
+        case 'U':
+            corrente = atoi(linha + 1) != 0;
+            if (corrente && !segundaIniciada) {
+                AmostraHist_Iniciar(segunda, sizeof(segunda), limiar, longo);
+                segundaIniciada = 1;
+            }
+            AmostraHist_Usar(corrente ? segunda : memoria);
+            break;
+        case 'P':
+            sprintf(prefixo[corrente], "%.63s", linha + 2);
+            AmostraHist_Prefixo(prefixo[corrente]);
             break;
         default:
             break;

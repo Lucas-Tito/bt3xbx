@@ -119,6 +119,11 @@ da rede de quem desenvolve, que não entram no repositório público.
   tarefa `bt3-wsl-sempre` (senão ela religa o WSL em até 15 min), `wsl --shutdown`, `diskpart /s` com as quatro linhas
   acima, reabilitar e iniciar a tarefa, conferir `wsl -l -v` e `/home/codex/vagas`. O vhdx foi de 502 para 394 GB
   (405 GB usados por dentro) e o C: de 63 para 173 GB livres. A sessão ssh do Windows já é de administrador.
+  Compactação de 26/11 (~10 min de `diskpart`): vhdx de 489 para 166 GB (152 GB usados por dentro), C: de 25 para
+  347 GB livres. O `fstrim` precisa de root (`wsl -u root -- fstrim -v /`; como codex dá "Operation not permitted").
+  PowerShell pelo ssh: o cmd do Windows quebra aspas e pipes e o `-Command -` ou `-EncodedCommand` voltaram vazios;
+  o que funciona é mandar um `.ps1` por `scp` e rodar `powershell -NoProfile -ExecutionPolicy Bypass -File`, com a
+  tarefa reabilitada num `finally` (se o `diskpart` falhar, o WSL ainda volta).
 
 ### 1.2b Steam Deck: a segunda fila de emulador (16/10/2026)
 
@@ -389,7 +394,7 @@ controle do jogador 1 (não um vblank: o Shenlong, a 30 quadros por segundo, lê
 | `quadros N` | controle parado N quadros |
 | `gira LX LY N` | (F5, etapa 9) o direcional esquerdo inclinado (LX e LY de -128 a 127, 0 o centro) por N quadros, com os botões soltos, e solto no quadro seguinte. É o que gira o modelo do visualizador (`OrbitCam_Update` lê `gPad[0].gameLeft`; zona morta de 50, então use 64 ou mais) |
 | `ritmo SEGURA SOLTA` | o ritmo dos `aperta` seguintes |
-| `repete ate COND` [`max Q`] ... `volta` | repete o bloco até a condição, que se confere a cada quadro, em qualquer ponto do bloco; aninhados, a de cada um (a de fora encerra também os de dentro) |
+| `repete ate COND` [`max Q` \| `por N`] ... `volta` | repete o bloco até a condição, que se confere a cada quadro, em qualquer ponto do bloco; aninhados, a de cada um (a de fora encerra também os de dentro). Com `max Q`, Q quadros sem a condição é falha; com `por N` (tempo fixo das lutas de console), N quadros são o fim normal do bloco, com a linha "fim do bloco por tempo" no rastro |
 | `desbloqueia` | `Save_UnlockAll` do próprio jogo (o da aba de truques da janela do PC): todo personagem, estágio, música, item e as sete esferas. Só com `BT3_DESBLOQUEIO=1` e com o cartão vazio no começo da rodada (sem o arquivo de dados do save em `BT3_SAVES`, que no 360 é `game:\saves`): fora disso o roteiro para com erro, para o desbloqueio nunca ir para um save de verdade |
 | `confere som N` | o som do save em memória (`gSaveData->soundMode`: 0 estéreo, 1 mono) igual a N, ou falha com arquivo e linha |
 | `confere saga N` | (F4, etapa 9a) o fim da saga N da História visto no save em memória (`MSLOT_OUTRO_SEEN`, o valor 4, bit 2, de `gSaveData->slot[N].flags`, que o `HistOutro_Init` grava e o `HistSave` leva ao cartão). Com `SEMMAPA=1` o `roteiros.sh` confere também o arquivo do cartão das duas builds (`roteiros.py save`) |
@@ -399,9 +404,13 @@ controle do jogador 1 (não um vblank: o Shenlong, a 30 quadros por segundo, lê
 | `marca TEXTO` | uma linha no rastro; `marca memoria NNNNN` pede ao `roteiros.sh` (`SEMMAPA=1`) a memória das duas builds naquele vblank, com o conteúdo do arquivo NNNNN da partição 1 (um contêiner BPE inteiro: retrato, estágio, página) vivo e conforme |
 | `inclui ARQUIVO` | outro roteiro, relativo à pasta deste |
 | (F5, etapa 3) condições da luta, em `espera`, `aperta ... ate` e `repete ate` | `acao L A[-B]`: a ação atual do lutador do lado L (0 o jogador; `+0x948` do lutador, o número de `gBtlActHandlers`) é A ou está entre A e B, e o "ok" diz a ação que o jogo deu; `seq N`: o estado da sequência da luta (`btl_seq.h`: 3 o combate, 4 o anúncio do fim, 6 o menu do resultado); `pausa 1\|0`: o menu de pausa aberto ou fechado (`BATTLE_FLAG_PAUSE_MENU`); `dano L`: o lado L perdeu vida desde o começo do passo (o golpe acertou); `ki L N`: o ki do lado L chegou a N (100000 a barra); `janela N`: a janela contínua de combate da medida de tempo (`passos.c`) tem N passos. Lidas pelos deslocamentos do lutador (`gBtlChars`), sem chamar código do jogo |
+| `selecao L N` e `time L CAMPO N`, em `espera`, `aperta ... ate` e `repete ate` | `selecao L N`: na seleção de personagens do Duelo (tela 39), o personagem sob o cursor do lado L (0 ou 1, na roda de formas a forma) tem o id N (os ids saem do rastro `selecao ... personagens A B` com `BT3_DOIS=1`); `time L chara\|estado\|cor\|celula\|membros\|linha\|coluna\|placa\|estagio\|cursor N`: a seleção de times (tela 40, o TeamSel do Tag Team e do Duelo em time; `BT3_TIME_RASTRO=1` põe estado, cursor, membros e personagem dos dois lados no rastro a cada mudança) |
+| `arena N`, em `espera`, `aperta ... ate` e `repete ate` | na seleção do Duelo (tela 39), o estágio sob o cursor da grade de estágios tem o id N (o id de `stage_name`, não o índice na grade; `BT3_STAGES_DEBUG=1` lista os ids da grade em hexadecimal, seis por linha, e a coluna 6 é a da música). A seleção do BT4 aceita o estágio que vem marcado: sem `arena`, o roteiro luta numa arena qualquer. Estágio grande muda a luta: em South City (24) o Ultimate só saiu depois de chegar perto do adversário |
 | `confere luta C0 T0 C1 T1 ESTAGIO MODO TEMPO NIVEL` | (F5, etapa 3) a luta que o jogo montou (`BattleSetup`), com ela andando: personagem e traje do membro 0 de cada lado, estágio (o atual igual ao de início), modo, tempo (índice de `gBattleTimeLimitTbl`) e nível do COM; um membro por lado, variante 0. Diferente: falha com os valores |
 | `rastreia luta` | (F5, etapa 3) a luta no rastro dali em diante: cada estado da sequência (`roteiro: seq N`), a matriz de ações dos dois lados ao sair do combate (`roteiro: matriz lado L movimento N carga N ...`, as famílias do `roteiro.c`, `kFamilias`), o resultado gravado (`roteiro: resultado estado 4 vencedor 0xW razao 0xR vida A B`) e as janelas da medida de tempo (`roteiro: janela K passos N vblanks V ... fecha MOTIVO`). Só nos roteiros que o pedem: o rastro dos outros, e as referências deles, não mudam |
 | `fim` | sem janela, encerra o programa (saída 0); no 360, solta o controle |
+| `sai` | como o `fim`, e no 360 também encerra o jogo pela saída normal (`Port_Sair(0)`: grava a linha "memoria: pico", fecha o diário e as capturas); sem janela é o `exit(0)`. Os roteiros de ponta a ponta do console terminam com ele |
+| `todos B1 B2 B3 B4 N` | os quatro controles ao mesmo tempo, cada um com os seus botões (`0` para neutro), por N quadros. Os outros passos movem um controle por vez (`jogador N`) e o quadro seguinte zera os demais; `todos` é o que faz a luta de quatro humanos andar junta |
 
 Botões: `X`, `CIRCULO`, `QUADRADO`, `TRIANGULO`, `START`, `SELECT`, `CIMA`, `BAIXO`, `ESQUERDA`, `DIREITA`, `L1`,
 `R1`, `L2`, `R2`, `L3`, `R3`. Falha (espera esgotada, arquivo ruim): "`roteiro: FALHA: ...`" com o arquivo e a linha,
@@ -438,11 +447,15 @@ dentro dele), e o `roteiro.c` chama a original pelo nome (`#ifdef PORT_X360`), c
 `Progress_Main`. O upstream não muda, e a `.text` da x86 também não (o `roteiro.c` da x86 sai igual depois do
 pré-processador). Sem o passo, o embrulho só compara o pedido (`sDerruba`) e volta.
 
-**Comportamento só do console no código do jogo: `PORT_X360`, não `PORT_BIG_ENDIAN`** (F4, 9c, Disc Fusion). O
+**Comportamento só do console no código do jogo: `PORT_X360`, não `PORT_BIG_ENDIAN`**. O
 `PORT_BIG_ENDIAN` vale também na PPC sem janela dos roteiros, que se compara com a x86: um comportamento novo nele faz
-as duas divergirem. O que é do aparelho (a bandeja que o 360 não tem, no `DiscFusion_Input`) vai em `PORT_X360`, que só
-o `c89.py` define: a x86 e a PPC seguem o caminho original, a `.text` da x86 não muda, e a prova do caminho novo fica
-para o console.
+as duas divergirem. Um comportamento próprio do aparelho usa `PORT_X360`, que só o `c89.py` define.
+O antigo exemplo de DiscFusion_Input foi retirado na F9, etapa 2: desde
+094a365b, DiscFusion_UpdateHave reconhece os dois discos sob PORT já no Init.
+Não é mais necessário esperar o X para liberar as placas. A remoção do bloco
+redundante manteve os objetos x86 e PPC idênticos sem depuração; o C89 completo
+preparou 359 fontes sem falhas. A conferência do fluxo no 360 continua com o
+XDK e o console.
 
 **As ações do roteiro de evento da luta no rastro** (F4, etapa 9b): nas builds sem janela, cada ação do GSCF que
 começa vai ao rastro, "`roteiro: gsc acao 10001 vblank V quadro Q`" (`gsc principal -1` na ação principal, `gsc roda
@@ -505,6 +518,24 @@ linha de todo log é "passos: origem COMMIT diff:HASH", o carimbo da build (`hea
 `roteiros.py f5` e `passos.py` recusam o log de outra build (pelo commit e pelo hash da diferença; o sufixo
 "(N alterados, M apagados)" do `wsl.sh enviar` só passa com zero e zero: `passos.py mesma_origem`). O aceite do console é `passos.py LOG... --console`.
 
+**A prova do leitor de ISO no BT3 é a PPC pela ISO contra a x86 pela pasta.** A x86 não lê a ISO convertida do BT3: ela é
+big-endian e o BT3 não tem o mapa de referência little-endian que o BT4 tem (`formatos/referencia-bt4-headless.md`).
+Então só a PPC passa pelo leitor (`port/x360/src/iso360.c`, ligado nas builds sem janela por `headless/iso_stdio.c`) e
+a x86 continua na pasta, com os mesmos critérios de sempre: `ISO=arquivo SEMMAPA=1 roteiros.sh` roda toda execução da PPC
+sem mapa (principal, memória, imagens, ppca do som) com `BT3_ISO` e `BT3_DATA` numa pasta que não existe
+(`$O/raiz-inexistente`), sem `BT3_CONVERTIDOS`, e exige em cada log da PPC a linha `iso: ...; os arquivos com conversor
+já vêm convertidos`. Sem a raiz inexistente, o arquivo que o leitor não achasse na ISO cairia calado na pasta e a rodada
+"pela ISO" provaria a pasta. O negativo é `estraga_iso.py` (inverte bytes no meio de uma entrada de uma cópia da ISO).
+A ISO do console não serve tal qual para essa prova: o `convert_iso.py` troca a arte dos botões do PS2 pela do Xbox
+(`--icones360`, texturas 10 a 27 da entrada 8 do `00004.bin`), e a pasta do `roteiros.sh` não troca. Na primeira
+rodada (11/11) a PPC leu tudo pela ISO e saiu igual à x86 em rastro, lidos, luta e imagens, mas a memória reprovou em
+todo ponto no mesmo bloco, 9.321 bytes de `00004.bin+0x1c260` a `+0x2203f`. A prova usa então uma ISO convertida com
+`--sem-icones360` (só desenvolvimento), e uma conferência à parte mostra que ela difere da ISO do console só dentro
+do `00004.bin`, na faixa dos ícones: o que passa pelo leitor com a ISO de prova vale para a do console.
+No BT4 a imagem também leva os ícones do Xbox no `pzs4us1/00004.bin` (mesma folha, mesma arte, `imagem_bt4.py`).
+Expectativa a confirmar na rodada: a x86 lê a mesma imagem pelo mapa de referência e vê os mesmos ícones, então a
+prova do BT4 não precisa do `--sem-icones360` do BT3.
+
 **Achar a posição de um item de menu de luta sem chutar** (roteiro `replay`, 12/11): os menus da pausa e do resultado
 são dados (`gPauseMenu*`, `BtlMenu` em `include/battle/hud_0.h`: itens de 0x30 bytes, `id` em +4, `type` em +0x14,
 `disabled` em +0x1C), e na x86 o endereço sai do `nm`. Um gdb com `break PauseMenu_GetMenu` e um bloco `python` que
@@ -515,6 +546,41 @@ caía na revanche (id 0x13), porque o menu do replay gravado tem seis itens e o 
 Para só a x86, sem o `roteiros.sh` (cada volta em uns 10 s): o mesmo ambiente (`BT3_GS=none BT3_SETTINGS=
 BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0 BT3_DESBLOQUEIO=1`), `BT3_ROTEIRO=roteiro.txt`, `BT3_SAVES=` uma
 pasta nova e vazia e `port/build/x86/bt3_x86`.
+
+**Roteiros de console de ponta a ponta: o Tag Team e o Duelo pesado do BT4** (13/11, `tag_q4.txt`, `tag_q2.txt`,
+`bt4_duelo_pesado.txt`; ambientes em `local/console/roteiros-tag/`, fora do git). Para o mantenedor medir à mão sem ter de
+percorrer os menus: do boot (pelo `boot.txt`) até a luta de uns 2 minutos e a saída limpa (`sai`). O que custou rodada:
+
+- **Os controles já eram simulados:** o roteiro dá os quatro controles como conectados nas três builds (`pad360.c` e
+  `sem_pc.c`; a configuração dos controles do menu do mod só confere `Port_PadConnected`), e `jogador 1|2|3|4` já escolhia
+  qual controle aperta. Faltava apertar vários ao mesmo tempo (`todos`), terminar a luta por tempo (`repete ... por N`),
+  sair do jogo no 360 (`sai`) e achar um personagem na grade (`selecao L N`).
+- **Menu do mod:** SELECT (Back no Xbox) abre a lista (a primeira linha é o Team Battle); X abre "jogadores" e BAIXO k escolhe
+  One a Four Players; na página de equipes o foco desce até o cartão da configuração dos controles (BAIXO 3 com quatro
+  humanos, 2 com dois) e X abre, X aceita e X vai aos lutadores. Sem imagem (o menu não muda a tela do rastro), espere por
+  quadros e confira numa imagem da x86 (`BT3_IMAGENS`).
+- **Seleção de lutadores (tela 40): `time L estado|cursor|membros N` é a condição.** Cada lutador leva quatro X (personagem,
+  forma, itens, cor; sem formas o estado 1 não aparece), e **um X apertado durante a animação se perde** (o X logo depois do
+  último estado 6 não fazia nada por uns 40 vblanks e o `espera estado 0` esgotava): todo X vai com a condição
+  (`aperta X ate time 0 membros 2`, que só aperta de novo se a condição não vier). A vaga seguinte é do dono dela
+  (`TagSession_Owner`); vaga sem dono (parceiro do COM) é do controle 1 e pede mais um X na pergunta do nível. Com a variável
+  `BT3_TIME_RASTRO=1` o rastro dá, a cada mudança, o estado, o cursor, os membros e o personagem dos dois lados.
+- **A luta de vários humanos:** `acao L A-B` aceita L até 3 no Tag Team (o lutador pelo lado, em ordem: 0 = jogador 1, 1 =
+  jogador 2, 2 = jogador 3...), e `dano`/`ki` também (até 9). O agarrão é X duas vezes seguidas (menos de 7 quadros entre elas)
+  sem direção, perto do alvo (comando 92): `ritmo 2 2` e `aperta X 2` depois de um QUADRADO que aproxima. Meteoro: QUADRADO
+  segurado uns 14 quadros com BAIXO (as ações 0x47 a 0x4C). Ultimate do BT4: L2 + BAIXO + TRIANGULO com o ki, o estoque de
+  Blast e o Sparking! (poder 30000), como no `bt4_broly_tec4.txt`.
+- **Tempo fixo sem falha:** o `repete ate seq 4 por 3300` roda o bloco até o fim da luta (KO ou tempo do jogo) ou 3300 quadros
+  (uns 110 s a 30 por segundo), o que vier primeiro; o `max` falharia no fim do tempo. Depois, `quadros 30` e `sai`.
+- **Goku Black não existe no elenco da imagem de teste** (nenhuma das 140 células da grade, que tem 7 colunas e 20 linhas, e
+  nenhuma forma do Goku Early ou do Gogeta). O Gogeta Blue é a forma "Super Saiyan God SS" do Gogeta (personagem 85, forma 139);
+  o oponente do `bt4_duelo_pesado.txt` é o Zamasu (Fused), personagem 76. O mapa de ids saiu de `BT3_DOIS=1` (o rastro
+  "selecao ... personagens A B" de cada troca de cursor) e dos nomes nas imagens; **o nome na imagem atrasa uns quadros em
+  relação ao id do rastro**: leia o nome uns 45 quadros depois de parar o cursor.
+- **Para rodar sem imagem na x86** (uns 5 minutos cada, o Tag Team de quatro vistas a 1,9 vez o tempo real): `BT3_GS=none`,
+  `BT3_IMAGEM_TESTE=1`, `BT3_ISO` com a imagem `bt4-x360.idx`, `BT3_ISO_REFERENCIA` com a referência da imagem
+  (`referencia_imagem_bt4.py ISO IMAGEM.idx SAIDA`, uns 6 minutos), `BT3_TAG_TEAM=1`, `BT3_DESBLOQUEIO=1` e uma pasta de saves
+  vazia; as imagens (`BT3_IMAGENS`) deixam a luta de quatro vistas uma vez e meia a sete mais lenta.
 
 ### Achar o que depende da ordem dos bytes
 
@@ -527,6 +593,7 @@ pasta nova e vazia e `port/build/x86/bt3_x86`.
 | `tipos.py` | liga cada leitura do rastreio a struct e campo do código (coluna do DWARF + AST JSON do clang) |
 | `port/x360/conv/` (`conv_tool`) | conversores por formato em C89, para o instalador do 360 e para o PC: troca in-place com limite conferido e cada byte marcado; `conv_tool --mapa` confere contra o rastreio e mede a cobertura (decisão 12); `--disco` termina com o censo dos arquivos de menu por faixa de id (quantos arquivos e contêineres BPE ainda sem conversor); `--pecas` valida cada peça comum dos menus (`formatos/menus-pecas.md`) só na seção dela, em todo pacote do disco que a usa (a tabela `sUsos`), antes de o pacote inteiro ganhar conversor, e com `--mapa` confere só as posições dessa seção. No `--mapa`, uma leitura de 2, 4 ou 8 bytes sobre texto que o conversor deixou em bytes (o laço do fim do rótulo do Flash vira `strlen` na x86r) conta à parte, "em cadeia de texto lida por inteiro". Arquivo e seção para formato numa tabela só (`sFaixas`, conv.c). A `conv_tool` se compila sem `conv_jogo.c`, a ponte do jogo, que cita funções dele. Cada conteúdo descomprimido (`ARQ@0xN#bpe`) se converte também pelo caminho do jogo (`Conv_FormatoBits`, o mapa de bits de `conv_jogo.c`): bytes, resultado e cobertura têm de ser os mesmos, e o conteúdo tem de caber em `CONV_JOGO_MAX` |
 | `convert_iso.py` e `teste_iso_convertida.py` | instalação no PC da decisão 23: usa `conv_tool --lista-conversores` e `--saida`, publica uma ISO do mesmo tamanho só depois da reabertura integral; `--conferir --dados DIR` confere outra vez contra os dados extraídos. O teste completo provoca recusas e estragos e roda `--disco`. Contrato e comandos em `formatos/iso-convertida.md`; marca versão 3 com ícones Kenney, transições de cenário e recusa de conversões antigas no 360 |
+| `converter_pc.py`, `conv_windows.sh`, `conv_linux.sh` e `pacote_pc.py` | a conversão no Windows e no Linux sem instalar nada (o zip da release leva `pc-converter/windows/` e `pc-converter/linux/`, o `pacote.py` chama o `pacote_pc.py`): o `converter.bat` do pacote roda o Python embutido oficial sobre o `converter_pc.py` (no Linux o `converter.sh` usa o python3 do sistema, com `conv_tool` estático musl e `conv_bt4.so` glibc 2.17 saídos do mesmo zig), que reconhece a ISO (BT3 USA ou BT4 B14 Rev2 inglês), mostra o espaço e chama o `convert_iso.py` ou o `imagem_bt4.py` (imagem normal, sem environment; as cinco receitas de teste viraram normais na 1.2.0); o conversor do Windows sai do Linux pelo zig (`conv_tool.exe` e `conv_bt4.dll`) (o `(c)CRI` partido do `bt4_fluxos.c` só some do `conv_tool` de Linux: o clang do alvo Windows junta os literais e deixa a sequência no `.exe`, por isso o `pacote_confere.py` não procura essa assinatura em binário). Aprendizados em "A conversão no Windows", na seção 6 |
 | `teste_iso_avisos.py` | F8: o leitor `iso360.c` real sobre a API de teste do Linux, com cabeçalhos, diretórios e AFS inventados em imagens esparsas; confere identificação, recusas e escolha da convertida, exige falha numa cópia estragada e acusa seis mutantes em execução; sem console nem emulador |
 | `elfdados.py` | retipa as tabelas de dados do executável (o splat põe `.long` em tudo) pela largura lida |
 | `bitfields.py` | reescreve os campos de bits do C pré-processado para o GCC big-endian ter a ordem do PS2 (no 360 é `#pragma bitfield_order(lsb_to_msb)`) |
@@ -723,6 +790,11 @@ o que foi recusado. Hipótese que se provou errada não se apaga: ganha uma nota
   Exemplo real: as flags de polígono do cenário são s32 no disco e o jogo lê um byte delas numa
   cópia dentro de `BtlCapiBPose`, struct que já foi permutada. Com o campo identificado, o conflito
   se resolve sozinho.
+- **O despejo do rastreio grava em `<arquivo>.tmp` e renomeia no fim** (`rastreio.c`, `abrir_saida`/`fechar_saida`): o
+  `fopen "w"` direto deixava um arquivo truncado, com cara de saída boa, numa rodada interrompida (o dwnhl perdeu seis
+  horas de rodada assim, com um arquivo de 0 bytes). Agora a interrupção deixa o arquivo anterior inteiro ou nenhum (e um
+  `.tmp` sobrando). `teste_rastreio_atomico.py --mutante` mata o processo no meio da gravação com `RLIMIT_FSIZE`
+  (SIGXFSZ), sem precisar de tempo nem de `kill`, e vê o despejo antigo falhar.
 
 ### 5.4 Comparação confiável
 
@@ -998,6 +1070,11 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
     as do mesmo arquivo: `roteiros.py partes` corta o rastreio em partes de até 4 milhões de posições, cada arquivo
     inteiro numa só, e os mapas das partes, juntos e ordenados, são o mapa inteiro (conferido no Duelo, cortado em
     partes de 1 milhão: `mapa.tsv` e conflitos idênticos).
+    Com as quatro vagas (11/11), três roteiros repartidos chegaram juntos ao mapa (uns 7 milhões de posições cada) e o
+    OOM do WSL matou o serviço inteiro, os quatro grupos, aos sete minutos. Desde então o `roteiros.sh` passa só o
+    `rastreio.py mapa` por uma trava (`flock` em `$TMPDIR/bt3-rastreio-mapa.lock`): o resto do roteiro roda em
+    paralelo e o mapa, um por vez. E o serviço que reparte sai com `-p OOMPolicy=continue`, para uma morte por memória
+    reprovar um grupo e não derrubar os outros.
   - **Ler a estrutura do jogo fora do jogo pede os tipos do jogo.** O `confere som` lê `gSaveData->soundMode` pelo
     `include/sys/save.h`, e o `roteiro.c` compilado só com `-Iinclude` pegou o `s64` do `types.h` (um `long`, 4 bytes
     na x86 de 32 bits): o `SaveData` saiu com 16.368 bytes e o campo em 0x1694, lendo outra opção (o roteiro acusou
@@ -1793,6 +1870,51 @@ Os do console estão resumidos no `CLAUDE.md` (seção "Lições do 360") e deta
 - **Uma worktree nova no WSL precisa preparar os dados antes da build sem janela**: `port/tools/gen_data.py --asm "$PWD/asm"`
   e o `portsrc.prepare` de cada fonte, como os scripts das tarefas fazem; sem isso a x86 sai com 326 objetos e 450 stubs e
   cai. E os links `asm`, `assets`, `disc` e `gamedata` vão no `info/exclude`, senão o carimbo tenta ler a pasta como arquivo.
+- **Teto de compilações simultâneas: `BT3_JOBS` (padrão 8).** Cada `cl.exe` roda num wine próprio no Docker e dez ou
+  doze juntos, com outras frentes na máquina, esgotam a memória (14 GB no notebook, 7,8 GB no WSL) e deixam tudo lento.
+  `cl_jogo.sh` e `survey.sh` (`JOBS` só pede menos que o teto) e as filas Python (`c89.py`, `headless.py`, por
+  `teto_jobs.py`) obedecem à mesma variável. Em máquina folgada, `BT3_JOBS=12` devolve o comportamento antigo no WSL (12
+  núcleos). `teste_teto_jobs.py` confere (e falha na árvore anterior).
+- **Por que uma rodada do `roteiros.sh` demorava, e os três cortes (23/11).** Na tol_luta_latino a PPC era 81% das 2 h 26
+  da rodada, e dessa só 6% era o qemu rodando o jogo: 27% era o hash da memória inteira por vblank (XXH3 de ~89 MB, 82 ms
+  no qemu) e 66% o GS ligado (`BT3_GS=1`, processando GIF e VU1 sem pintar) só para poder tirar imagens. Medir antes de
+  otimizar: a PPC pura (sem hash, `BT3_GS=none`) fez a tol_luta em 450 s. O que entrou, cada um com a chave que desliga:
+  - `BT3_HASH_MEMORIA=0` (`port/src/gs/state.c`, só em `PORT_BIG_ENDIAN`): a coluna 2 do `BT3_HASH` sai 0 e não se calcula.
+    Antes, conferido que nada a compara (`compara.py` lê `p[3:]`; a memória é provada pelo `.dump` de `BT3_HASH_AT` e pelos
+    pontos de `BT3_MEMORIAS`; `f1.sh`, `menus.sh`, `guarda_menu.sh`, `save_mc.sh`, `f7_dividido.sh` e `f5_final.sh` também
+    só usam a luta ou os dumps). Só o `roteiros.sh` liga a opção (`HASH_MEM=1` devolve). Cuidado ao mexer: as regiões
+    continuam sendo montadas no primeiro blank, porque o `.dump` as usa e antes era o checksum que as montava.
+    `teste_hash_memoria.sh` (visto falhar com `--mutante`).
+  - `BT3_GS_ATE=imagens` (`headless/imagens.c`): com as imagens, o GS roda só até a última da lista; no quadro do roteiro
+    dessa imagem (o mesmo nas duas builds, ao contrário de um vblank) as duas chamadas do GS passam a voltar sem fazer
+    nada e o programa diz `gs corte: quadro Q vblank V`. **Depois do corte a memória e os quadros não incluem o estado do
+    GS**; o `roteiros.sh` imprime o ponto ("corte do GS") e falha se a x86 e a PPC cortaram em pontos diferentes. Quem
+    precisa de imagem no fim do roteiro (a `marca ponto resultado` da luta) não ganha nada: o corte vem depois dela, e o
+    ganho existe com `IMG=menus` ou quando a última imagem vem antes da luta. `GS_CORTE=0` desliga.
+    `teste_gs_ate.sh` (visto falhar com `--mutante`).
+  - Pipeline (`PIPE=1`, padrão): a x86 a, b, sob o gdb e a x86r correm juntas, e com `ISO=` a PPC, a x86 da memória e os
+    donos começam já com o rastro da x86 (a). Tudo dentro da vaga do `vez.sh` (só a PPC usa o emulador), e `PARALELO=N`
+    (padrão 6) limita quantas rodadas do jogo correm juntas. Sem `ISO=` a PPC espera a conversão, que vem da x86r, e só a
+    x86 da memória e os donos correm junto com ela. Os julgamentos seguem na ordem de sempre (cada um espera o seu
+    `espera NOME`). A repetição a e b em paralelo é um teste um pouco mais duro (a carga muda a corrida entre threads).
+  - **Prova de equivalência**: `compara_rodadas.py PASTA_A PASTA_B` (veredito, rastro, leituras, saves, imagens, quadros da
+    luta, memórias, tempos de duas rodadas do mesmo roteiro). Rode a ponta antiga e a nova com a mesma ISO e as mesmas
+    chaves (e `DESENVOLVIMENTO=1` nas duas, porque o carimbo exige o commit de agora).
+  - **Medido (USA, `duelo`, 1 vaga, outras frentes rodando ao lado)**: sem ISO, 1706 s para 1278 s (a PPC sem mapa, de 1181 s
+    para 519 s); com ISO convertida, 1438 s para 817 s (PPC de 1001 s para 542 s, o resto da x86 sobreposto à PPC);
+    `duelo_time` com ISO, 704 s. Veredito, rastro, leituras, saves, imagens e quadros da luta iguais entre antes e depois
+    (`compara_rodadas.py`); a memória em byte não é comparável entre builds (as globais deslocam e a raiz da rodada fica
+    em caminhos), o julgamento do memdiff saiu o mesmo. Pico de memória: ~3,4 GB nossos (o memdiff, não a sobreposição) e
+    nunca menos de 3,9 GB livres no WSL com as outras frentes na máquina.
+  - **A `duelo` da USA pela ISO convertida reprova a memória das telas, antes e depois destas mudanças** (os dois
+    `base-duelo-iso` e `novo-duelo-iso` com o mesmo veredito: `pzs3us1_00004.bin.marcas fora-do-formato 9321` e trechos do
+    heap#29). **Explicado em 25/11 (junção 3): é a troca dos ícones.** A ISO que o console usa leva `--icones360` em
+    `pzs3us1/00004.bin`, e a x86 crua lê o arquivo do PS2: a memória dessa região difere por construção. Com a ISO
+    `--sem-icones360` o `duelo` com `ISO=` dá "tudo certo pela ISO" (memória igual, 9 de 9 imagens) tanto no conv-global
+    quanto na 1.2.0, e com a ISO com ícones reprova igual nos dois (mesmo `fora-do-formato 9321`, heap#29). Não é regressão
+    do conv-global. Critério: roteiro com `ISO=` compara contra a x86 crua só com a ISO `--sem-icones360`.
+  - Worktree nova no WSL: além do `gen_data.py` acima, `BT3_LIBSTDCXX32` para a build da x86 e o `gen_data.py` de novo
+    antes do primeiro `roteiros.sh` (sem ele o `campos.py --globais` recusa: "tabelas das globais ausentes").
 
 ## 7. Lista de passos para um port novo
 
@@ -3188,6 +3310,17 @@ A instalação passa a exigir marca de versão 3 no instalador e no leitor do co
 continua com as transições cruas mesmo após recompilar o `.xex`. É preciso reconverter a ISO americana original,
 sem usar uma convertida como origem. `teste_iso_avisos.py` exercita também a recusa explícita da versão 2.
 
+**Efeito que some só no BT4: conferir primeiro se o port pede o mesmo arquivo que o B14** (pendência 41, 14/11/2026).
+O planeta destruído de South City aparecia no console sem explosão nenhuma; parecia defeito do backend (os desenhos das
+partículas iam à GPU, uns 200 por quadro), mas era o arquivo: o B14 trocou a escolha do BT3 (0x1BF/0x1C0) por
+0x1BB + o byte +0xC do registro de informação do cenário (SLUS_219.78 0x240940), e no disco B14 o 0x1C0 é a transição
+sem explosão (planeta sem a bandeira 0x800 e as sete CLUT das partículas zeradas), que só quatro cenários pedem.
+Ordem que teria poupado a rodada: (1) comparar a assinatura dos picos com a do BT3 (`qd_planeta`: ~3.200 desenhos e
+11 a 12 mil vértices; aqui ~210 e 7.500, sem a segunda passada do planeta); (2) os números dos arquivos candidatos
+(`bt4_transicoes.py DADOS`: grupos do modelo e alfa das CLUT, sem byte do jogo); (3) o leitor no SLUS do B14 (um
+desmontador MIPS de poucas instruções basta; `gp` 0x304270, o `lw -22160(gp)` é o `gBtlStage`). O conversor estava
+certo: todo arquivo com a receita certa e só o índice errado passa em qualquer conferência de conversão.
+
 
 Na investigação `queda-relocate`, a espera única pelo `flock ~/wsl.lock` ficou mais de 70 minutos sem obter
 a trava, acima do dobro do teto de 30 minutos preparado para a reprodução PPC inicial. A espera própria foi
@@ -3330,6 +3463,23 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - A causa não foi vista no console (sem xbdm): é a diferença que sobrou. Por isso o núcleo leva o estado do
   SHA256 da origem a cada 64 MiB (`iso_marcos.h`, resumos, nenhum byte do jogo) e para no primeiro marco errado,
   dizendo no log a janela e o lote. Se voltar a falhar, o log já aponta onde.
+- **O contrato do DMA vale para todo caminho que lê a origem ou grava dados, não só o que já falhou** (24/11/2026). O
+  harness só conferia a leitora (thread 3) e o alinhamento do buffer da escritora, então o instalador híbrido
+  (`Hb_Instalar`) escapou: gravava o manifesto (`calloc`) e o rodapé (pilha) pela escritora, gravava em posições no meio do
+  setor (depois de entrada de tamanho quebrado) e lia a origem por entrada e por lacuna na thread da instalação, fora do
+  setor. Nunca rodou no console, e é a mesma classe da falha de 29/10. O harness agora, depois do inventário
+  (quando a saída é criada), exige começo e tamanho em múltiplo de 2048 e buffer alinhado a 128 em toda leitura da origem
+  (qualquer thread) e começo e tamanho em múltiplo de 2048 em toda gravação de dados; `TESTE_HIBRIDO=1` força o caminho
+  híbrido também sobre a USA íntegra (o `xtl.h` redireciona `IsoConv_Executar`), para provar o híbrido sem uma ISO de mod.
+  Correção: leitura sequencial por janelas de 4 MiB alinhadas e gravação por um acumulador alinhado descarregado em
+  múltiplos de 2048; a imagem gerada não mudou um byte (sha256 igual ao do commit anterior, na Latino, na BR e na USA
+  forçada). Ao criar um verificador de contrato de E/S, listar todos os caminhos que chegam ao `ReadFile`/`WriteFile`,
+  não só o que falhou.
+  A marca "passagem de dados" do harness liga ao criar a saída e **desliga ao descartá-la**: a USA do tamanho certo
+  que não confere cria a saída, descarta e recomeça pelo híbrido, que lê a marca e os índices fora do setor antes de
+  criar a sua (o fim do `teste_iso_console`, reconversão da imagem já convertida, caiu nisso). O mesmo caminho deixa
+  `fluxo=1` no adaptador durante o inventário do híbrido, então esses índices não entram no cache de
+  `conferir_indices` (a releitura integral com hash cobre; só vale saber).
 
 
 ### A vibração (F8, `plano/F8/07-vibracao.md`)
@@ -3515,6 +3665,1593 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   (o `FIM` antigo no mesmo arquivo encerra a espera na hora). A primeira compilação do `headless.py` numa árvore nova
   falhou duas vezes com "unable to rename temporary" nos objetos; repetir a compilação completa passou.
 
+### A origem de uma leitura pendente no rastreio (BT4 base, 04/11/2026)
+
+O anel de leituras da x86r adia a decisão entre cópia e uso. A origem de um uso
+precisa ser guardada no instante da leitura: quando a entrada sai do anel, o mesmo
+endereço da pilha pode conter outro arquivo. A referência anterior ao merge da
+v0.1.37 acusou assim `00460.bin@0x1AF200#bpe`, posição `0xA95E2`, como número de
+quatro bytes em três roteiros de História. O leitor indicado era o `v1` de
+`FlashDraw_PutSprite`, mas a origem só aparecia ao retirar a leitura, após a
+reutilização da pilha. As execuções e as imagens x86/PPC continuavam iguais.
+
+`rastreio.c` guarda agora a origem junto da leitura. `teste_rastreio.py --mutantes`
+confere a memória mantida, substituída e sem origem, e exige a recusa das cópias
+que voltam a consultar a origem atual ou a perdem. O conversor e suas regras de
+largura permanecem os mesmos. Refazer o rastreio antes de julgar o mapa; não
+transformar esse falso vínculo numa exceção por endereço do pacote.
+
+O mesmo cuidado vale para a escrita no lugar de uma leitura pendente. Em Ultimate,
+`Flash_CxformIdentity` gravava quatro bytes em `ffffd614`, agora associado à posição
+`0xDD7C2` de `00451.bin@0x398440#bpe`. A leitura pendente de dois bytes naquele
+endereço era da posição `0xDD7B9`, em `FlashTl_RunFrame`. A igualdade do endereço
+não prova que o jogo está reescrevendo o campo: é preciso a mesma origem completa,
+inclusive o deslocamento. Com origem diferente, retirar a leitura como uso e
+continuar a decisão normal da escrita, sem atribuí-la ao campo novo.
+`teste_rastreio.py --mutantes` cobre a reescrita legítima, a origem substituída por
+outro arquivo ou deslocamento e a origem apagada; o mutante que volta a aceitar
+qualquer origem precisa falhar.
+
+Ao refazer o julgamento de uma referência após corrigir só o rastreador, não usar
+`SOM=1 REUSA=1` sem os PCM preservados por `GUARDA_SOM=1`: o julgamento original do
+som pode ter passado e a rechecagem falhar só pela ausência das gravações. Os
+conferentes da F5 também recusam o carimbo antigo depois de um commit de teste,
+mesmo com a `.text` do jogo comprovadamente igual. Para a referência oficial do
+merge, refazer as execuções com as cinco builds do commit atual e guardar os PCM.
+
+
+### Merge da v0.1.37: preparar C89 não prova que o cl compila (F9, etapa 1)
+
+O c89.py pode terminar sem falhas mesmo com tipos ou funções externos sem
+declaração. O primeiro ensaio do merge preparou 318 fontes, mas o GCC acusou
+SDL_Surface e chamadas novas de imagens de PC no gs_draw.c. O caminho do 360
+não carrega essas imagens: a contraparte original fica no #else e os shims
+sem janela cobrem a API que ainda é citada. Conferir também sintaxe dos fontes
+preparados. No GCC, __declspec precisa de adaptação só no comando de teste;
+isso não prova alinhamento, bitfields ou ABI do XDK. O prelúdio só declara
+memset se o fonte ainda não tiver a declaração, pois a de tamanho assinado
+de dois fontes conflita com uma declaração adicional de tamanho sem sinal.
+
+O make_state.py da v0.1.37 importa MAC e escreve dois carimbos antes das regiões
+na lista .mem. O adaptador mem.py define MAC=False. A coleta memoria.c tem de
+validar e pular os carimbos, sem tentar copiar memória dos endereços 0 e 1.
+O teste sintético cobre o formato novo e recusa carimbo de outra build.
+
+Uma chamada nova de Sprite_Unpack em port_tbo.c pertence à tela online de PC,
+que não entra na build do 360. A seleção de fontes é comum ao C89, às duas
+referências e ao unpacks.py; não adicionar chamador nem conversor para código
+excluído. O inventário continua com 82 chamadas convertidas. O relógio first
+de Port_LagMark é número de 64 bits, classificado pelo arquivo, função e nome,
+sem liberar todo ponteiro chamado first. No leitor de pacote que mantém o
+original no #else, pacotes64.py só aceita a contraparte sob PORT_BIG_ENDIAN
+quando ela é o mesmo texto com a leitura envolta por PS2_PKT64.
+
+
+A variante `headless.py --alvo x86 --gpu`, sem `--vu1`, também foi vista
+falhar: gGsPivos só tinha definição dentro de BT3_GS_ESPERAS, mas o desenho
+2D de teste o usa em qualquer BT3_GPU_FALSO. O cabeçalho de teste gpu_pivos.h
+declara o contador no gs_draw.c e gpu_falso.c fornece o armazenamento quando
+a otimização está ausente. Nas variantes com ela, a definição anterior continua
+sendo a única. Isso só afeta as builds GPU de teste, sem mudar o produto ou a
+referência plana x86.
+
+### Rejulgar a rodada depois de um merge sem repetir o emulador (F9, etapa 1)
+
+O inventário do roteiros.py usava arquivo e linha. A v0.1.37 deslocou várias
+chamadas de Sprite_Unpack, e os 19 `confere` caíram em KeyError, embora os
+conversores, rastros e imagens x86/PPC continuassem conformes. As chaves passam
+a ser arquivo, função e ordem da chamada na função; a linha só localiza o
+retorno no DWARF. As chamadas e CONTEUDO precisam ter exatamente as mesmas
+chaves. Uma chamada nova ou removida exige revisão do inventário. O caso de
+CharSel_Init que o compilador junta continua separado pelo modo 45.
+`teste_inventario_roteiros.py` desloca linhas e recusa chamada extra e conteúdo
+ausente. Conteúdo trocado também foi recusado pelo confere sobre uma saída real.
+Os gdb.txt, binários com DWARF e conv.txt preservados bastam para refazer essa
+conferência. Comparar telas e imagens preservadas tampouco exige emulador.
+
+O commit upstream c5019a96 usa gPortMenuMode=0 para dar projeção de luta ao
+visualizador da Referência. O teste não pode usar só essa variável para decidir
+que saiu do menu: o modo 60 continua sendo menu, com a tela sintética 600 enquanto
+o modelo está aberto. O teste anterior inventava uma carga e perdia as âncoras
+das imagens. Corrigir a classificação no roteiro.c de teste e refazer esse
+roteiro, sem alterar o estado do jogo nem as referências para esconder o erro.
+
+O commit 021fc2fc preenche os buffers de ScrXfade com a captura RGB24. A antiga
+classificação por palavras acusava os pixels iguais como igual-sem-inverter.
+memoria_xfade.py só reconhece os dois buffers pela raiz ScrXfade tipada, viva,
+os ponteiros nas duas memórias, os blocos vivos de tamanho exato e o pacote de
+512 x 224. Compara os 344.064 bytes de cada metade sem inverter; cabeçalho,
+comandos e cauda continuam na conferência normal. Não basta aceitar um bloco
+por tamanho. Os u64 do pacote são duas palavras nativas, como PS2_PKT64, e não
+um u64 nativo da PPC. Pixel, ordem dos canais, dono e pacote adulterados foram
+recusados; um pixel alterado numa cópia do dump real também reprovou a memória.
+
+Diferença antes/depois não é automaticamente defeito de endian: 6a3d188f muda
+só a posição das animações de carga em tela larga, e 094a365b reconhece os dois
+discos da Disc Fusion desde a entrada, mudando seus textos e a fala do Ultimate.
+Registrar o commit e a primeira divergência de cada caso antes de aceitar a
+mudança. Conservar as duas coletas enquanto o julgamento estiver incompleto.
+
+Na execução corrigida da Referência, telas, som e PCM voltaram a ser iguais
+à base. Das nove imagens, só as quatro dentro da tela 600 mudaram: a projeção
+larga de c5019a96 estreita horizontalmente modelo e cenário. As nove imagens
+continuaram idênticas entre x86 e PPC. Comparar as imagens de entrada, saída,
+modelo aberto e modelo girado antes de aceitar essa diferença; a igualdade
+entre arquiteturas sozinha não explica uma mudança em relação à base. Após
+registrar o julgamento e os objetos sem depuração, conservar a última coleta
+útil e os logs das antigas, liberando os dumps e PCM duplicados.
+
+### Tag Team em 32 bits: alocação, tabelas e telas locais (F9, etapa 2)
+
+O fork nativo é testado sobretudo em 64 bits. Port_GameBigAlloc retorna zero
+na sua build de 32 bits, mas BtlPool_Alloc passou a exigir essa função até no
+duelo comum. A primeira sonda caiu com "native effect memory exhausted".
+O caminho local usa o heap controlado também para esses blocos, com a
+liberação correspondente, e a reserva de modelos acompanha os atores ativos.
+O heap local foi ampliado para a região que termina em 0x06000000; medir no
+console o consumo junto com os dois jogos de listas GS, texturas e som.
+A sonda não prova o pico de dez lutadores ou a ausência de fragmentação.
+
+SND_BANK_COUNT cresce com o elenco, mas gSndBankVolume é uma tabela de oito
+palavras do executável. A declaração ampliada invadia gBattleTimeLimitTbl e o
+elftipos recusou um conflito s32/s16 em cod_1C3400.data+0x80. O código nativo
+já redireciona os bancos adicionais ao índice 4: conservar a extensão real
+da tabela sob a guarda do port, sem liberar o conflito no verificador.
+
+O C89 rebaixa literais compostos para memset. Cabeçalhos inline podem passar
+a usá-lo antes da declaração do próprio fonte: o prelúdio precisa antecipar
+a assinatura compatível, inclusive quando o terceiro parâmetro é assinado.
+A sintaxe GCC detectou isso mesmo com a preparação concluída. Eventos novos
+de teclado e tela cheia do PC também precisam ficar fora do backend D3D9.
+
+O inventário Sprite_Unpack não pode contar a seleção de retratos do lobby
+que ficou num ramo explicitamente excluído. fontes.sem_online mascara só
+esse ramo, conservando o número de linhas e todos os outros ramos visíveis.
+O teste mantém o controle negativo: retirar a guarda torna a chamada visível,
+e chamada extra ou conteúdo ausente continuam reprovando o inventário.
+
+O leitor nativo de cenários usa C++17. tag_cxx03.py prepara a mesma lógica
+para C++03, sem mudar o arquivo do autor. Laços de intervalo precisam
+preservar o alvo de break; um for interno de uma volta seria incorreto.
+A prova compara também os bytes modificados, não só o retorno da função.
+
+### Inventário de cores na seleção local do Tag Team (F9, etapa 2)
+
+A primeira regressão de ec999e0c parou no cores.py: ele ainda examinava
+tag_online_menu.c, excluído das builds locais, e acusou a escrita de sprite
+sem classe. O inventário usa JOGO_PC e fontes.sem_online, como o unpacks.py,
+sem alterar a classificação de qualquer escrita ativa. Na cópia dos fontes,
+uma escrita local sem classe, a retirada da guarda exclusiva de rede e o
+menu online recolocado sob outro nome foram recusados. A árvore íntegra e
+o ramo explicitamente excluído passaram. Não classificar como cor do produto
+uma escrita que só existe no menu de rede, nem ignorar todo arquivo tag_*.
+
+O unpacks.py também voltou com saída 1, embora resumisse zero erros de
+Sprite_Unpack: havia duas descompressões diretas de animação sem gancho
+reconhecido. Em BtlObjAnim_Load, a validação BT4 precisa ler o conteúdo ainda
+little-endian antes de Port_ConvertAnim. O verificador reconhece somente
+esse preâmbulo explícito. No ChrView_StepLoad, o novo idle alternativo do BT4
+realmente não tinha conversão; foi acrescentada depois da validação, sob
+PORT_BIG_ENDIAN. O segundo preâmbulo aceito inclui a liberação do banco e a
+validação fatal. Buffer e tamanho devem ser os de Bpe_Decode. Retirar o
+conversor, mudar seu tamanho ou interpor outro código precisa reprovar.
+
+### Pacotes novos e contrapartes BE depois do merge Tag Team
+
+O pacotes64.py encontrou 86 acessos sem classe na integração. Oito eram
+gravações novas de GIF/CLAMP em StgBlur_Draw realmente sem PS2_PKT64; foram
+envolvidas sob PORT_BIG_ENDIAN, conservando o original no #else. O objeto
+x86 sem depuração continuou idêntico. Dois acessos eram do relógio uint64_t
+start em Port_LoadTrace, classificado por arquivo, função e tipo, sem liberar
+outros objetos chamados start. Os 76 restantes já tinham contraparte BE:
+o verificador reconhecia a leitura no #else, mas ainda não a gravação.
+
+Para aceitar essa contraparte, o bloco inteiro deve ser igual ao original
+depois de retirar somente os invólucros PS2_PKT64, e a ocorrência exata da
+gravação precisa estar envolvida. Não basta achar o mesmo destino em outra
+linha: o controle negativo retirando a primeira macro de um bloco com destino
+repetido revelou esse erro no verificador durante a correção. Macro ausente,
+valor alterado, comando extra, macro dupla e guarda trocada foram recusados
+em cópia. O módulo passou a proteger main com __name__ para permitir a prova
+isolada; importar o antigo módulo iniciava um pool dentro da importação e
+bloqueava os testes. Não iniciar a regressão longa antes dessas checagens.
+
+### Comparação de objetos e carimbo entre commits (F9, etapa 2)
+
+A rodada de d1fe3f94 fez oito builds e confirmou a .text x86 idêntica a
+93466cdd, mas parou antes dos roteiros ao comparar x360_passos.o inteiro.
+Os 370 objetos sem depuração foram então conferidos: 369 idênticos por cmp;
+no objeto de teste, só o vetor kCarimbo mudou de commit. A .text desse objeto
+também ficou idêntica. Retirar a depuração não retira o carimbo de execução.
+
+headless_objetos.py exige a mesma lista de objetos e compara todos os bytes.
+Só em x360_passos.o permite normalizar os 64 bytes de kCarimbo: confere o
+símbolo local, seção, tamanho, valor explícito de cada build e preenchimento
+nulo, antes da comparação. Não excluir o objeto inteiro nem toda .rodata.
+A comparação da .text do executável continua separada e obrigatória.
+Em cópias, foram recusados instrução alterada no jogo ou em passos, carimbo
+inesperado, preenchimento alterado e objeto extra, ausente ou renomeado.
+As cópias íntegras e restauradas passaram. Falha antes dos roteiros não
+prova regressão no jogo e exige corrigir a checagem antes de rearmar.
+
+
+### Limites da preparação C89 e do layout D3D9 (F9, etapa 2)
+
+A revisão no XDK da etapa 1 achou três falhas que a preparação no WSL não
+provava: inicializador de vetor com valores não constantes em interp_wall_into,
+Port_pow definido só pelo plat_libm.c do PC e GsDraw com 132 bytes enquanto
+o backend esperava 128. Os três commits da revisão foram incorporados com
+autor e mensagens preservados. A contraparte original do inicializador fica
+no #else; a mesma checagem achou outro vetor de ponteiros locais em wall_tri,
+agora preenchido elemento a elemento no ramo big-endian.
+
+confere_limites_xdk.py c89 confere a sintaxe dos preparados e aplica também
+-std=c89 -pedantic-errors ao gravador GS. __int64 e macros variádicas são
+extensões aceitas pelo cl, dispensadas nesse comando. A aplicação estrita é
+restrita ao gravador: o restante do jogo usa também uniões anônimas, campos
+de bits e conversões de ponteiros aceitos pelo cl e recusados pelo C89 ISO.
+Não confundir essa prova dirigida com aceitação de todas as extensões pelo XDK.
+
+O modo matematica cruza as referências Port_* de float/double dos objetos
+com os provedores newlib e float360.c compilado em 32 bits. O plat_libm.c do
+PC fica fora dos provedores; sua existência não pode esconder Port_pow
+faltando no 360. Isso antecipa esse stub, sem alegar ligação completa do XDK
+ou igualdade dos 103 stubs conhecidos de todas as configurações.
+
+O modo layout extrai os sizeof esperados do gs_d3d.cpp e os compara com o
+DWARF da build PPC GPU. Mudança de estrutura compartilhada pode passar pelo
+compilador e só ser recusada no console; executar a comparação antes disso.
+Vtx tem 28 bytes e GsDraw tem 132 nesta integração. teste_limites_xdk.py
+exige positivos, restauração e negativos de vetor por valor, vetor de
+ponteiros, Port_pow retirado e GsDraw esperado com 128 bytes. Não substitui
+cl, ABI C/C++ do XDK, nem medição no console.
+
+
+### Falha no início do vídeo não pode deixar o jogo às cegas (F9, etapa 2)
+
+GsGpu_Init devolvia 0 após a recusa do layout D3D9, mas gs_on mantinha a
+GPU desligada e o jogo seguia. A main também esperava um botão após uma
+saída, sem avisar sobre essa falha. A decisão da tarefa é voltar direto ao
+dashboard: depois da resposta síncrona da inicialização, gs_on chama
+Port_FalhaVideo360 na thread do jogo. O backend registra o motivo preciso;
+o gancho registra o encerramento, chama Diario_Descarregar e Port_Sair(7).
+A main usa a desmontagem existente de threads, cargas e áudio, recupera a
+posse do dispositivo e finaliza vídeo e diário antes de XLaunchNewImage na
+thread de saída. Não espera botão nem cria tela ou caixa de aviso.
+
+A Guide depende dos Present do título: registrar "Guide aberta" sem
+apresentar não produz uma Guide visível, e a tela preta parece travamento.
+Não deixar o título continuar sem vídeo. teste_inicio_video360.py compila
+as funções reais com APIs simuladas e cobre sucesso e falha com e sem thread,
+além do modo sem GPU. Retirar a chamada de falha, a descarga do diário ou a
+marca de saída automática faz a cópia falhar. teste_saida360.py --mutantes
+confere separadamente a desmontagem e os tetos. Ainda é preciso provocar a
+recusa no XDK/console para provar as APIs reais e a volta ao dashboard.
+
+(Atualização da integração com o dev, 12/11: a decisão 43 trocou o "sem caixa de aviso" por Port_Sair(7) e a caixa do
+sistema com o motivo; a versão em que a main saía direto por um `sFalhaVideo` deixou de existir, e o
+teste_inicio_video360.py é o do dev.)
+
+
+### A captura do pulo da apresentação precisa cobrir a tela larga (F9, etapa 2)
+
+BtlSeqIntroTalk_Update pede ScrXfade_RequestCapture/ScrXfade_Start ao pular
+as falas. ScrXfade_Draw envia a captura de 512x448 em tiras texturizadas;
+Fade_DrawRect, por sua vez, envia um véu sem textura. O gravador reconhece a
+captura em sWholeFrame, mas a condição preservada no ramo BE ainda a
+tratava como arte 2D comum, estreitando cada tira para 3/4. Em 16:9 o
+conjunto ocupa 4:3 no centro. O upstream corrigiu exatamente isso em
+60a8a3ed; a condição desse commit só estava no #else do nosso port.
+
+O ramo BE passa também a excluir sWholeFrame do estreitamento. A condição
+e o corpo originais do PC ficam intactos. teste_xfade_largo.py compila o
+bloco real nos dois ramos: captura de 16 tiras mantém os extremos, arte
+comum continua proporcional, véu sólido, alvo auxiliar e 4:3 mantêm as
+coordenadas. Uma cópia sem a exclusão da captura falha. A prova é de
+vértices sintéticos, sem reprodução visual no PC nem pixels do D3D9; o
+console ainda precisa conferir o pulo da apresentação em 16:9 e 4:3.
+
+
+### Tipos espelhados dos testes também envelhecem no merge (F9, etapa 2)
+
+O roteiro da Referência esperou a tela 600 e falhou, embora o visualizador
+abrisse: roteiro.c ainda lia state em 0x1628 numa struct espelhada. O Tag
+Team ampliou CharRef.entry de 161 para 250 itens; o estado mudou de lugar.
+O teste agora inclui menu_h.h e usa o tipo e os estados reais, sem alterar
+os botões ou as referências do roteiro para disfarçar a falha. A confirmação
+pelo roteiro completo e imagens precisa usar as builds do commit limpo.
+
+save_mc.sh também não chegou a executar: plat_mc.c passou a incluir
+plat_game.h e a citar PortGame_SaveCustom. O ensaio isolado agora inclui
+port/include e fornece explicitamente o retorno neutro do complemento BT3
+em teste_mc.c. Essa substituição só existe no executável de teste_mc;
+as builds do jogo continuam usando o perfil real. Não alegar com esse
+ensaio que o complemento ou os saves BT4 foram provados. O teste isolado
+x86 passou os casos de escrita e recuperação; PPC e fluxo completo do
+cartão continuam para a rodada oficial.
+
+
+### O testemunho da memória também precisa acompanhar as capacidades do fork (F9, etapa 2)
+
+O piloto c31c996e completou a Referência nas duas arquiteturas com nove
+imagens idênticas, mas o verificador ainda pedia BtlObjWork de 0x6b740.
+O tipo real tem 0x2a0b20 e 192 objetos. Os comentários dos headers ainda
+mostram vários deslocamentos antigos: layout_vivo.py extrai tamanho,
+campos e passos dos vetores do DWARF dos dois executáveis e exige igualdade.
+A lista viva continua validando faixa, alinhamento, anterior, cauda e
+contagem. O teste aceita o último objeto e recusa ciclos e nós fora do vetor.
+
+BtlPool tem 25 slots locais. memoria.c ainda testemunhava nove e lia a
+máscara em 0x98, embora agora esteja em 0x198. O coletor passou a usar o
+tipo real. No port nativo, Reset também libera blocos de slots sem arena:
+ambos os testemunhos devem retirar essas alocações, avançando a geração.
+O contexto confere todas as listas nativeBlocks contra os testemunhos e
+os blocos vivos do heap. O bloco contém 64 bytes de cabeçalho antes do
+endereço entregue: só next é escrito e lido; os outros 60 são alinhamento.
+A comparação tipada precisa começar nesse cabeçalho, para alcançar os dados
+vivos. Não basta tipar o ponteiro interior que o comparador não consulta.
+
+EftDiscMgr_WorkSize arredonda o tamanho real da fila para 16 bytes, hoje
+0xa60. A marcação deve compor EftODiscRes, os dois EftMesh e a cauda do
+EftDiscMgr obtida pelo campo head; não repetir a vista parcial nem fixar
+0x660. O ensaio no gdb usa a função real de composição e recusa três tamanhos
+errados. Não houve alteração de dados ou de código do jogo nesta correção.
+
+SndMgr passou a 0x470 bytes e iopBuf a 0x428. A diferença de quatro bytes é
+o ponteiro de sceSifAllocIopHeap no host. O julgador só aceita esse campo
+com o dono Snd_Init comprovado. Nas cópias do relatório real, deslocamento
+vizinho, oito bytes e dono diferente continuam reprovando com saída 1.
+O relatório íntegro e restaurado da memória final da Referência passaram.
+As memórias com pools antigos incompletos exigem nova coleta; não completar
+testemunhos antigos com linhas inventadas nem regravar referências.
+
+O mesmo piloto só coletou os arquivos da equipe de quatro jogadores para
+converter todas as equipes. A de um jogador usa também o cenário 00369,
+que ficou cru e foi corretamente recusado pela guarda. A próxima coleta
+precisa unir as leituras das três configurações. No BT4, nenhum volume
+pzs4 tem formato escolhido pela tabela BT3: a queda em SpuHeap_Alloc ao
+carregar o banco 00330 não prova defeito do alocador. Registrar e conferir
+o formato antes de executar novamente dados crus na PPC.
+
+### Um typedef e a falta do dump final não podem esconder as provas intermediárias (F9, etapa 2)
+
+A rodada aaab2b8e passou as três equipes BT3 na PPC, mas o f5_duelo foi
+interrompido pelo timeout antes do retorno ao menu. Sem o dump final,
+roteiros.sh não gerava nenhuma marca de arquivo, embora as memórias das
+telas anteriores estivessem completas. As marcas agora são geradas antes
+dessa condição e erro do conversor reprova. O ensaio do trecho real do
+shell passou com e sem dump final e recusou erro do conversor; o trecho
+antigo deixou as marcas ausentes. A falta do dump final continua reprovando.
+Não interpretar as duas imagens ausentes dessa rodada como delta de pixels:
+as onze imagens efetivamente produzidas coincidem e o log termina cortado.
+
+O GDB da coleta devolve `struct EftODiscRes`, enquanto a sonda isolada usava
+o typedef `EftODiscRes`. Comparar str(t) impedia a composição da fila real
+no caminho efetivamente exercido. marcas_pool usa a tag do tipo sem typedef
+e exige também EftDiscMgr_Init como dono. As duas vistas passam pela mesma
+função no teste; outro dono não ganha a cauda. Os tamanhos inválidos continuam
+recusados. Não basta testar só marcas_disco diretamente.
+
+O contexto dos buffers vazios da Referência ainda exigia ChrView de 0xbc
+e slots de 0x38. idleMotion ampliou o trabalho para 0xc4 e os slots para
+0x3c, mesmo no BT3. O contexto usa agora campos e tamanhos do DWARF pareado.
+Mantém dono, tela, primeira palavra, id -1 e tamanho zero exigidos antes de
+excluir bytes nunca inicializados. teste_contexto_charref sobre o dump real
+recusou dez contextos alterados em cópias em memória. As memórias 60 e 600
+da Referência foram rejulgadas e passaram, sem modificar os dumps. A rodada
+oficial do commit final ainda precisa repetir esse resultado.
+
+### O tamanho do buffer DMA não é a identidade do seu dono (F9, etapa 2)
+
+Depois de corrigir o contexto do gerente de discos, o ponto de combate do
+f5_duelo ainda recusava 16 trechos em cada um dos dois buffers de 16 MiB.
+São as mesmas formas de uv0.pad, uv1.pad e nop sem leitor dos pacotes de
+sprite já documentadas na F5. O fork ampliou DMA_BUF_SIZE de 1 para 16 MiB,
+mas a regra só reconhecia heap:0x100000. Não ampliar a concessão para todo
+bloco de 16 MiB: contexto_dma identifica os dois pelos ponteiros gDmaBuf,
+gDmaBufEnd e gDmaBufSize, alinhamento e bloco único vivo nas duas memórias.
+Só o buffer completo recebe o rótulo; cauda emprestada não recebe a regra.
+A capacidade do rótulo deve coincidir com o pedido do relatório. Tetos,
+formas e larguras proibidas permanecem os mesmos. O relatório real do
+combate passou; cópias com rótulo ausente, capacidade, largura e forma
+erradas reprovaram. Ponteiro, limite e tamanho vivos adulterados também
+foram recusados, com restauração aprovada. Não se provou ganho de desempenho.
+
+### BT4 extraído em setores: sonda não é formato BT3 por semelhança (F9, etapa 2)
+
+extract_bt4.py guarda setores completos. Nos seis primeiros arquivos
+sondados, Conv_Tabela recusava o tamanho lógico menor que o arquivo. A
+sonda bt4_sonda_formatos.py valida contagem, ordem, fim no último setor e
+cauda inteiramente zero; entrega só o corpo ao conversor e repõe os mesmos
+bytes zero depois, conservando o tamanho lido pelo jogo. A receita é
+explícita e recusas não entram em convertidos.txt. Nenhum volume pzs4 foi
+adicionado à escolha automática do conversor ou ao leitor de ISO do 360.
+
+O comum 00001 do BT4 tem 250 registros de quatro u32 na seção 12, lidos por
+BtlParam_GetFlags, em vez da câmera comum BT3. bt4_comum1 exige exatamente
+250 registros e respeita as faixas de lábio vazias, que BtlObj_BindCommonTables
+trata como NULL. Os bancos 00329 e 00330 começam em 0x20; outros mantêm
+0x40. bt4_som só admite esses dois valores; vagInfoChunkAddr e maxNumber
+continuam nativos e as amostras ADPCM ficam intactas. Os formatos BT3
+conservam os requisitos anteriores. Oito arquivos BT3 produziram os mesmos
+bytes com as ferramentas anterior e nova.
+
+Oito recursos BT4 passaram com 36 negativos e restauração, incluindo cauda
+não nula, tabela dentro do cabeçalho, setor truncado, contagem de flags,
+Vagi e início de amostras inválidos. O conversor C BT3 recusou o comum e
+os bancos BT4 incompatíveis. Na receita de equipes, 17 recursos passaram;
+oito foram recusados: quatro modelos com 52 entradas, contra 252 do BT3,
+e quatro pacotes de efeitos com sete, contra seis. Não executar esses
+arquivos crus na PPC só porque os primeiros bancos agora têm conversor.
+PortGame_Metadata ainda abre arquivos diretamente com fopen e os entrega
+a leitores nativos; a coleta de Port_FileReadAt não os inventaria. Conferir
+esses caminhos antes de alegar combate BT4 na PPC. A etapa 4 continua com
+o empacotamento e a leitura dos quatro volumes no console.
+
+Na sonda de boot BT4, a folha 00961 é um BPE inteiro, não uma tabela de
+seções. O tamanho lógico vem de 8 + packSize; o limite de rawSize, o setor
+final e a cauda zero são exigidos antes do conversor. A mesma separação
+serve ao menu_bpe. A prova ampliada passou nove recursos e 39 negativos,
+incluindo tamanho comprimido errado, sem interpretar rawSize como contagem.
+
+### Cabeçalho BPE convertido não prova conteúdo de menu convertido (F9, etapa 2)
+
+A conferência 0d6a650c passou oficialmente Referência e f5_duelo com memória,
+som e 22 imagens idênticas, incluindo o retorno. O boot BT4/PPC caiu em
+Res_RelocateOffsets, chamado por Dialog_Init/BootCard_Init. A sonda usava
+conv_tool --formato menu_pacote: isso passa somente por Conv_Formato, sem
+Conv_MenusISO, e troca a tabela e os cabeçalhos BPE sem trocar as telas.
+Port_ConvertMenuPack apenas confirma a guarda desde a ISO v4; não converte
+mais o conteúdo depois do Sprite_Unpack. Cobertura de 100% do invólucro não
+aprova os números do conteúdo comprimido.
+
+A sonda usa agora receitas completas explícitas para 00473, 00449 e 00477,
+com conversão tipada, cobertura total, recompressão que cabe na entrada e
+prova de descompressão. Os nomes pzs4 continuam fora da seleção automática.
+00473 usa menu_inativo, menu_cartao e menu_logos; 00449 usa menu_titulo e
+bt4_menu_principal; 00477 usa bt4_menu_mcflow. A receita BT3 não basta para
+00449: MainMenu_Init usa três pares de bancos, seções 29..34, e deixa 14/26
+vazias. O formato BT4 exige 34 seções; o BT3 continua exigindo 28.
+
+Os ícones PS2 do B14 são bytes opacos em duas seções de 0x6640 e 0x66b0,
+com a terceira vazia. McFlow_SetupRequest ainda pedia 0x9c9a/0xbe8a, tamanhos
+BT3: a escrita do ícone de replay ultrapassaria o pacote descomprimido.
+No ramo PORT_BIG_ENDIAN, o pedido BT4 passa a usar os limites da própria
+seção validada. O #else conserva o código original; BT3 mantém os tamanhos
+anteriores. O PC original do fork ainda precisa dessa correção de limites.
+
+O teste de menus compara os seis conteúdos descomprimidos com a conversão
+tipada direta, recusa as três receitas antigas e estragos no BPE, contagem,
+seis bancos de imagens, tamanhos de ícones, formato e caminho. As cópias
+restauradas voltam a passar. O teste de pedidos compila a função real em C89,
+confere save/replay e BT3, e recusa a retirada da correção BE. Três arquivos
+de menu BT3 mantiveram bytes convertidos idênticos aos da ferramenta anterior.
+A execução do boot PPC com as builds finais ainda exige nova rodada.
+
+Apagar ou comprimir saídas no ext4 não garante espaço livre imediato em C:.
+Nesta retomada, partes comprovadas por SHA256 como cópias do rastreio foram
+removidas e os demais rastreios antigos comprimidos sem perda, mas df /mnt/c
+continuou abaixo de 40 GiB. Uma nova rodada grande deve esperar o mínimo
+real de C:, em serviço e com marcador, sem modificar o VHD ou outras tarefas.
+
+### O GDB pode sair com sucesso quando o roteiro falhou (F9, etapa 2)
+
+A rodada boot-043a0617 aprovou oito builds, objetos e saves BT3, mas as
+duas execuções BT4 pararam em boot.txt:19: desbloqueia exige
+BT3_DESBLOQUEIO=1. O controlador não exportava essa chave. O GDB saiu com
+0 apesar do inferior sair com 2, e comparar as duas telas truncadas também
+deu igualdade. Nenhum desses resultados prova chegada ao menu principal.
+
+bt4_boot.sh concentra a preparação: cartão vazio por arquitetura, ambiente
+de teste explícito, GDB com --return-child-result e receita somente depois
+da execução completa da x86. O aceite exige saída 0, ausência de FALHA,
+confirmação da tela 4 e o fim do f9_bt4_menu.txt nas duas arquiteturas.
+Só depois compara as telas. A lista dos arquivos convertidos deve ser
+idêntica à receita inteira, não apenas ter a mesma quantidade de linhas.
+As builds precisam ter o carimbo do HEAD limpo. Sem mapa na PPC.
+
+teste_bt4_boot.py usa um log completo preservado e os dois logs reprovados.
+Recusa ambos, inclusive o GDB com saída 0, além de fim ausente, menu ausente,
+erro antes do fim, saída 2 com fim, fim de outro roteiro e log vazio.
+A cópia restaurada passa. Dois processos mínimos sob o GDB demonstram
+também a propagação real das saídas 0 e 2, sem executar o jogo.
+Essa prova do controlador não substitui repetir o boot com a chave correta.
+
+### Boot completo ainda precisa de imagem e cada porta precisa de ação (F9, etapa 2)
+
+boot2-bcc0005e terminou com as 30 linhas de telas idênticas e fim real
+nas duas arquiteturas. Isso prova boot e menu, mas nenhum pixel. O modo
+--imagens de bt4_boot.sh usa o rasterizador existente e janelas ancoradas
+no título, pergunta do cartão e menu, mantendo o aceite de processo/fim.
+O comparador exige imagens presentes, não uniformes, no quadro esperado
+e byte a byte iguais; sua restauração e cinco recusas foram demonstradas
+em cópias de uma captura real, sem modificar a coleta aprovada.
+
+f9_equipes_imagens.sh une as leituras das três equipes BT3 antes de
+converter, incluindo o cenário próprio da vista única, e confere a lista
+inteira de convertidos. O novo aceite exige 1/2/4 vistas, quatro atores,
+as portas únicas esperadas, a ação 0x37 de cada humano e fim em ordem.
+36 cópias dos três logs reais foram recusadas: saída, falha, etapas
+ausentes, portas, vistas, atores, ações, roteiro, ordem e log vazio.
+As capturas de equipes continuam sondas de carga direta. Mesmo iguais
+entre arquiteturas, exigem inspeção de cada vista/HUD e não provam seleção
+pelo menu, desenho D3D9 nem desempenho no Xenon.
+
+### Fila rápida do Tag Team usa tempo do host (F9, etapa 2)
+
+Na coleta capturas-f062a882, as seis equipes BT3 terminaram sem erro e os
+13 pares de imagens foram idênticos, mas a conferência de telas e momentos
+reprovou: a PPC entrou na luta -9/+3/+3 quadros depois da x86 nos casos de
+1/2/4 humanos. O mesmo deslocamento chegou às ações, capturas e fim.
+
+src/sys/file.c, File_UpdateRequests, processa até 32 passos ou 2 ms medidos
+por Port_LoadTimeUs, que usa SDL_GetTicksNS. Port_FastFileQueue ativa esse
+caminho com BT3_TAG_TEAM. O orçamento real de 2 ms varia entre a x86 e o
+qemu, inclusive com GDB, caches e custo de conversão diferentes. Para uma
+prova de quadros absolutos, f9_equipes_imagens.sh agora exporta a opção
+existente BT3_TAG_LEGACY_LOADING=1 nas duas arquiteturas: a fila avança um
+passo por atualização. Registrar a opção e exigir a nova rodada completa;
+não normalizar o rastro nem dispensar a igualdade dos momentos para aprovar
+a coleta antiga. Essa escolha de ensaio não mede desempenho do carregador.
+
+Inspecionar também o HUD em cada quadrante: os pixels iguais dessa coleta
+mostram várias câmeras, mas apenas um painel no topo da imagem. Imagem
+idêntica entre arquiteturas não demonstra que todos os jogadores recebem
+seus indicadores ou que a ponte GS substitui todo o HUD do fork nativo.
+
+### Símbolo antigo de controle e triagem dos mixers (F9, etapa 2)
+
+A rodada 6bf8b888 confirmou as seis equipes BT3 com fila legada, telas e
+13 pares de imagens iguais. Essa prova não resolve as diferenças nominais
+contra a bt4-base. Antes de repetir os 19, examinar as coletas existentes.
+Em oito mixers, os blocos comuns são exatos e os ausentes eram ADX com
+100% de falta e FNV de silêncio: BtlSeqIntroTalk_Update agora chama
+Voice_Stop quando acaba cada fala. Não ignorar outros blocos ou normalizar
+os comparadores: História nova ainda tem PCM realmente diferente.
+
+Uma mudança de símbolo por header não alcança declarações parciais que não
+o incluem. sys/pad.h redireciona gPad para gNativePad, mas loading.c declara
+LoadPad gPad[2] sozinho. nm -u dos objetos x86 e PPC identifica sys_loading.o
+como o único leitor restante do símbolo antigo. A captura distinta de Sim
+Dragon é a pose do sprite da carga; testar a relação com a entrada antes de
+corrigir. Copiar gamePressed no depurador pode isolar essa causa, mas não
+substitui uma build corrigida nem os critérios oficiais.
+
+bt4_diagnostico.py delimita a coleta por vblank e distingue o corte do
+diagnóstico do fim do roteiro. O GDB não tinha tipo associado ao símbolo
+gPad do esqueleto; o cast para struct LoadPad usa o tipo real do leitor,
+sem inventar deslocamentos. A janela também verifica o limite dentro do
+stop Python, em vez de depender só da condição do breakpoint. Testar isso
+num programa mínimo antes de gastar um ciclo do jogo: três casos nativos
+passaram e 17 negativos foram recusados, inclusive corte ausente, pilha
+ausente, estado do gerador adulterado, intervenção errada e programa que
+termina antes da janela. A interpretação das pilhas continua sendo manual.
+
+
+### Tipos do esqueleto e corte depois da captura (F9, etapa 2)
+
+O diagnóstico 29863477 coletou o gerador, mas as duas cargas pararam no
+primeiro desenho: gLoadScreen também é símbolo sem tipo no GDB. Usar
+((union LoadScreen *)&gLoadScreen)->campo, com a união real do DWARF.
+O mesmo vale para gEftGndDustList, lido por endereço como ponteiro para
+BtlTaskList. O teste mínimo precisa reproduzir os símbolos sem DWARF;
+um global C com tipo completo escondia a falha. O ensaio usa os headers
+reais e renomeia só os símbolos ELF do leitor, preservando os tipos no
+DWARF. A versão anterior foi vista falhando nesse ensaio antes da correção.
+
+A captura de carga +60 em Sim Dragon é relativa ao quadro do jogo, não a
+60 vblanks: quadro 11267, vblank 11335 nas coletas oficiais. O corte 11282
+não a alcançaria mesmo sem o erro de tipo. A nova janela termina em 11340,
+sem mover ou normalizar o momento da imagem. Conferir o corte contra o
+momento real de imagem antes de gastar outra rodada.
+
+Na janela 7250..7262 de História nova, base/fork fizeram 499/508 sorteios.
+A primeira pilha diferente é a de índice 232 em vblank 7255: o fork ainda
+inicializa EftGndDustImpact, enquanto a base já atualiza HudGauge. São
+13 sorteios de poeira na base e 26 no fork nesse vblank. A lista de tarefas
+passou de 16 para 2 * EFT_FIGHTER_CAPACITY + 12 = 32 vagas; BtlTask_AddAfter
+não chama o inicializador quando a lista está cheia. É hipótese de causa,
+a confirmar contando a lista livre antes de cada sorteio, sem mudar a luta
+ou aceitar o delta por ser visual. O coletor oferece BT4_DIAG_POEIRA=1,
+com limite de 128 nós e recusa de ciclos; isso continua sendo diagnóstico.
+
+
+### Capacidade de efeitos também altera a luta (F9, etapa 2)
+
+Na coleta c256ccdc, o segundo efeito de poeira em vblank 7255 só entrou no
+fork porque sua lista tinha vagas: 16 antes e 15 após a alocação, contra
+zero na base. Seu inicializador gastou 13 sorteios adicionais. Aumentar
+capacidade de uma lista visual pode mudar o gerador e depois áudio e jogo.
+Para preservar o BT3 comum, o port BE mantém as 16 tarefas originais quando
+TagTeam_Active e PortGame_IsBT4 são falsos. BT4 e equipes mantêm o limite
+ampliado. Não limitar todos os perfis só para fazer uma regressão passar.
+
+O símbolo parcial de loading.c foi confirmado: o botão 512 chega ao nativo,
+mas não ao antigo, no vblank 11279. Copiar só gamePressed no GDB fez os
+2.343 pixels divergentes desaparecerem no mesmo momento da captura. A
+correção de produto lê gNativePad no ramo BE, com o original no #else.
+A referência x86 fica em headless/compat_bt3.c por --wrap, conservando os
+objetos do jogo para cmp. O ensaio PPC também espelha o símbolo obsoleto,
+para comparar essa memória no mesmo estado. O produto não leva essa ponte.
+Testar separadamente o leitor BE sem o espelho e a ponte x86, inclusive
+portas 0/1, saturação da contagem, liberação do botão, outros perfis/classes
+e tarefas nulas; não tomar a intervenção GDB como prova do binário final.
+
+
+### Id do jogo e índice do arquivo no banco de arena (F9, etapa 2)
+
+O Tag Team aplica fallback de som a partir da arena 34, mas o id
+0x14e+34 vira arquivo 00367: FileIndex subtrai 1. Esse arquivo ainda é
+banco válido; só 00368, da arena 35, já é modelo. Na Sobrevivência, o rastro
+mostra 68.032 bytes/CRC 8d7eed62 na base contra 79.232/fdd025cf no fork,
+exatamente os corpos de 00367 e 00333. Mixer igual nos sons exercitados não
+prova que todo o banco permaneceu igual. Corrigir o limite sob a guarda BE,
+com o PC original no #else, e testar a fronteira dos dois perfis.
+
+A referência x86 não pode alterar o objeto original. compat_stage_bank.c
+intercepta File_Request apenas nas builds de teste e consulta a cabeça da
+fila e os três leitores/estados reais; não remapeia um número de arquivo
+em qualquer contexto. teste_bt3_banco_arena.py confere a macro real, todos
+os estados desses leitores e pedidos de outras origens. Seis mutantes
+foram recusados; a prova oficial posterior continua necessária.
+
+### Explicar o rastro nominal sem afrouxar o comparador do som (F9, etapa 2)
+
+A conferência 37b83aa9 aprovou História nova e Sim Dragon, incluindo 14 pares
+de imagens por roteiro. O mixer do primeiro voltou a ser exato contra a
+base; no segundo só faltam 1.174 blocos de silêncio completo. Os rastros
+ainda diferem por representação de bancos, 16 canais extras, alocações,
+ordem de parada por ator e Voice_Stop após fim da fala. bt4_audio_deltas.py
+faz esse diagnóstico à parte, sem modificar som.py nem as referências.
+Exige igualdade exata de todos os campos dos blocos comuns e sua ordem;
+confere FNV, falta total e ausência de dados/vozes nos silêncios retirados.
+Recusa cauda, truncamento, duplicação e canais adicionais ativos.
+
+Os canais p6..p21 só são explicados se nunca reproduzem, e cada consulta
+extra deve listar os 16 parados. As filas RPC acima de 32 ficam explicitamente
+fora desta prova: som.c ainda limita a coleta a 32 comandos, embora o jogo
+possa enfileirar mais. Não usar este diagnóstico para atestar filas cheias,
+BT4 ou dez lutadores. O teste real de Sim Dragon recusou 22 estragos e
+restaurou o positivo. Estados de voz 5/0, consultas novas de música e trocas
+de banco não somem por normalização genérica: ficam como resíduos até o
+julgamento causal ou a correção, mantendo o rc original de som.py.
+
+
+### A cauda do retrato na volta à chave do Torneio (F9, etapa 2)
+
+A regressão e0cc340c completou os 19 roteiros em 08/11, mas recusou somente
+168 palavras iguais sem inverter no heap#273 da tela 35. O conteúdo vivo
+00842, com 0x20560 bytes, passou integralmente pelas marcas; os 0x2a0 bytes
+restantes do pedido 0x20800 eram uso anterior do heap. Bracket_LoadImages
+volta da luta, descomprime dois retratos e reloca MTexRes, sem limpar a cauda.
+O mesmo limite de retratos já existe nas seleções, mas SO_NAS_TELAS excluía
+a chave. Não incluir a tela inteira nessa lista: isso cobriria outro dono.
+
+memoria_retratos identifica nas duas ordens a tela 35, o Bracket vivo com
+tipo e dono Bracket_Init, os dois imageRes distintos, os pedidos exatos e
+loadState zero. Os texVs[6] e [5] precisam apontar para MTexRes.tex dentro
+do conteúdo. As marcas têm de identificar retratos BT3 de 0x20560 bytes.
+Os deslocamentos vêm do DWARF pareado. Só esse testemunho, com a linha de
+conteúdo conforme, permite o teto existente de 168 palavras na classe
+igual-sem-inverter. Outras classes, conteúdo errado e outros donos não ganham
+permissão. O teste real recusou 22 cópias estragadas e restaurou o positivo.
+
+BRK_IMAGES não testemunha a carga síncrona: Bracket_LoadImages não liga esse
+flag, ao contrário de Bracket_UpdateImages. Usá-lo inicialmente na sonda
+recusou o dump íntegro. Os ponteiros de textura já relocados são a prova
+comum aos dois caminhos. Nenhum fonte do jogo mudou. O memdiff real foi
+refeito sobre os dumps preservados e o semmapa passou sem repetir emulador.
+A conferência completa do commit limpo deve reutilizar ambas as arquiteturas
+por REUSA=1, depois de provar os objetos e a .text, em grupos independentes.
+
+
+### O carimbo de um log reaproveitado conserva a origem da execução
+
+No rejulgamento BT4 de 08/11, três grupos passaram e só os dois roteiros F5
+foram recusados por oito verificações de carimbo. As builds atuais tinham
+objetos e .text iguais à coleta aprovada, salvo os 64 bytes do carimbo,
+mas os logs preservavam corretamente e0cc340c, em vez do HEAD 6aea7a4c.
+Não regravar o carimbo do log nem dispensar sua validação.
+
+`REUSA=1 REUSA_ORIGEM=pasta-das-builds-arquivadas` chama reusa_origem.py:
+exige as oito variantes, origens limpas e coerentes, lista exata de objetos,
+comparação integral sem depuração e .text exata. Usa headless_objetos.py
+com as ferramentas PPC quando necessário. Só kCarimbo pode diferir, com
+símbolo, seção de 64 bytes e preenchimento validados. Após a prova, F5 e
+passos.py exigem o carimbo da coleta original; logs de outra origem ainda
+falham. As builds do HEAD limpo continuam obrigatórias. Nove estragos de
+código x86/PPC, carimbo, preenchimento, executável, origens sujas/incoerentes
+e lista de objetos foram recusados por teste_reusa_origem.py, com restauração.
+Repetir somente o grupo afetado; não reexecutar os lados provados iguais.
+
+### Equipamento BT4 e typeof aceito pelo GCC (F9, etapas 3 e 4)
+
+A preparação dos 359 fontes e o GCC em `-std=c89` aceitaram `__typeof__`
+na macro `SAVE_CUSTOM_AT`, mas o cl do XDK recusou dez fontes. O contrato
+C89 não basta para excluir extensões GNU que o GCC aceita nesse modo.
+`confere_limites_xdk.py c89` agora recusa `typeof`, `__typeof`, `__typeof__`
+e `__auto_type` fora de comentários e literais, antes de chamar o GCC.
+`teste_c89_extensoes.py` vê cada recusa e restaura o caso positivo.
+
+Os menus enxergam os mesmos 56 bytes de equipamento por tipos diferentes:
+`CharSelSaveCustom`, `TsSaveCustom`, `LSaveCustom`, `UbSaveCustom`,
+`USaveCustom` e `VSaveCustom`. Não substituir todos por `SaveCustom`:
+os conjuntos podem ser structs atribuídas inteiras ou vetores de u16.
+A variante `SAVE_CUSTOM_TYPED` deixa o tipo explícito somente no ramo
+`PORT_BIG_ENDIAN`, com as expressões originais no `#else`. O painel de
+itens lê seus três `MItemSet` diretamente na cabeça do registro.
+Conferir os preparados e os objetos x86 sem depuração; a build XDK
+continua sendo prova separada na revisão.
+
+### Censo B14 e banco externo ligado ao esqueleto (F9, etapa 4)
+
+O banco externo herdado só chamava `headless.esqueleto()` para a PPC.
+Nesta base a x86 também liga os `.space` de `port/data`: sem o `.dat`
+a carga segue com tabelas zeradas e gira antes de imprimir a identificação
+do disco. Gerar a lista para as duas arquiteturas. O piloto x86 passou
+assim que recebeu a lista. O mapa de trocas continua exclusivo da PPC.
+O banco externo também calcula os IDs de rosto, voz e cenário pelo BT3:
+no BT4, usar `PortGame_Member`, `PortGame_Voice` e `1523 + cenário`,
+com o banco do cenário em `1424 + cenário`. Um ID BT3 ainda pode nomear
+outro arquivo existente e esconder a origem errada de um retrato.
+
+A sonda não pode cortar toda entrada B14 pela última palavra de sua tabela.
+O banco de voz japonês de alguns lutadores guarda o delimitador final de
+lábios menor que o início. `BtlObj_BindTables` só usa a desigualdade entre
+vizinhos para decidir a presença da fala, não esse final como tamanho.
+A receita própria preserva a palavra como u32, limita a última fala ao
+arquivo nesse caso e continua recusando conteúdo não reconhecido.
+
+O censo de quatro volumes é uma lista de receitas e recusas, sem publicar
+arquivos convertidos nem declarar suporte completo. Reconhecer os quatro
+modelos de 52 entradas e os quatro efeitos de sete entradas não basta:
+o censo completo encontrou outros modelos e cenários ainda recusados.
+Nove metadados de posições indisponíveis têm parâmetros vazios, mas seu
+primeiro bloco também não passa como TexFile. Não aceitar esses blocos
+como rosto só por serem de posições indisponíveis no elenco.
+
+A cauda de setor também depende do formato. As folhas 00961 e 00962 têm
+bytes não nulos depois de `8 + packSize`, que `Load_InitScreen` não entrega
+ao BPE. Cortá-las com `sem_cauda` recusava duas entradas que a receita USA
+já preserva inteiras. A receita explícita `bt4_folha_bpe` recebe os setores
+inteiros, valida a descompressão exata e o TexFile e preserva fluxo e cauda.
+Só troca o cabeçalho, como a folha USA: não alegar conversão do conteúdo
+para uma imagem BT4 final. `teste_fluxos_b14.py` recusa fluxo incompleto,
+tamanho descomprimido errado e TexFile impossível; bytes e bits coincidem.
+
+O banco `pzs4us0/50398.bin` tem amostras em 0x30, hd em 0x81DF0 e Vagi
+válido. `Snd_LoadBank` usa os deslocamentos da tabela, sem exigir 0x20 ou
+0x40; a receita B14 agora admite também 0x30, sem ampliar a receita USA.
+Início dentro da tabela ou não reconhecido, Vagi fora do hd e maxNumber
+excessivo continuam recusados, com restauração positiva.
+
+Não confundir a faixa de 99 imagens de cenário com 99 arenas selecionadas.
+Na B14 inglesa, a seção 39 da seleção do Duelo contém 66 posições: 65 IDs
+de arena e o 35 de sorteio. A seleção rejeita 36..38 pelo desvio MIPS de
+0x25F38C para 0x3BEC3C; a confirmação resolve 35 antes da luta em
+0x3489E0..0x348A38 e 0x3BEDF8. Esses desvios estão no DBZP.BIN, carregado
+em 0x334C00, e não na seção .text do SLUS. A sonda direta do banco não
+percorre o seletor: forçar o 38 caiu em `SndHd_GetVagInfo` sobre um ADX
+usado como banco. Preservar a falha, sem a atribuir ao conversor do modelo
+e sem inventar um banco substituto. O catálogo completo ainda deve unir
+as grades dos outros modos e distinguir modelos normais e divididos.
+
+### O banco pela imagem comparava zeros (F9, parte A, 11/11/2026)
+
+No BT4, o `BtlObjAnim_Load` troca o buffer recebido pela camada nativa (`PortGame_AnimationBuffer`) antes do
+`Bpe_Decode` e devolve a camada. O banco gravava o próprio `sAnim`, que nunca recebia nada: as 361 animações do
+retrato eram só zeros nas duas builds e saíam "conformes". Grave sempre o que a função de carga devolve, não o buffer
+que se passou a ela, e faça o comparador recusar o que não pode ser verdade (um movimento descomprimido só de zeros):
+a guarda nova acusou os 361 casos nos retratos antigos antes de valer. No mesmo piloto, metadados diretos e camadas do
+jogador moram em buffers do host, em outro endereço em cada build; o jogo grava neles e no objeto ponteiros absolutos
+para dentro deles. Ponteiro que cai na mesma região do host com o mesmo deslocamento é conforme, contado à parte, e o
+negativo `ponteiro-host` (o mesmo ponteiro deslocado em 4 bytes) prova que a regra recusa o resto.
+
+### Reparo do jogo condicionado a hash nunca roda no 360 (F9, parte A, 11/11/2026)
+
+O `PortGame_RepairModelBody` do Tag Team nativo só repara o corpo do Majin Time Patroller (traje 2, modelos 7205 e
+7207) se o FNV-1a dos bytes little-endian bater. No 360 o corpo chega convertido e o reparo nunca acontecia; o banco
+pela imagem achou (x86 com 3, PPC com 0x1e453 em +0xE0). Todo reparo de carga que confere hash, assinatura ou valor
+literal sobre dado do disco tem de ser antecipado na receita, antes da troca, como os das arenas. A prova não pode ser o
+banco: x86 e PPC saem da mesma receita e concordariam no erro. O `teste_reparo_corpo_bt4.py` refaz o reparo do jogo
+sobre o original e exige a receita, desfeita a troca, igual a ele; visto falhando em +0xE0 antes da correção.
+
+### As recusas de teste no banco pela imagem (F9, parte A, 11/11/2026)
+
+A imagem de teste converte as cinco recusas por receitas sem equivalência, então o banco acha diferença nelas (a arena
+11 dividida, `pzs4us1/01533`, em `0x2796A0`). O banco não as aprova nem as esconde: um caso só vale como "teste" se
+toda diferença da lista completa for número numa entrada que o censo confirma como de teste (a normal recusa, a de
+teste converte); objeto, animação só de zeros ou qualquer entrada normal reprovam. A consolidação confere cada entrada
+declarada pelo censo e recusa a declaração falsa; a regra tem autoteste com quatro casos que precisam reprovar.
+
+### Bytes iguais num campo de 4 bytes são valor diferente (F9, parte A, 11/11/2026)
+
+O banco recusou a arena 58 em seis palavras com os bytes iguais nas duas builds, e a primeira leitura foi "campos de
+um byte, falso positivo". Errado: um watchpoint no x86 (o arquivo do estágio fica no heap do PS2, endereço fixo) mostrou
+o `StgObj_LoadDef` gravando `hp`, `type` e `parent`, todos s32; bytes iguais num s32 são valores trocados entre x86 e
+PPC. A causa era leitura fora da tabela (19 objetos, 11 definições), lixo diferente em cada ordem de bytes. Antes de
+afrouxar o comparador, ache quem escreve e com que tipo; o watchpoint em endereço fixo resolve em uma rodada.
+
+### Costura, malha desativada e cauda de lábios no B14 (F9, etapa 4)
+
+A costura não precisa estar colada à última malha. O B14 conserva de
+16 a 256 bytes não nulos nesse vão em modelos válidos. `ObjSeam_Transform`
+lê `model + seamOfs` no SLUS 0x1101F4..0x11020C; a lista de partes para
+em `last`, 0x1134E8..0x1134EC. O conversor B14 preserva apenas esse vão
+depois de conferir os limites, a separação das malhas e as tabelas de
+vértices/triângulos. Os outros bytes sem leitor conhecido continuam
+recusados. Não dispensar o resto do modelo para fazer a carga passar.
+
+Há malhas desativadas de 0x80 bytes. `MdlTex_RebaseChain`, no SLUS
+0x1149A0..0x114A18, pula o fluxo quando `enabled=0` e avança por `next`.
+O cabeçalho de 0x40 continua tipado, e só o espaço saltado fica em bytes.
+`next` precisa avançar, estar alinhado e conter o próximo cabeçalho.
+A receita USA conserva suas restrições anteriores.
+
+`BObjFace_SetMouth`, no SLUS 0x24F738..0x24F780, usa `count` u16 em +8
+e pares u16 a partir de +0x10. Seis arquivos B14 têm chaves antigas depois
+de `count` ou após o último delimitador. Validar LIPS, contagem não zero,
+limites e ordem dos inícios; preservar a cauda não lida. Não usar a
+presença de bytes não nulos como prova de chaves adicionais.
+
+Trinta modelos e seis arquivos de lábios passaram nas duas ferramentas
+C89, com bytes e bits iguais. Os trinta mapas de leituras x86r já coletados
+também passaram, sem outra rodada do jogo, em 3.475.685 posições. As cópias
+com limite inválido, byte, marca ou largura do mapa adulterados foram
+recusadas e restauradas. Isso ainda não prova o banco PPC pela imagem.
+
+O espaço não lido da costura também pode estar entre as tabelas de
+vértices e triângulos ou depois delas. No SLUS B14,
+`ObjSeam_Transform`, 0x11022C..0x11027C, percorre `nv` registros de 0x70;
+`ObjSeam_Draw`, 0x110450..0x1105B4, percorre `nt` registros de 0x20 e
+endereça os vértices pelos três índices de cada triângulo. Antes de
+preservar o complemento das tabelas como bytes, conferir limites,
+alinhamento, ausência de sobreposição e cada índice menor que `nv`.
+Conferir só as duas contagens não limita as leituras indiretas do desenho.
+
+Essa distinção libera 24 recursos e a seção de modelo de outros quatro,
+que continuam recusados na animação. Os 24 mapas já preservados conferem
+2.692.959 posições, sem outra carga do jogo. Não dispensar os bytes
+desconhecidos das animações para fazer esses quatro passarem. A receita
+USA continua exigindo seu enchimento anterior. `teste_costura_b14.py`
+confere números de 4/8 bytes, espaços preservados, os limites e os índices,
+além de recusar cópias com byte ou marca adulterados.
+
+### Globais sem DWARF ainda precisam das tabelas geradas (F9, etapa 4)
+
+As builds atuais ligam `port/data` nas duas arquiteturas e podem executar
+sem `port/build/gen/data`. A tipagem de globais de `campos.py`, porém,
+ainda usa os rótulos e as diretivas dessas tabelas geradas. Sem elas,
+`GLOBAIS DO .s 0` passava como preparação válida e a Evolution Z acumulava
+centenas de classes ambíguas, apesar das 17 imagens iguais. Gerar com
+`python3 port/tools/gen_data.py --asm asm` antes dos roteiros. Isso não
+muda os objetos nem exige repetir o jogo: os dumps preservados podem ser
+rejulgados com `REUSA=1` quando suas builds e a origem forem conferidas.
+
+`campos.py --globais` agora exige a mesma lista de tabelas em `port/data`
+e `port/build/gen/data` antes de iniciar o GDB. O teste
+`teste_campos_preparo.py` recusa diretório ausente, diretório vazio, uma
+tabela faltante e uma extra, sempre antes de produzir saídas, e restaura
+o positivo. A lista completa é pré-requisito, não prova do conteúdo nem
+substituto do julgamento dos dumps reais.
+
+Uma rodada localizada sem som nem GPU só usa x86, x86r e PPC.
+`reusa_origem.py --alvos` permite conferir somente essas variantes;
+`roteiros.sh` passa a lista que já exige em `CARIMBOS`. Sem a opção,
+continuam obrigatórias as oito variantes. Seleção vazia, repetida ou
+desconhecida é recusada. Os testes adulteram o código de uma das três
+variantes e veem a falha, restauram o positivo e também exigem a recusa
+da rodada completa quando só há três builds. Isso permite rejulgar os
+dumps existentes com builds novas sem recompilar cinco variantes que
+o roteiro não usa, mantendo os carimbos originais dos logs.
+
+
+### GSCF e bocas curtas do B14 (F9, etapa 4)
+
+O pool GSDT do B14 deduplica constantes usadas como inteiro e float.
+Gsc_GetInt (SLUS 0x2585C8) e Gsc_GetFloat (0x2585F0) fazem a mesma
+leitura de quatro bytes; GscTask_PeekOperand (0x258A60..0x258A94) só usa
+word >> 8 e o nibble de operando. O interpretador inteiro
+0x257870..0x258D20 é igual byte a byte ao BT3. A receita B14 aceita
+compartilhamento entre os dois tipos numéricos, conserva o conflito com
+cadeias e preserva somente os valores que nenhum operando referencia.
+A receita USA mantém as recusas anteriores.
+
+00525 guarda quatro palavras além do dataSize declarado do GSDT.
+Gsc_LoadFile, 0x257E24..0x257E60, chega ao GSDT pelos tamanhos dos blocos
+anteriores e não usa aquele tamanho para indexar os valores. A receita
+B14 exige os dois EOFC finais no limite do GSCF e admite só essa diferença
+de 0x10. O cabeçalho declarado não é corrigido. Quatro outros arquivos
+conservam mais de um setor nulo depois do GSCF: a receita recebe os setores
+inteiros e exige zero depois do fim, sem exigir o último setor.
+
+As bocas de evento 00751/00863 têm 41 entradas, 00764 tem 94 e
+00798/00910 têm 200. BtlScript_GetFile8Entry usa apenas file[n+1],
+como no BT3. A receita própria admite até 300 entradas e reutiliza os
+limites LIPS/count da voz B14. As outras quatro variantes antes recusadas
+têm chaves antigas depois de count, que o rosto não lê. Não ampliar a
+receita USA nem trocar os bytes dessas chaves antigas como números.
+A receita não prova que todo roteiro usa índices dentro da tabela curta;
+essa prova continua sendo do combate e da História pela imagem final.
+
+Os testes conferem as regiões numéricas e preservadas por bytes e bits,
+veem falhar cópias com byte/marca trocados e entradas com limites, etiquetas,
+índices, tipos, alinhamento e count inválidos. Conservar as saídas das
+ferramentas PC/PPC e testar os estragos também na ferramenta PPC, onde
+unsigned long tem 32 bits: conferir limites por subtração antes de somar.
+
+### A pose do visor B14 é um arquivo sem BPE (F9, etapa 4)
+
+O SLUS B14 0x26BF0C..0x26BF60 carrega 0xF3C + personagem com
+File_LoadSync e instala o resultado em obj+0x754 antes de PlayModel.
+É pzs4us2/00500..00749, com BobjAnim direto, e não uma tabela externa.
+Aplicar sem_cauda por contagem u32 transformava seus primeiros campos
+numa contagem sem sentido. A receita bt4_pose recebe os setores inteiros
+e usa as mesmas trilhas/eventos/volumes validados das animações B14.
+
+233 poses conformes não autorizam ignorar a 00738: eventCount=1 e um
+volume fora da seção colidem com as trilhas. Ela continua recusada até
+provar o que o caminho original alcança. Das 250 posições, outras 16
+são ADX ou vazios. O fallback atual do port para a animação zero não é
+prova de equivalência da pose própria carregada pelo MIPS.
+
+### END do rebase VIF B14 é uma palavra, não um quadword (F9, etapa 4)
+
+MdlTex_RebaseChain, SLUS 0x114860..0x114B18 (696 bytes iguais ao BT3),
+avança de quatro em quatro bytes até achar 0x70000000. Sete modelos B14
+contêm essa sentinela na segunda ou terceira palavra do rodapé de 16 bytes,
+com as demais zeradas. Qwc ainda limita exatamente o fluxo DMA do RET;
+não aumentar o pacote até outra sentinela qualquer. A receita B14 aceita
+somente uma END naquele rodapé e zeros nas outras palavras do caso deslocado.
+Converte o rodapé em u32 porque o rebase o lê, mesmo depois do fim da DMA.
+Não tratá-lo como bytes opacos só porque a DMA retorna antes dele.
+
+Cinco modelos têm chaves antigas após o rodapé das cadeias de boca.
+Essa seção não contém outros ponteiros: a DMA termina no RET e o rebase
+na END. Depois de validar ambos os limites, só o complemento fica em bytes.
+A receita USA ainda exige sua END na primeira palavra e sua cauda nula.
+Os doze mapas x86r preservados passaram sem outra execução do jogo.
+
+### Reserva dos metadados não é TexFile (F9, etapa 4)
+
+Os metadados 00911..00914 e 00981..00985 têm três seções, mas somente a
+primeira está presente: um ADX de reserva, com parâmetros e câmeras vazios.
+Correspondem aos quatro marcadores 161..164 e às cinco posições 231..235
+sem traje. O perfil IsCharacter exclui esses casos. Não aceitar o ADX
+como rosto nem ampliar a receita dos metadados de um lutador. A receita
+explícita bt4_reserva_metadados confere a tabela, os dois blocos vazios
+e o ADX inteiro; conserva o fluxo como bytes. Sua seleção no censo é só
+para esses nove índices, conferidos contra o perfil inglês identificado.
+Isso classifica recursos indisponíveis, sem criar personagem ou provar
+que outro modo nunca os pede no executável original.
+
+### A cauda depois da tabela de modelo B14 pode conservar dados antigos (F9, etapa 4)
+
+BObjFile_GetEntry, SLUS 0x24FA20..0x24FA4C, só compara vizinhos e devolve
+o início arredondado. Dez modelos válidos têm bytes não nulos depois do
+último delimitador, inclusive setores adicionais. O conversor B14 recebe
+o arquivo inteiro, valida todos os offsets contra o fim lógico dentro do
+arquivo e converte as peças antes de preservar a cauda. Se uma referência
+indireta tiver convertido algum byte nessa região, a marcação recusa a
+sobreposição: não marcar a cauda antes das peças, pois PacoteImagem pula
+pacotes já marcados. A prova sintética tem uma imagem apontada além do
+fim lógico e exige essa recusa, nas duas ferramentas.
+
+Dois desses modelos mostram MSCNT (0x17000000) antes da END no rodapé.
+O mesmo leitor do rebase avança por palavras e alcança esse código. No
+caso deslocado, admitir só zeros/MSCNT antes de exatamente uma END e zeros
+depois dela, conservando o rodapé inteiro em u32. Qwc não muda. Modelos
+com o delimitador fora do arquivo continuam recusados, sem inventar seu fim.
+
+Para sondar menus com a build sem janela, não copiar BT3_DEMO=1 do banco:
+essa variável inicia diretamente a demonstração e o programa pode terminar
+com rc=0 sem o roteiro chegar a fim. Retirar BT3_DEMO/BT3_REPLAY, exigir o
+fim real do roteiro e guardar a saída descartada. O primeiro Duelo B14
+correto desta coleta chegou à seleção (39), mas o roteiro BT3 não completou
+a seleção B14; seu rc=2 e os rastros continuam diagnóstico, sem aceite.
+
+### Seleção B14, limite do preparo e Flash sem a tag final (F9, etapa 4)
+
+A seleção B14 tem 16.008.304 bytes descomprimidos, acima dos 9 MiB do
+mapa do gancho da USA. Uma recusa genérica de BPE pode vir desse teto,
+mesmo quando o fluxo inteiro fecha e o tamanho descomprimido é exato.
+CONV_BT4_MENU_MAX limita apenas o preparo explícito no PC a 16 MiB;
+CONV_JOGO_MAX, as faixas da USA e o conversor global não foram ampliados.
+A imagem final precisa levar o conteúdo pronto, sem esse preparo no console.
+
+O MIPS da seleção reloca 250 fichas (DBZP 0x343C1C/0x34B1F0) e 99
+ícones de estágio (0x343C84/0x34B260). O pacote tem 57 seções, e a nova
+57 é instalada pelo acesso em 0x345060. Ela contém 249 tabelas de oito
+textos u16 de traje; não ampliar para 250 nem inventar a linha ausente.
+Os grupos continuam com até sete formas e cabem na grade de 165 células;
+IDs e formas numéricos alcançam 249. O ID do grupo com formCount>0 é
+substituído pelas formas ao montar a grade: um negativo desse limite
+precisa estragar uma forma ou o ID de uma célula simples, não aquele
+campo sem efeito.
+
+O Flash 32 da seleção termina depois da raiz e de um byte zero, sem os
+oito bytes da tag 0. Os leitores baixos 0x10A6E0..0x10AD58 são idênticos
+ao BT3 e só procuram as listas conhecidas. A receita B14 admite esse fim
+apenas depois de todas as tags 2/3/4/6/7, com a raiz por último e menos de
+oito bytes restantes, todos zero. A receita USA ainda exige a tag final.
+
+Os cinco BPE 00007..00011 não são fontes: são fundos da História com
+dois registros TexFile. HistResult em 0x340E98 troca a base 0x3FE por 8;
+o helper B14 0x3BE8A4 consulta a tabela de oito sagas em 0x3BE7D8, com
+valores até 4, e a derrota usa 3. A faixa inteira fica assim demonstrada.
+
+### Câmeras B14 podem atravessar a próxima subentrada e o fim lógico
+
+No metadado 00962, a segunda câmera alcança a terceira e a cauda física.
+A primeira tentativa de tratá-las separadamente falha no limite interno;
+converter uma e depois ler o cabeçalho da outra também relê dados já BE.
+Leia todo o grafo original, valide contra os setores efetivamente carregados
+por File_LoadSyncEx e só então una as palavras compatíveis. A assinatura
+CMAn não tem leitor, mas pode ocupar flags de chave de outra câmera.
+Só preservá-la como bytes nesse alias muda a interpretação numérica.
+Não presuma versão zero: duas câmeras têm 0x20202020 na origem. No MIPS
+FixupAnim apenas rebasa ou zera unk1C e EvalAnim não o dereferencia.
+Isso não autoriza aceitar cabeçalho inexistente ou chave além do arquivo:
+as câmeras inválidas dos efeitos 02033 e 02209 permanecem recusadas.
+
+### RET de cenário não usa a sentinela do rebase dos lutadores
+
+A receita USA comprovou END após todos os RET, mas quatorze arquivos B14
+começam outro RET logo após o fluxo anterior. O leitor de cenário emite
+CALL e a DMA retorna pelo RET; não executa esse rodapé. Confira o consumidor
+antes de reutilizar o MdlTex_RebaseChain, que varre palavras até END.
+A receita bt4_cenario valida NOP, MSCNT e V4-32 e troca só a cadeia
+limitada por qwc, mais o END completo quando presente. Nomes ou arquivos
+parecidos não provam que o leitor tem a mesma procura de sentinela.
+
+O piloto de bits expôs outra diferença: ja() exige a largura da estrutura,
+mas Conv_Marca devolve apenas 1 no mapa de bits. O preparo offline B14 usa
+um mapa temporário de larguras e gera os bits dele, com a mesma validação
+de aliases. Não se afrouxou ja() no caminho USA.
+
+No verificador Python, capture ctypes_buffer.raw uma vez antes de percorrer
+bytes: cada acesso à propriedade copia o buffer inteiro. O piloto de cenário
+copiava megabytes para testar cada bit e foi interrompido. A versão final
+confere bytes completos do mapa e só os bits restantes individualmente;
+a prova não muda, o custo deixa de crescer com o quadrado do tamanho.
+
+### Malha rolante B14 sem grupos não percorre geometria antiga
+
+O cenário pzs4us1/01560 tem uma malha rolante com numGroups=0 e
+triângulos antigos após o cabeçalho. EftMesh_Init e os quatro desenhos,
+SLUS 0x1A7608..0x1A8720, são iguais aos 4.376 bytes da USA: só os grupos
+levam aos triângulos e vértices. A receita B14 conserva esse complemento
+em bytes depois de conferir o cabeçalho e seus deslocamentos. A USA
+mantém a recusa. Um grupo adulterado para 1 não pode usar essa exceção.
+teste_malha_vazia_b14.py confere bytes, larguras, bits e restaurações.
+
+Não generalizar a exceção para referências inconsistentes: em 01533,
+uma lista da árvore aponta para uma parte, e em 01545 uma suposta tabela
+de polígonos aponta para nós de colisão. Evitar a segunda troca de u32
+no segundo caso apenas revela índices de vértice negativos no original;
+não é prova de um alias válido. Esses arquivos continuam recusados.
+
+### Rastro de lâmina B14 usa a subentrada 10, sem GetCharPackEntry
+
+O levantamento só das chamadas de BtlScene_GetCharPackEntry não encontra
+o leitor do rastro. EftBlade_FindDef B14 (SLUS 0x19D230..0x19D258) chama
+BtlObj_Get de 0x2499B0, toma obj+0x58 e chama BObjFile_GetEntry com índice
+10. É a definição EftBladeDef de 64 bytes: base, tip e color (três Vec4),
+layer e chara u32, oito bytes sem leitor. EftBlade_Update em
+0x19C8E4..0x19C910 copia base/tip; EftBlade_Draw consome cor e camada como
+na USA. A receita B14 confere tamanho, camada 0..3 e personagem até 249.
+A USA segue recusando essa subentrada, sem estender sua receita.
+
+Quatorze pacotes contêm o rastro; doze arquivos inteiros agora convertem,
+e dois continuam recusados antes dele. O MIPS é a prova: ambos os forks
+ainda usam a tabela estática de oito personagens em EftBlade_FindDef.
+Converter o recurso não corrige esse consumidor; a lacuna fica para a
+parte B, sem atribuir ao fork um comportamento que ele não implementa.
+
+### Caudas dos efeitos B14 seguem os limites de seus leitores
+
+BtlScene_GetPackEntry/Size (0x12CD58..0x12CD90) consulta os offsets
+vizinhos, sem usar o fim físico como tamanho do pacote. EftEmit_LoadSet
+(0x14CEB0..0x14D3B0) consome as entradas pelo cabeçalho. A tabela de
+02059 e as subtabelas de 02139/02199 terminam antes da sobra física.
+Converter as peças antes de preservar o complemento mantém as referências
+indiretas numéricas; o fim lógico não pode passar do bloco.
+
+As segundas structs dos tipos 5 e 16 têm 0x114 e 0x84 bytes nos leitores
+EftPtcl_SetKey/BlendKeys (0x182CE8..0x1853C8) e
+EftLine_SetKey/Animate (0x195130..0x195718). O B14 conserva dados
+antigos depois delas. Não exigir zero nem convertê-los como parâmetros.
+A receita B14 agora também recusa a struct menor que o leitor; isso
+expõe antes o defeito original do 02157, sem liberar seu pacote vazio.
+
+EftSprPack_Get/Bind/FindKey (0x1ACF00..0x1AD138) percorre layerCount
+camadas e a soma de keyCount chaves, a partir de keysOffset. O 02158 tem
+um vão antes das chaves e uma cauda. Validar assinatura, limites e
+ausência de sobreposição antes de preservar o complemento. Todos os
+intervalos MIPS acima coincidem byte a byte com a USA; os caminhos USA
+do conversor seguem exigindo o enchimento anterior.
+
+A sétima posição de 02051 só tem dezesseis zeros. BtlObj_BindTables
+(0x24FC7C..0x24FCB4) instala cinco técnicas e o pacote 6, sem ler a 7.
+O caso é aceito apenas vazio ou com esses dezesseis zeros, sem aceitar
+conteúdo desconhecido. teste_cauda_efeitos_b14.py confere os três formatos
+e observa entradas, bytes e marcas adulterados falharem, com restauração.
+
+O teste geral teste_formatos_b14.py ainda exigia cauda nula para os
+metadados, embora o grafo de câmeras validado em b3dc2e9a preserve o
+complemento físico. Corrigida a expectativa da cópia de 00750: o byte
+fora das referências fica em bytes, como já era comprovado pelo teste
+específico de câmeras. A versão antiga falhou antes de ser ajustada.
+
+### A câmera de efeito B14 pode atravessar o fim lógico do pacote pai
+
+Em 02204, a entrada 8 do pacote pessoal termina em 0x91460, mas a
+tabela interna da câmera acaba em 0x91FE0, fim físico do mesmo pacote.
+BtlScene_GetPackEntry usa a base da subtabela e FixupAnim/EvalAnim
+(0x23D1E8..0x23D3F0, mesmos 520 bytes da USA) segue a base de CMAn.
+Não se alteram offsets nem contagens para ajustá-los ao pai. A receita
+B14 exige que a extensão caiba no bloco físico, que nenhuma subentrada
+posterior tenha conteúdo e que a câmera tenha CMAn e referências válidas.
+Os efeitos 02033 e 02209 continuam recusados. A prova de 02204 confere a
+união das palavras vivas, inclusive depois do fim lógico do pai; cinco
+estragos e doze provas adulteradas foram recusados e restaurados nas
+ferramentas PC/PPC. Agrupar palavras consecutivas no verificador evita
+reconferir milhares de trechos para cada byte estragado da mesma região.
+
+### O último TexEntry de seis modelos B14 é o primeiro cabeçalho DMA
+
+Em 02314, 02762..02765 e 03176, count inclui o primeiro pacote de
+imagem como registro extra. Os três primeiros u32 desse suposto registro
+são zero e o pixOfs do primeiro registro aponta exatamente para ele.
+Converter o tex0 dessa view como u64 entra em conflito com o DMA de u32.
+Res_RelocateOffsets só consulta pixOfs/clutOfs, ambos zero, sem escrever
+ponteiros nesse registro (0x10A028..0x10A0A8). UploadRange pode percorrê-lo,
+mas os envios de imagem/paleta também param nesses zeros (até 0x10A5A0).
+Esses 1.400 bytes são idênticos à USA.
+
+InitAlphaSlots e ObjDraw_UploadTextures limitam os materiais por
+texFirst/texCount do modelo, sem alcançar o registro sobreposto. O rosto
+também deve ter índice anterior a ele. A receita B14 só dispensa a view
+TexEntry quando essas condições e a coincidência com o primeiro pacote
+forem exatas; o cabeçalho do DMA continua validado e convertido, assim
+como os u32 zero que o rebase lê. A contagem original não é alterada.
+O caso também ocorre na tabela alternativa da entrada 26 de 02762/02763,
+selecionada pelo salto B14 em InitAlphaSlots. As receitas USA não mudam.
+
+Não basta ignorar qualquer última textura: um material ou rosto apontado
+para esse registro, pixOfs/clutOfs não nulos ou DIRECT inválido deve ser
+recusado. teste_textura_dma_b14.py vê os seis estragos falharem e restaura
+os positivos no PC/PPC. Os seis mapas x86r já coletados conferem as
+leituras sem outra execução do jogo.
+
+### Offsets virtuais após uma animação nula B14 não são bytes faltantes
+
+02880..02883, 03549..03551, 03607 e 03789 têm offsets finais maiores que
+o arquivo, mas a última região física é uma animação 29..36 inteiramente
+nula. Há no mínimo 0x94 bytes presentes: zero eventos e 71 trilhas vazias.
+Os leitores de animação não alcançam além do cabeçalho nessa forma. Todas
+as demais animações/câmeras até a 43 são vazias. As entradas não vazias
+44..52 ficam inteiramente fora do arquivo, e a 26 está vazia. O BindTables
+B14 busca nomes/falas/câmeras dos metadados, pelos saltos em
+0x24FBBC..0x24FD48; a 52 não é lida como TexFile sem a 26.
+
+A receita B14 confere a forma inteira antes de aceitar esses offsets:
+tabela de 52 posições ordenadas/alinhadas, animação cruzando o fim só
+em 29..36, cabeçalho completo, todo o trecho físico final nulo, nenhuma
+outra câmera/animação externa e nenhuma entrada 44..52 começando dentro
+do arquivo. Não preenche bytes, não muda offsets e não corta referência
+viva: a animação é convertida apenas até o fim físico, que contém todo
+o seu grafo vazio. Qualquer evento, trilha, câmera ou 26 presente mantém
+a recusa. A pergunta anterior sobre reparar modelos não precisou de
+uma correção dos dados: o fim virtual é conservado, não adivinhado.
+
+A prova confere os valores originais da tabela e o mesmo resultado para
+os dados físicos numa cópia cuja tabela é limitada ao arquivo, usando
+o percurso regular do conversor. Os nove mapas x86r preservados também
+passam. Os antigos nove negativos do teste de cauda passam a positivos
+em teste_modelo_sem_cauda_b14.py; sete cópias com referências vivas ou
+forma diferente continuam recusadas, restaurando os originais.
+
+### A 52 com BOM e a 26 presente ainda dependem dos olhos da 13
+
+A suspeita de tratar 02828/03684 como TexFile pela presença da 26 tinha
+uma condição anterior faltando: ambos têm a entrada 13 vazia. CreateFace
+(0x24F490..0x24F534) só cria o bit EYES pela 13; só esse bit chama a
+inicialização de olhos (0x24EB38), que passa pelo salto B14 de cópia da
+52 (0x3BEF90). UpdateFace (0x24F428..0x24F490) só pisca com o mesmo bit,
+e GetFaceTexture (0x24F8A8..0x24F930) só segue a tabela de olhos quando
+o quadro de olho é não nulo. Sem olhos na 13, o BOM antigo da 52 não
+é lido. A receita conserva esses bytes; se a 13 existir, a 52 tem de
+ser TexFile e um BOM é recusado, em vez de aceito como texto.
+
+O primeiro teste com mapas passou para 02828 e falhou corretamente por
+ausência de mapa do 03684. Foi coletada somente essa carga x86r (220,
+traje 2, normal), com a build diagnóstica já preservada: 111.432 leituras
+numéricas do modelo, fim íntegro e mapa conforme, sem PPC sobre originais.
+O segundo ensaio usa os dois mapas e aprova bytes, bits, negativos e
+restaurações PC/PPC. Não trocar uma prova de consumidor por uma suposição
+baseada somente no tipo de arquivo ou na presença da entrada 26.
+
+
+### Trilhas constantes e volumes de eventos B14
+
+SampleRot (SLUS 0x24BFCC..0x24BFF4) retorna o quaternion quando
+count == 1 antes de consultar os quadros. A trilha tem doze bytes vivos,
+não quatorze. Exigir os dois bytes finais recusava dez animações de bancos
+B14; eles podem pertencer à próxima trilha. Na USA conserva-se a receita
+anterior. A ponte Port_ConvertAnim precisa escolher bt4_pose pelo perfil;
+provar só o conv_tool não exercita essa escolha.
+
+UpdateEvents (0x24CD28..0x24CE18) guarda o último HIT_BEGIN e só segue
+shape em HIT_END quando as contagens de aberturas e fechamentos coincidem.
+Uma abertura sem fechamento não aponta um volume vivo. Conservam-se todos
+os campos do evento; só o complemento não lido fica em bytes. Isso não
+libera uma trilha sobre o evento: 00738 e sua cópia BPE continuam recusadas.
+O teste teste_animacao_estatica_b14.py liga a ponte real nas duas
+arquiteturas e substitui somente o perfil e a saída fatal. Os verificadores
+anteriores de animação e pose também precisam desta partição: o sintético
+que quer testar volume vivo deve ter um HIT_END correspondente.
+
+A auditoria dos 85.653 conteúdos BPE encontrou uma recusa restante após
+o filtro atual do port, em 01828/353. O filtro zera ponteiros de trilhas
+inválidas antes da conversão; sua aceitação não prova fidelidade ao MIPS,
+nem conversão completa dos bancos. Nunca usar a auditoria como aceite de
+combate ou como motivo para publicar imagem parcial.
+
+
+### Partes FATX: tamanho lógico não é o tamanho do primeiro arquivo
+
+O iso360.c originalmente tinha um handle por via e usava GetFileSizeEx
+para identificar a imagem inteira. Em partes, manter esse tamanho faz o
+PVD válido parecer truncado. O índice é conferido antes dos dados e fornece
+o total lógico; cada parte também tem seu tamanho físico conferido.
+As duas vias precisam de todos os handles, e ler() precisa repartir leituras
+na fronteira sem misturar suas travas. O formato está em
+formatos/iso-partes.md. O transporte não identifica B14 nem publica uma
+conversão incompleta.
+
+A prova PPC da camada POSIX precisa de _FILE_OFFSET_BITS=64 para testar
+arquivos esparsos maiores que 2 GiB: isso é do adaptador Linux do teste,
+não do leitor XDK, que usa LARGE_INTEGER/SetFilePointerEx. Um teste só
+com partes pequenas não prova o limite de offsets físicos do FATX.
+Mutante tem de compilar: a primeira cópia que retirava o teste do CRC
+parou em -Werror por variável sem uso. O mutante final conserva o uso,
+compila e é acusado na execução, com o positivo restaurado.
+
+**O console grava menos do que o formato aceita** (12/11/2026, primeira subida da imagem do BT4): a parte `.000` de
+0xFFFFF800 bytes (2.048 abaixo de 4 GiB) subiu pelo FTP da FreeStyle, o servidor respondeu ok ao `STOR`, e o disco
+ficou com 0xFFF00000 bytes, 1 MB a menos; só a releitura com md5 acusou. O `dividir_imagem.py` passou a cortar em
+0xF0000000 por padrão (o índice guarda o tamanho nominal e o leitor aceita qualquer múltiplo de 2.048, então não muda
+nada no 360). Para a sessão daquele dia bastou juntar as partes e redividir com `--parte 4026531840`: o conteúdo lógico
+é o mesmo, e o md5 da soma das partes conferiu igual. E o envio das partes tem de parar no primeiro md5 errado, antes do
+`.idx`: a primeira subida mandou o índice por cima da parte truncada, e ele foi renomeado no console antes de alguém abrir.
+
+
+### O fim da técnica B14 pode ocupar a contagem de seu modelo
+
+Em 02156, a técnica 3 tem 35 entradas, a primeira em 0x90. A palavra
+em 0x90 é ao mesmo tempo seu fim (0x397D0) e a palavra 0 do modelo.
+BtlScene_GetPackEntry/Size (0x12CD58..0x12CD90) usa os vizinhos;
+BObjFile_GetEntry (0x24FA20..0x24FA4C) não lê a contagem do modelo.
+Depois dessa palavra há a tabela completa de 252 offsets, entrada 1 em
+0x400, geometria na 3 e texturas na 12. Não substituir 0x397D0 por 252:
+isso corromperia o fim do pai. A receita valida a tabela e o modelo numa
+cópia privada, mas aplica só as trocas originais a partir da palavra 1.
+A palavra compartilhada é u32 e se troca uma vez pelo pai.
+
+O controle independente separa as tabelas em outra cópia, percorre a
+receita regular e projeta os bytes/marcas de volta. Negativos cobrem
+sobreposição maior, limites e geometria. A sonda de conv_tool precisa
+retirar e recolocar a cauda de setor com sem_cauda, como o censo: o
+arquivo completo de 02156 acaba em 0xAB800, mas o fim lógico é 0xAB700.
+
+### ID de File_Request não é o índice do AFS
+
+File_Request3 recebe IDs a partir de 1. PortGame_FileIndex retira um
+antes de ADXF_OpenAfs. Assim, modelo B14 de ID 1523 + cenário está em
+pzs4us1/(1522 + cenário).bin. Os oito arquivos ainda recusados em
+01533/01545/01568/01580 e suas versões divididas correspondem aos
+cenários 11/23/46/58, não 10/22/45/57. Todos estão na grade do Duelo;
+o erro de rótulo não os tira do denominador. A lista catalogo.tsv
+original já usava índices AFS; o texto de relatórios posteriores os
+confundiu com os IDs de chamada. Conferir o caminho observado na carga.
+
+
+### Câmeras dos efeitos também dependem dos tipos das técnicas
+
+Só os grupos de efeito 2 (EftShotTech) e 9 (EftRushShot) buscam a entrada
+8 do pacote pessoal. A tabela gEftShotClass de 0x2C3700 e os inicializadores
+0x1582F8/0x15C5F0 são iguais na USA e no B14. As chamadas com índice 8
+estão em 0x158374 e 0x15C694; o slot 2..4 escolhe a câmera 1..3.
+EftShot_BuildParam (0x14B108, 2.008 bytes iguais) lê o tipo em
+parâmetros+0x29D0+0x138, três bytes dos metadados B14.
+
+Em 02033, os tipos são 0, 2 e 0: só a segunda câmera é consumida.
+A terceira posição aponta para dentro das chaves da segunda, não para
+outra CMAn. A receita contextual bt4_efeitos_camera2 troca a união das
+palavras da câmera viva, mesmo depois do início dessa posição antiga,
+e preserva o complemento. Não apaga offsets nem exige uma assinatura
+para um ponteiro que não é consumido. O censo só escolhe essa receita
+quando a normal recusa e os metadados completos, validados pela própria
+receita, comprovam a máscara 2. Habilitar a terceira câmera nos metadados
+faz o caso voltar a recusar. O --formato explícito tem esse contrato
+adicional; não o usar por uma câmera ser inválida.
+
+O helper de câmeras dos metadados foi compartilhado para planejar o
+grafo antes de trocar. A receita comum dos efeitos continua anterior;
+241 metadados e os controles de efeitos B14/USA foram conferidos. Isso
+não autoriza cortar chaves de uma câmera viva truncada como a de 02209.
+
+
+### Antecipar o rebase nativo não é liberar colisão sobreposta
+
+Em 01545/01580/01644/01679, o parser Port_TagStageRepair já integrado
+reescreve três offsets da mesma malha antes da relocação. Seus dados são
+autocontidos logo após o cabeçalho; os offsets antigos apontam para outra
+malha e expõem índices negativos. Apenas permitir uma segunda troca u32
+não reproduz esse caminho. A receita explícita bt4_cenario_rebase antecipa
+no PC esse caso do port nativo, conservando a mesma política de jogo.
+
+A decisão vem do código Tag Team atual, em port/src/gs/stage_scale.cpp,
+AGPL-3.0, não de uma hipótese nova sobre o MIPS. Exige o grafo antigo
+inválido por índice negativo, nós = 2*triângulos-1, tamanhos contíguos,
+caixa nova igual à do cabeçalho, índices e filhos válidos e coordenadas
+finitas limitadas, antes de escrever os três offsets little-endian.
+Depois, a receita normal confere e converte todo o recurso. O censo só
+a tenta se a receita normal recusou. Não esvazia colisões removidas nem
+substitui malhas de zonas fora da área jogável.
+
+A prova liga o reparo real, preparado para C++03, nas duas arquiteturas.
+A saída C89 é igual à conversão do original após o reparo nativo PC; o
+reparo PPC sobre essa saída não altera byte algum. A receita normal e
+a USA continuam com bytes/marcas iguais. Conferir limites antes de
+multiplicar offsets por quatro, especialmente no conv_ofs de 32 bits
+na PPC. Isso ainda não resolve a lista da célula dos cenários 11/46.
+
+### O reparo nativo de cenário inteiro, e a malha "já convertida" por acaso (F9, 09/11/2026)
+
+O Port_TagStageRepair (port/src/gs/stage_scale.cpp, Tag Team, AGPL-3.0) é tudo ou nada e tem três casos: objeto
+removido pelo exportador do B14 (marcador 0xFFFF4785/86/87 em todo triângulo, malha logo após o cabeçalho: zera a
+contagem de nós), offsets antigos (o rebase de 23/58) e zona estática inteira fora do cilindro jogável com malha
+inválida (aponta a zona para a primeira malha vazia). A receita bt4_cenario_rebase antecipa os três com as regras
+do colisor nativo (bt4_cenario_reparo_diag devolve só o reparo); teste_reparo_nativo_b14.py prova bytes iguais à
+ferramenta nativa nos 198 cenários (8 reparados: arenas 11, 23, 46 e 58, normal e dividida). A cauda de uma malha
+esvaziada (vértices, polígonos e nós) fica como bytes, como nas órfãs.
+
+Armadilha que só apareceu comparando com o nativo: na arena 11, quatro zonas apontam a malha para lixo que já tinha
+sido convertido como u32 por outro caminho, e o `ja()` da colisão aceitou como "malha já convertida" sem erro. A
+conversão passava, mas no console a zona leria lixo. Conversão que passa não prova que cada ponteiro caiu numa
+estrutura do tipo certo: compare com o reparo ou leitor nativo quando houver um.
+
+### Habilidade sem efeito pode emprestar a palavra zero ao parâmetro anterior
+
+02157 acaba o último parâmetro da habilidade 1 com 0x80 bytes. O leitor
+EftLine_SetKey ainda lê scroll[2] em +0x80; essa palavra é zero e já é
+o começo do pacote de dezesseis bytes da habilidade 2. A segunda tem
+classe -1 nos parâmetros de 00907. EftShotNull_Init só guarda o slot;
+Update encerra a instância sem interpretar pacote. Não corrigir o fim
+publicado nem inventar um efeito para consumir o cabeçalho restante.
+
+A receita explícita bt4_efeitos_habilidade2_vazia exige esse contexto
+validado e a forma [0,16,0,0] no pacote seguinte. Valida a primeira
+habilidade numa cópia com o fim estendido quatro bytes, aplica as larguras
+no original e conserva os valores de todos os offsets. Só a palavra zero
+compartilhada é numérica; os outros doze bytes não têm leitor. O controle
+independente separa os pacotes e projeta bytes e marcas de volta.
+
+O seletor contextual também recusa tipos fora de -1 e 0..9, os valores
+da tabela MIPS, antes de concluir que uma câmera não tem consumidor.
+Testar só a máscara 2/9 deixaria um tipo desconhecido passar por inativo.
+
+### Separar a trilha de uma pose preserva suas duas leituras
+
+00738 não tem volume vivo: sua abertura nunca é fechada. O conflito real
+é a trilha 0, de 148 a 222, sobre o evento de 148 a 164. SampleRot lê
+sete quaternions e sete quadros; UpdateEvents lê o evento com outra
+largura. Os dados são válidos nas duas vistas. A receita explícita
+bt4_pose_vistas duplica a trilha em 0xA94, depois da última trilha viva,
+e ajusta somente seus offsets. O arquivo conserva 4.096 bytes, todos os
+campos do evento e todos os valores das 56 trilhas. Não é o filtro nativo
+que zera a trilha sobre o cabeçalho; esse filtro continua como estava.
+
+Antes da cópia, conferir a cauda inteira nula, espaço, eventos, volumes
+e todas as outras trilhas. A cópia privada passa pela receita normal
+antes de publicar a normalização. O controle independente compara todos
+os bytes/marcas e os bits. A prova compila os corpos atuais de SampleRot,
+SamplePosRot, Quat_Unpack/Slerp e Mathf_Acos sem alterar suas operações.
+Na PC, o original e a pose separada produzem as mesmas 21.230 amostras;
+na PPC, a separada BE dá os mesmos eventos, cursores e componentes com
+tolerância de 2e-6 para libm, em ambos os sentidos e passos de meio quadro.
+Adulterar uma chave na cópia LE faz o comparador de amostras recusar.
+
+Não aplicar esta receita à cópia BPE só por ter a mesma pose: ela tem
+2.708 bytes e não tem a cauda exigida. O caminho atual já a filtra antes
+da conversão. A outra recusa após esse filtro é 01896, entrada 261:
+o volume vivo começa no último evento, em 0xC4. Esse caso é distinto.
+
+### Volume B14 sobre evento precisa ser separado antes de recomprimir
+
+A auditoria após o filtro nativo deixou uma recusa, 01896/261: o volume
+vivo em 0xC4 sobrepõe o último evento. Em 0xCC, o evento lê dois u16 e
+o volume lê um f32. Não basta permitir uma segunda troca u32. Entre o
+fim dos eventos, 0xD4, e a primeira trilha, 0xF4, cabem os 32 bytes do
+volume. A receita bt4_personagem_anim os copia para lá e ajusta os shapes
+que realmente o usam. Uma cópia privada valida o grafo inteiro separado
+antes de publicar qualquer mudança no fluxo.
+
+Esse preparo é no PC: o BPE continua expandindo para little-endian, com
+o mesmo tamanho. O fluxo de 3.113 bytes passa a 3.105, dentro da mesma
+entrada. O console conserva seu filtro e a conversão após descomprimir;
+não faz esse reparo ao abrir arquivo. Os outros 240 bancos são byte a
+byte iguais à receita anterior; apenas essa entrada muda em 01896.
+Depois do preparo, as 85.653 animações passam pela receita com o filtro
+nativo, nas quatro partições independentes da auditoria PC.
+
+A prova funcional inclui os corpos reais de UpdateEvents, TestEvent,
+GetEventArg e MaskToNode, além dos amostradores: a posição das referências
+muda, mas eventos, volume ativo e cursores não. Adulterar três componentes
+do volume faz a comparação recusar. Ao extrair funções para uma prova,
+procurar a declaração no começo da linha, não a primeira ocorrência do
+nome: a chamada de TestEvent aparece antes de sua definição. O único
+aviso suprimido na prova isolada é a comparação signed/unsigned já
+existente no corpo original; suas operações não são reescritas.
+
+### Corpus funcional de animações sem guardar a saída inteira
+
+auditar_amostras_b14.py prepara cada banco B14 no PC e usa o filtro
+nativo atual nas duas referências. A referência LE anterior roda só no
+PC; a PPC recebe a expansão preparada e convertida. Os corpos reais dos
+amostradores e de UpdateEvents são ligados isoladamente. Cada osso é
+amostrado de -1 até length+1 em meios quadros, nos dois sentidos, e os
+eventos em todos esses passos. O comparador lê dois fluxos binários LE,
+com metadados/cursores exatos e componentes float com tolerância 2e-6.
+Não gravar centenas de milhões de linhas no disco: só os resumos e as
+entradas de falhas ficam, com os erros dos processos e os hashes das fontes.
+
+Conferir também os totais esperados de animações, amostras e passos de
+eventos em cada banco. Igualdade entre fluxos sozinha não detectaria um
+leitor que parasse cedo dos dois lados. NaN compara por classe, é contado
+e não prova finitude; infinitos têm sinal exato. Esse limite aparece no
+resumo. Se um leitor ou comparador falha, encerrar os dois filhos e
+conservar os corpora daquele banco. O comparador foi visto recusando
+seis estragos de cursor/metadado, float, NaN, truncamento e comprimento,
+sempre restaurando o positivo. O piloto final 01750 provou 361 animações,
+3.170.274 amostras e 29.179 passos de eventos, com zero não finitos.
+Não é prova do retarget, da carga completa, do desenho ou da imagem.
+
+### Leitor B14: rótulo USA, cauda e stdio dos metadados (F9, etapa 4)
+
+A ISO B14 inglesa conserva o rótulo SLUS_21678. O BOOT2 do SYSTEM.CNF
+aponta para SLUS_219.78; não decidir o perfil só pelo rótulo. O tamanho do
+PVD é 5.914.853.376, enquanto o transporte inclui também os arquivos da
+cauda e o rodapé. Conferir os dois tamanhos separadamente, CRC, SHA-256
+da cauda e os três programas de identidade antes de publicar o perfil.
+O bit parcial continua proibido mesmo com BT3_IMAGEM_TESTE=1; só o bit
+de teste pode ser liberado por essa chave, com aviso no diário.
+
+Os quatro volumes B14 são fluxos de setores. Sua tabela de comprimentos
+u16 está no DBZ4 original, autenticado pelo hash; não tentar lê-los como
+AFS. Uma extensão tem preenchimento depois da última entrada: o negativo
+de volume truncado precisa cortar o conteúdo exigido pela tabela, e não
+só um setor daquele preenchimento.
+
+PortGame_Metadata usa fopen diretamente. Provar só Port_FileReadAt não
+exercita esse caminho. O ensaio com cookie de stdio abre os quatro arquivos
+da cauda e os metadados sem uma pasta de dados existente. Na glibc,
+_FILE_OFFSET_BITS=64 redireciona fopen para fopen64: o adaptador de teste
+precisa envolver ambos, senão o perfil volta silenciosamente à pasta.
+No console o shim de stdio já cobre esses pedidos. Os cabeçalhos do perfil
+vindos da imagem são BE, mas a expansão de animação ainda é LE; não mudar
+o leitor u32 de todos os fluxos para resolver só os cabeçalhos do disco.
+
+Os mutantes de teste precisam continuar compilando com -Werror. Depois de
+aceitar a cauda B14, o teste de tamanho USA passou a depender também da
+verificação de setores inteiros; o mutante que dispensa tamanho precisa
+retirar ambas as verificações para alcançar a falha que pretende provar.
+O ensaio esparso do leitor prova identidade, índices, stdio e recusas,
+sem provar a conversão, a carga dos modelos ou um combate pela imagem.
+O mutante que atrasava a carga do terceiro AFS USA também precisa atingir
+o laço atual, que escolhe três volumes no BT3 ou quatro no B14. Ausência
+do trecho mutado é falha do ensaio, nunca um mutante acusado.
+
+A prova PPC do perfil encontrou ainda uma diferença de largura: o número
+de trajes em comum3+40 ocupa um u32 convertido, mesmo que os valores
+originais caibam num u16 LE. Na imagem BE ler as duas primeiras posições
+como u16 retorna zero; usar a largura da receita. O teste agora exige a
+contagem do disco original e recebe a tabela convertida só na PPC.
+
+### A referência x86 da imagem B14 precisa conservar os reparos do PC
+
+O cookie de stdio do ensaio esparso entregava comum3 na ordem do host.
+Isso basta para o perfil isolado, mas uma imagem inteira convertida tem
+números BE que a x86 original não consegue usar. Não voltar à pasta de
+originais: ela também perde as poses separadas, a animação recomprimida e
+o reparo de cenários que o PC já gravou na imagem.
+
+`referencia_imagem_bt4.py` confere cada entrada contra a decisão do censo
+e prepara só as larguras. `BT3_ISO_REFERENCIA` habilita a projeção LE no
+adaptador headless, com SHA-256 antes/depois e vínculo ao rodapé. A PPC
+e o console continuam lendo os bytes BE. O mapa não entra no pacote do
+console e não substitui a comparação independente do banco. Formato e
+limites em `formatos/referencia-bt4-headless.md`.
+
+**Referência por troca de bytes não alcança o que a receita recomprime.**
+Sintoma: o piloto pela imagem B14 caía na x86, em menu e duelo, com SIGSEGV em
+`Dialog_Init` (`src/sys/dialog.c:248`) lendo `pzs4us1/00473.bin`. Causa: as
+receitas de menu BT4 abrem o contêiner BPE, convertem o conteúdo para BE e
+recomprimem no lugar, regravando também o tamanho comprimido; a referência V1
+só desfazia números marcados e a x86 descomprimia conteúdo BE. Regra: o mapa V2
+substitui pelo original da ISO as entradas das receitas que recomprimem
+(`RECOMPRIME_BE`, lido das fontes) e o gerador exige resultado igual ao
+original. Ao criar receita que recomprime, conferir a referência contra o
+original, não só contra a imagem.
+
+### O complemento de save do BT4 não nascia na PPC (F9, parte A, 11/11/2026)
+
+O `native-bt4-custom.bin` (equipamento dos slots 97 a 249) só é gravado por `PortGame_SaveCustom`, e o
+fechamento do cartão no caminho atômico (`PORT_MC_ATOMIC`, PPC e 360) voltava antes de chamá-la: a x86 criava o
+arquivo e a PPC nunca. Nenhum teste enxergava, porque o complemento só é lido quando o painel de itens abre para uma
+célula acima de 96 (o Broly SSJ3, personagem 209, é a célula 113: linha 16, coluna 1) e só é gravado no salvar
+seguinte. O rename do CRT do 360 não substitui um arquivo existente, e o complemento é regravado a cada salvar:
+a gravação agora usa a troca de nomes do cartão (`PortMc_GravaArquivo`, `_tmp` e `_new`, sem a exportação do .psu).
+Regras que valem para provas de save do BT4:
+- Pela imagem, o save do BT4 mora em `saves/bt4/card1` e o do BT3 em `saves/card1`. O passo `desbloqueia` do
+  `roteiro.c` olha só `saves/card1/<dados>` ao decidir se o cartão está vazio, mesmo no perfil BT4: a sessão que
+  cria o save leva o cartão do BT3 inventado sem o arquivo de dados.
+- O ícone do save do BT4 na PPC tem o tamanho da seção B14 (26176 bytes) e na x86 os 0x9C9A bytes do BT3
+  (`McFlow_SetupRequest`): é diferença do código, não do formato; comparar a PPC como começo da x86.
+- Semente de complemento precisa ser um save possível: números de item de 1 a 60 e nível de 0 a 6. Com valores
+  arbitrários (0x0102 nos u16) o painel cai em SIGSEGV nas duas builds, e o jogo não valida o complemento além do
+  cabeçalho e do tamanho. Recusa de complemento ruim é `fail` (saída 2, "native disc: Invalid BT4 equipment save"):
+  o arquivo ruim fica como está, para o usuário restaurar uma cópia.
+- `ensaio_save_bt4.py` roda tudo (cria, continua, ausente, isolamento BT3/BT4, sete estragos e 28 mutantes).
+
+### Complemento do BT4 corrompido no 360: a caixa e o dashboard (F9, parte A, 12/11/2026)
+
+Decisão 40 (11/11, à noite): no 360 o `native-bt4-custom.bin` ruim não é mais `exit(2)` (tela vermelha e botão), é a caixa
+de erro do sistema e a volta ao dashboard, como a recusa dos mods. Como ficou e o que custou entender:
+- **A recusa dos mods acontece na `main`, antes do jogo; o complemento é lido no meio do menu, pela thread do jogo.** A
+  caixa não pode abrir dali (a thread de desenho e a Guide). O gancho `Port_X360ComplementoBT4Corrompido`
+  (`main360.cpp`, chamado por `PortGame_CustomSlot` sob `PORT_X360`/`PORT_TEST_X360`) só marca o motivo
+  (`ISO_COMPLEMENTO_BT4`, em `iso360.h`) e sai por `Port_Sair(2)`, como a queda. A `main` desmonta threads e áudio como
+  em toda saída, e com o D3D de volta chama a mesma `MostrarRecusa`; o OK vai direto ao dashboard. Se a caixa não abrir,
+  vale o de sempre: tela parada e um botão.
+- **Prova sem XDK: `teste_queda360.py` compila a `main360.cpp` de verdade** contra uma API de mentira (`teste_queda/`).
+  Ganhou os casos `complemento` e `complemento-caixa-falhou` e cinco mutantes (sem caixa, gancho que volta, texto de outra
+  recusa, caixa antes da desmontagem, sem o botão). Ele estava sem compilar desde que a `main` ganhou o
+  `ImportaTela_Executar` (faltava o stub): **rode-o quando mexer na `main360.cpp`**, não só quando mexer na queda.
+- `teste_complemento_bt4.py` prova o lado do jogo: o `plat_game.c` real com o complemento íntegro e ausente (nunca chegam
+  ao gancho, save novo não é erro) e com oito defeitos (chegam), nas duas compilações (com a macro: gancho; sem: `exit(2)`
+  do upstream). O que só o XDK confere: o `cl.exe` compilar o trecho novo da `main360.cpp` e a caixa de verdade no console.
+
+### A busca da imagem pelo nome público também se prova nas builds sem janela (F9, parte A, 12/11/2026)
+
+`BT3_ISO=caminho` pula a busca automática do `iso360.c`, então rodadas com `BT3_ISO` nunca provam que o leitor acha a
+imagem pelo nome (`bt4-x360.idx`, `bt3-x360.iso`, `bt3-x360.iso.idx`, nesta ordem; com mais de uma boa na pasta vale a
+primeira, o BT4 desde 12/11; a recusa mostrada sem nenhuma boa não depende da ordem, e o `BT3_ISO` é o que manda). O `iso_stdio.c` ganhou `BT3_ISO_BUSCA=1`: sem `BT3_ISO`, o leitor faz a
+busca na pasta de `TESTE_GAME` (que faz de `game:\`). Quem usa: `ensaio_jogo_imagem_bt4.py ... --busca` (a imagem tem de
+se chamar `bt4-x360.idx`) e `roteiros.sh` com `ISO=arquivo ISO_BUSCA=1` (a ISO vira `bt3-x360.iso` num link em
+`$O/game-busca`); os dois exigem no log a linha `iso: game:\<nome>;` do nome certo, senão falham (log de rodada com
+`BT3_ISO` explícito não conta como prova da busca).
+Build sem janela x86 de 32 bits num clone novo: o `headless.py` para com "falta libstdc++ estática de 32 bits" quando o
+gcc do sistema não traz o `32/libstdc++.a`; aponte `BT3_LIBSTDCXX32` para um (no WSL do projeto,
+`~/bt4-tagteam-toolchain/usr/lib/gcc/x86_64-linux-gnu/13/32/libstdc++.a`). A cadeia `x86 && x86 --rastreio && ppc && ...`
+para na primeira falta, e só a x86 normal sai refeita (os carimbos dos outros alvos ficam do commit antigo): conferir os
+cinco `CARIMBO` contra o HEAD antes de rodar qualquer roteiro.
+
+### Seção vazia no B14 que o código do BT3 ainda lê (pendência 40, 13/11/2026)
+
+O Dragon History do BT4 caía no console ao abrir a seleção de saga: C0000005 em `Res_RelocateOffsets`, chamado por
+`HistSel_Init`, lendo `39AB9868`. O conversor estava certo: na tela (pzs4us1/00460, seção 1) as seções 34..40 vêm
+vazias, e o `hist_sagas` B14 exige isso porque o executável do BT4 lê a 33 para as oito sagas (DBZP 0x33D9E4,
+`addu $3, $zero, $6`). O `HistSel_Init` do BT3 seguia lendo `33 + i`; a 34 aponta para o fim do conteúdo
+descomprimido, e o que vem depois na memória era `0E0E0E0E`: `hdr + 0x0E0E0E0E * 4` dá o endereço do crash, e a x86
+(PC) cai igual. Duas lições: a conta `endereço - base` do registro que faltou costuma mostrar o valor lido (aqui
+`0x38383838 = 0x0E0E0E0E * 4`, um preenchimento, não um campo com a ordem de bytes trocada); e toda diferença do
+executável B14 que o conversor aceita (seção vazia, índice fixo) precisa do mesmo ramo no código do jogo, senão o
+conversor prova o formato e o jogo lê o que não existe. A correção vai sob `PORT_BIG_ENDIAN` (a x86 de referência não
+muda), com o teste no host `teste_histsel_bt4.py`.
+
 ### Diagnóstico do desfoque (F8, 14)
 
 - O texto inicial das etapas de escala e MSAA registra padrões históricos. Na 1.0.2, `area_init`, `msaa_init`,
@@ -3653,6 +5390,77 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   e `lfsx`. O contador da VU0 agora mostra também as formas indexadas e com atualização; separar
   contagem estática de operações executadas e distinguir stores no destino de temporários na pilha.
 
+### A VU0 em blocos na thread do jogo (BT3_VU0_BLOCOS, 14/11/2026)
+
+- **No 360 a guarda de faixa da VU0 nativa não muda bits.** O código vetorial do 360 soma e multiplica pela FPU
+  também fora da faixa (`port/x360/src/hw/softfloat_ps2_inl.h`): o Vn_Op4 e o Sf_*Bits fazem as mesmas `fmuls`/`fadds`
+  em truncamento. Um mutante que alarga a faixa só é visto no modelo inteiro; o teste de bits roda os dois modelos e
+  diz onde cada mutante se aplica (`teste_vu0_blocos.py`, função `aplica`).
+- **O custo da VU0 emulada era de passagem, não de conta.** No Tag Team de 4 jogadores, Mtx_Mul custava 6,2 ms por
+  quadro lento para 16 instruções de 4 componentes: cada uma passava por op_*, Vn_Bc4 (que grava o escalar na pilha e
+  o relê), Vn_Op4, setFlags e put, com o resultado indo e voltando pela memória. Juntar as 4n instruções de uma rotina
+  de matriz numa chamada (Vn_Bloco) mantém as mesmas contas e tira a passagem; o ACC intermediário não precisa da
+  guarda, porque com as entradas na faixa nenhum resultado parcial sai de normal ou zero.
+- **As flags da VU0 só são lidas em quatro janelas** (seam_c e os três IVec4_InGsRange, mais o cfc2 do interpretador
+  da conferência do seam), cada uma limpa com ctc2 e só com vsub antes da leitura; o vu0_b.c não guarda flags. Fora
+  delas o status pode ficar velho: o teste da chave compara o estado sem o status e cobra o retorno das leituras,
+  com vários passos sobre o mesmo estado para uma flag velha não vazar.
+- **O amostrador não dá a pilha inteira:** `pilha` no despejo é o inclusivo por função e `par` só o chamador imediato.
+  Para atribuir o Vn_Op4 às rotinas usar o inclusivo de cada rotina (Mtx_Mul, Mtx_RotateZ, Vu0Cur_MulMtx), não a
+  soma dos pares.
+- **Juntar contas de funções da VU0 sem estado (BT3_VU0_DIRETO) pede a guarda do expoente 255, e o host não a vê.**
+  Com infinito ou NaN na entrada, o NaN que sai depende da ordem dos operandos, que o cl escolhe em cada função; sem
+  eles, as contas do IEEE em truncamento têm um resultado só. No x86 o mutante sem a guarda passa: ela é dita no teste
+  (`teste_vu0_direto.py`) e quem a cobra é a conferência no console. O GetNodeFade do teste sai do próprio `eft_n.c`
+  (os dois ramos do `#ifdef PORT_X360`), para o laço reescrito ser o mesmo que vai para a build.
+- **`teste_vu0_nativo.py` em x86 no modelo 360 já falha na base b66791e2** (Vu0_SinCos, caso 258, sinal de um NaN:
+  `ffc00001` contra `7fc00001`, comparando com 9c69c4ba). Não é desta frente; o teste dos blocos compara com b66791e2.
+
+### As chamas da aura sem a VU0 emulada (BT3_VU0_DIRETO2, 14/11/2026)
+
+- **No 360 cada conta de vu0_b.c passa pela memória.** O `f_add`/`f_mul` de lá é a mesma `fadds`/`fmuls` da FPU, mas o
+  resultado vai para os bits e volta (`f_bits`/`f_from`, `Sf_AddBits`): no `dot3` do `pc_vu0_b.obj` são uns dez pares
+  `stfs`/`lwz` e `stw`/`lfs`, cada um um load-hit-store (uns 40 ns, decisão 5). O núcleo direto (`vu0_nativo.c`) faz as
+  mesmas contas, na mesma ordem, nos registradores; onde vu0_b.c olha os bits de um resultado (on_screen, o zero da
+  divisão, o expoente da raiz) a comparação de float diz o mesmo para todo número finito.
+- **O sqrtf do jogo no 360 arredonda ao mais próximo, não trunca.** O `ef_sqrt.c` da newlib decide o arredondamento
+  por `z = one - tiny` em tempo de execução, mas o cl calcula a conta na compilação (ao mais próximo): o
+  `nl_ef_sqrt.obj` não tem a subtração e faz `q += q & 1`. Um teste que compila a referência com `-frounding-math`
+  daria truncamento e aprovaria a raiz errada; o `teste_vu0_direto2.py` compila sem e confere que ela arredonda ao mais
+  próximo. A raiz da VU0 (`RefVu0_SqrtBits`) é outra, truncada. Desmontar o `.obj` do cl não precisa do wine: o COFF
+  tem as seções e os símbolos, e as instruções de float se decodificam pelo opcode 59/63.
+- **Raiz ao mais próximo com a FPU em truncamento, sem trocar o modo** (2,4 us por troca): a raiz em double, truncada
+  para float (`r`), o float seguinte (`r + r 2^-23` em double, truncado), e a escolha pelo meio `m`: `x > m m`, com `m`
+  e `m m` exatos em double e a raiz nunca caindo no meio. Conferido em todas as mantissas de 14 expoentes.
+- **A guarda do expoente 255 também aparece no host** em parte das contas: a raiz inteira trata infinito como número
+  (o Normalize com a guarda tirada sai NaN onde o de antes dá infinito), o f_toi e o on_screen leem o sinal do NaN, e
+  numa subtração com NaN nos dois lados o x86 escolhe pela ordem dos operandos (`ffc00002` contra `7fc00002`).
+- **Quem chama o quê nos quadros lentos do Tag Team** (só o chamador imediato vem no despejo): o
+  `Mtx_MakeNormalLight` (2,2 ms, com o `b_Vec3_Normalize` e o `Vn_Bc4` emulados dentro) vem do desenho dos modelos
+  (`gfxm_d_c.c`, `ObjDraw_DrawParts`), não das chamas; o `ClipPlane_DistArray` vem do `EftMesh_DrawNowTriClip` e do
+  `EftGfx_DrawPolyScaledZ`. Das chamas são o `Vu0Cur_ProjectPoint` (com o `f_toi`), as raízes do `GetNodeFade`, o
+  `Vec3_Normalize` do `EftAura_BuildFlameMtx` e parte do `Mtx_MulVec4`, do `Vec4_Scale` e do `RefVu0_SqrtBits`/`DivBits`.
+
+### A luz dos modelos lembrada (BT3_VU0_LUZ, 14/11/2026)
+
+- **Estado da VU0 que sobra não impede tirar a emulação quando a rotina é função pura do que lê.** O
+  `Mtx_MakeNormalLight` (2,2 ms nos quadros lentos do Tag Team, 0,55 nos normais) é chamado uma vez por parte no
+  `ObjDraw_DrawParts`, sempre com a luz da vista e o vetor zero duas vezes. Lido instrução por instrução, o que ele deixa
+  (m, vf4, vf5, vf6, ACC.x, Q, as flags e $t0..$t7) depende só de l0, l1, l2, vf0, vf3, dos bits 64..127 do $t0 (que o
+  mfc1 preserva e o qmtc2 leva ao vf5.w) e das flags de antes (cada instrução faz `s = (s & 0xFC0) | c | c << 6`; o fim é
+  `(s & 0xFC0) | OU(c) << 6 | último c`). Em vez de refazer as contas, a chave lembra o registro pelas entradas e o
+  reescreve inteiro; quem lê os registradores depois vê o mesmo.
+- **O ACC.yzw só decide a recusa do Vn_Bc4, e no 360 a recusa não muda bits** (o `Sf_*Bits` de `port/x360/src/hw` é a
+  mesma `fadds`/`fmuls`). Por isso ele fica fora da chave da tabela. No modelo inteiro a recusa muda bits: a chave só vale
+  com o número do 360, e o teste roda só nele.
+- **Mutante de chave da tabela só aparece com entradas quase iguais.** Tirar uma palavra da chave passou no teste
+  enquanto as luzes sorteadas mudavam inteiras; o teste agora troca às vezes um componente só. Tirar o vf3.w é equivalente
+  (as instruções só usam o vf3.x), e não restaurar na gravação um registrador que a aplicação reescreve inteiro também.
+- **A gravação roda as instruções com as flags forçadas a partir de zero** (`sFlagsLive = 1`, status 0) e devolve os
+  registradores: o registro serve a qualquer chamada depois, com ou sem as flags vivas.
+- **Nada de `git stash` no worktree com um teste em segundo plano lendo a árvore**: o teste lê os fontes ao montar e pode
+  compilar a versão errada; perdeu uma rodada do teste da BT3_VU0_DIRETO2.
+
 ### Relendo a coleta da VU0 (05/11/2026)
 
 - Um mapa preservado ao lado de duas coletas pode corresponder só a uma delas.
@@ -3739,10 +5547,14 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
   Nas duas declarações, PORT_X360 usa o protótipo da CRT; o #else conserva o
   original. Conferir a pasta inteira com o verificador, além de preparar os fontes,
   antes de armar os roteiros. Não ignorar o conflito nem retirar o protótipo do prelúdio.
+- (Na integração com o BT4, 12/11, a base passa a ter o campo do Tag Team: GsDraw tem 132 bytes e o negativo do
+  layout troca 132 por 128; os negativos de inicializador C89 valem para `Vtx` e para `WallPt`.)
 - GsDraw desta base tem 128 bytes. Os 132 do Tag Team incluem um campo que não
   entra nesta release. Ao trazer confere_limites_xdk.py, adaptar também os negativos
   ao tipo Vtx que existe nesta base; não aceitar uma falha por tipo desconhecido
   como prova de inicializador C89 recusado.
+- (Na integração com o BT4, 12/11, volta o Port_pow, a conta em double da lista de replays que o upstream trouxe na
+  v0.1.37: o confere_limites_xdk.py exige as três, Port_sinf, Port_powf e Port_pow, com provedor no 360.)
 - A base usa Port_powf pela newlib e pow duplo pela CRT no 360, sem Port_pow.
   O negativo desta integração retira Port_FastMtxApply e depois Vn_MtxApply;
   a conferência combina float360 e o núcleo nativo, nunca plat_libm como provedor.
@@ -3757,3 +5569,1712 @@ e ordem das chamadas; a chamada com contagem adulterada continua sendo recusada.
 - Não confundir GsGpu_Init recusado com CreateDevice recusado. No primeiro ainda
   existe o dispositivo da main para apresentar o aviso. No segundo não há como
   tornar visível uma caixa do sistema; sair diretamente evita o laço sem Present.
+
+### Integrar o dev no branch do BT4 (bt4-integracao, 12/11/2026)
+
+- Duas frentes que corrigem o mesmo defeito em separado (a origem da leitura no anel do rastreio; a saída por falha
+  de vídeo) dão conflito de código e, pior, **negativos que quebram sem conflito**: os mutantes de um verificador são
+  trocas de texto do código de um lado só. O `teste_rastreio_origem.py` do dev trocava `sAnel[i].original`, que não
+  existe na versão do BT4; ele passava a recusar o mutante por "nada mudou" (`assert s != fonte`), não por achar o erro.
+  Ao escolher um lado, rode os testes dos dois e reescreva os mutantes sobre o código que ficou.
+- Escolher o lado inteiro de uma função nem sempre vale: o `StgBlur_DrawAll` ficou com o gancho do diagnóstico do
+  desfoque (dev) **antes** do ramo do Tag Team (BT4), para o diagnóstico valer também nas vistas do Tag Team.
+- A máscara de `fx_off` mudou de lado a lado (63 no PC com o borrão de movimento do upstream; 255 nas builds
+  big-endian com os bits de desfoque do dev). Os dois usam o bit 32 para o borrão de movimento; o dev o liga ao
+  `Port_DesfoqueOff(1)`, o upstream a `Port_FxOff(32)`, e os dois ficam em `gfxm_a.c`, sem se atrapalhar.
+- `c89.py` escreve a saída com `relative_to(ROOT)`: a pasta de saída tem de ficar dentro do repositório
+  (`port/build/c89`), senão o preparo termina e dá `ValueError` só no resumo.
+- A build `x86` num clone novo pede `BT3_LIBSTDCXX32` (ver acima); a `ppc` lê o `CARIMBO` da x86, então a cadeia
+  x86, x86r, ppc, x86a, ppca tem de rodar nessa ordem.
+- Achado sem conflito, só rodando o `teste_limites_xdk.py` sobre a fusão: o `confere_limites_xdk.py matematica` do dev
+  tratava todo `Port_Fast*` como da VU0 e acusava "sem provedor: Port_FastFileQueue", que é do `tagteam_trace.c` (BT4) e
+  já está nos objetos. O verificador agora cobra só `Vn_*` e `Port_FastAdd/Mul/MtxApply`, o que o `float360.c` e o núcleo
+  nativo prometem. Prefixo de nome não é contrato: ao somar frentes, liste os símbolos.
+
+### Câmera meio convertida: o array declarado de um canal invade o do vizinho (F9, pendência 33, 12/11/2026)
+
+A técnica 4 do Broly SSJ3 (personagem 209) na arena 01568 caía no console em `ColNode_TestBox` (leitura de
+`6B91BA08`, `r3 = r30 = r31 = 00000001_6B91B9FC`). A causa **não estava na árvore de colisão** (conferida nó a nó: 138
+malhas, 243004 palavras, todas trocadas; `teste_colisao_arvore_b14.py`), e sim na câmera da técnica, `pzs4us2/02209`:
+
+- `Conv_Camera` pulava o array de chaves de um canal quando o **primeiro byte já estava marcado**. Os canais declaram 158
+  chaves, mas têm de 114 a 158 reais, e o array de cada um começa depois das chaves reais do anterior: o declarado do
+  canal 1 invade as duas primeiras chaves do canal 2, e o canal 2 inteiro (a posição z da câmera) ficava em
+  little-endian, assim como o canal 4. Na PPC a câmera ia para z = -4.6e19 a partir do tempo 4.0, **na x86 nunca**.
+  O mesmo defeito estava numa entrada que a receita **normal** dava como convertida, a 02149 (143 chaves).
+- Com a câmera longe de tudo, `BtlStage_FindZoneNear` não acha zona (`BtlStage_FindZone` dá -1) e devolve **a zona 0**.
+  Na 01568 as zonas 0, 7, 55, 56 e 63 têm malha no deslocamento 0, que o `BtlStage_Relocate` aponta para o cabeçalho
+  do próprio cenário: `ColMesh_WalkBox` lê `nodeCount = 0x12` e `nodeOfs = -1` (o `unkC` do cabeçalho) e calcula a raiz
+  como `base - 4`. A hipótese para o console (não observada, a base do arquivo no console não foi medida): a conta em
+  64 bits sem sinal, `0x6B91BA00 + 0xFFFFFFFC = 0x1_6B91B9FC`, que é o `r3` do crash, com a base alinhada a 0x80 (com
+  GCC de 32 bits o mesmo cálculo dá `base - 4` e nada cai, por isso o qemu-ppc nunca reproduziu a queda). Provado está o
+  caminho até a zona 0: 271 vezes com a imagem antiga e nenhuma com a nova; a queda em si não foi reproduzida. O jogo original nunca consulta a zona 0 nessa câmera,
+  porque a câmera nunca sai das zonas: o dado errado é que fazia isso.
+
+Aprendizados que custaram rodada:
+
+- **Um array declarado não é um array próprio.** Contagem declarada é máximo; arrays de canais vizinhos podem se
+  sobrepor. Converta **palavra a palavra, ainda livre** (`camera_chaves`), nunca "o array inteiro se o primeiro byte está
+  livre". O mesmo vale para qualquer lista de registros que o leitor percorre só até um terminador.
+- **O verificador por marcas não vê esse erro**: `conferir_marcas` olha só se cada byte saiu trocado conforme a marca que
+  o conversor pôs, e as marcas descreviam o mesmo erro. `teste_camera_chaves_b14.py` ignora as marcas: acha a assinatura
+  `CMAn` nos bytes originais, segue os canais e exige que toda chave **alcançável** (tempo crescente até o tempo final)
+  tenha as oito palavras invertidas na saída. Visto falhando com o mutante (o comportamento antigo): acha 284 chaves na
+  02209 e 143 na 02149, e só nelas, das 919 entradas com câmera do disco (142056 chaves). Uma assinatura `CMAn` solta
+  (a 02059, na sobra do bloco da segunda câmera, fora das tabelas do pacote) fica toda em bytes por desenho da receita e
+  o verificador a reporta à parte.
+- **Mudou a receita, regere a referência da x86.** A x86 com `BT3_ISO_REFERENCIA` confere o SHA de cada entrada
+  convertida da imagem contra a referência; com a imagem nova e a referência velha ela recusa a 02209 (`SHA BE da
+  entrada`, `rc 2`) e a rodada parece quebrada. Ordem: `imagem_bt4.py --teste`, depois `referencia_imagem_bt4.py`.
+- **Prova da câmera sem depuração no jogo:** o passo `rastreia camera` do roteiro (`headless/roteiro.c`) põe no rastro, por
+  quadro, o tempo e a pose da `DemoCam` **em bits** (o `printf` de float da PPC soft-float sai embaralhado). A x86 e a PPC
+  têm de dar as mesmas 704 linhas; com a imagem antiga 271 linhas diferem (a partir de z = `e01f3543`). Para ver o
+  caminho até a zona 0 foi preciso um `fprintf` temporário em `BtlStage_FindZoneNear` (não commitado).
+- **`roda.sh` com `set -u` e variável opcional** (`EXTRA`): `${EXTRA:-}`, senão a rodada morre no começo e a espera da
+  vaga do emulador vai junto.
+- **Sparking! na luta de teste** pede ki cheio **e** estoque de Blast (condição `blast 0 100000`), depois a carga até o
+  poder máximo (condição `poder 0 30000`); a ação 0x36 é animação, não ação do lutador. O COM mata o lutador durante a
+  carga: use 1P contra 2P com o lado 2 parado.
+- **Não resolvido, decisão do Lucas:** uma guarda no jogo (`#ifdef PORT_BIG_ENDIAN`: malha de zona com deslocamento 0 é
+  malha vazia) tiraria a queda de qualquer câmera que saia das zonas, mas o PS2 lê o cabeçalho como malha; a correção
+  feita é só a dos dados.
+- As texturas do estágio se revezam nos destinos da VRAM. Comparar só o último
+  conteúdo de cada destino perde a repetição. Sem threads, os roteiros Duelo e
+  dividido repetiram respectivamente 99,88% e 99,79% dos bytes da mesma origem.
+  A reprodução exata está em `gravacao-origem.md`.
+- Reproduzir também as chaves de ambiente. Ligar a thread de gravação copia os
+  REF pequenos para `sCopia`; o ponteiro recebido pelo IMAGE passa a ser uma vaga
+  reutilizada, com conteúdo mutável. A primeira reprodução com threads somou
+  46,55 MB mudados no Duelo, contra 1,38 MB sem threads. Isso não refuta a origem
+  dos arquivos, mas impede admitir a área de cópia como arquivo imutável.
+- Registrar tudo em `Res_RelocateOffsets` não torna tudo imutável: `BtlObjMdl`
+  reescreve os alfas de `e->clut` em `gfxm_e_b.c`. Paleta de arquivo requer prova
+  própria, além de excluir os pacotes montados pela CPU em `GfxClut_InitPacket`.
+- No cadastro conservador de origens, memorizar também a ausência de registro.
+  Caso contrário, o mesmo envio desconhecido varre milhares de faixas por
+  quadro. A revisão do cadastro invalida essa memória negativa; ponteiro e
+  conteúdo iguais em uma vida útil anterior não autorizam reuso depois de carga.
+- A prova de VRAM adiada força materialização dos 4 MB antes de cada assinatura.
+  Contadores dessa prova não medem o tráfego obrigatório do produto. Fazer um
+  censo separado sem hash de VRAM nem reconferência de bytes da origem, e comparar
+  suas listas com as da prova pesada. Guardar ambos os denominadores por janela.
+- `c89.py --grupo` filtra o prefixo real do grupo, não cria um nome de saída.
+  Pedir `--grupo jogo_` preparou zero fontes e saiu com 0. Para uma lista mista
+  de fontes do jogo e `port/src`, omitir `--grupo` e conferir a quantidade de
+  arquivos gerados, além do código de saída. Nenhuma prova de C89 pode aceitar
+  apenas "0 falhas" sem fontes preparadas.
+- O resumo do backend falso precisa ser registrado na inicialização do backend,
+  não no primeiro `GsVu1_Call` ou `GsVu1_Unpack`. Opções terminou normalmente
+  com 5.330 quadros e nenhuma chamada à VU1, deixando ambos os logs sem resumo.
+  A rodada oficial parou corretamente nessa ausência. Registrar uma única vez
+  no `fake_init` também conserva a ordem com a parada das threads; não dispensar
+  o resumo no conferidor. As cópias sem resumo e com resumo repetido também
+  precisam ser recusadas pelos negativos.
+- As contas do GS e a medida de `passos.c` existem mesmo sem `rastreia luta`.
+  História terminou com 10.433 listas iguais e uma janela de três passos, mas
+  não imprimiu `roteiro: janela`: esse rastro é opcional nos roteiros antigos.
+  Conferir sempre as contas contra `passos: janela`; quando o roteiro pede o
+  rastro, exigir também sua presença e igualdade com a medida. Não dispensar
+  cobertura: cópias sem contas, sem medida, com medida repetida/diferente e
+  com rastro pedido ausente ou repetido precisam falhar antes da rodada longa.
+- As referências antigas de Opções e História antecedem as linhas `roteiro: pads`
+  introduzidas em `210f960c`. A rodada de origem parou na referência de Opções,
+  embora repetição, PPC, memória, save e 11 imagens coincidissem. Antes da rodada
+  longa, revisar os dois rastros do controle com origem desligada: retirando só
+  essas linhas adicionais, todas as linhas antigas, quadros e vblanks precisam
+  coincidir integralmente. `origem_referencias.py` exige também fim, carimbo e
+  formato esperado dos pads, preserva a antiga e os SHA256 em pasta própria e
+  recusa cópias adulteradas. Não usar `REF=1` sem revisão nem alterar as referências
+  globais para obter código zero. A comparação oficial subsequente é integral,
+  incluindo os pads do controle, contra as referências locais revisadas.
+- O piso de disco precisa identificar a etapa que ainda não iniciou. A rodada
+  `55095311` terminou o controle de História com sucesso e parou antes do
+  candidato por espaço no C:, mas o resumo ainda apontava o controle. Medir
+  bytes sem o arredondamento para cima de `df -BG`, registrar livre/mínimo na
+  recusa e selecionar a etapa antes da verificação. O serviço aguarda 56 GiB
+  livres antes de ocupar uma vaga: piso de 40 GiB mais reserva de 16 GiB. Essa
+  espera não consome o limite de seis horas da rodada. Não retirar dados de
+  outras tarefas para conseguir espaço; preservar os logs e as provas julgadas.
+- O anel do rastreio adia a anotação da leitura. Guardar nele também a origem
+  no instante da leitura: consultar a sombra do endereço ao esvaziar o anel
+  atribui o uso à próxima ocupante da pilha depois de `memcpy`, `memmove`,
+  `memset` ou escrita larga. História acusou `FlashDraw_PutSprite` lendo quatro
+  bytes no cabeçalho de registro Flash em `00460.bin@0x1AF200#bpe:0xA95E2`.
+  O conversor estava correto; não acrescentar exceção de largura. O piloto
+  corrigido termina e seu mapa volta às duas larguras conhecidas do GSDT.
+  `teste_rastreio_origem.py` reproduz as quatro reutilizações e recusa a
+  consulta tardia, exigindo origem, contagem, largura e leitor corretos.
+- Repartir `origem_rodada.sh` em três grupos depois de congelar as cinco builds:
+  Duelo, dividido e menus/provas de listas/save. Cada grupo usa uma chamada do
+  `~/vez.sh`, pasta e resumo próprios, com os passos dependentes em sequência.
+  O coordenador espera todos e recusa o fechamento se qualquer grupo falhar.
+  `REUSA=x86` reaproveita também a x86r e o mapa; não serve quando o próprio
+  rastreador mudou. Também não há modo de refazer só a x86r conservando os
+  registros normais e seus carimbos antigos. Nessa correção da ferramenta,
+  os quatro roteiros afetados precisam de rastreio novo; a repetição das
+  provas de produto continua distinta de uma regressão de todos os roteiros.
+
+### Contador por quadro e variante da cópia no envio (gravorig3, 12/11/2026)
+
+- Mutante que só pula a materialização é equivalente: a página fica `pendente`
+  e o leitor copia de novo. Para ver a variante do envio falhar, o mutante tem
+  de estragar o que foi copiado (uma página a menos, a origem errada, o destino
+  errado). Num mutante assim a VRAM errada chega ao hash do jogo antes da
+  comparação de VRAM: `origem_confere.py` o recusa por "estado final do jogo
+  diferente". Aceitar esse motivo no `grep` do script, junto com VRAM e listas.
+- Rodada no headless com `BT3_SAVES` já usado diverge no boot ("4000 quadros
+  sem mcflow 10"). `lista()` recusa uma pasta de saves existente; cada
+  execução, inclusive de mutante, usa uma pasta inédita.
+- Árvore nova (git worktree) não tem `port/build/gen`: rodar `gen_data.py --asm
+  $PWD/asm` e o link `port/build/gen/gs` antes da x86gv. Sem os dados a build
+  sai com centenas de stubs e a `.text` diferente da base, sem erro de build.
+- Rebuildar a x86gv depois de um commit parcial (para o commit atômico) e não
+  restaurar faz o ramo "variante" sair igual ao candidato. Antes de julgar um
+  par de logs, conferir o carimbo da build e `no_envio` na saída.
+- `local a=$1 b=$a/x` sob `set -u` lê `$a` antes de existir. Separar o `local`
+  da atribuição derivada.
+- Nunca `pgrep -f`/`pkill -f` com um texto da tarefa: a linha de comando do agente
+  carrega a tarefa inteira e o padrão acha o próprio agente. Guardar o PID
+  (`$!`) e usar `kill -0`/`wait`.
+- Verificador de soma por quadro: mutar o log sem as linhas da GPU, senão o
+  cruzamento dos G recusa antes da soma e o teste não prova a soma.
+- Custo da variante: copiar no acerto copia páginas que nunca seriam lidas. No
+  Duelo (janela 1, WSL) foram 171.595 páginas contra 20.470 do candidato (cerca
+  de 8 vezes, 1,4 GB contra 168 MB). Medir no Xenon antes de concluir.
+
+### Juntar duas passadas num desenho só sem mudar um bit (pendência 28, 13/11/2026)
+
+- Um vertex shader novo que repete o texto da posição de outro não sai com as mesmas instruções: o fxc do XDK reordenou a
+  soma da matriz da tela (a translação somada no fim em vez de no começo da cadeia de `mad`), outra conta em float e outra
+  cobertura nas bordas. Chamar a função original (`VuSaida s = vs_vu0(e);`) e só acrescentar as saídas novas deu a
+  mesma sequência de instruções, conferida na listagem (`fxc /Fc`) com os registradores trocados por um nome só. Fazer
+  essa comparação antes de confiar que dois shaders calculam a mesma posição.
+- O backend não pode provar "mesmos vértices" lendo os vértices: com o `BT3_VU1_DIRETO` eles estão em memória de escrita
+  combinada, que a CPU lê sem cache. A prova vem de quem grava (a marca no `GsDraw.src` dos desenhos da camada 1 no
+  `GsGpu_DrawVu0`), e o backend só confere a contagem.
+- A mistura do GS refeita no shader depende de como o alvo de 8 bits arredonda a cor e de a mistura do hardware usar a
+  fonte como byte ou como float; o host não sabe. Um autoteste de boot (`toon_autoteste`) desenha as duas versões sobre
+  65536 pares de valores e desliga a junção se um byte diferir fora do meio exato entre dois bytes.
+- Profundidade: com A em GEQUAL e escrita e B em GEQUAL, B só passa no último triângulo de A que passou no pixel, e a
+  junção dá o mesmo, a não ser num empate exato de z entre dois triângulos da mesma parte (B subtrairia duas vezes). Nenhum
+  estado exclui isso; só a comparação das capturas no console.
+
+### A cadeia dos lutadores compilada (BT3_LUTADOR_CADEIA, 14/11/2026)
+
+- Os programas 0 e 2 chamam a MESMA cadeia da parte (`part->chain` é `part + 0x60`), com double buffers diferentes
+  (0x22/0x1EF e 0x13/0x1F6). Compilar por cadeia e guardar o estado final da VU1 por double buffer (a variante); os lotes
+  só saem iguais nas duas porque todo UNPACK dos modelos é relativo ao TOPS. Assim a primeira emissão de um lote no quadro
+  serve à camada 1, às outras vistas e ao programa 2.
+- Censo fora do jogo, lendo a ISO pelo `imagem_bt4.py` sem gravar nada em disco (o conteúdo vai por um pipe para um
+  varredor em C): 79.791 cadeias em 1.594 modelos, 12 lotes de 12,6 vértices, 3,5 lotes por corrida, cabeçalho e
+  vértices em UNPACKs separados, o TEX0 da camada 0 no contexto 0 e o da camada 1 no 1. O primeiro varredor recusou
+  tudo por ler o cabeçalho com o deslocamento relativo à etiqueta somado ao começo do ARQUIVO: conferir o varredor com
+  o dump de uma cadeia antes de tirar conclusão de uma recusa em massa.
+- O custo dos lutadores é quase todo por lote (12,6 vértices), e cada lote do programa 0 vira dois desenhos que não se
+  juntam (as camadas alternam e o uniforme difere no `misc.w`). A repetição mantém os desenhos e a ordem; poupa o VIF, o
+  Unpack, a chamada da VU1, a busca das vistas, o uniforme (uma vaga por CALL e camada) e, nos lotes seguintes da
+  corrida, o estado, quando a memória do estado acertaria sem `texture_get` (a mesma condição do `est_acerta`, conferida
+  no fim do primeiro lote).
+- Mutantes que sobrevivem mostram verificação redundante no domínio gerado: a recusa das constantes só morreu com um
+  UNPACK a mais que dá a volta às constantes sem estragar o lote; a contiguidade do cabeçalho, com o +4 reescrito por outro
+  UNPACK; a comparação das variantes, estragando a compilação gravada (com UNPACKs relativos as duas variantes nunca
+  diferem). Gerar o caso em que só aquela verificação segura, em vez de tirar o mutante.
+
+### O caminho direto da GIF no Tag Team (14/11/2026)
+
+- **Somar a origem de um envio dentro da cópia, em lotes, saiu mais caro que a passada à parte.** No console, Tag Team em
+  quatro vistas, mesma build e imagens idênticas: a soma do `BT3_ENVIO_ORIGEM` em lotes de 4096 bytes entre as faixas da
+  cópia deu gravação mediana 46,9 ms (p90 68,5) e a passada à parte logo antes da cópia 45,6 ms (p90 65,8). A hipótese é
+  que o lote atrapalha a pré-busca e a cópia por linhas de cache, e a passada à parte já deixa a origem quente para a
+  cópia. Não juntar duas passadas sobre a mesma memória no Xenon sem medir as duas na mesma build.
+- **O `Gs_Gif` inclusivo mistura o caminho direto com o que a VU1 chama.** O `hle_program0` chama o `Gs_Gif` (o TEX0 de
+  cada camada) e o `Gs_RegWrite` (o PRIM); a tabela da pilha do amostrador conta a função uma vez por amostra em qualquer
+  ponto da pilha, e a de pares só tem folha e chamador. Para ratear, somar os pares folha/chamador de cada filho e dividir
+  os filhos compartilhados (o `draw_state` vem do `GsGpu_Draw` e do `draw_state_vu`) pela proporção do tempo próprio de
+  cada chamador.
+- **A janela do roteiro emudece os trechos do diário**: o resumo de 60 quadros de uma chave nova não sai durante a luta do
+  `tag_q4`. Uma chave que precisa provar algo na luta escreve também o acumulado da rodada inteira na saída do jogo
+  (`Port_Sair`).
+- Uma memória de estado testada por um modelo do que a função chama só vale se a rodada de referência chamar a função
+  como o código antigo chamava, e não pelo invólucro novo com a chave em 0: o mutante que errava o topo no invólucro
+  passava porque a referência passava pelo mesmo erro.
+
+### O que sobrava dos lutadores (BT3_LUTADOR_RAPIDO, 14/11/2026)
+
+- Com a cadeia repetida, o resto ficou por corrida e por desenho: no Tag Team uns 1.140 estados pedidos por quadro (o
+  primeiro lote de cada corrida e camada), a maior parte falhas da memória do estado, que guarda um por contexto e é
+  trocada a cada corrida de outro material; uns 3.500 desenhos pelo GsGpu_LcDesenha completo; e a verificação da cadeia
+  em cada CALL. A memória do estado dos lutadores com vagas escolhidas pela chave (pelo `sEstBase`, como o
+  BT3_GIF_ESTADO), os lotes rápidos escritos direto na lista e a verificação uma vez por quadro atacam os três.
+- Juntar as duas camadas de lotes seguidos (levar o `misc.w` para os vértices) muda a ordem dos desenhos (A1 B1 A2 B2 para
+  A1 A2 B1 B2): a camada B subtrai sobre a A com GEQUAL, e a igualdade só vale sem empate de profundidade entre lotes.
+  Não há conferência de listas que prove isso; ficou de fora.
+- Um verificador novo da gravação só vale visto falhando: `BT3_LUTADOR_RAPIDO_ESTRAGA=1` tira de propósito a marca do toon
+  dos lotes rápidos, na lista e na coleta, e a conferência tem de contar divergências de desenhos.
+
+### A cópia adiada dos envios de textura (BT3_TEX_ADIADA, 14/11/2026)
+
+- **Adiar uma escrita na VRAM emulada só é seguro se a origem for lida dentro do mesmo trabalho que a citou.** O jogo
+  reescreve dados da lista depois de esperar a gravação (Port_GsEspera, a entrega, o canal da GIF), e os REF pequenos
+  que ele refaz antes já vão copiados na entrega. Por isso a materialização do que ficou pendente é no fim de cada
+  trabalho (o run_chain de uma lista, o gif_corpo do canal da GIF), antes de o jogo ser solto, e nunca no quadro
+  seguinte. Um pacote da GIF montado fora da memória do jogo (o XGKICK do interpretador, num buffer da pilha) não se adia.
+- **Achar todos os leitores antes de adiar.** A sVram é estática no gs_core.c e só é lida por funções dele (vram_rw,
+  Gs_BlockPtr, Gs_PageHash, Gs_TexDecode, Gs_TexOrigem, o envio igual, o StateKeep); as escritas que não cobrem a linha
+  inteira também leem o conteúdo velho. Cada uma tem um gancho e um mutante no teste; a conferência no console põe um
+  veneno na VRAM no lugar da linha adiada, para um leitor esquecido mudar a imagem.
+- Um teste que roda várias rodadas no mesmo processo tem de zerar o estado estático de quem ele inclui: o deslocamento
+  das gerações do StateBack (sMoved) se acumulava de uma rodada para a outra e fez o hash de página da referência sair
+  da memória de outra rodada, uma falsa divergência.
+
+### Os vértices diretos da GIF de uma vez (BT3_GIF_VERTICES, 14/11/2026)
+
+- **Ratear o perfil pelos inclusivos encaixados antes de desenhar a solução.** No Tag Team em quatro vistas (quadros
+  lentos, gravação): reg_write 7,8 ms inclusivos, que contêm o vertex (6,9), que contém o GsGpu_Draw (5,3), que contém o
+  draw_state_gif (2,3). Separando: despacho (Gs_Gif e reg_write próprios) uns 2 ms, montar o vértice 1,4 ms, corpo do
+  GsGpu_Draw (put, same_state, conversões) uns 3 ms e o estado 2,3 ms, para umas 2.240 primitivas e 6.240 vértices.
+- **Os efeitos do jogo são um GIFtag por primitiva** (`src/battle/eft_*.c`: REGLIST de 12 ou 14 registradores, com o PRIM
+  e o TEX0 regravados iguais em cada partícula), não PACKED com NLOOP grande. Ler os construtores de pacote no código do
+  jogo antes de escolher o formato a acelerar; o PACKED só vale para o resto (sprite.c, xgkick).
+- **A junção de primitivas já existia no fim** (same_state junta ao desenho anterior): o custo era refazer o estado e o
+  corpo para chegar lá. O desenho seguido arma no fim de um GsGpu_Draw completo e só segue com uma testemunha igual; a
+  testemunha é a chave do est_acerta mais o que pode mudar sem desenho novo: um draw_state recusado (da VU1 ou de outra
+  primitiva) liga o `cleared` de um alvo sem abrir desenho (por isso a checagem do alvo em tbp / 32), um desenho da VU1
+  mexe no sLast sem mexer nos vértices da CPU (por isso a contagem de desenhos e o sLast reposto), um marcador muda a
+  âncora, a vista e a cadeia do desfoque sem desenho (por isso o contador do GsGpu_Native).
+- **Mutante que sobrevive mostra verificação redundante no domínio do teste.** O tipo 3 na continuação é redundante com o
+  PRIM na testemunha (o tipo vem do PRIM); a contagem de desenhos só morreu quando o teste pôs um desenho da VU1 entre
+  duas partículas iguais (o contorno nativo vinha por marcador, que o contador dos marcadores já via); o XYZ3 do REGLIST
+  só quando o sorteio passou a gerar REGLIST com registradores sorteados.
+- **O gs_draw.c inteiro roda no host** sem janela: compilado como na x86gv (`-Iport/x360/src/gs/sdl -include
+  port/x360/headless/gpu_pivos.h`, `-DBT3_TESTE_VU1`), com um backend mínimo que numera texturas e pipelines, os stubs que
+  o caminho dos desenhos chama (Port_Setting, MenuText_Render e RenderGlyphs, MenuText_IsBattleTexture, TagView_HudRect) e
+  `-Wl,--unresolved-symbols=ignore-all` para o resto. Um modo por processo filho (fork, resultado em mmap compartilhado):
+  o estado estático do GS não precisa ser zerado entre os modos.
+- **Digestão por passo só do que o passo pode ter mudado.** Com a lista inteira a cada passo o teste ficou quadrático
+  (minutos por modo e os mutantes em paralelo sem terminar); os desenhos a partir do penúltimo, os vértices novos e o
+  estado por passo, e a lista inteira e a VRAM no fim de cada quadro: um segundo por rodada de sete modos.
+- **`pkill -f` com o caminho do teste matou o próprio shell** (saída 144): o mesmo cuidado do `pgrep -f` acima vale para
+  diretórios temporários que aparecem na linha de comando do shell.
+
+### As oito chaves de otimização viram padrão 1 no 360 (14/11/2026)
+
+Provadas no console (capturas idênticas, 0 divergências nas conferências), as chaves abaixo valem sem aparecer no
+`environment.txt`: ausente = ligada no 360, `=0` desliga, `=1` liga. Fora do 360 (PC, WSL) o padrão continua 0. As
+conferências (`*_CONFERE`) continuam padrão 0. A linha do diário de cada chave diz `(por padrão)` ou `(pelo environment.txt)`.
+As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `BT3_LUTADOR_RAPIDO` só com o `BT3_LUTADOR_CADEIA`.
+
+- `BT3_CENARIO_CADEIA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_CENARIO_CADEIA=0`.
+- `BT3_VU0_BLOCOS`: padrão 1 no 360 (14/11/2026); desliga com `BT3_VU0_BLOCOS=0` (a linha `vu0: blocos` diz a origem).
+- `BT3_LUTADOR_CADEIA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_LUTADOR_CADEIA=0` (e leva o rápido junto).
+- `BT3_LUTADOR_RAPIDO`: padrão 1 no 360 (14/11/2026); desliga com `BT3_LUTADOR_RAPIDO=0`.
+- `BT3_TEX_ADIADA`: padrão 1 no 360 (14/11/2026); desliga com `BT3_TEX_ADIADA=0`.
+- `BT3_GIF_ESTADO`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_ESTADO=0`.
+- `BT3_GIF_VERTICES`: padrão 1 no 360 (14/11/2026); desliga com `BT3_GIF_VERTICES=0`.
+- `BT3_ENVIO_PIXEL`: padrão 1 no 360 (14/11/2026); desliga com `BT3_ENVIO_PIXEL=0`.
+- `BT3_ENTREGA_UNICA`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_ENTREGA_UNICA=0`.
+- `BT3_LUTADOR_ENXUTO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_LUTADOR_ENXUTO=0` (e só age com o
+  `BT3_LUTADOR_RAPIDO`).
+- `BT3_VU0_DIRETO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_VU0_DIRETO=0` (a linha `vu0: direto` diz
+  a origem).
+- `BT3_SOMA_MEMO`: padrão 1 no 360 (14/11/2026, consolidado 6); desliga com `BT3_SOMA_MEMO=0` (só age com o
+  `BT3_ENVIO_ORIGEM`).
+- `BT3_TRANSICAO_B14`: padrão 1 em toda parte desde a pendência 41 (só age no BT4); desliga com `BT3_TRANSICAO_B14=0`.
+- `BT3_CENARIO_ENXUTO`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_CENARIO_ENXUTO=0` (só age com o
+  `BT3_CENARIO_CADEIA`).
+- `BT3_VU0_DIRETO2`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_VU0_DIRETO2=0` (a linha `vu0: direto2`
+  diz a origem).
+- `BT3_BRILHO_GPU`: padrão 1 no 360 (14/11/2026, consolidado 7); desliga com `BT3_BRILHO_GPU=0`. Muda a imagem de propósito
+  (o brilho depois do especial do Hit volta à GPU), então a referência dele é a captura de antes do especial e o par do BT3.
+- `BT3_VU0_LUZ`: padrão 1 no 360 (14/11/2026, consolidado 8); desliga com `BT3_VU0_LUZ=0` (a linha `vu0: luz` diz a
+  origem).
+
+- `BT3_CLUT_DIRETO`: padrão 1 no 360 (14/11/2026, consolidado 9); desliga com `BT3_CLUT_DIRETO=0`.
+- `BT3_COPIA_ANTES`: padrão 1 no 360 (14/11/2026, consolidado 9); desliga com `BT3_COPIA_ANTES=0`.
+- `BT3_SOMA_PEDE` segue 512: no console 2048 e 4096 pioraram a gravação (34,0 para 35,9 e 37,5 ms nos lentos do Tag
+  Team), o pedido longe expulsa do cache o que ainda vai ser lido.
+- O código frio fora das funções quentes (consolidado 9) não tem chave: só muda onde o código mora.
+- O `BT3_PALETA_RAPIDA` (provado no console, 14/11) segue padrão 0: com o brilho na GPU ele só pega a passada das paletas.
+- Ambiente de referência de uma rodada: as dezoito `=0` explícitas (`environment_*off.txt`); o `BT3_TRANSICAO_B14` fica de
+  fora, porque muda a cena e não só o tempo.
+
+### A entrega numa passada só (BT3_ENTREGA_UNICA, 14/11/2026)
+
+- **Andar a lista de desenhos depois de gravá-la custa uma falta de cache por desenho.** No Tag Team são uns 5.000
+  desenhos de uns 130 bytes por quadro, e quando a entrega começa eles já saíram do cache (os envios de textura e a VU1
+  passaram por cima): uma passada simples custava de 0,2 a 1,2 ms, uns 200 ns por desenho. A entrega fazia cinco, e a do
+  desenho_entrega ia fora (a entrega do backend apagava o limpa[] e refazia). Antes de somar mais uma passada pela lista,
+  ver se ela cabe numa que já existe, e pedir a linha do desenho seguinte (dcbt) na que fica.
+- Um teste que extrai o laço de dentro de uma função pelo texto precisa achar o fim dele pela coluna: o primeiro "}"
+  depois do corpo era o do if de dentro, e o laço extraído não fechava.
+
+### O custo por desenho dos lutadores (BT3_LUTADOR_ENXUTO, 14/11/2026)
+
+- Juntar lotes seguidos da mesma camada num desenho só não cabe na ordem A1 B1 A2 B2: entre A1 e A2 há sempre o desenho
+  B1, e a junção (por constante indexada ou por instância) mudaria a ordem. O que juntaria sem mudar a ordem é o par
+  fundido A+B de lotes seguidos, mas ele é decidido no backend (toon_par) e precisaria das fronteiras dos lotes para
+  voltar atrás; ficou fora desta frente.
+- Sobrou tirar o que é fixo de cada desenho: o primeiro lote da corrida pelo mesmo caminho do lote rápido, sem as cópias do
+  GsDraw (o cl chama o memcpy para copiar uma struct de 140 bytes), sem chamar o date_snapshot quando ele voltaria logo, e
+  o A+D das duas camadas num Gs_Gif só, tirado da corrida compilada.
+
+### O custo fixo das corridas do cenário (BT3_CENARIO_ENXUTO, 14/11/2026)
+
+- **O inclusivo de uma função que despacha para outra conta a outra.** No perfil da gravação do consolidado 6 (Tag Team,
+  quadros lentos) o `GsVu1_CenarioCadeia` tinha 14,8 ms inclusivos, mas ele passa os CALLs dos programas 0 e 2 ao
+  `GsVu1_LutadorCadeia` (10,9 ms) e o `lc_verifica` aparece como filho dele (0,7 ms): o cenário mesmo era uns 3,1 ms, mais
+  o `cc_verifica` (0,6 ms), que o amostrador põe embaixo do `run_chain`. Antes de atacar o maior inclusivo, subtrair o que
+  ele chama de outra frente.
+- **No amostrador do 360, a folha que monta quadro sem guardar o LR perde o chamador direto** (o `cc_verifica`, chamado só
+  pelo `GsVu1_CenarioCadeia`, sai como filho do `run_chain`; o `lc_verifica`, do `GsVu1_LutadorCadeia`, sai como filho do
+  `GsVu1_CenarioCadeia`), e o inclusivo do chamador pulado não a conta. O `memcpy`, que não monta quadro, sai com o chamador
+  certo. Ratear com isso em mente.
+- **"Normal" e "lento" do amostrador misturam vistas.** Com o `BT3_VISTAS_TURNO` o quadro estável desenha duas vistas e o
+  cheio quatro: os quadros lentos da luta são os de quatro vistas (uns 660 CALLs repetidos e 4.200 lotes do cenário), e os
+  normais incluem menus. O crescimento de normal para lento não é o custo de um quadro pesado, é outro trabalho.
+- Cada CALL do cenário é uma corrida só (um material por malha), e cada vista repete as mesmas: a verificação da cadeia
+  uma vez por quadro (como no `BT3_LUTADOR_RAPIDO`) e o A+D tirado da corrida compilada deixam as outras vistas sem tocar
+  a cadeia. O estado de cada corrida pedia o draw_state completo, porque a memória da VU1 guarda um estado por contexto e
+  cada material a trocava; a memória com vagas pela chave dos lutadores serve igual (o teste do host reaproveita o
+  `teste_gif_estado.c` com `-DTESTE_CENARIO_ESTADO`, o draw_state e o est_acerta reais). As vistas diferem na tesoura,
+  que está na chave: uma vista não acerta o estado de outra.
+- **Um estrago condicionado à forma dos dados pode nunca agir.** O primeiro `BT3_CENARIO_ENXUTO_ESTRAGA` mandava o A+D da
+  corrida anterior a partir da segunda corrida da cadeia; no console o diário dizia que ele estava ligado e a conferência
+  contou 0 divergências em 830.825 repetições, porque cada CALL do cenário é uma corrida só. O estrago tem de agir em
+  qualquer dado (um bit do valor escrito, uma vez em cada N, contada fora da forma da cadeia), e o teste do host tem de
+  provar que ele muda o que a conferência compara, com um mutante do estrago que não muda nada.
+
+### A soma lembrada no trabalho (BT3_SOMA_MEMO, 14/11/2026)
+
+- **Adiar a soma junto da cópia não rende.** As linhas trocadas antes de escritas na VRAM ainda são usadas: cada vista
+  pede o hash das páginas da textura dela (pela assinatura, sem ler a VRAM) antes de a vista seguinte reescrever o mesmo
+  endereço, e a assinatura precisa da soma. O que se repete é o conteúdo: as quatro vistas enviam as mesmas texturas do
+  mesmo lugar da memória do jogo. A soma lembrada por ponteiro e tamanho vale dentro do trabalho, pela mesma regra da
+  cópia adiada (a memória citada pela lista não muda até o jogo ser solto), e nunca para o buffer de um XGKICK.
+- **Um mutante que troca a chave de uma memória por hash só é visto se duas entradas caem na mesma vaga.** A vaga pelo
+  ponteiro e o tamanho deixava passar o mutante que não compara o tamanho; a vaga só pelo ponteiro e um caso direto com
+  dois ponteiros da mesma vaga (procurados em 4 MB) pegam os dois.
+
+### As cores da paleta direto da VRAM e a distância do pedido da soma (BT3_CLUT_DIRETO, BT3_SOMA_PEDE, 14/11/2026)
+
+- **Ler uma paleta cor a cor pelo `vram_rw` paga o gancho de cada pixel; os ganchos de leitura são dois e baratos de repetir.**
+  O `clut_hash` lia as 256 cores (16 a 42 paletas por quadro, 186 no bloco das quatro vistas) uma a uma pelo `vram_rw`, que
+  a cada cor calcula o bloco (`ei_bloco`), marca o bloco lido e materializa a linha da cópia adiada. `BT3_CLUT_DIRETO=1`
+  (padrão 0; `_CONFERE=1` calcula pelos dois e conta divergências; `_ESTRAGA=1`, só com a conferência, erra um bit para ver a
+  conferência acusar) lê as cores direto da `sVram` com a mesma conta de endereço (largura 1, PSMCT32, PSMCT24, PSMCT16,
+  PSMCT16S), a mesma ordem (a CSM1: 16 x 16 para as 256; no 360, duas linhas de oito para as 16) e os mesmos ganchos: a
+  marca de lido uma vez por bloco (idempotente), e a linha da cópia adiada pixel a pixel (`AD_LINHA` é um teste e um desvio
+  quando nada está pendente). **Hookar por bloco as duas linhas de 128 bytes parecia equivalente e não é:** as 16 cores
+  (8 x 2) tocam só uma linha do bloco e o teste via a VRAM diferente da referência (materializar a mais é inofensivo, mas o
+  teste compara exato e a referência é o `vram_rw`).
+- **Mutante equivalente: o PSMCT16S das paletas.** Nos 16 x 16 pixels de uma paleta a tabela de blocos do PSMCT16S é a do
+  PSMCT16 (a diferença está em colunas de bloco mais à direita), então trocar uma pela outra não muda nada e o teste, com razão,
+  não o acusa. Antes de dizer que um mutante escapou, ver se ele muda o resultado em algum caso do domínio.
+- **A distância do pedido adiante da soma (`BT3_SOMA_PEDE=N`, bytes, 0 sem pedido; padrão 512, o de antes).** O `eo_soma`
+  pede uma linha de 128 bytes a 512 bytes (quatro linhas) adiante a cada 128 bytes somados; a origem é fria e quatro linhas
+  não cobrem a latência da memória do Xenon. No host (`port/x360/tools/bench_soma_pede.c`, anel de 256 MB, só indicativo:
+  linhas de 64 bytes e prefetcher de hardware) o ns por KB cai de 61 a 71 (sem pedido ou 512) para 52 a 61 a partir de 2048 (o ganho é menor nos pedaços de 1 KB) e
+  não melhora além; o pedido é por soma de ponteiro (`dcbt` com deslocamento 0 e base adiantada), que serve a qualquer
+  distância. A soma não muda com a distância (o benchmark confere). A distância boa no 360 se escolhe no console.
+
+### Os vértices diretos da GIF na segunda rodada (BT3_GIF_VERTICES, 14/11/2026)
+
+- **Um ponto de entrada ligado ao `reg == 0` dispara a cada volta, não a cada GIFtag** (segunda rodada, 14/11). Um GIFtag
+  de NREG 1 volta ao registrador 0 a cada quadword: o decodificador recusava o mesmo A+D milhares de vezes por quadro
+  (gv_entra com 0,85 ms próprios), comendo quase todo o ganho da primeira rodada (0,4 ms no console), e o contador "GIFtags
+  com A+D" do diário contava escritas. Pôr a tentativa no começo do GIFtag (uma marca na leitura da tag) e conferir no
+  host que o contador de recusas por tipo bate com o número de GIFtags gerados.
+- **Antes de subir a taxa de uma memória, contar por que ela falha.** O desenho seguido armou só 37 vezes por quadro de luta
+  contra uns 1.400 desenhos completos: o motivo não é a testemunha, é o que nem chega a armar (sprites, FST, HUD). O
+  `BT3_GIF_VERTICES_DIAG` conta o primeiro motivo de cada caso; o teste confere que os motivos somam o total.
+
+### O retângulo na memória de textura depois do especial do Hit (BT3_PALETA_RAPIDA, BT3_PALETA_DIAG, 14/11/2026)
+
+- **Um custo constante que não acompanha a cena é um trabalho fixo que mudou de caminho.** Depois do especial do Hit no
+  BT4 a etapa gif da gravação passou de 1,6 para 92,5 a 93 ms num quadro só (o 9086, 65 quadros depois do especial) e ficou
+  ali até o fim, com o número de chamadas variando de 1.900 a 2.560: o custo não segue os efeitos. No perfil, tudo é o
+  draw_sprite do caso 6 (o sprite de FBW 1 numa página que já recebeu envio vai ao rasterizador de software, porque quem
+  lê o resultado lê a VRAM).
+- **A regra do caso 6 não esquece.** A página é "memória de textura" quando `gGsPageGen` dela não é 0, e a geração só
+  sobe. Quem desenha sprites de FBW 1 no jogo: a passada das paletas dos lutadores (`ObjDraw_AddClutPass`, até quatro
+  sprites de 64x64 sem textura por modelo, só com escurecimento, fade, tinta ou flash) e o brilho (`GfxPost_DrawGlow`,
+  todo quadro pelo `ObjGlow_Draw`: dois sprites de 64x64 para a página 0x1F6 e dez passadas entre 0x1F6 e 0x1F8, com
+  textura e mistura). As páginas do brilho nunca recebem envio no jogo normal e vão à GPU; um único envio que toque uma
+  delas (o alocador de VRAM dos efeitos cresce de 0x2A00 para cima, sem teto, e as tabelas do jogo e as páginas do brilho
+  estão em 0x3E64 a 0x3F1F; o laço das páginas do transfer_data também marca uma página a mais quando o envio acaba no
+  fim de uma) manda o brilho ao software para sempre. Hipótese do código, a provar pelo `BT3_PALETA_DIAG=1` (por quadro,
+  os sprites de FBW 1 por página, à memória ou à GPU, e o primeiro e o último envio de cada página).
+- **O draw_sprite tem uma assimetria a copiar**: com x fora de ordem ele troca os vértices, mas o y0 e o y1 da
+  interpolação de t e v ficam os dos vértices de antes da troca. Um caminho rápido que interpola pelos vértices trocados
+  difere em sprites com x invertido (o mutante `troca_y` do teste).
+- **No host o caminho novo rende só 2,7x** (196 contra 73 us num sprite do brilho, x86): lá as chamadas e as conversões de
+  float são baratas. No Xenon o draw_sprite paga em cada pixel umas seis chamadas com o salvamento de 18 registradores e as
+  conversões entre int e float pela memória; o ganho no console tem de ser medido, não tirado do host.
+
+### A regra do caso 6 com volta (BT3_BRILHO_GPU, 14/11/2026)
+
+- **Quem decide entre a GPU e o software é quem escreveu por último o que o desenho lê, não se a página já recebeu
+  envio.** O registro já existia: a vaga da GPU guarda a geração da página no último desenho dela (`gsTargets[].gen`,
+  gravada pelo `GsGpu_Draw`), e envio e desenho em software sobem a geração. A regra nova (`caso6_memoria`, gs_core.c)
+  manda o sprite de FBW 1 à GPU quando o destino está numa vaga com a geração da página (motivo "destino") ou quando a
+  textura é uma vaga que o `draw_state` leria como alvo (página inteira, 32 ou 24 bits, cleared, não stale, com a geração da
+  página; motivo "textura"); senão à memória, como antes. Olhar só o destino não basta: o próprio desenho em software sobe a
+  geração e a página nunca mais vira da GPU (o mutante `so_destino`). O brilho volta no primeiro sprite que lê a 0x170.
+- **A passada das paletas fica no software por dois fatos do código, cada um com mutante:** a faixa de CLUT do modelo é
+  enviada em todo quadro logo antes da passada (`ObjDraw_UploadTextures`), o que tira a validade de qualquer vaga velha da
+  página (`destino_sem_geracao` a manda à GPU), e os sprites dela são PRIM 0x46, sem textura: o TEX0 que sobrou de outro
+  desenho no registrador não pode contar (`tme_ignorado` a manda à GPU, porque o TEX0 que sobra costuma ser um alvo).
+- **A causa medida (hp_diag, 14/11) é um envio de verdade, não a página a mais:** no quadro 9085 do roteiro do Hit uma
+  textura PSMCT32 de 256x128 em 0x3D40 com DBW 4 cobre as páginas 0x1EA a 0x1F9 (quatro faixas de quatro páginas), as do
+  brilho entre elas, e do 9086 em diante os 24 sprites do brilho por quadro vão à memória. O teste no host tem esse envio
+  (com a passada das paletas no mesmo quadro).
+- **O laço das páginas do transfer_data não é exato:** a conta linear vai até a página seguinte à última (o `+ 8191` com o
+  `<=`), então todo envio marca uma página a mais; e com DBW maior que 1 e menos de 32 linhas ele marca menos páginas do
+  que o retângulo toca (uma faixa de 32 linhas tem DBW páginas lado a lado). Mexer nele muda a validade das texturas no jogo
+  inteiro e fica para uma chave própria; o `BT3_PALETA_DIAG` diz agora, na linha da página, se o primeiro envio dela estava
+  "dentro do retângulo" ou "FORA" (a página a mais).
+- **No teste que inclui o gs_core.c com `--unresolved-symbols=ignore-all`, definir `gsSkipFrame` e `gPortResim`.** Sem
+  eles o `GS_NO_PICTURE` lê lixo e o vertex descarta todo desenho que não é sprite de FBW 1: a 0x170 nunca era desenhada e
+  os contadores saíam errados sem erro de compilação nenhum.
+
+### Código frio fora das funções quentes (bt4-codigo-frio, 14/11/2026)
+
+- **O cl salva todos os não voláteis que algum caminho da função usa, no prólogo, mesmo que o caminho comum seja curto.** Na
+  gravação do Tag Team `__savegprlr_14`/`__restgprlr_14` somavam 2,4 a 2,9 ms nos quadros lentos. A listagem de máquina diz
+  quanto cada função paga: `cl ... -FAcs -Fa<saida>.cod` sobre o `.c` que o `c89.py` escreve (as mesmas opções do
+  `build_f2.sh`; a pasta tem de estar dentro da raiz montada no contêiner), e em cada `PROC` o `bl __savegprlr_N` salva de rN a
+  r31 (32-N registradores) e o `stwu r1,-X` é o quadro. `port/x360/tools/cl_listagem.sh` e `cl_regs.py` fazem isso.
+- **`__attribute__((noinline))` sumia na preparação.** O `c89.py` apaga todo `__attribute__`, então a função estática de um uso
+  só era embutida pelo cl e o código frio voltava para dentro da quente. Agora o `c89.py` troca o atributo que contém
+  `noinline` por `__declspec(noinline)`; no código do port se escreve `GS_FRIO` (gs_internal.h), que no gcc é o `noinline`.
+- **O que adiantou (registradores salvos, antes e depois):** `gv_entra` 11 para 5 (a conferência com dois `GsState` na pilha
+  foi para `gv_confere`), `transfer_begin` 13 para 4 (os dois `fprintf` do despejo), `vram_rw` 11 para 0 no caminho de
+  sempre e 4 no `vram_rw_nuc` (os ganchos do ENVIO_IGUAL e do ENVIO_ORIGEM foram para `vram_rw_ganchos`; o pequeno `vram_rw`
+  que sobra o cl embute nos chamadores). `lc_enx_um` e `vif_cortes_corpo` ficaram em 18 e 17: o caminho comum delas chama
+  muita coisa com muitas variáveis vivas, e tirar a coleta e o despejo não muda isso (só o quadro de pilha do `lc_enx_um`
+  caiu de 400 para 272 bytes). Antes de mexer numa função, ver na listagem se o que ocupa os registradores é frio de verdade.
+
+### A cópia dos REF pequenos antes da espera (BT3_COPIA_ANTES, 14/11/2026)
+
+- **Mudar de lugar uma cópia que protege a gravação pede saber o que roda entre o lugar novo e o velho.** No Gfx_EndFrame,
+  entre o Vu0_CheckState e o Dma_Flush, o jogo só espera (sceGsSyncPath, Vsync_Wait com o vblank do port e o
+  Vsync_Handler), manda o clear pelo canal da GIF e escreve os registradores do vídeo; o Dma_Flush só fecha a lista com um
+  CNT e um END onde o gDmaCur aponta. Mas nem todo Gfx_EndFrame é seguido do Dma_Flush: o filme (movie.c) faz o Dma_Flush
+  antes, e entre o Gfx_EndFrame e o Dma_Flush seguinte espera mais duas vezes e manda a imagem pelo canal da GIF. Por isso
+  a cópia antes só vale com um portão na entrega (a mesma lista, o mesmo gDmaCur, exatamente duas esperas e uma
+  transferência pela GIF, sem Dma_ResetBuffers no meio); o que foge disso desfaz a cópia antes e copia como hoje.
+- **Copiar antes com a lista anterior em gravação pede duas áreas.** A cópia adiada dos envios de textura materializa da
+  sCopia até o fim do trabalho e o BT3_SOMA_MEMO lembra somas por ponteiro dentro dele: com uma área só a cópia antes
+  reescreveria o que a gravação ainda lê (o mutante `uma_area`). A garantia deles fica a mesma, com o instante da cópia no
+  lugar do da entrega.
+- **Desfazer uma cópia que troca ponteiros na própria lista vai de trás para a frente.** O passeio pode visitar o mesmo REF
+  duas vezes (um CALL cuja cadeia volta por NEXT deixa o endereço na pilha, e um RET depois volta por ele); a segunda
+  visita copia da própria cópia e guarda como origem o endereço da primeira. Desfeita na ordem do passeio, a etiqueta
+  ficava apontando para a cópia velha; o sorteio do teste achou pela conferência (a estrutura diferente), e o caso entrou
+  fixo (o mutante `ordem`).
+- **No teste que move a gravação à mão, o jogo do teste também obedece à regra do jogo.** As cadeias de fora (NEXT e CALL)
+  eram reescritas pela lista seguinte com a anterior em gravação, e o passeio da gravação caía: uma cadeia por buffer.
+  Um teste que inclui o gs_core.c e chama o Port_GsVif1Chain com `--unresolved-symbols=ignore-all` precisa definir o
+  `gGsMainFbp` (o render_post o lê) e compilar com `-no-pie` (os endereços da lista são de 32 bits, como no 360). Um
+  mutante que anda pelo lixo cai: o teste trata a queda (SIGSEGV) como falha acusada.
+
+### A conversão no Windows (pacote de PC, 13/11/2026)
+
+- O conversor para Windows sai do Linux sem sudo: `pip install ziglang` num venv e `python -m ziglang cc -target
+  x86_64-windows-gnu -mcpu=baseline`, com os mesmos fontes e o mesmo `-std=c89 -O2` do gcc (`conv_windows.sh`). O lld
+  exporta as funções globais da DLL sem `__declspec` (`-Wl,--export-all-symbols`), e o `ctypes.CDLL` acha
+  `Conv_Formato` como no `.so`. O `unsigned long` de 32 bits do Windows não muda nada: o mesmo código já roda no 360,
+  onde o `long` também é de 32 bits.
+- Sem `-s`, o executável leva o caminho da pasta de quem compila (o PDB) e o carimbo do PE muda com a pasta: dois
+  `conv_tool.exe` dos mesmos fontes saíam diferentes. Com `-s` saem iguais byte a byte em qualquer pasta, o que importa
+  porque o `convert_iso.py` grava o SHA-256 do `conv_tool` na marca da ISO (e não vaza o caminho da máquina no pacote).
+- A ISO do BT3 convertida no Windows é igual à do Linux byte a byte, menos os 32 bytes da marca com o SHA-256 do
+  `conv_tool` usado (o `.exe` e o ELF são programas diferentes; o leitor do 360 só registra esse campo no diário).
+  Para provar, trocar esse campo na referência do Linux pelo SHA-256 do `.exe` e comparar o MD5. A do BT4 sai igual
+  inteira (a cauda não guarda o conversor).
+- O `write_text` do upstream (`extract_bt4.write_catalog`) grava em modo texto: no Windows o `native-roster.tsv` sai com
+  `\r\n` e a parte `.001` do BT4 muda (mutante visto falhando: `.001` com MD5 diferente). O `imagem_bt4.py` desfaz a
+  troca ao ler (inverso exato), sem mexer no upstream. No `os.open` de arquivo binário, `os.O_BINARY` (só existe no
+  Windows); `os.pread`/`os.pwrite` não existem lá: posicionar e ler ou gravar.
+- O conv_tool imprime UTF-8 ("números"); fora do modo UTF-8 do Python, o `subprocess` com `text=True` decodifica pela
+  página de código do Windows e a conferência da cobertura por expressão regular falharia. Passar `encoding="utf-8"`.
+- O Python embutido tem o `python3XX._pth`, que liga o modo isolado: ignora `PYTHONUTF8` e não põe a pasta do script no
+  `sys.path`. O `.bat` passa `-X utf8` e os scripts já se põem no `sys.path` sozinhos.
+- No Windows o `os.rename` (MoveFileExW sem `MOVEFILE_REPLACE_EXISTING`) recusa destino existente com `FileExistsError`
+  e, no mesmo volume, é atômico: serve de `renameat2(RENAME_NOREPLACE)`. O `os.link` do `dividir_imagem.py` funciona no
+  NTFS e também recusa destino existente.
+- Pela sessão do OpenSSH do Windows o `\\wsl.localhost\...` não aparece (o provedor de rede do WSL é da sessão
+  interativa). Para levar uma ISO do WSL ao Windows: `wsl.exe -d Ubuntu-24.04 -- cp ... /mnt/c/...`.
+- Tempos no Windows do mantenedor (SSD, ISO no mesmo disco): BT3 em 66 s, BT4 `--teste` em 85 s, contra uns 6 min do
+  BT3 no Linux de trabalho.
+- **Promover uma receita de teste a normal é lista explícita, não regra** (1.2.0, decisão 40). As cinco entradas
+  (`LIBERADAS_TESTE` no censo) passam pela receita _teste no modo normal e voltam `convertido`; o resto da base segue
+  recusando. O que contava "cinco pendências" (`teste_imagem_bt4.py`, `banco_imagem_bt4.py`) passou a rodar com a lista
+  vazia (`liberadas=frozenset()`), senão a base deixava de ser vista recusando. A prova de host usa um conversor falso
+  e três mutantes (lista aceitando tudo, modo normal sem a lista, passar sem a receita converter), em
+  `teste_liberadas_bt4.py`; a imagem inteira normal só se prova com a ISO.
+
+### Modificadas, selo e partes da ISO (4/11/2026)
+
+- A PT-BR tem 64 KiB além do volume ISO 9660 declarado. Conferir que o volume cabe na imagem, usar o volume como
+  limite dos arquivos e preservar a cauda externa. Exigir igualdade entre tamanho físico e volume recusou a
+  primeira tentativa antes de alcançar os formatos. Isso não autoriza referências de arquivo fora do volume.
+- Oito erros de conversão da PT-BR eram cópias do mesmo pacote, não oito variantes dos formatos esperados:
+  MD5 `176976160773ea1ff81706025f6b4b0f`, 3.023.136 bytes. Conferir igualdade dos conteúdos e os leitores antes de
+  relaxar contagens. A investigação posterior com os leitores reais está em "PT-BR intacta: conferir a premissa antes da conversão", abaixo.
+- O primeiro ensaio de partes achou a assinatura truncada por um `memcpy` com 13 em vez de 14 bytes. O teste deve
+  abrir o manifesto que o próprio produtor gravou, além de testar planejamento e arquivos individuais.
+- Depois da pré-conferência integral, contar interseções de cada leitura contra todas as anteriores superconta
+  índices lidos pela terceira vez. A simulação mantém a união dos intervalos, com posições e contadores de 64 bits.
+  Exigir que bytes lidos menos repetidos fechem exatamente no tamanho da origem, e sabotar também o registro.
+- O cruzador da PPC não pode gerar o executável de referência do selo. `HOST_CC` compila o `conv_tool` que entra
+  na procedência; `CC` compila o adaptador sob ensaio. A simulação PPC precisa de `_FILE_OFFSET_BITS=64` para arquivos
+  acima de 2 GiB, mesmo usando posições de 64 bits na interface C.
+- O setor de sistema usado para conferir o espaço da marca v5 não é um índice imutável. Guardá-lo no cache dos
+  índices fez a primeira releitura integral aprovar o hash e depois recusar o próprio selo, comparando a marca
+  com os zeros da origem. Ler esse setor sem cache e conferir o selo separadamente, como já se faz para v4.
+- Mudar uma frase pode trocar o primeiro erro de um mutante de fonte: a primeira proposta sem vírgula só chegava
+  à guarda estática dos glifos. Conservar pontuação usada no texto e exigir a acusação efetiva, sem contar apenas
+  o código de saída. A prova de desenho voltou a acusar todos os treze mutantes pelo motivo previsto.
+
+- Uma prova integral do leitor com a USA não cobre a marca v5 nem o volume de uma modificada. `teste_iso.sh`
+  aceita `DADOS` como os roteiros: referências privadas cruas, convertidas pelo próprio ensaio e comparadas
+  com a ISO única e o conjunto em partes. Conferir também que byte de conteúdo e marca adulterados em cópias
+  fazem o ensaio falhar. O controle com entradas restauradas nunca prova aceitação da PT-BR intacta.
+
+### PT-BR intacta: conferir a premissa antes da conversão (4/11/2026)
+
+- `7z` escolhe o UDF da PT-BR, cujos nomes são minúsculos ou mistos. O comando de extração do port, com filtros
+  `DATA BIN SLUS_216.78`, terminou com sucesso sem extrair arquivo algum. Para investigar essa imagem, extrair
+  as regiões do `convert_iso.inventario` (ISO9660 e AFS), conservando os nomes do port; conferir o número de
+  arquivos e os dois executáveis. O SHA256 do AFS1 extraído pelo UDF e lido pelo ISO9660 foi idêntico, portanto
+  a falha em Opções não veio da escolha do sistema de arquivos. Não alterar os dados compartilhados.
+- Uma linha `tela 62` só confirma a troca do modo. `Option_Init` ainda não terminou. A PT-BR crua chegou a essa
+  linha e caiu em `Res_RelocateOffsets`, chamado pelo `OPT_RES(14)`. Exigir o fim do roteiro e a inicialização
+  concluída antes de dizer que o menu abriu. A x86 instrumentada repetiu a queda. Para guardar seu rastreio,
+  o gdb chamou `exit(139)` depois do sinal, acionando o `atexit`; isso é diagnóstico de falha, nunca aprovação.
+- 03358..03383 ficam depois das 161 vagas do elenco. Nessa faixa, a tabela do conversor se refere a modelos
+  extras de golpes e a atores de Shenlong. Calcular o id por `índice + 1`, depois usar `BTL_FILE_OBJECT` no
+  `BtlLoad_StepObject`, em vez de tentar escolher supostos personagens 193..196 na seleção. A sonda
+  `sondar_tabela_modelo.gdb` chama o `BObjFile_GetEntry` real, sem criar objetos: nos sete arquivos da PT-BR,
+  a entrada 3 aponta exatamente ao fim do arquivo. A sonda não prova a alcançabilidade de cada golpe.
+
+### Dublagens: inventário, contagem e mídia (4/11/2026)
+
+- Conferir as 3.366 entradas individualmente, sem parar na primeira recusa. A Latino apresentou 86 e a BR BETA2
+  156 recusas distintas no primeiro censo. Um executável USA intacto não prova os formatos dos recursos; não
+  classificar todas as falhas de tabela, costura, lábio ou recompressão como corrupção antes de ler seus consumidores.
+- A BR acrescenta AFS1/03399. O id global seguinte já é AFS2/00000: `File_OpenById` e `File_StartAdxById` usam
+  `FILE_PT2_FIRST_ID=0xD48`. Validar e preservar a entrada extra; não deslocar a faixa de vozes nem ampliar
+  automaticamente contagens em todas as partições.
+- O pacote 00004 da Latino tem 23 entradas, com doze avisos de outros idiomas depois das posições que os leitores
+  USA usam. A folha dos ícones continua na entrada 8 e tem o mesmo formato. Conferir a folha, os avisos extras e os
+  limites, em vez de retirar a conferência estrutural para aceitar qualquer contagem.
+- O núcleo e o PC aceitam posições de 64 bits, mas o adaptador do console recebe origem em arquivo único FATX.
+  Recusar tamanho acima de 0xFFFFFFFF antes da pré-conferência, com orientação para converter no PC e levar partes.
+  O teste precisa exercer esse ramo no host, cujo sistema de arquivos permite abrir a Latino inteira.
+
+- `IC_TAMANHO` já é a constante histórica do tamanho da USA. O novo retorno do adaptador chama-se
+  `IC_ORIGEM_GRANDE`, sem reutilizar o nome da macro; a primeira compilação da PPC acusou essa colisão.
+- Ao sabotar a contagem de um pacote, conservar um fim de tabela coerente se a intenção é alcançar a guarda de
+  contagem: trocar 23 por 22 sozinho fez a validação da cauda acusar primeiro os últimos avisos. O negativo final
+  também move o novo sentinela para o fim da cópia e exige a mensagem de contagem 22.
+
+
+### Dublagens: tabelas compactas e origem dos verificadores (4/11/2026, noite)
+
+- `roteiros.sh` exportava BT3_DATA, mas `roteiros.py confere` e a memória por tela conservavam o argumento
+  padrão `gamedata`. Com outra ISO, isso trocava seções válidas por nomes `@0x...` e acusava ganchos ausentes.
+  Passar DADOS explicitamente aos dois. O mesmo registro da BR passa com seus dados e falha com os da USA.
+- MPACK_AT não consulta o deslocamento seguinte: uma tabela compacta pode não ter sentinela. A Latino usa
+  esse caso em 00452, 00473 e num subpacote das Opções. Não generalizar para BObjFile_GetEntry, que compara
+  os dois índices. A função da tabela compacta só atende os leitores MPACK.
+- Nos primeiros BPE de 00452/00473, rawSize coincide com o fim externo e supera a expansão real. Bpe_Decode termina
+  por packSize; exigir saída exatamente igual à reserva recusava conteúdo que o jogo usa. Validar o formato
+  nos bytes efetivamente produzidos e preservar a reserva. O `conv_tool` também precisa usar esse tamanho
+  efetivo ao validar o rastreio. Nunca permitir expansão além da reserva nem validar números na cauda não produzida.
+- Duelo e Torneio da Latino declaram 30, mas os leitores só usam 27 e os três índices extras são zero. Essa
+  variante exige o fim antigo correto e índices extras vazios; não basta aumentar o máximo de Conv_Tabela.
+- Um negativo de Conv_Arquivo precisa conservar um nome reconhecido pela tabela: um rótulo inventado recebe
+  0 (sem conversor) e não alcança a guarda que se pretende testar. Usar o nome real e estragar apenas a cópia.
+- Não promover os marcadores fixos 00923/00921 do roteiro Duelo a cobertura de qualquer grade modificada.
+  A BR terminou a luta e deu as mesmas imagens, mas esses marcadores não provaram os retratos exigidos.
+  Investigar a seleção e o bloco vivo, sem dispensar a comparação por ela ter dado ambiguidade.
+- `memdiff.pelo_formato` recebe `de` antes de `original` e `convertido`. Passar as referências por nome:
+  a chamada posicional do teste de menus pôs os bytes originais em `de` e abortou com TypeError, depois
+  de conferir os 690 arquivos USA. Essa interrupção não é divergência do conversor nem teste aprovado.
+  Exigir também a memória íntegra conforme e as cópias crua e adulterada reprovadas antes de retomar a rodada.
+
+
+### Dublagens: julgar a rodada e seguir os deslocamentos (retomada de 4/11)
+
+- O serviço r3 saiu com 0 embora os dois `roteiros.sh` saíssem com 1. O serviço apenas coletava
+  evidências. Julgar cada código da tabela; os 9/9 PPM do Duelo não aprovam as marcas de memória.
+  Opções passou nas duas ISOs depois de passar DADOS ao verificador.
+- A grade da modificada pode mudar tanto a posição dos marcadores como a quantidade de linhas.
+  `ChrGrid_MoveUp` salta células vazias à direita. Conferir as células reais e escrever o percurso
+  correspondente, conservando o requisito de cada retrato vivo; não retirar a marca que reprovou.
+- `ObjSeam_Transform/Draw` somam seamOfs ao modelo, independentemente do fim das malhas. A igualdade
+  desses pontos era uma observação da USA, não uma regra do leitor. Preservar a lacuna, recusar
+  sobreposição e conferir limites por divisão antes de multiplicar contagens. Isso não explica
+  conteúdo desconhecido depois da costura: sete casos continuam recusados em outra posição.
+- A tabela externa de 00463 Latino declara 28, mas CharRef só pede a seção 1, com o fim em 2 e o
+  restante zerado. Reconhecer essa variante também na conversão antecipada dos BPE, conservando
+  os índices. Converter só o cabeçalho faria o passo seguinte percorrer as 28 seções inexistentes.
+- Sondas do roteiro precisam de cartão vazio: reutilizar a pasta de saves transforma o New Game
+  em Continue e dá uma espera falsa por McFlow 10. Os percursos desta retomada só foram considerados
+  concluídos depois de repetir com a pasta privada de cartão removida. Uma tentativa de breakpoint
+  sobre `diz` foi ineficaz por inlining e não prova o personagem no marcador; a prova é a memória
+  comparada na rodada oficial, que segue pendente.
+
+### Dublagens: GSDT compartilhado e palavras sem operando (5/11/2026)
+
+- `GscTask_NextOperand` ignora o tipo declarado e devolve o endereço calculado por
+  `GscTask_PeekOperand`. Inteiro e float podem compartilhar a mesma palavra, pois ambos
+  precisam da troca u32. A exclusividade observada na USA não é regra do leitor. Não retirar
+  a recusa entre número e cadeia, nem os limites do índice e das cadeias.
+- O GSDT também contém palavras não nulas sem operando. Conservar esses bytes, em vez de
+  exigir zeros ou inferir um tipo. As cadeias ainda reservam suas palavras e não podem ter
+  operandos dentro delas. Os handlers da luta não chamam `Gsc_GetString` para percorrer arrays.
+- Uma sonda deve ligar os leitores reais, e comparar posição relativa e valor, além do
+  conversor. `teste_dublagens_gsc.py` cobre os 100 arquivos das duas ISOs e vê o comparador
+  independente falhar com cabeçalho, valor e palavra sem leitor adulterados. A opção PPC
+  também sabota um valor realmente lido; só pode ser executada pela vez do emulador.
+
+### Dublagens: limites dos textos do Ultimate Battle (5/11/2026)
+
+- DP 4 não indexa uma tabela de quatro regras: `MisSel_Draw` usa a linha `0x156 + dp`,
+  e o switch de `UbTeamSel_Init` só habilita DP nos casos 1, 2 e 3. Exigir que a linha
+  exista, sem supor que 3 seja o maior valor possível. Na BR há 350 linhas e sete missões
+  com DP 4. A x86 crua da missão 22 confirmou DP 4, flags/dpMax/dpLevel zero, vitória e save.
+- Não classificar como descarte os bytes após um sentinela MPACK sem seguir os índices
+  internos. No Disc Fusion BR, o sentinela externo continua em 1.570.304, mas a expansão
+  tem 1.572.192 bytes. A seção 12 de textos cresceu exatamente 1.888 bytes. `MPACK_AT`
+  usa seu início, e a tabela interna alcança essa extensão. Converter a última seção
+  até o fim real, conservando o sentinela externo, e validar os textos inteiros.
+- A sonda crua deve criar a pasta privada de trabalho antes de iniciar o jogo. Uma
+  `BT3_SAVES` sob um pai inexistente levou o boot a McFlow 17, sem sequer chegar à missão.
+  Repetir com o diretório criado e cartão novo; isso não é defeito do pacote do modo.
+- A r4 aprovou os dois retratos do Duelo depois dos percursos específicos. Suas falhas
+  restantes são outras: reserva BPE de Evolution Latino fora do conteúdo marcado,
+  buffer 0x20800 de Referência BR fora da lista de telas e sete cópias ShenWish por
+  `ShenList_Fill` em posições diferentes das da USA. Conservar dumps e os executáveis
+  usados antes da próxima build. Não ampliar exceções só para obter saída zero.
+
+### Dublagens: recusa seguinte e índices compartilhados das bocas (5/11/2026)
+
+- A r5 parou no teste de limites porque ele ainda exigia a recusa BR em 00451,
+  corrigida no commit anterior. O adaptador recusou 00681 com o retorno esperado 4;
+  foi a expectativa antiga do verificador que falhou. O teste de AFS/FATX deve
+  conferir o retorno, o contexto do formato e a limpeza do destino. A primeira
+  recusa exata e sua igualdade PC/PPC são conferidas pelo ensaio dos instaladores
+  contra o censo atual. Rever os dois ao resolver a primeira recusa de uma ISO.
+- `BtlScript_GetFile8Entry` não compara dois índices nem consulta o próximo. Na BR,
+  00681 e 00731 repetem o início 0x500 nas entradas 81..300, depois de inícios maiores.
+  Conservar os ids e converter cada faixa física distinta uma vez. Ordenar apenas
+  uma cópia dos inícios para conferir as fronteiras; não relaxar `Conv_Tabela` dos
+  modelos, cujo leitor é diferente. A sonda dos 300 arquivos das três ISOs compara
+  os ponteiros pelo leitor real x86/PPC e todas as chaves, sem provar um episódio
+  inteiro. Verificadores vistos falhando com índices, chaves e bytes adulterados.
+- Não tratar uma assinatura deslocada como cauda sem leitor antes de seguir o
+  consumidor. Em 01474 Latino, a entrada 53 começa com 20 zeros e só então `LIPS`;
+  o leitor atual vê contagem zero em +8. Isso não autoriza mover a assinatura,
+  restaurar a USA ou declarar queda. A recusa permanece até uma prova dirigida.
+
+
+### Dublagens: julgar recursos alcançados e espaço BPE (5/11/2026, r6)
+
+- A r6 chegou ao fim, mas reprovou História nas duas ISOs, Missão 22 BR e
+  Disc Fusion BR. Julgar cada rede: História teve 14/14 imagens, rastro e luta
+  iguais, porém mapa e memória reprovados. Missão/Disc Fusion só têm imagens
+  iguais até a carga dos recursos recusados; não usar esse prefixo como aceite.
+- A ambiguidade do diálogo de save não é dado quebrado: os conteúdos 460 s4 e
+  473 s2 das dublagens são semelhantes, mas não idênticos. A regra de metade
+  dos trechos de memória casa ambos com o mesmo bloco. Não escolher o primeiro
+  nem ampliar classes de memória. Conservar dumps e executáveis da rodada.
+- A recusa de recompressão também não prova formato inválido. Os cinco BPE BR
+  00791/00795/00838/00839/00858 cabem ao variar a divisão dos blocos e a reserva
+  de códigos da gramática. Tentar a receita histórica primeiro para manter os
+  bytes USA; cada alternativa ainda precisa expandir inteira e coincidir com
+  a conversão do conteúdo. Não mover entradas nem truncar o fluxo.
+- `Snd_SetupBank` e `bank_parts` delimitam a sequência por endOfs, sem incluir
+  bytes posteriores. Oito bancos das duas ISOs têm cauda física não nula.
+  Conferir a tabela até o fim declarado e preservar a cauda, sem estender
+  essa regra aos modelos ou aos índices internos de textos.
+- Uma sonda que liga `snd.c` na x86 de 32 bits precisa também de `-DPORT`:
+  sem isso, `dma.h` pede inteiro TI de 128 bits que esse alvo não oferece.
+  A tentativa anterior não compilou e não constitui prova do leitor.
+
+### Dublagens: diagnósticos da busca por partes (5/11/2026, revisão)
+
+- Uma recusa do manifesto pode ser apagada antes mesmo do laço de `*.iso`:
+  a tentativa do nome público único também precisa conservar o motivo e o
+  caminho mais informativos. O teste com só `.idx` e `.000` de outra região
+  mostrou primeiro resultado 3 e depois a falha, resultado 2. Não basta
+  testar partes compatíveis nem deixar outra ISO na pasta.
+- A versão esperada da marca depende da posição: 4 no AFS0 da USA, 5 no
+  setor de sistema da modificada. Conferir a própria linha do diagnóstico,
+  incluindo marca ausente zerada e bytes desconhecidos, além do retorno.
+- A caixa pública não deve mandar ler um log desligado por padrão. A frase
+  proposta orienta conferir a origem e o armazenamento. O teste de textos
+  recusa uma cópia que restaure a orientação antiga para `bt3xbx.log`.
+
+### Dublagens: lábios vazios e restos das animações (5/11/2026, r8)
+
+- Assinatura deslocada não exige mover o recurso: o leitor usa o início
+  registrado. Count zero no lábio ainda lê `keys[-1].frame`, em +0x0C,
+  depois volta ao repouso sem percorrer chaves. Converter esse u16, provar
+  a leitura com valor não nulo e preservar o restante; contagens que
+  ultrapassam a entrada continuam recusadas. Isso resolveu 01498 Latino,
+  mas não 01474, que depois encontra 164 chaves fora da entrada 60.
+- As lacunas e caudas de uma animação não são trilhas implícitas. Seguir
+  os 71 inícios e as contagens de eventos, volumes e chaves. Os 26 modelos
+  com essa recusa passaram, sem mudar os números ou a ordem das chaves.
+- O file[1] usa BObjFile_GetEntry e Bpe_Decode: a cauda externa não aumenta
+  packSize nem a expansão. A BR 02241 tem 2.113 bytes após o fim declarado,
+  preservados. Não extrapolar essa conclusão para o file[0] ou file[2].
+- A sonda de lábios precisa do auxiliar Vec4_Set também no retorno ao
+  repouso, além das tabelas de conversa referenciadas por outros ramos.
+  O controle USA 02756 é traje ausente de 64 bytes, não modelo de 252
+  entradas. Usar controles existentes, sem promover falha da sonda a
+  corrupção dos dados. As primeiras tentativas incompletas não valem.
+- O leitor independente de menus exige rawSize positivo. Animações têm
+  BPE vazios de rawSize 0, packSize 6 e gramática identidade. Conferir
+  esse caso exato e o decodificador real, sem enfraquecer o teste de menus.
+
+
+### Dublagens: o próximo índice não limita as chaves (5/11/2026, r9)
+
+- `BObjFile_GetEntry` só compara o par de índices para distinguir NULL.
+  `BtlObj_SetSubState` e `BObjFace_StepLipData` leem pelo count. Uma faixa
+  pode atravessar o início de outra sem sair do arquivo. As 164 chaves
+  da Latino 01474 não eram prova de corrupção: cabem na área de lábios.
+  Não mover assinaturas ou reparar contagens para fazer o recurso caber.
+- Chaves compartilhadas podem cobrir o count de outra entrada. Primeiro
+  guardar todas as contagens cruas, depois trocar a união dos campos u16
+  uma vez. Conferir o mapa de bits também, pois nele não há largura para
+  distinguir uma segunda troca. Não aplicar a regra a outros formatos.
+- A cauda externa de file[0]/file[2] não pertence a entrada alguma. Validar
+  o sentinela e preservar esses bytes, mantendo estritas as tabelas dos
+  recursos internos. Na BR 02242 isso apenas alcançou a recusa seguinte,
+  da câmera; não resolveu a Missão 22. O mesmo vale para novos sintomas
+  em modelos antes recusados pela cauda. Não contabilizar uma troca de
+  diagnóstico como arquivo aceito.
+- O teste de slots usa a ferramenta r8 para comparar os recursos que não
+  mudaram, sobre uma cópia privada com lábios zerados e sem cauda. Só a
+  área de lábios, os índices e a cauda têm comparação independente nova.
+  Não atribuir independência a todos os formatos de modelo. Os leitores
+  reais conferem os 200 índices de lábios e as chaves, mas não demonstram
+  todas as falas em jogo ou a alcançabilidade de cada técnica.
+
+- O primeiro censo r9 encontrou 13 recusas novas por uma guarda de
+  alinhamento indevida. `BObjFile_GetEntry` faz `offset >> 2 << 2`,
+  inclusive quando o índice termina em 2. Nesses modelos, o lábio lido
+  tem count zero, e o LIPS dois bytes depois não autoriza mover o ponteiro.
+  Arredondar como o consumidor antes de coletar os campos; repetir o
+  censo completo e incluir os 13 controles nos leitores. A tentativa
+  intermediária não conta como regressão aprovada. Os formatos anteriores
+  aos lábios continuam comparados à referência, sem alegar que esta
+  correção resolva todos os recursos desalinhados dos modelos.
+
+- Em ctypes, guardar `marcas.raw` uma vez antes de percorrer seus bits.
+  Acessar a propriedade dentro de cada iteração copia o vetor inteiro a
+  cada byte conferido. A primeira execução ampliada foi encerrada por essa
+  lentidão; a prova nativa foi refeita inteira após corrigir o verificador.
+
+### Dublagens: tamanho da chave e bytes efetivamente lidos (5/11/2026, r10)
+
+- BR 02172/02242 têm 34 chaves no último canal de câmera, com os três
+  campos lidos da última presentes e 16 bytes opacos faltando depois.
+  `DemoCam_EvalAnim` só lê flags/time/value nos primeiros 12 bytes, com
+  passo 0x20. O tamanho da struct inteira não é o mínimo da última
+  leitura. A sonda x86 chama o fixup e a avaliação reais, com guarda de
+  memória imediatamente após o recurso; não preencher o final com zeros
+  para fazer essa prova. Converter somente os três campos da última
+  incompleta, preservar a receita USA das completas e testar a falta de
+  um byte lido. Esta regra não se aplica aos lábios ou a outras structs.
+- A Latino 02242 possui uma câmera válida, mas o arquivo inteiro ainda
+  é recusado pela tabela de efeitos. O primeiro ensaio nativo parou ao
+  tentar usá-lo como controle aceito. Usar um controle inteiro realmente
+  aceito pela versão anterior; não transformar uma mudança de diagnóstico
+  em arquivo resolvido. A prova foi refeita inteira com a Latino 01482.
+- Os primeiros slots curtos são diferentes da câmera: Latino 01514 já
+  não tem o cabeçalho do lábio 252; BR 01490 não tem os de 251/252.
+  O jogo dispõe de reservas maiores que o arquivo. A sonda de limites
+  não prova uma queda da x86 crua nem autoriza completar o arquivo ou
+  preservar números crus que possam ser lidos. Manter a recusa e seguir
+  os consumidores e a inicialização da reserva.
+
+
+### Dublagens: fim declarado e bytes realmente lidos (5/11/2026, r11)
+
+- O sentinela do modelo completo pode incluir enchimento ausente sem
+  faltar nenhum campo de lábio. BObjFile_GetEntry só compara o último par;
+  os leitores de lábio seguem count. Conservar o sentinela original e
+  validar todos os inícios e campos nos bytes presentes, sem acrescentar
+  dados nem usar a reserva maior como substituto da origem. A exceção
+  não vale automaticamente para efeitos ou tabelas internas.
+- Vinte e um slots tinham os lábios presentes, mas só doze converteram
+  inteiros: nove escondiam outra recusa de VIF, tabela ou textura. O ensaio
+  completo precisa da referência de todos os recursos. A primeira prova
+  parou em BR 01765 por VIF; não contar esse arquivo como aceito porque
+  seu lábio isolado é válido. USA 01482 também é efeitos, não modelo:
+  usar USA 01473/01483 como controles desta sonda.
+- Uma página de guarda exige alinhamento. Nos modelos com tamanho ímpar,
+  arredondar a quatro e envenenar os até três bytes adicionais, deixando
+  esse limite explícito. O negativo que retira a última chave termina
+  alinhado, exatamente junto à página inacessível, e deve receber SIGSEGV
+  pela função real, com core desativado.
+- Uma guarda de fim maior que o arquivo deixa de ser negativa nesse
+  formato quando só falta enchimento. Sabotar campo lido, início ou ordem
+  para testar a regra atual. Latino 01695/01699 têm início no fim físico,
+  mas falta o cabeçalho: exigir essa causa, sem pedir a mensagem de início
+  fora dos bytes. As execuções com expectativa incorreta param e não
+  substituem a rodada inteira corrigida.
+
+### Dublagens: tabela compacta dos efeitos e bits indiretos (6/11/2026, r12)
+
+- O N=11 dos efeitos do personagem não obriga a existir um sentinela.
+  Há tabelas de 0x30 com os índices 10/11 zerados e a palavra seguinte já
+  pertencendo ao bloco de bits. Os leitores MPACK só usam o início pedido.
+  Não generalizar para BObjFile_GetEntry, que compara dois índices.
+- Seguir a leitura inteira dos bits: TestCharPackBit consulta a entrada 1
+  duas vezes. A segunda usa o deslocamento em +4 do bloco. Exigir zero
+  nessa variante antes de usar a palavra inicial como máscara. A prova
+  inclui o deslocamento adulterado, além dos três bits dos recursos
+  ausentes e das quatro combinações de tipos de rajada em EftChar_Init.
+- Dezesseis candidatos tinham a tabela externa dessa variante, mas só
+  sete converteram inteiros. O primeiro ensaio parou na Latino 02132,
+  cujo conjunto de emissores tem outra tabela recusada. A execução nativa
+  completa é pacotes-nativo3.log; os nove candidatos restantes precisam
+  continuar recusados. Uma troca de diagnóstico não resolve o arquivo.
+- Uma referência com tabela canônica só confere os recursos anteriores.
+  Interpretar independentemente os índices originais, bits e caudas, sem
+  atribuir independência aos demais formatos. Os gerenciadores registrados
+  pela sonda não são partículas executadas nem cobertura de todas as técnicas.
+
+### Dublagens: distinguir início ativo de limite não consumido (6/11/2026, r13)
+
+- Os gerenciadores de técnicas leem três pares de índices das câmeras,
+  não N câmeras. Em 03002 BR, o quinto índice inválido não é consumido.
+  Em cinco outros arquivos BR, o limite seguinte antigo não impede a
+  leitura da câmera presente depois do fim interno. Seguir os campos
+  até o fim externo presente, somente na variante de oito recursos com
+  os posteriores desativados. Não usar a reserva de heap como origem.
+- A cauda do pacote não pode ser marcada como opaca antes de converter
+  a câmera que a ocupa. Adiar a marcação e preservar só o que sobrou.
+  Guardar os índices crus antes de trocar a tabela: a igualdade usa os
+  bits baixos originais, o arredondamento só vale para o ponteiro.
+- Um negativo que iguala o segundo índice ao terceiro pode apenas mudar
+  o espaço da técnica que seleciona a mesma câmera, sem criar início
+  inválido. O primeiro ensaio nativo parou por essa expectativa errada.
+  Usar início ativo além do fim, não o próprio valor do sentinela antigo.
+  A terceira execução nativa inteira é a válida, com o comparador de
+  avaliação também visto recusando chave adulterada. Os três candidatos
+  sem campos presentes continuam recusados; não contar diagnóstico novo
+  como conversão resolvida.
+
+
+### Dublagens: recusas encadeadas e limites físicos (6/11/2026, r14)
+
+- Corrigir só o sentinela de BR 01782 revelou N=0 na sub 3; tratá-la
+  como tabela inválida escondia o cabeçalho vazio que LoadSet lê no
+  próprio pacote. Depois apareceu a câmera na cauda. Investigar as três
+  recusas antes de contar um arquivo resolvido. A prova usa a origem
+  intacta; as normalizações só fornecem a referência dos outros recursos.
+- Passar o fim físico a todas as câmeras de oito recursos ampliou a
+  regra indevidamente: o censo preliminar aceitou Latino 02222 e o teste
+  anterior o acusou. O ensaio foi reprovado. Restringir a extensão à
+  forma de câmera única no segundo espaço, com todos os limites finais
+  iguais e os recursos posteriores desativados. A rodada nativa completa
+  refeita mantém 02222/02642 Latino e 02032 BR recusadas. Não transformar
+  um diagnóstico novo ou uma guarda mais larga em prova de conversão.
+- Sondas com as structs do jogo usam os tipos de port_compat.h, inclusive
+  u64 de 64 bits. Esse header também redireciona malloc para Port_Malloc;
+  numa sonda isolada com a libc comum, desfazer somente esse redirecionamento
+  no header gerado da sonda. A primeira ligação dos gerenciadores falhou
+  por essa dependência; a execução inteira foi refeita após a correção.
+- O sentinela além do fim só era enchimento no conjunto BR 01782. Nos
+  dois 02132, a última chave começa já fora do conjunto. São casos
+  distintos; a regra dos arcos não permite lê-la do próximo recurso.
+
+
+### Dublagens: preservar a receita quando a câmera já cabe (6/11/2026, r15)
+
+- A r14 oficial parou no comparador integral de BR 02242. A forma de
+  câmera única no segundo espaço também aparece nesse controle antigo:
+  ampliar sempre até o fim físico transformou a última chave curta em
+  completa e trocou oito bytes que a referência preservava. Houve
+  diferenças em 0x9D07C..0x9D07F e 0x9D084..0x9D087, sem falta de cobertura.
+  Não atualizar a referência para acomodar essa regressão.
+- Antes de ampliar, conferir sem mutação se cabeçalho, pose, tabela de
+  canais e os três campos lidos de cada chave já cabem no limite interno.
+  Se couberem, conservar o limite e a receita anteriores. Em BR 02242 o
+  último campo termina em 0x9D07C, antes de 0x9D080; a cauda não precisa
+  participar. BR 01782 ainda exige extensão: quatro canais ultrapassam
+  o fim interno 0xBD0D0, com campos presentes até 0xBF06C no arquivo.
+- A seleção do limite não substitui a validação de Conv_Camera. Manter
+  a forma delimitada da r14 e conferir todos os campos contra o limite
+  escolhido. Os testes antigos de câmeras, índices e pacotes precisam
+  continuar passando junto da sonda nova. A r14 não executou as etapas
+  posteriores à falha; as provas integrais anteriores continuam sendo r13.
+
+
+### Dublagens: retorno de índice e cabeçalhos ausentes (6/11/2026, r16)
+
+- Latino 01765/01769 não têm a tabela quebrada só porque o índice 226
+  volta ao 222. BObjFile_GetEntry só compara o par para reconhecer NULL,
+  e os campos lidos cabem. Exigir ordem nos recursos anteriores e limites
+  físicos em todos os lábios; preservar os índices e trocar a união dos
+  campos uma vez. Não aplicar isso às tabelas que delimitam pelo próximo
+  índice. A prova atualizada falhou antes da correção e passou depois em
+  44 arquivos, com referências anteriores e cópias adulteradas.
+- Uma recusa do conversor e uma queda da sonda ao imprimir chaves não
+  demonstram uma queda no leitor do jogo. Exigir o SIGSEGV dentro da
+  função real e conferir entrada, ponteiro e tamanho. Nas primeiras
+  recusas, Latino 01514 e BR 01490, BtlObj_SetSubState cai lendo count
+  em +8 além do arquivo. O mesmo foi demonstrado em 20 arquivos, usando
+  os tipos de port_compat.h e o redirecionamento de malloc desfeito só
+  na sonda. Os outros 15 ensaios exploratórios não provam esse resultado.
+- Essas entradas pertencem à segunda língua, escolhida pela máscara 1 de
+  gSaveData->flags em BtlObj_BindTables. A sonda força o uso do recurso:
+  não demonstra que um diálogo comum pede aquele índice, nem permite
+  dispensar a língua, completar zeros ou usar a reserva de heap. Uma
+  visão com troca só dos campos presentes serve ao diagnóstico PPC e
+  não constitui conversão integral ou aprovação da ISO.
+
+### Dublagens: contagem declarada e salto da última chave (6/11/2026, r17)
+
+- Em BR 02309, buf[0] é 251, mas os índices até buf[253] existem na
+  tabela de 0x400 bytes. BObjFile_GetEntry não consulta a contagem, e
+  BtlObj_BindTables usa índices fixos até 252. Não reduzir o percurso a
+  251 nem corrigir a origem para 252: validar todos os índices presentes
+  e conservar a palavra original. A exceção só vale nessa forma do
+  modelo, sem relaxar as tabelas internas. O teste atualizado falhou na
+  versão anterior e passou nativamente em 45 arquivos após a correção.
+- A guarda de uma página após o arquivo não cobre uma leitura que salta
+  count registros de quatro bytes. Um count u16 pode saltar 256 KiB e
+  alcançar outro mapeamento. Reservar toda essa faixa inacessível e
+  exigir a queda no campo lido da função real, com índice e ponteiro
+  conferidos. Queda na impressão da sonda não comprova queda no jogo.
+- A r16 demonstrou 20 contagens ausentes; a sonda ampliada também
+  demonstrou 13 últimas chaves ausentes nativamente, com controles e
+  mutantes. Não confundir esse uso dirigido com a chamada automática
+  numa luta. A visão PPC não pode acrescentar bytes nem restaurar USA;
+  trocar só os campos presentes permite testar a mesma ausência.
+
+### Dublagens: cauda da cadeia da boca (6/11/2026, r18)
+
+- BR 02623/02624/02627/02628 não têm um pacote inválido só porque há
+  bytes não nulos após end. O pacote da entrada 4 termina em 0x46FB0,
+  antes do próximo índice em 0x49250. MdlTex_RebaseChain(1) para em end;
+  o desenho escolhe o início pelo índice da boca e o DMA ret retorna
+  após QWC. Preservar os 8.864 bytes seguintes, sem converter outra
+  cadeia nem mudar os limites das malhas ou das texturas.
+- O controle USA 02623 não tem cadeia de boca. A primeira versão do
+  teste parou ao pressupor que ela existia; esse ensaio não valia como
+  falha anterior da correção. O teste corrigido usa USA/Latino 01473 e
+  falhou precisamente na recusa de BR 02623 antes da mudança. Depois
+  passou nos seis arquivos, com comparação integral, mapas, negativos
+  e rebase real com guarda. Uma entrada USA adulterada também o fez
+  falhar. Não contar somente o desaparecimento da primeira mensagem:
+  o censo deve demonstrar que os quatro arquivos convertem inteiros.
+
+### Dublagens: caudas de texturas e controles antigos (6/11/2026, r19)
+
+- As entradas 12..17 de file[0] podem conter bytes não nulos depois da
+  tabela e do último pacote referenciado. Res_RelocateOffsets percorre
+  count e entOfs; TexFile_UploadAll segue os pares ofs/size. Preservar
+  essa cauda como bytes, conservando os limites da entrada. As lacunas
+  anteriores continuam exigindo zeros; DIRECT, tamanho, tabela e rosto
+  da HUD mantêm as verificações. O ensaio anterior recusou BR 01603
+  precisamente nessa cauda. A r19 passou em dez arquivos, 20 recursos,
+  mapas bytes/bits, relocação e envio reais x86/PPC com guarda, incluindo
+  cópias sabotadas. O registro do DMA não executa GPU nem prova uma luta.
+- Atualizar também os negativos de outras famílias quando uma recusa
+  conhecida passa a ter suporte. A r19 parou em fins porque BR
+  02454/02457/02458 ainda eram esperadas como recusadas por textura.
+  Esses controles agora exigem aceitação e mapas iguais; a prova
+  integral fica no teste específico de texturas. O teste corrigido
+  passou nativamente e recusou uma cópia BR 02454 com DIRECT sabotado,
+  saída 1. Não retirar o controle sem substituir sua expectativa.
+- Ao copiar uma rodada, conferir também os arquivos de entrada privados
+  lidos pelos scripts. A r19 não tinha novas-entradas.json, exigido por
+  ppc-entradas.py; teria parado mais adiante. Gerar a lista da referência
+  preservada e acrescentar as oito novas entradas BR sem duplicatas.
+
+
+### Dublagens: sentinela por palavra nas malhas (6/11/2026, r21)
+
+- Não confundir o sentinela do rebase com uma etiqueta DMA executada.
+  Nas quatro malhas BR 01765/01769/02415/02419, ret/QWC termina antes
+  do quadword final. MdlTex_RebaseChain(0) procura a palavra 0x70000000,
+  que aparece na segunda ou terceira posição, após NOP/MSCNT. Preservar
+  QWC, next e as palavras; não mover o sentinela para imitar a USA.
+- Normalizar só a primeira ocorrência revelou outras cinco no mesmo
+  modelo. Conferir todos os registros e o arquivo inteiro antes de
+  contar uma recusa resolvida. As 22 variantes dos quatro arquivos
+  passaram nativamente com mapas e rebase real; PPC fica para a rodada.
+  A referência r20 normalizada só fornece os recursos que não mudaram.
+- Manter a exceção na lista de malhas: boca e cenário têm outros
+  chamadores e não foram demonstrados com essa variante. O teste inclui
+  boca adulterada, palavras desconhecidas, sentinela retirado, QWC e next
+  ruins. A cópia sem sentinela fez o verificador inteiro falhar, saída 1.
+  Fins agora exige aceitação dos quatro modelos, em vez da recusa antiga.
+- Apagar ensaios na ext4 do WSL libera blocos internos, mas pode não
+  diminuir o arquivo virtual no C:. Conferir também o df de /mnt/c antes
+  da rodada grande, sem inferir seus 40 GiB livres pelo df de /home.
+
+
+### Dublagens: limites antigos das câmeras e negativos ativos (7/11/2026, r22)
+
+- Um fim interno maior que a origem não prova chave ausente. Nos nove
+  novos casos de câmeras, os três pares selecionam campos presentes,
+  ou nenhum recurso em BR 02152. Seguir GetCharPackEntry e os dois
+  gerenciadores; preservar os índices e limitar só a visão local aos
+  bytes físicos. BR 02632 tem ainda a palavra 12 antiga dentro da câmera,
+  sem consumidor. Não ampliar os demais pacotes por essa observação.
+- Manter a precedência do limite antigo quando os campos já cabem.
+  O controle BR 02242 continua igual por byte à receita anterior; a
+  cauda física maior não autoriza converter mais campos da chave curta.
+- Não presumir o espaço da câmera pela aparência dos índices. A primeira
+  sonda de BR 02632 esperou o segundo espaço; os dois gerenciadores reais
+  devolvem o terceiro. Derivar e conferir os três pares da origem.
+- O negativo que muda apenas o fim desativado deixou de ser negativo.
+  O primeiro teste de pacotes parou por esperar recusa do índice 9 maior
+  que o arquivo. Agora sabota a ordem ou um início ativo além do fim
+  físico; os controles Latino 02222 e BR 02032 exigem aceitação e mapas
+  iguais, com a prova inteira no teste novo. Latino 02642 e BR 02192
+  conservam as recusas por início ativo fora do pacote. O diagnóstico
+  dirigido r24 abaixo distingue os dois casos nos bytes da origem.
+- Usar port_compat.h também nas sondas de seleção e avaliação. Desfazer
+  malloc só no header privado da sonda. O tipo u64 de types.h sozinho
+  tem largura errada nessas builds de 32 bits. A regressão nativa foi
+  refeita com os tipos do port em pacotes, índices e limites de câmeras.
+- A limpeza autorizada de final-r1 removeu 29,226 GiB lógicos de saídas
+  antigas e preservou logs/tabelas/fontes. O C: ficou com 63 GiB livres
+  antes e depois: apagar na ext4 não implica encolher o arquivo virtual.
+
+### Dublagens: a sonda de câmera também precisa de SSE (7/11/2026, r23)
+
+- A r22 parou antes da rodada integral: a avaliação de BR 02632 no teste
+  de pacotes diferiu em 69 das 905 linhas entre x86 e PPC. A compilação
+  x86 dessa sonda tinha apenas `-m32`, usando intermediários x87. Recompilar
+  somente a sonda com `-msse2 -mfpmath=sse`, mantendo os mesmos bytes e o
+  leitor real, deu as 905 linhas idênticas à PPC. As demais sondas de
+  câmera já usavam essas opções e todas conservam `-ffp-contract=off`.
+  Manter a comparação exata; não introduzir tolerância nem mudar dados
+  ou conversor para compensar a precisão intermediária do teste.
+- Depois do ajuste, as provas específicas PPC passaram: dez pacotes,
+  incluindo seleção e avaliação de BR 02632, e onze arquivos com doze
+  câmeras nos limites físicos. Os dois verificadores inteiros recusaram
+  novamente cópias de origem sabotadas, com retorno 1. A r22 não tem tabela
+  integral nem as cinco builds da rodada: não lhe atribuir etapas que
+  não começaram.
+
+### Dublagens: ponteiro anterior não é falta de bytes na origem (7/11/2026, r24)
+
+- Latino 02642 tem o terceiro índice de câmera 0xFFFFEE80. A soma real
+  de 32 bits de BtlScene_GetPackEntry volta de 0xC7F40 para 0xC6DC0,
+  dentro do arquivo. A recusa por sair do pacote não prova falta física.
+  A chamada dirigida pelos gerenciadores reais seleciona esses bytes;
+  needsFixup e defaults são zero. DemoCam_SetAnim não reloca e o avaliador
+  cai ao copiar a pose padrão nula. A segunda câmera do mesmo arquivo
+  é válida e avalia igualmente na x86 e na visão PPC.
+- BR 02192 é outro caso: as câmeras 2/3 começam em 0x99BC0/0x9EB00,
+  com arquivo de 0x99BC0 bytes. DemoCam_FixupAnim cai ao ler needsFixup,
+  quatro bytes após cada início. A guarda deve cobrir também o salto
+  maior, pois uma única página pode deixar outro mapeamento ser lido.
+- A sonda registra o endereço da falha com sigaction/write e o compara
+  nas duas arquiteturas; a x86 também exige a expressão real pelo gdb.
+  Calcular a posição dos dígitos por sizeof do prefixo: um índice manual
+  errado no primeiro registro ocultou o espaço, sem mudar a falha real.
+- Nenhuma dessas chamadas dirigidas prova o uso automático numa luta.
+  A visão PPC troca somente tabelas e campos presentes que serão lidos;
+  não repara a origem nem passa pelo conversor. Conservar a recusa até
+  resolver esse uso. O teste inteiro também deve recusar um controle
+  USA sabotado, além dos registros de diagnóstico adulterados.
+
+
+### Dublagens: costura vazia ainda lê TEX0 sobre o cabeçalho (7/11/2026, r25)
+
+- Latino 01996/02000 têm seamOfs não nulo e os quatro campos da costura
+  zero. ObjSeam_Draw ainda lê os dois TEX0 de triOfs+0x10/+0x18 antes
+  dos laços. Como triOfs=0, os bytes são os u32/float do cabeçalho do
+  modelo, não uma segunda área livre para converter por u64. Recompor
+  baixa/alta no leitor big-endian somente nessa forma preserva ambos
+  os usos e todos os 128 bytes do DMA vazio; não basta ignorar o desenho.
+- A cauda após essa costura não tem leitor nos laços vazios. A sonda
+  conserva a origem crua na x86 e testa a conversão na PPC com toda a
+  cauda retirada e guarda logo após os 16 bytes da costura. O DMA fica
+  igual. Outra guarda demonstra que a leitura TEX0 existe mesmo com
+  triCount zero; gdb confirma rawBase em ObjSeam_Draw. Não generalizar
+  para costuras com outros campos ou para alcance automático em luta.
+- Conv_RestoBytes precisa vir depois da marcação da lacuna anterior:
+  a primeira tentativa marcou a lacuna como opaca e tentou marcá-la
+  novamente. A cobertura recusou a conversão por marca duplicada. Não
+  relaxar esse verificador; ordenar a marcação e repetir a prova inteira.
+- O censo salva resultados em resultados/nome/codigo, não em erros.
+  Uma comparação local usou a chave errada depois de salvar o censo
+  Latino. Conferir o JSON já salvo e calcular só o BR que faltava evita
+  repetir extração e 3.366 conversões sem mudar fonte nem hipótese.
+### Sondas do conversor global (pesquisa 05)
+
+- O rastreio da base das dublagens ainda consultava a origem ao esvaziar o anel. A pesquisa usa as duas correções
+  da `bt4-base`: guardar a origem no instante da leitura e só reconhecer reescrita se ela continuar igual.
+  `teste_rastreio.py --mutantes` confere as duas, incluindo reutilização da pilha. Sem isso uma leitura antiga
+  pode ser atribuída ao arquivo seguinte e inventar conflito de larguras.
+- `headless.py --alvo x86 --cargas` cria a variante de teste `x86q`, fora da build normal e do produto.
+  `BT3_CARGAS=arquivo` registra volumes de leitura e descompressão e os tempos das regiões de carga.
+  A `x86r` também aceita essa variável, com a origem dos BPE, mas seus tempos não servem para desempenho.
+  Bytes lidos, bytes descomprimidos e bytes numéricos distintos são denominadores diferentes. A união do
+  rastreio multiplicada pelas cargas é orçamento da amostra, não prova de conversão nem receita universal.
+- Os 360 ns por cópia de 264 bytes da F5/08-gravacao, seção 13, medem cópia VIF no Xenon, com pré-carga.
+  Dividir dá uma referência de 1,36 ns/byte, não uma medição de troca de bytes. Campos pequenos dispersos,
+  validação e relocações precisam de medida própria no console antes de prometer o tempo de carga.
+- Sondas dirigidas precisam instrumentar somente o leitor, não o código que imprime os campos para conferência.
+  `sonda_conversor_global.py` faz isso e marca a origem no fread da sonda. A resolução pendente do rastreio tem
+  de acontecer antes de free/munmap do recurso, pois o harness não recebe callbacks de escrita do compilador.
+  Também é preciso esvaziar o anel antes de testar se a tabela de usos existe: menos de 32 leituras podiam
+  terminar sem produzir rastreio. O mutante do anel final em `teste_rastreio.py` demonstra essa perda.
+- Na repetição do estudo global, o verificador recusou o reuso do mapa: contagens de uso/escrita do rastreio
+  variaram em Duelo, embora volumes, união numérica e orçamento coincidissem. Igualdade dos totais não prova
+  igualdade do rastreio. Não afrouxar o verificador para obter reuso: recalcular o mapa contra a build nova e
+  conservar a recusa como diagnóstico. A tabela de investigação mantém separada a saída bruta 1 da História,
+  pelas duas larguras já documentadas de itens, da conclusão dos roteiros.
+
+### Piloto híbrido: BPE, gerações e sondas (7/11/2026)
+
+- O inventário de `roteiros.py` também depende das linhas do fonte. A r4
+  aprovou memória, rastro e 9/9 imagens do Duelo USA, mas `confere` terminou
+  com `KeyError: loading.c:178`: CONTEUDO e ESSENCIAL ainda usavam a linha 166.
+  Atualizar ambas e conferir todas as chaves contra `unpacks.levantar()` antes
+  de cruzar a rodada. `teste_roteiros_inventario.py` recusa cópias com linha
+  antiga, essencial antigo e folha sem conversão. Não dispensar a folha nem
+  alterar o consumidor para fazer o inventário passar.
+- BootCard_Init passa pack[0] ao gancho mesmo com rawSize=NULL. Deixar o cabeçalho
+  LE permite expandir corretamente e entregar tamanho invertido ao gancho. A primeira
+  PPC caiu em Res_RelocateOffsets de Dialog_Init. Materializar somente o cabeçalho
+  uma vez, com geração e limites, atende os dois leitores e conserva o fluxo.
+- Na sonda de modelo, nem toda textura tem CLUT. A leitura incondicional caiu no
+  resumo da sonda. Ponteiros ausentes devem ser normalizados como zero: subtrair
+  a base de NULL fazia o hash depender do mmap e inventou divergência x86/PPC.
+  Com isso corrigido, duas cargas e duas ligações por carga coincidiram para 01473
+  das duas dublagens, sem reconversão na ligação. Não era falha do conversor.
+- O BPE sintético precisa de alinhamento u32. O vetor local de 15 chars ficou
+  desalinhado e a guarda nova o recusou. Usar armazenamento de u32 com 15 bytes
+  úteis; não retirar a guarda para acomodar o teste.
+- O nome lógico game:\\bt3-x360.iso também representa as partes dos ambientes:
+  somente se o arquivo único estiver ausente, o leitor tenta bt3-x360.idx.
+  Arquivo único presente e inválido continua recusado, sem outra tentativa.
+- A memória do piloto não tem o fluxo BPE recomprimido da ISO legada: o
+  contêiner CRU_LE conserva os bytes comprimidos da origem. Usar seu `.convertido`
+  legado acusou milhões de bytes diferentes, mesmo com 11/11 imagens iguais.
+  `hibrido_memoria.py` gera uma referência exata por ponto, somente para os
+  contêineres crus autenticados: índice nativo e cabeçalhos já consumidos nativos,
+  restante idêntico à origem. A sequência de cargas/BPE vem da x86r com
+  `BT3_CARGAS`, inclusive geração e vblank, sem consultar bytes PPC. Recarga
+  reinicia os cabeçalhos; BPE futuro não se antecipa. Conteúdos expandidos e
+  LEGADO_BE continuam com as marcas anteriores. O memdiff não foi relaxado.
+  `teste_hibrido_memoria.py` vê índice cru, cabeçalho não convertido, fluxo
+  adulterado e conversão prematura reprovarem, além dos insumos corrompidos.
+- No manifesto híbrido, `comum4` LEGADO_BE também conserva a aplicação dos
+  ícones do 360 da receita legada. Na BR BETA2 ele é idêntico à USA; comparar
+  só pela inversão da origem PS2 acusou 9.321 números/bytes diferentes, apesar
+  de 11/11 imagens iguais. A referência reproduz `conv_tool --icones360` sobre
+  a origem autenticada e exige tamanho e SHA256 armazenado no manifesto.
+  Só esse estado recebe a referência com arte; CRU_LE mantém sua origem.
+  Nenhum byte da instalação ou da PPC escolhe o resultado esperado. Os dumps
+  preservados passaram no fim e em Opções, sem alterar o produto ou o memdiff.
+  O teste vê ícones ausentes, hash errado, receita ausente e conversor que
+  falha serem recusados, incluindo o despacho por estado no preparador.
+
+### Caminho dos mods: pacote e registro cumulativo (7/11/2026)
+
+- A USA original tem bytes ocupados na área de sistema usada pela marca v5.
+  Ao reaproveitar `IsoImagem_Inventariar` para um pacote separado, autenticar a
+  ISO inteira primeiro e marcar `im.original` antes do inventário. Sem isso a
+  USA correta é recusada por uma exigência que pertence à instalação híbrida.
+- A referência do pacote precisa vir do conversor anterior: comparar PC com
+  `conv_tool` novo apenas prova dois chamadores da mesma implementação. O
+  ensaio compara também cada payload com a receita anterior e cada hash com
+  SHA256 independente, e faz o auditor recusar uma cópia adulterada.
+- O arquivo solto antigo não aplica os ícones 360 de `IsoConv_Entrada`.
+  Comparar essa abertura com um menu sem a troca de ícones, sem corrigir o
+  comportamento legado como efeito colateral da tarefa dos mods.
+- Na sonda de `iso360.c` em x86/PPC de 32 bits, usar `_FILE_OFFSET_BITS=64`
+  também na unidade do leitor e da API simulada. Sem isso o `open` da ISO
+  esparsa de 3 GB falha com `EOVERFLOW`, antes de ler qualquer cabeçalho.
+- Sem a pasta, a tela de mods retorna antes de criar auxiliar ou tocar saves.
+  Com a pasta, metadados, hashes do índice e registro ficam na auxiliar de boot e a
+  main continua apresentando. Uma medida no qemu não é tempo do Xenon: FATX,
+  fragmentação e armazenamento exigem medição no console.
+- Nesta base a triagem ainda não tinha o rodapé automático de `troca/main`.
+  A integração de `modded-setup` precisa preservar a alteração aprovada em
+  6/11 e o teste do rodapé, além de conferir o novo texto exato.
+- O hash de identidade da entrada do pacote zera a posição antes de calcular
+  SHA256. O hash do índice inteiro ainda protege a posição real. Usar o
+  registro físico inteiro como identidade faria a remoção da primeira entrada
+  avisar de novo sobre todas as seguintes, contrariando o fluxo aprovado.
+  O ensaio remove a primeira entrada e desloca os demais payloads de propósito.
+
+### Mods: custo do boot e diferença dos headers do XDK (8/11/2026)
+
+- `xtl.h` do XDK 2.0.21256 não define `FILE_ATTRIBUTE_REPARSE_POINT`.
+  A enumeração usa uma guarda local com o valor 0x400. Compilar C89 no WSL
+  não descobre uma constante ausente dos headers do SDK. A prova da UI usa
+  outro `xtl.h`, próprio, e tampouco prova isso. O teste localizado compila a
+  enumeração com um header mínimo sem a constante e reproduz a falha ao
+  remover a guarda; a build XDK completa continua responsabilidade da revisão.
+- Não autenticar gigabytes de payload em `Mod_Abrir`: esse custo retorna em
+  todo boot, mesmo quando o registro já confirmou os avisos. Conferir no boot
+  apenas cabeçalho, base, catálogo, hash do índice, descritores, ordem, limites
+  e tamanhos das partes. Com receita, o buffer de abertura já passa por
+  `Hb_ConferirEntrada`; OPACO usa SHA256 em blocos de 64 KiB na primeira
+  abertura da sessão e memoriza sucesso ou falha, com a trava das partes.
+  Uma recusa registra o caminho antes da queda, sem devolver handle ou bytes.
+- A prova de custo precisa incluir pacote grande: 2 MB não representa os
+  4,4 GB do caso real. O ensaio gera mais de 2 GiB e 29 mil entradas de uma
+  amostra da ISO própria, fora do git. Além do tempo, contar bytes lidos pelo
+  adaptador: depois da correção o boot lê só cabeçalho e índice, qualquer que
+  seja o total do payload. As sondas recusam boot que lê um byte de payload
+  e cache que reconfere; ambas são vistas falhando com cópias sabotadas.
+
+**Ramo do Xbox que só o console exercita (mods, 11/11/2026).** A varredura da pasta `mods` tem um ramo POSIX (o que os
+testes do WSL rodam) e um ramo `FindFirstFile` só do Xbox. Com a pasta base terminando em `\`, o ramo do Xbox montava
+`mods\\pzs3us2\*`: na raiz (`mods\\*`) passava, na subpasta o `FindFirstFile` recusava, e o boot mostrava "Cannot load
+mods" com `mods: nenhum`. Nenhum teste via isso, porque o POSIX aceita barra dupla. A separação no console foi barata (um
+arquivo solto na raiz, depois o mesmo numa subpasta, sem roteiro). Agora a junção é uma função pura testada nos dois
+estilos de separador e o diário diz o caminho e o erro de qualquer falha da varredura (`mods: varredura: ...`). Lição:
+código com ramo próprio do Xbox precisa de uma prova no console logo na primeira build, e falha nele tem de dizer onde.
+
+### Conversor global, etapa 2a: merge do piloto sobre a 1.2.0 (17/11/2026)
+
+- **Selo da USA.** O selo carrega o SHA256 das fontes dos conversores e do conv_tool: qualquer mudança em
+  `port/x360/conv` muda 64 bytes da USA convertida. Na 2a a USA chegou a gravar o selo fixo da 1.2.0 para sair igual
+  em todos os bytes; o mantenedor preferiu o selo variável, como na 1.2.0. A prova é o `compara_usa.py`: todos os bytes
+  iguais à referência fora do selo e o selo com o formato e os campos dela (os 64 bytes dos hashes livres, ou os deste
+  commit com `--conv-tool`).
+- **Pré-conferência só onde precisa.** O piloto lia a ISO inteira antes de decidir USA ou modificada e fazia um SHA256
+  por entrada na passagem. A USA já se autentica pelos marcos de 64 MiB da passagem única: o tamanho escolhe o caminho,
+  e só a falha dos marcos (uma modificada do mesmo tamanho) recomeça pelo híbrido. O `teste_iso_console.py` acusa a
+  leitura a mais (`duplicados` acima dos índices e executáveis).
+- **Restos do selo v5.** O inventário ainda exigia o setor de sistema livre, que só servia ao selo v5 da modificada; o
+  híbrido forçado sobre a USA parou nisso na primeira rodada. Ao tirar um caminho, procurar as guardas dele nos
+  outros módulos.
+- **`#pragma warning(suppress)` atinge a próxima linha do fonte**, e um `#endif` conta como ela: dentro de
+  `#ifdef _MSC_VER` não suprime nada (custou uma build do XDK). Usar `push`/`disable`/`pop` em volta da chamada.
+- **Dois formatos com a mesma assinatura `BT3X360-PARTES`.** O índice das partes da 1.2.0 (40 + 8 N bytes, nomes
+  `<base>.000`) e o manifesto do conjunto do piloto (512 bytes, `bt3-x360.idx` e `bt3-x360.000`) conviveram no leitor,
+  separados pelo tamanho do `.idx`. Na etapa 2b viraram um formato só, com versão (`formatos/iso-partes.md`): a v1 é o
+  da 1.2.0 sem mudar um byte (a imagem normal do BT4 continua igual) e a v2 é a v1 com o SHA256 lógico no fim, gravada
+  pelos conversores em C. Um transporte só no iso360.c (`partes_abrir`), decidido pela versão: dois campos com a
+  mesma assinatura e significados diferentes no mesmo offset são uma armadilha para o próximo leitor.
+
+### Conversor global, etapa 2b: o BT4 modificado no conversor de PC (18/11/2026)
+
+- **Prova que ninguém roda apodrece em silêncio.** O `teste_leitor_bt4.py` não compilava desde o merge do piloto (o
+  iso360.c passou a pedir inventário, manifesto e mods) nem desde o complemento do BT4 (o `plat_game.c` chama a caixa
+  do `main360.cpp`), e o `achar()` em unsigned da 2a deixou comparações de sinal misto que só o `gcc -m32 -Werror`
+  dessa prova acusa. Custou três idas ao WSL. Ao mudar o leitor do 360, rodar também as provas do leitor do outro
+  jogo (BT3 ou BT4), mesmo que a mudança pareça de um só.
+- **A identidade do BT4 inclui o índice dos volumes.** O BT4 guarda o tamanho de cada entrada no `DBZ4.BIN`, um dos três
+  programas que identificam a B14 Rev2: um mod que muda o tamanho de qualquer entrada muda o DBZ4 e cai como revisão não
+  suportada. O sintético das provas troca bytes só dentro das entradas, sem mudar tamanho (decisão pendente do
+  mantenedor, relatório da 2b).
+- **Conversão na carga no BT4 = a receita do PC sobre o arquivo inteiro.** Toda receita do BT4 preserva o tamanho, então
+  a entrada crua se converte na abertura com a mesma `Conv_Formato` e o corpo que o PC provou, e o que o jogo recebe é
+  byte a byte o da imagem normal; nenhum gancho por família é preciso, ao contrário do BT3 (cujo piloto converte por
+  família, no consumo).
+- **O catálogo não pode ter extensão `.bin`.** O `pacote_confere.py` recusa `.bin` (a extensão dos dados do jogo); o
+  blob vai no pacote como `catalogo-bt4.cat`, conferido pelo SHA256 fixado no `imagem_bt4.py`.
+
+### Conversor global, etapa 3: a Latino pela conversão na carga (18/11/2026)
+
+- **O roteiro escolhido pode não passar pelo gancho novo.** O `duelo_latino` e a `historia` não carregam nenhum
+  file[1] nem file[2] modificado: os lutadores deles só mudam o file[0], que o piloto já cobria. Antes de rodar,
+  cruzar o `lidos.txt` da x86 com a lista das entradas CRU_LE por formato; para alcançar o que falta, gerar um caso
+  pelo `roteiro()` do `f7_elenco.py` com a grade da TeamSel tirada dos dados da própria ISO (`f7_elenco.py sonda`
+  com `BT3_DATA` neles; a grade da Latino não é a da USA). Assim saiu o `latino_elenco`.
+  (Desde 19/11 os roteiros de mod, `duelo_latino`, `duelo_br_beta2`, `missao_br_beta2`, `historia_br`,
+  `latino_cenario` e `latino_elenco`, não moram no repositório: nada específico de uma ISO modificada entra nele. O que
+  vale para qualquer ISO é o gerador: `roteiro(caso, grade, tab)` do `f7_elenco.py`, com a grade tirada dos dados da ISO.)
+- **Uma receita pode aceitar no modo de bytes e recusar no de bits.** A carga materializa pelo modo de bits
+  (`Conv_FormatoMedido`, um bit por byte, sem largura); o censo e o `conv_tool` usam o de bytes. O cenário do BT3
+  conferia os aliases pela marca de largura e recusava até a USA no modo de bits. Recontar as recusas no modo da
+  carga (`hibrido_custo.py`, o `Conv_FormatoMedido`), não pelo `Conv_Arquivo`, e comparar os dois modos em todos os arquivos do
+  formato (`teste_cenario_bits.py`) antes de ligar um formato novo na carga.
+- **Buffer fixo que recebe ora cru, ora convertido.** O retrato da CharSel se expande no mesmo buffer a partir de um
+  arquivo CRU_LE (saída registrada como descritor) ou LEGADO_BE (caminho normal, sem registro). Sem invalidar o que
+  havia sobre a saída na expansão normal, o descritor do retrato cru anterior continuava valendo e o gancho de
+  conteúdo parava o Duelo. Todo caminho que escreve num buffer sem passar pelo híbrido tem de apagar os descritores
+  dele.
+- **Pasta com "@" no nome.** O `memdiff.py` excluía as referências antecipadas por um `@` no caminho inteiro; a pasta
+  de um `marca memoria ARQUIVO` se chama `mem_pzs3us1_00923.bin@0x0#bpe`, e nenhum resto de arquivo anterior era
+  conferido ali (a memória da Latino falhou pelo fim do 00813, convertido pela receita da ISO na PPC e cru na x86).
+  Teste de nome se faz no `basename`.
+- **Gerar caso de luta em time pelo `f7_elenco.py`**: o `confere voz` executa como `confere dividido` (as duas usam a
+  condição 6 no `roteiro.c`, e o ramo do dividido vem antes): a x86 para logo depois do boot. E o `termina luta perde
+  apos N` recusa N zero: o lado 1 precisa de dois membros. Cada um custou uma rodada.
+- **Dois conteúdos reclamando o mesmo bloco numa ISO modificada.** O diálogo do save da História (460 s4) e o da tela
+  do cartão (473 s2) são iguais na USA e diferentes na Latino; o `memdiff.py` passou a decidir pelo único cujo tamanho
+  é o pedido do bloco (o `Sprite_Unpack` sem destino aloca o rawSize exato).
+- **O que ficou aberto nos casos em time da Latino** (fora dos ganchos desta etapa, sem efeito visto no rastro, nas
+  imagens, no hash da luta nem no save): o `LARGURA_CONHECIDA` do `roteiros.py` é por deslocamento, e o `00005` da
+  Latino tem os dois casos conhecidos da USA 0x20 bytes antes; dois u32 do 448 s2 lidos pelo `Flash_ClipSetUv`
+  (`TeamSel_Draw`, `mc_custom_text_off/on`) que a receita marca como byte; restos de leituras anteriores depois do
+  retrato vivo nos buffers 0x16800 da TeamSel que as referências antecipadas não acham; e o contexto vivo da luta
+  (`memoria_luta.py`, "pool nativo com nó sem dono") no ponto do resultado.
+
+### Conversor global, etapa 4: a BR BETA2 pela conversão na carga (18/11/2026)
+
+- **A boca de uma luta da História é a da história, não a do primeiro episódio.** O primeiro episódio usa a boca 00710
+  (voz do New Game), igual à da USA na BR; as bocas que a BR modifica são as das histórias 19 a 30, 34, 45 e 47, a saga 4
+  (`ModeMenu_GetLine`: 3 + 4 + 7 + 5 episódios antes dela). Achar o episódio pela x86 nos dados crus, com o `gdb` e um
+  `dprintf Port_FileReadAt` (a x86 normal não tem o `BT3_LEU`), e só então fixar o roteiro.
+- **O episódio também escolhe os lutadores.** O primeiro item da saga 4 carrega o 02013 (lutador 59, traje 0), que a
+  receita recusa: a PPC parou na carga, depois de converter a boca. Cruzar os arquivos de lutador lidos na x86 com a
+  lista das recusas antes de escolher o caso (`sonda_ep.sh`, fora do repositório, fazia isso por episódio).
+- **Carrossel da História sem condição de cursor.** Com o guia falando na primeira visita, o `HistSel_Input` não roda;
+  no foco 0, a DIREITA não anda. Quatro DIREITA e um X por volta levam à saga 4 na primeira volta com o carrossel aberto.
+- **O `.idx` da instalação híbrida mudou com o merge do BT4** (o índice `BT3X360-PARTES` com versão, d243f486): o
+  `.000` da BR é o mesmo da 2a e a auditoria dá os mesmos números; comparar instalação de antes e depois desse commit
+  pelo `.000` e pela auditoria, não pelo `.idx`.
+
+### Conversor global, frente D: o BT4 que muda o tamanho das entradas (19/11/2026)
+
+- **Antes de propor a saída, abrir o arquivo que "guarda os tamanhos".** O `DBZ4.BIN` parecia um programa da identidade
+  da B14; aberto, é só as quatro estruturas de partição do ADXF (cabeçalho e um u16 de setores por entrada) e zeros.
+  Com isso a saída ficou pequena: a imagem já leva o DBZ4 da própria ISO, o leitor já montava a tabela por ele, e
+  bastou trocar a identidade do DBZ4 pelo SHA256 com as quatro tabelas zeradas e aceitar outro tamanho de volume na
+  modificada. A posição de uma entrada é a soma dos tamanhos anteriores: mudar um tamanho desloca todo o resto do
+  volume, então o sintético tem de refazer volume, DBZ4, diretório e PVD como uma ferramenta de mod.
+- **O último argumento de `File_LoadSync` e `File_Request` é a capacidade do buffer do chamador, e era ignorado.** Na B14
+  Rev2 o maior retrato, fundo de estágio, imagem do torneio e página do treino enchem o buffer exatamente (92.160,
+  243.712, 61.440 e 57.344 bytes): qualquer mod maior estoura em silêncio. O `File_Request` era declarado com dois
+  parâmetros e todos os chamadores passam três (casts de ponteiro, redeclarações e um `__asm__` de apelido); a guarda
+  (`PORT_BIG_ENDIAN`) deu a ele o terceiro. O `BtlRes_LoadFile` do `btl_obj.c` passa o tamanho do arquivo, não a
+  capacidade: auditar chamada por chamada antes de confiar no argumento.
+- **25 das 45 receitas do BT4 exigiam o fim da estrutura no último setor** (`sem_cauda`): um mod alinhado a mais de um
+  setor ficava sem receita. Medido com uma sonda (setores de zeros a mais numa entrada de cada receita) antes de mudar.
+- **O conferidor comparava a LEGADO_BE com a imagem normal pela geometria da ISO modificada.** Com tamanhos iguais dava
+  no mesmo; com outros tamanhos a base está em outro lugar. A geometria da base sai do DBZ4 e do diretório que a própria
+  imagem normal leva.
+- **No WSL de 32 bits, `-I/usr/include/x86_64-linux-gnu` antes dos headers do jogo troca o `sys/file.h` do jogo pelo do
+  sistema** (o `file.c` não compila com tipos do ADXF "desconhecidos"); os headers do sistema vão com `-idirafter`. E a
+  prova do stdio do `teste_leitor_bt4.py` não ligava desde o 89934b1d: quem embrulha funções da libc no harness tem de
+  levar os mesmos `--wrap` a toda prova que liga o `iso_stdio.c`. Com o `fread` indo direto ao leitor, o FILE da glibc
+  nunca vê o fim: o `feof` da prova passou a falhar com os bytes iguais; o fim se confere por uma leitura que devolve 0.
+- **O `converter_pc.py` exige o `conv_tool` também para o BT4** (confere antes de saber o jogo): numa árvore sem ele, a
+  conversão do BT4 sai em 0,05 s com "the converter is missing". No pacote ele sempre vai; na rodada, compilar o
+  `conv_tool` antes de qualquer `converter_pc.py`.
+- **Para o `troca`, só push que avança** (sem `-f`): a configuração recusa o forçado. Commit novo em cima, nunca
+  reescrever o que já foi.
+
+### A Latino pelo .idx: o harness tem de ler como o 360 (18/11/2026)
+
+- **As provas híbridas das etapas 3 e 4 liam a pasta extraída** (o adaptador `Port_HbTesteCarga` do `inverter.c`), sem
+  passar pelo `IsoArq` do `iso360.c`. O primeiro caminho de ponta a ponta pela imagem em partes achou um defeito do
+  produto que nenhuma delas via: o `IsoArq` guardava o nome em 16 bytes, o "pzs3us1/00004.bin" virava
+  "pzs3us1/00004.b", o `Conv_FormatoDe` não achava formato e a carga parava em "arquivo cru sem contrato" no primeiro
+  CRU_LE do boot (c71397b3). Prova híbrida que vale para o console passa pelo leitor do produto (`roteiros.sh` com
+  `ISO=` e `HIBRIDO=`, a5d2e40e).
+- **O `fopencookie` da glibc não lê como o shim do 360.** O FILE do cookie passa o `fread` pelo `_IO_default_xsgetn`,
+  que chama o leitor em pedaços (o buffer de 4096, ou um byte por vez com `_IONBF`); o `Iso_Ler` recusa carga parcial
+  de arquivo da imagem híbrida. O `_IONBF` sozinho não bastou (26acccc0): o harness embrulha `fread`, `fseek`, `ftell`
+  e `fclose` e manda os FILE da imagem direto ao leitor, como o `posix360.c` (89934b1d). Antes de concluir "é só do
+  harness", seguir os dois caminhos até a função que recusa e fazer o harness ler como o 360: o defeito de verdade
+  estava logo atrás do falso.
+
+### Conversor global, frente C: os verificadores reconhecem os casos conhecidos pelo leitor (19/11/2026)
+
+- **Caso conhecido se registra pela função do jogo que lê os bytes, não pela posição no arquivo.** Uma ISO modificada
+  desloca as posições (o `00005` da Latino tem o count do sprite 0x20 bytes antes; o comando 12 do `00531` da BR pôs
+  quatro constantes de id de item noutro lugar do GSDT) e o `LARGURA_CONHECIDA` por posição acusava casos já provados.
+  Ele virou `CLASSES_LARGURA` (`roteiros.py`): (largura lida, marca do conversor, leitores). Uma posição "com outra
+  largura" do `conv_tool --mapa` passa se o rastreio da rodada mostrar que TODO leitor dela está na classe (e a lista de
+  4 pcs não encheu); `leitores()` lê as cópias de vetor (coluna 11) quando a posição não tem leitura direta. Classes:
+  count do sprite (2 lidos, meio de número, `Font_ReadChar`), id de item do comando 12 (2, 4, `BattleSetup_SetMemberByItemIds`
+  e `BtlFacade_SetMemberItems`), cópia de `EftOColor` (4, 1, `EftRays_SetKey`) e de `ShenWish` (8, 4, `ShenList_Fill`).
+  `teste_larguras.py` vê falhar: leitor trocado, leitor a mais, lista cheia, posição sem leitor, largura sem classe,
+  detalhe truncado e a lista vazia (a USA acusa).
+- **O resolvedor de nomes tem de ser o da build que gravou o rastreio.** O `addr2line` de um x86r de outro commit deu
+  `BattleSetup_InitCharaBits` e `BtlFacade_SetCtrl100` para duas das quatro constantes da BR que a build certa
+  (`529a1235`) dava como os dois leitores da classe; rejulgar rodada antiga pede o x86r dela.
+
+### Conversor global, frente C: a prova da USA e a origem dos restos de 6 bytes (19/11/2026)
+
+- **A referência do `f7_dividido` tem as linhas do observador.** O `f7_dividido.sh` roda com `BT3_DOIS=1`, e então o
+  `roteiro.c` escreve `roteiro: pads ...` e `roteiro: selecao ...` (os quatro controles). A referência guardada
+  (`~/referencias/f7_dividido.telas`, vinda da gravação de 07/11) tem essas linhas; o `roteiros.sh f7_dividido` solto,
+  sem `BT3_DOIS=1`, não as escreve e sai com 1 por "rastro diferente da referência" sem diferença nenhuma (o rastro sem
+  as linhas `roteiro: pads` e `roteiro: selecao` da referência é igual linha a linha). Rodar com `BT3_DOIS=1` ou
+  filtrar os observadores (como o `release110_confere.py`) antes de acusar regressão.
+- **O deslocamento de 6 bytes entre x86 e PPC nos buffers 0x16800 da TeamSel não é cópia nem troca de bytes.** São restos
+  de um arquivo de menu (00865, 00911) lido num bloco do heap da luta e depois reaproveitado como buffer do retrato: a
+  x86 guarda o fluxo BPE do disco (`.orig`) e a PPC o fluxo que a conversão recomprimiu (`.convertido`, `comprimir` em
+  `conv/menus_iso.c`, outro codificador do que o do PS2), no mesmo deslocamento do bloco; o `.convertido` tem os
+  mesmos bytes do `.orig` movidos de 6 a 10 bytes e o tamanho final igual. Conferido byte a byte: nas quatro lacunas
+  (heap#532 +0xff28, +0xff70, +0x10038, +0x10074) a x86 é `.orig` e a PPC é `.convertido` no mesmo deslocamento de arquivo
+  (0xfed0, 0xff18, 0xffe0, 0x1001c), e o mesmo no heap#533 (00911, 0xe43c). O `memdiff.py` já sabe julgar esse resto
+  pela referência (`fragmentos_antecipados`), mas só acha trecho com âncora de 128 bytes e 64 não nulos; os cabeçalhos
+  `TBHS` de blocos antigos da luta cortam o resto em pedaços de 0x8 a 0x28 bytes, sem âncora, e a comparação por
+  palavra os acusa.
+- **Worktree novo para rodada com PPC pede `gen_data.py`.** As builds x86/x86r/ppc de um worktree novo não trazem
+  `port/build/gen/data`, e o `roteiros.sh` sai em 7 segundos com "campos.py --globais falhou: tabelas das globais
+  ausentes ou incompletas". `python3 port/tools/gen_data.py --asm asm` (um minuto, dentro de `port/build`, ignorado
+  pelo git) resolve antes de lançar.
+- **Experimento com os roteiros da Latino sobre dados da USA.** A grade da TeamSel não é a da USA: regerar com o
+  `f7_elenco.py` (`sonda` com os dados da USA, depois o `roteiro()` com os mesmos ids e estágio). O gerador antigo
+  deixa `confere voz 1`, que no `roteiro.c` tem o mesmo `cond` 6 do `confere dividido` (`roteiro.c` 1110 e 1615): o
+  roteiro para com "confere dividido: tela, regra ou controles trocados" ainda no menu principal. Tirar a linha na cópia
+  (o defeito é do `roteiro.c`, frente B).
+- **As leituras u32 do 448 s2 pelo `Flash_ClipSetUv` não são só da Latino.** Com dados da USA e o roteiro em time que passa
+  pela TeamSel (o `latino_elenco` regerado), o rastreio mostra o mesmo `Flash_ClipSetUv` lendo 4 bytes onde a receita marca
+  byte, nas duas posições do 448 s2 (`@0xDC080#bpe`, 0x49BC e 0x8F58) que a USA registrava por posição como `EftOColor`
+  (856 e 177 leituras). O registro por posição escondia isso; por leitor a USA também acusa neste roteiro (os cinco roteiros
+  da prova da USA não passam por ali). Decidir uma vez para as duas ISOs: corrigir a receita do menu ou aceitar a classe.
+
+### Conversor global, frente B: nada de mod específico no repositório (19/11/2026)
+
+- **Regra do mantenedor:** o repositório só leva o que vale para qualquer ISO modificada. As bases suportadas (BT3 USA,
+  BT4 B14 Rev2) podem ter hash e contagem próprios, porque são o catálogo; uma modificada específica (Latino, BR BETA2,
+  PT-BR) não pode virar regra, nem de contagem, nem de tamanho, nem de roteiro.
+- **Entradas extras do AFS** (`iso_imagem.c` e `convert_iso.py`): em qualquer volume, entradas além da contagem da USA
+  (1, 3399, 65201) ficam cruas, com os limites validados e sem deslocar os ids. O executável da USA não as alcança por id
+  global: `File_OpenById` e `File_StartAdxById` mandam ids <= 0 ao AFS0 (índice <= 0), 1..0xD47 ao AFS1 e 0xD48 em diante
+  ao AFS2 (índice id-0xD48). O AFS2 não passa de 70000 entradas, onde começam as fases do port (`PORT_ADDED_STAGE_FILE`).
+  `teste_afs_extras.py` monta cópias sintéticas esparsas da USA (extra em cada volume, 70000 entradas no AFS2) e as
+  recusadas (contagem abaixo da USA, 70001, limite estourado, sobreposição, tabela de nomes errada); C e Python têm de
+  concordar. Para esticar a tabela de um AFS real sem relocar, a cópia desloca todos os dados (a imagem é esparsa).
+- **Duas condições internas iguais passam como uma só.** `confere dividido` e `confere voz` do `roteiro.c` usavam a
+  condição 6; a avaliação do 6 vinha primeiro e tratava a voz como dividido, então os `f7_elenco_*` da USA paravam depois
+  do boot. Ao dar número a uma condição nova, procurar `p->cond = N` e `p->cond == N` por colisão.
+
+### Conversor global, frente A: a conversão tolerante na carga (19/11/2026)
+
+- **A forma dos defeitos das dublagens, olhando os bytes.** Os 33 lábios recusados são de duas formas: o arquivo
+  truncado no fim (os últimos lábios sem cabeçalho, às vezes metade de um) e índices que caem 6 bytes (ou 1) antes
+  do `LIPS`: o count lido é o "PS" da assinatura, 21328, e as chaves de todos os lábios se atravessam até o fim da
+  área. Como os leitores só leem u16, cada campo u16 presente se troca uma vez (a união) e o resto o leitor lê do
+  buffer, como no PS2. Antes de desenhar a tolerância de um tipo, abrir os bytes de cada arquivo: a mensagem da
+  receita não diz qual é a forma.
+- **Mutante que não morde num arquivo não é verificador quebrado.** O mutante "sem a contagem do lábio parcial"
+  passou nos cinco arquivos da BR: lá a contagem de cada lábio parcial cai sobre as chaves do lábio anterior, já
+  trocadas. Mutante de tolerância se julga sobre todos os arquivos do tipo (tem de ser recusado em algum) e tem de
+  estragar o que só a tolerância faz (o lábio parcial inteiro cru, a câmera fora convertida).
+- **A sonda dos lábios não linkava desde a junção do BT4** (`BObjFile_GetEntry` pede `PortGame_IsBT4`): o
+  `teste_dublagens_labios_crus.py` também estava quebrado sem ninguém ver. Sonda nova sobre leitor do jogo: compilar
+  na própria branch antes de armar a rodada (custou uma rodada da PPC).
+- **Worktree nova no WSL precisa do `gen_data.py`** (`python3 port/tools/gen_data.py --asm asm`) antes do
+  `roteiros.sh`: sem as tabelas das globais o `campos.py --globais` falha em segundos e os quatro roteiros saem
+  com 1 (custou uma rodada).
+- **Nem todo arquivo recusado é selecionável.** Pelo número no AFS (chara x 10 + 1423 + k: k 0..3 trajes, 4..7 os
+  danificados, 8 o file[1], 9 o file[2]) e a contagem de trajes do ChrTbl, 23 dos 48 só aparecem pelo traje
+  danificado ou por um traje além da contagem (79/2 da BR): roteiro de luta não os alcança; a prova deles é o teste
+  da carga e o leitor real.
+- **Roteiro de ISO modificada fora do repositório.** Fica em `~/roteiros-mods/` no WSL. Desde a pós-junção o
+  `roteiros.sh` lê `ROTEIROS_DIR` (`ROTEIROS_DIR=$HOME/roteiros-mods`) e nada se liga em `port/x360/roteiros/`; antes
+  era um link ali com o padrão no `info/exclude` do clone (que é compartilhado entre as worktrees do clone).
+- **O `roteiro.c` lê cada linha num buffer de 300 bytes** (em UTF-8, os acentos contam dois): um comentário longo
+  no cabeçalho de um roteiro gerado vira um passo com o resto da linha ("passo desconhecido: pacote") e a x86 para na
+  linha 2. Quebrar os comentários gerados em linhas curtas (custou os dois roteiros de luta de uma rodada).
+- **Os verificadores da rodada híbrida convertem como a carga.** O `conv_tool --mapa` e o `--marcas` usavam só a
+  receita estrita e saíam com 1 no arquivo que a carga agora converte em parte (02013 da BR na História); com
+  `--tolerante` (o `roteiros.sh` passa quando há `HIBRIDO`) o arquivo recusado sai pelo mesmo modo tolerante, e a
+  linha "parcial" vai ao stderr (`conv-parcial.txt`): no `conv.txt` o `roteiros.py confere` e o `larguras` a tomavam
+  por diferença (custou a rejulgada das três rodadas).
+
+### Conversor global, junção 2: o que custou rodada ao juntar as frentes A a D (20/11/2026)
+
+- **Roteiro de mod fora do repositório, ligado em `port/x360/roteiros/`, suja a árvore.** O `roteiros.sh` recusa com
+  "builds de origens diferentes ou fora de commit" e o `ensaio_jogo_imagem_bt4.py` com "o ensaio exige HEAD limpo"; a
+  primeira rodada inteira da junção (as duas correntes, 5 s por item) saiu assim. Antes de ligar os `ln -s`, pôr cada
+  nome no `info/exclude` do clone (`git rev-parse --git-path info/exclude`, que vale para todas as worktrees dele): o
+  arquivo some do `git status` e o carimbo continua `diff:da39a3ee5e`. Apagar os links e as linhas do exclude no fim.
+- **`conversor-bt3` não cria a pasta de saída.** `conversor-bt3 ISO PASTA` com a pasta inexistente sai com "falha de
+  E/S ou memória" (resultado 2), e o `hibrido_piloto.py` seguinte cai em `FileNotFoundError`. `mkdir -p` antes.
+- **`teste_referencia_imagem_bt4.py` não liga nem na base** (0303b490 e na junção: `Port_X360ComplementoBT4Corrompido`,
+  `Mod_BaseUsa` e `Hb_Ler32` indefinidos no `gcc -m32` do teste). Defeito do teste, anterior às frentes; a referência
+  x86 do BT4 fica provada pelos ensaios que a leem (`ensaio_jogo_imagem_bt4.py --busca`).
+- **Junção de seção de guia por `git merge` dá conflito sempre no fim do arquivo** (cada frente acrescenta a sua
+  seção ali): é justaposição, mantém as duas, e vale conferir que sobrou nenhum marcador (`grep -c '^<<<<<<<'`).
+- **Com a C e a A juntas, o `conv_tool --mapa` da Latino acusa o 448 s2 por `TeamSel_Draw`** (4 lidos onde a receita
+  marca 1, posição 0x5C04 do `#bpe` em 0xBE2B0), não por `Flash_ClipSetUv`: é a mesma classe aberta (C1), só que o
+  leitor que o rastreio anota na tela de times é outro. Aceitar a classe tem de valer para os dois leitores, ou a
+  rodada da Latino continua saindo com 1 por ela.
+- **Não se corta uma corrente de um serviço matando o subshell dela.** O `kill -9` do subshell fez o `wait` do script
+  principal voltar, o serviço terminou e o systemd matou, junto, o `roteiros.sh` do `f5_duelo` que seguia órfão (horas
+  de rodada perdidas). Para rebalancear as vagas, lançar a parte adiantada como outro serviço (`systemd-run --user`) e
+  parar o serviço inteiro só quando a corrente que sobra estiver entre dois itens, ou reduzir o script antes.
+
+### Conversor global, pós-junção: B, C, D e A2 a A4 (20/11/2026)
+
+- **A guarda dos buffers fixos do `btl_obj.c` passou a valer e mostrou dois arquivos que não cabem.** A capacidade do
+  modelo (0xCE000, 0xE6800 no BT4), da anim0 (0x160800) e da anim1 (0xCE800, 0xD3800 no BT4) vai agora ao
+  `File_Request`, no lugar do `File_GetSize` (que devolve o tamanho em setores, o mesmo que a guarda mede: ela nunca
+  disparava). Numa varredura da AFS1 (chara x 10 + 1423 + k, k 0..7 modelo, 8 anim0, 9 anim1) a USA, a Latino e a
+  PT-BR enchem a capacidade exatamente e não passam; a BR BETA2 tem dois modelos (trajes danificados, k 5) de 0xCF800 e
+  0xD0000, acima dos 0xCE000. No PS2 eles passavam por cima do buffer vizinho; no 360 a carga agora para com a
+  mensagem da guarda. Decisão do mantenedor (ampliar o buffer do spare ou aceitar a parada).
+- **`PORT_TEST_X360` vale também na x86 sem janela.** Mudança de produto só no 360 e na PPC vai em `PORT_BIG_ENDIAN`
+  (onde o `File_Request` tem o terceiro parâmetro); com `PORT_TEST_X360` a `.text` da x86 muda.
+- **Teste de um `.c` do jogo no host** (`teste_btl_res_cabe.py`): compila o arquivo real com as flags do
+  `teste_carga_cabe.py`, liga um `main` com stubs e `-Wl,--unresolved-symbols=ignore-all` (o que não é chamado não
+  precisa existir); o bloco de trabalho do `BtlObjWork` do port é bem maior que os 0x6B740 do original (16 MB de
+  sobra). `gcc -m32` só funciona no WSL (o Linux daqui não tem a libc de 32 bits).
+- **O manifesto híbrido recusava extra no AFS0 e mais de uma no AFS1.** A prova é a instalação inteira sobre a imagem
+  sintética do `teste_afs_extras.py --conversor` (de zeros, esparsa: cada arquivo conhecido sai CRU_LE e o resto
+  OPACO; uns 4 minutos por caso): o `Hb_Abrir` do fim da instalação dava "contrato interno inválido".
+- **`conv_tool --mapa` aceita 4 bytes sobre byte pelo valor, não pelo leitor ou pela posição.** Quatro bytes
+  palíndromos (b0 igual a b3, b1 igual a b2) dão o mesmo u32 nas duas ordens: o 0xFFFFFFFF do `Flash_ClipSetUv` e do
+  `TeamSel_Draw` (USA também) deixa de ser divergência, e a posição em outro arquivo ou ISO entra pelos mesmos bytes.
+  Valor assimétrico continua erro (`teste_mapa_simetrica.py`).
+- **O `memdiff` aceita o resto curto pelo deslocamento de um fragmento ancorado.** Pedaços de poucas palavras entre os
+  cabeçalhos de blocos antigos não têm âncora de 128 bytes; valem pelo deslocamento de arquivo de um fragmento
+  ancorado da mesma referência, dentro do trecho dele e com duas palavras ao menos.
+- **O teste do conversor tolerante prova a cauda nula e a receita estrita.** Um byte não nulo logo depois do sentinela
+  de um arquivo de lábios com chaves fora da área faz a carga parar; os tipos sem pedaço cru são aceitos também pela
+  receita estrita (mutantes que restauram o `c->tolerante` são acusados).
+- **`git stash pop` no clone compartilhado aplica o stash de OUTRA frente** (a lista de stashes é do clone): uma
+  worktree limpa ficou com oito arquivos em conflito. Nunca usar stash aqui; commitar. E `git commit -a` leva junto
+  uma mudança que ainda não era para aquele commit: adicionar por caminho.
+- **Serviço de rodada parado no meio deixa saída parcial que a ferramenta recusa** (`imagem_bt4.py`: "a saída já
+  existe: ....imagem.tmp"): ao reiniciar, apagar a pasta de saída do serviço parado.
+- **Testes e sondas com ids de uma ISO de mod recebem os ids por argumento** (B4). `sonda_conversor_global.py` e o
+  `teste_hibrido_carga.py` já não trazem Latino, BR nem um id no código: `--dados ROTULO=PASTA` (repetível) e, na
+  sonda, `--casos CASOS.json` (fora do repositório, em `~/sondas-mods/` no WSL). A prova do refator é a mesma sonda
+  antes e depois sobre os mesmos dados: `tabela.json` igual byte a byte. Os 21 `teste_dublagens_*.py` seguem como
+  estavam (ver a entrega: cada um é a prova de um defeito achado num arquivo específico).
+
+
+### Conversor global, pós-junção, segunda parte: B3, A4, C2b e o rastreio de oito leitores (23/11/2026)
+
+- **Forma, não arquivo** (B3). O pacote de menu que declara 3 a 31 seções e traz só a primeira (tabela de 32 palavras,
+  início em 128, o resto zero) vale para qualquer nome, porque só atinge um arquivo que a receita normal recusaria
+  (`teste_menu_pacote.py`). O sentinela externo atrasado do Disc Fusion vale pela tabela passar da palavra 13 (primeiro
+  início em 56 ou depois, alinhado), não pelo valor 0x40 (`teste_disc_fusion_sentinela.py`). Os cenários de 24 entradas
+  (R5) não são regra de mod: são a forma de 24 posições que o BT4 B14 e a Latino compartilham, e a entrada 25 não tem
+  leitor; ficaram como estão. R13 já tinha saído com a classe por leitor (a posição do 00531 só aparece num teste).
+- **Leitura de lábio atribuída a um arquivo que não é o dono do buffer** (A4). O rastreio marca a origem de cada byte
+  pelo arquivo que o escreveu por último com `Port_FileReadAt`; um modelo de lábio parcial da carga tolerante (contagem
+  absurda das chaves) lê `keys[count-1].frame` depois do fim do arquivo, no resto do buffer, e o rastreio atribui a
+  leitura ao arquivo que esteve ali antes (o 02183 da BR). Para achar isso: `gdb` sobre a x86 com um `break` em
+  `BtlObj_SetSubState` imprimindo `slot->file[0].buf/id` e `mdl.lip[arg]` (as variáveis de ambiente do roteiro, as de
+  `roteiros.sh:131`, têm de estar todas; sem `BT3_GS=none BT3_SETTINGS= BT3_SOUND_TICKS=1 BT3_NOMOVIE=1 BT3_MENU_ITEM4=0
+  BT3_DESBLOQUEIO=1` o roteiro de mod para na TeamSel e parece que o gdb atrapalha). Vira classe por leitor e só vale
+  na rodada com lábio parcial (`--parcial conv-parcial.txt`).
+- **Resto curto sem âncora** (C2b). Nos buffers de 0x16800 o arquivo velho sobra cortado em pedaços de uma a poucas
+  palavras, sem âncora de 128 bytes nem fragmento ancorado no bloco (a C2 não alcança). Conferido byte a byte nas
+  rodadas `tol_luta_br` e `tol_luta_latino`: x86 igual ao original e PPC igual ao convertido do mesmo arquivo na mesma
+  posição do buffer. O `memdiff` só reclassifica palavra que seria "diferente", exige a x86 igual ao original de uma
+  referência (palavra não nula, saída convertida única) e a PPC igual ao convertido: a PPC nunca escolhe.
+- **O rastreio guarda oito pontos de leitura por posição** (eram quatro). O id de item do GSDT é lido por mais de quatro
+  chamadas das mesmas duas funções; com a lista cheia o veredito por leitor recusava posição de classe conhecida (o rc 1
+  do `tol_historia_br`). "Cheia" passou a ser "nenhuma vaga vazia" (vale para a rodada antiga de quatro e a nova de oito).
+- **Para ler com o `python3 -` pelo `ssh` ao WSL**: um script Python com heredoc dentro de outro heredoc é recusado pelo
+  gancho da máquina; escrever o `.py` num arquivo e mandar pelo `ssh ... python3 - < arquivo`.
+- **Diferença de memória com dono: `watch` do gdb no endereço da x86** (C3). O endereço do trecho que o `memdiff` lista
+  (coluna `x86`, a segunda palavra da linha original) é o mesmo em toda rodada do mesmo roteiro; um `break` num ponto
+  depois da alocação, `watch -l *(int*)ENDEREÇO` com `commands` que imprimem `bt 3` e continuam, dá o escritor em dois
+  minutos (as mesmas variáveis de ambiente do `roteiros.sh:131`). Assim saíram os dois casos do ponto do resultado do
+  cenário: o +0x28f4 do `BtlMgrChr` é o w do `savedRot` (`Vec4_Copy` de um `rot` local sem w em
+  `BtlActSwitch_SaveEntryPlacement`; vale como diferença conhecida, só aqueles quatro bytes e só com o dono), e o
+  heap#412 é um anel de pontos de lâmina (`EftBlade_AddPoint`/`EftBlade_Spline`, `eft_aa.c`): os valores são iguais bit a
+  bit nas duas máquinas e **a PPC está uma amostra à frente da x86** (`ppc[i] == x86[i+1]`). Isso **não é** lacuna do
+  validador: a quantidade de pontos inseridos difere, e a hipótese é o limiar `Vec3_Length(d) <= 1.0f` do
+  `EftBlade_AddPoint` (arredondamento de ponto flutuante). Sem provar a causa não se amplia o verificador.
+- **O ponto do resultado só roda nos roteiros com `--pontos`** (`f5_*`, `f7_elenco_*`, `f7_dividido`,
+  `f7_transformacao`): um roteiro de mod com outro nome passa sem o `mem_ponto_resultado`. Para provar o ponto de um
+  roteiro de fora, copiá-lo como `f7_elenco_99.txt` no `ROTEIROS_DIR`, e a rodada guardada para uma pasta com esse
+  nome (`REUSA=x86` roda só a PPC e os dumps); o `.git` de uma cópia `cp -a` de worktree aponta para o HEAD do original:
+  `DESENVOLVIMENTO=1`.
+- **Os roteiros `f5_*` não admitem `REUSA=1` depois de mudar de commit**: o `roteiros.py f5` e o `passos.py` recusam o
+  log de x86 de outra build ("log de outra build: origem ..."). Rejulgar só vale para o que não depende do carimbo; o
+  `f5` pede a rodada inteira de novo.
+
+### Conversor global: os 10 arquivos que ainda paravam (20/11/2026)
+
+- **Um recurso lido por outro leitor sobre os bytes do vizinho não tem conversão única.** O PS2 lê os mesmos bytes crus
+  com a largura de cada leitor; no 360 o vizinho já os converteu com a dele. Duas saídas: a cópia crua do pedaço,
+  convertida com a largura do emprestador, entregue ao jogo por um gancho no ponteiro (`ConvAlias`,
+  `BtlScene_GetPackEntry` em `#ifdef PORT_BIG_ENDIAN`), ou parar. Antes de escolher, conferir se há um leitor que também
+  grava no vizinho (o `BtlObjMdl_CopyTexAlpha` grava 16 bytes de alfa na lista de golpes no PS2). Em 23/11 se
+  mediu que esse caso não precisava reproduzir a escrita: ela cai nos registros 169 e 170 da lista de golpes, e o
+  jogo só indexa 0 a 162 (`BTL_ATK_COUNT`). **Antes de dar um defeito como sem saída, medir se os bytes gravados
+  são alcançáveis por algum leitor** (aqui o limite do índice estava no código). A saída foi tirar o pacote
+  incoerente do caminho do upload (o registro passa a apontar para o pacote do quadro 1; em efeitos, tamanho 0, que o
+  `EftVram_Upload` pula) em vez de tentar converter os mesmos bytes duas vezes.
+- **O alias é tirado antes de o vizinho converter.** `Conv_Alias` exige os bytes ainda sem marca (o emprestador vem
+  antes do vizinho na ordem de conversão) e recusa o arquivo se não estiverem. A cópia só nasce no modo tolerante; sem
+  alias registrado o ponteiro de função do gancho é NULL e a USA e o BT4 não mudam.
+- **O gancho big-endian não pode exigir símbolo de outro arquivo.** Os harnesses das dublagens compilam o
+  `btl_scene.c` com `-DPORT_BIG_ENDIAN` e sem o `hibrido_carga.c`: o ponteiro de função é definido no `btl_scene.c` e
+  o `hibrido_carga.c` (que só o referencia sob `PORT_BIG_ENDIAN`) o liga ao registrar o primeiro alias.
+- **Um defeito pode esconder outro na mesma tabela.** O 02132 parecia só "recurso no fim do pacote", mas a tabela do
+  conjunto não tinha sentinela próprio (o primeiro início, 0xA0, caía em cima da palavra n+1): a primeira tentativa
+  parou em "início fora dos bytes presentes". A palavra é a máscara da entrada 1, u32 nos dois papéis; a receita
+  tolerante a deixa para a entrada 1 converter.
+- **Um pacote de técnica todo de zeros e uma câmera 2 de 16 bytes sob uma câmera 3 que começa dentro do cabeçalho dela**
+  (BR 02652) eram dois defeitos em fila: o segundo só apareceu depois de tolerar o primeiro. A câmera 3 é o mesmo trecho
+  lido por outro ponteiro, e o leitor real dá a mesma pose na câmera 2 e a mesma falha na 3 (x86 crua contra PPC).
+- **`systemd-run ... > log` redireciona o `systemd-run`, não o serviço.** O log do serviço fica no `journalctl --user -u`.
+  Para ter arquivo, o redirecionamento vai dentro do `bash -c` do serviço.
+
+### Conversor global, junção 3: a prova de luta na PPC (24/11/2026)
+
+- **`luta_caso.sh` e `compara_luta_caso.py` (`port/x360/tools`)** rodam o roteiro curto de um caso na x86 crua e na PPC
+  pela imagem híbrida e comparam os valores de luta do `BT3_HASH` (hp, posições, relógio e `rnd`, as colunas 4 a 16 das
+  linhas de 17 campos) e as imagens. **Os checksums das colunas 2 e 3 não servem entre x86 e PPC** (dependem da ordem dos
+  bytes) e o `rnd` da PPC vem com as metades de 32 bits trocadas. A primeira versão só lia linhas de 3 campos (as de
+  fora da luta), dizia "com valor de luta 0" em todo caso e nunca aprovaria uma luta real: o verificador tinha sido
+  visto falhando, mas nunca visto passando num caso real. **Todo verificador também se vê passando num caso real
+  conhecido, e "zero itens comparados" tem de ser falha.** A versão nova exige linhas de luta nos dois lados, diz quantos
+  vblanks são comuns e quantos um lado tem a mais (a PPC pára no teto `LUTA_TP_PPC`) e olha o `rc.txt`. Não substitui o
+  `compara.py` (F1). Pastas por variável (`LUTA_ROTEIROS`, `LUTA_SAIDA`, `LUTA_ARVORE`), nunca no código. Visto falhando: `hp`
+  trocado numa cópia, PPC sem linhas de luta, `rnd` sem a troca de metades, arquivo ausente; passando: 2746 de 2746 no 70
+  da BR e 14858 de 14858 no 122.
+- **A imagem de PPC pela imagem híbrida sempre leva a troca dos ícones** (o `hibrido_instalar.c` chama `IsoConv_Entrada`,
+  que troca `pzs3us1/00004.bin`, sem chave para desligar): nos casos de luta (`luta_caso.sh`) as imagens com botão na tela
+  (HUD de técnica e de golpes) diferem da x86 crua só dentro da caixa do ícone (70 e 122 da BR: x 38..73, y 386..423;
+  133 da BR: 27 x 35 px em x 432..458, y 367..401; o recorte mostra o círculo do PS2 contra o B do 360). Todo o resto da
+  imagem e todos os valores de luta são iguais. O controle sem ícones é o mesmo roteiro na USA com a ISO `--sem-icones360`
+  (caso `c58_usa`: 2600 de 2600 vblanks de luta iguais e 4 de 4 imagens iguais). Os roteiros de personagem escolhem
+  por linha e coluna da grade da TeamSel, que muda de ISO para ISO (o 70 da BR não cabe na USA: "300 quadros sem time 0
+  chara"): o roteiro da USA parte das posições do `rot-usa2`.
+- **Nunca reescrever um script que um serviço de shell ainda está executando.** O bash lê o arquivo aos pedaços pelo
+  deslocamento: trocar o texto no meio fez o serviço seguir para um pedaço errado (um `teste_hash_memoria.sh` virou
+  `este_hash_memoria.sh`). Um arquivo por tarefa, e arquivo novo para mudar.
+- `teste_hash_memoria.sh` precisa do `dados/` (com `disc/`) de uma rodada do `roteiros.sh` que ainda exista: o da
+  `usa-f5_duelo` some; o do `duelo` serve. Visto passando e o mutante visto falhando (rc 1).
+- O C3 (anel do EftBlade, heap#412 de +0x1334 a +0x25c0, e `BtlMgrChr+0x28f4`) sai **igual na 1.2.0**: não é do conv-global.
+- **Os testes `teste_dublagens_*` leem ids e resultados esperados de um JSON fora do repositório** (R10, opção a):
+  `BT3_DUBLAGENS_CASOS` ou `~/.config/bt3xbx/dublagens_casos.json`, uma seção por teste, rótulos `mod1` e `mod2`
+  (argumentos `--dados-mod1`, `--dados-mod2`; o `teste_dublagens_limites` procura `mod1.iso` e `mod2.iso` em `--isos`).
+  Módulo `dublagens_casos.py`: sem o JSON ou sem a seção o teste diz "PULADO" e sai 0 (nunca "tudo certo"); JSON
+  ilegível sai com erro; chave faltando na seção dá `KeyError`. Visto falhando com a seção adulterada. Cuidado: a
+  conversão foi feita sem os dados do jogo, então rodar os 22 contra as ISOs (no WSL) é a prova que falta.
+- **Os 22 `teste_dublagens_*` contra as ISOs (24/11, no WSL): 12 não rodavam, por podridão e não por regressão do
+  produto.** Nada os tinha exercitado desde 5/11 e a árvore mudou em volta: (1) os fontes de `src/` que eles compilam
+  sem o port inteiro passaram a pedir `PORT_FIGHTER_CAPACITY` (modos de equipe), `PortGame_*` (BT4) e `Port_HbBpe`
+  (carga híbrida), e o `btl_script.c` ganhou `for (int ...)`: `headless/teste_dublagens_compat.h` (por `-include`) e
+  `.c` (funções fracas, perdem para quem já define a sua) entram nas compilações, e o `bocas` compila em gnu99;
+  (2) os dois que espelham o `ConvCtx` em ctypes (`cameras`, `movimentos`) morriam com SIGSEGV porque a estrutura ganhou
+  `medidas` no começo e campos no fim (folga de 4 KB no espelho). **Todo espelho ctypes de struct do produto precisa de
+  teste que o confira ou de folga**; (3) o argumento `--conv-anterior` é um `conv_tool` **por teste**: o do commit pai do
+  que criou o teste (a mensagem "slot: fim fora do arquivo" nem existe antes de 203d7307 e some do 1.2.0), nunca um
+  só; (4) dois negativos deixaram de valer por decisão do produto (menu com 27 seções declaradas pela estrutura, textos
+  fora de ordem aceitos pela receita estrita) e viraram positivos ou outra contagem; (5) o `.get` da seção de
+  variantes só da ISO que as tem (o `KeyError` que só aparece depois de abrir os dados). Visto falhando com o JSON
+  adulterado depois de compilar e abrir os dados (`fim_vif`: variantes 6 para 7; `fins`: chave `sentinela_vif` removida).
+- **Tela de progresso da conversão: porcentagem em 0% por minutos e indicador parado em pé (console, 28/11).** O
+  caminho híbrido (BR BETA2 crua, 4,19 GB) lia a origem inteira para conferir (uns 2 minutos) sem chamar o progresso
+  nenhuma vez, e o giro andava por entrada convertida ou lote gravado, contadores que o híbrido nunca atualiza: ficava
+  em `|` o tempo todo. **O giro de uma tela de espera anda pelo relógio, a cada quadro; o que diz se o trabalho avança é
+  a barra**, e esta tem de cobrir todas as etapas (no híbrido, três terços iguais em bytes: conferir a origem, copiar e
+  converter, reler, em `Hb_Progresso`) e nunca voltar (`IsoContas_Porcento` guarda o maior já mostrado, e a USA
+  recusada no fim da passagem que cai no híbrido não puxa a barra para trás). Prova sem o jogo:
+  `teste_progresso_hibrido.py` roda o núcleo real sobre uma origem sintética de zeros, com E/S em memória e o inventário
+  trocado por uma tabela (o manifesto exige a sequência de índices da família, quase toda de arquivos vazios), e
+  `prova_tela.py` confere o giro pelo relógio; as duas vistas falhando no código de antes. Sem a ISO, o caminho da USA
+  fica provado só pelo `teste_iso_console.py` (WSL), que já exigia 101 valores, de 0 a 100, sem retrocesso.

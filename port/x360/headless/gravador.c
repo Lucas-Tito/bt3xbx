@@ -111,6 +111,7 @@ bool SDL_PutAudioStreamData(SDL_AudioStream *s, const void *b, int n) {
     return true;
 }
 
+int SDL_GetAudioStreamAvailable(SDL_AudioStream *s) { return s != NULL ? (int)s->len : 0; }
 bool SDL_ClearAudioStream(SDL_AudioStream *s) { if (s != NULL) { s->len = 0; } return s != NULL; }
 bool SDL_LockAudioStream(SDL_AudioStream *s) { return s != NULL; }
 bool SDL_UnlockAudioStream(SDL_AudioStream *s) { return s != NULL; }

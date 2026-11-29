@@ -44,7 +44,8 @@ static conv_u32 bloco(ConvCtx *c, conv_ofs o, const char *esperada, conv_ofs lim
     if (!c->erro && hs != 0x10) {
         Conv_Erro(c, "roteiro: bloco %s em 0x%lX com headSize 0x%lX", esperada, (unsigned long)o, (unsigned long)hs);
     }
-    if (!c->erro && (ds % 4 != 0 || o + 0x10 + (conv_ofs)ds + 0x10 > limite)) {
+    if (!c->erro && (ds % 4 != 0 || o > limite || limite - o < 0x20 ||
+                       (conv_ofs)ds > limite - o - 0x20)) {
         Conv_Erro(c, "roteiro: bloco %s em 0x%lX com dataSize 0x%lX (limite 0x%lX)", esperada, (unsigned long)o,
                   (unsigned long)ds, (unsigned long)limite);
     }
@@ -61,7 +62,7 @@ static void eofc(ConvCtx *c, conv_ofs o) {
 }
 
 /* §2.3: um operando (tipo 10): o índice do valor nos bits 8..31 e o tipo nos 4..7 */
-static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval) {
+static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval, int bt4) {
     conv_u32 w = Conv_U32(c, o), idx = w >> 8, tipo = (w >> 4) & 0xF;
     if (c->erro) {
         return;
@@ -76,7 +77,11 @@ static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval) {
                   (unsigned long)idx, (unsigned long)nval, (unsigned long)tipo);
         return;
     }
-    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo) {
+    /* GscTask_NextOperand ignora o tipo e devolve o mesmo endereço. Int e float
+       precisam da mesma troca u32; só a cadeia exige conservar bytes. No B14 o
+       pool compartilha constantes dos dois tipos. */
+    if (bt4 && tipo < 2 && sTipo[idx] < 2) return;
+    if (sTipo[idx] != TIPO_NENHUM && sTipo[idx] != tipo && (sTipo[idx] == 2 || tipo == 2)) {
         Conv_Erro(c, "roteiro: valor %lu apontado com os tipos %u e %lu", (unsigned long)idx, (unsigned)sTipo[idx],
                   (unsigned long)tipo);
         return;
@@ -87,7 +92,7 @@ static void operando(ConvCtx *c, conv_ofs o, conv_u32 nval) {
 /* §2.3: as palavras de uma ação [a, b), pelo mesmo caminho do Gsc_StepTask e do Gsc_NextCommand: comando (1), com
    n operandos simples e depois as opções (8) e operandos (10) de bit 3 ligado; chamada (2, 3); fim (0). Toda palavra
    é u32 (as leituras de byte e de u16 do jogo pedem a correção do código, §2.5). Depois do fim, zeros */
-static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval) {
+static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval, int bt4) {
     conv_ofs o = a;
     conv_u32 w, n, i;
     while (!c->erro) {
@@ -111,7 +116,7 @@ static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval) {
                     Conv_Erro(c, "roteiro: comando em 0x%lX passa da ação", (unsigned long)(o - 4));
                     return;
                 }
-                operando(c, o, nval);
+                operando(c, o, nval, bt4);
             }
             /* opções e operandos avulsos: toda palavra com o bit 3 (Gsc_NextCommand) */
             while (!c->erro && o + 4 <= b && (Conv_Ler32(c, o) & 8)) {
@@ -125,10 +130,10 @@ static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval) {
                             Conv_Erro(c, "roteiro: opção passa da ação em 0x%lX", (unsigned long)o);
                             return;
                         }
-                        operando(c, o, nval);
+                        operando(c, o, nval, bt4);
                     }
                 } else {
-                    operando(c, o, nval);
+                    operando(c, o, nval, bt4);
                     o += 4;
                 }
             }
@@ -142,8 +147,8 @@ static void acao(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nval) {
 }
 
 /* §2.4: os valores do GSDT [a, a + 4 * nval): int e float u32; cadeia (tipo 2, que nenhum comando lê) em bytes até
-   o NUL, arredondada a 4; o que nenhum operando aponta tem de ser zero */
-static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval) {
+   o NUL, arredondada a 4; palavras sem operando não têm leitor e se conservam em bytes */
+static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval, int bt4) {
     conv_u32 i, k;
     conv_ofs o, fim;
     for (i = 0; i < nval && !c->erro; i++) {
@@ -170,16 +175,24 @@ static void valores(ConvCtx *c, conv_ofs a, conv_u32 nval) {
             }
             i += (conv_u32)((fim - o) / 4);
         } else {
-            Conv_Zeros(c, o, o + 4, "valor sem operando");
+            /* GscTask_PeekOperand só alcança valores pelos operandos (BT3 e B14). */
+            (void)bt4;
+            Conv_Bytes(c, o, 4);
         }
     }
 }
 
 /* §2: o arquivo inteiro: GSCF { GSHD, GSCD { GSAC... }, GSDT }, cada bloco com o EOFC depois */
-void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void roteiro(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     conv_ofs fim = base + tam, oh, oc, od, o, fimc;
     conv_u32 dsf, dsh, dsc, dsd, nval, i, nac = 0;
     dsf = bloco(c, base, "GSCF", fim);
+    if (bt4 && !c->erro) {
+        /* O B14 conserva setores nulos depois do GSCF, inclusive mais de
+           um setor. O tamanho do bloco limita tudo que o leitor alcança. */
+        fim = base + 0x20 + (conv_ofs)dsf;
+        Conv_Zeros(c, fim, base + tam, "depois do GSCF B14");
+    }
     if (!c->erro && base + 0x10 + (conv_ofs)dsf + 0x10 != fim) {
         Conv_Erro(c, "roteiro: GSCF de 0x%lX bytes num arquivo de 0x%lX", (unsigned long)dsf, (unsigned long)tam);
     }
@@ -195,6 +208,12 @@ void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     dsc = bloco(c, oc, "GSCD", fim - 0x10);
     od = oc + 0x20 + dsc;
     dsd = bloco(c, od, "GSDT", fim - 0x10);
+    if (bt4 && !c->erro && od + 0x20 + dsd + 0x10 == fim - 0x10) {
+        /* Gsc_LoadFile só usa dataSize para chegar ao GSDT, nunca para
+           limitar os valores. 00525 conserva quatro valores além dele;
+           ainda exigimos os dois EOFC no fim físico dentro do GSCF. */
+        dsd += 0x10;
+    }
     if (!c->erro && od + 0x20 + dsd != fim - 0x10) {
         Conv_Erro(c, "roteiro: os blocos terminam em 0x%lX, o GSCF em 0x%lX", (unsigned long)(od + 0x20 + dsd),
                   (unsigned long)(fim - 0x10));
@@ -214,7 +233,7 @@ void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     fimc = oc + 0x10 + dsc;
     while (o < fimc && !c->erro) {
         conv_u32 ds = bloco(c, o, "GSAC", fimc);
-        acao(c, o + 0x10, o + 0x10 + ds, nval);
+        acao(c, o + 0x10, o + 0x10 + ds, nval, bt4);
         Conv_Onde(c, "ação %lu", (unsigned long)nac);
         eofc(c, o + 0x10 + ds);
         o += 0x20 + ds;
@@ -227,9 +246,17 @@ void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         Conv_Erro(c, "roteiro: GSCD sem ações");
     }
     eofc(c, fimc);
-    valores(c, od + 0x10, nval);
+    valores(c, od + 0x10, nval, bt4);
     eofc(c, od + 0x10 + dsd);
     eofc(c, fim - 0x10);
+}
+
+void Conv_RoteiroLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    roteiro(c, base, tam, 0);
+}
+
+void Conv_RoteiroLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    roteiro(c, base, tam, 1);
 }
 
 /* ------------------------------------------------------------------ §3 e §4: textos e faixas de boca */
@@ -255,25 +282,69 @@ void Conv_TextosLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
-/* §4: faixas de boca das falas (BtlScript_GetFile8Entry, BtlObjFace BOBJ_MOUTH_LIP_PTR): a mesma tabela, cada
-   entrada vazia (fala sem boca) ou um BObjLipData (personagem.md 6.6) */
+/* §4: BtlScript_GetFile8Entry só consulta o início pedido, sem comparar com o
+   seguinte. As falas podem compartilhar faixas anteriores. Ordenar uma cópia
+   dos inícios apenas para validar os limites físicos, sem mudar os ids. */
 void Conv_LabioLuta(ConvCtx *c, conv_ofs base, conv_ofs tam) {
-    static conv_u32 ent[FALAS + 2];
-    conv_u32 n, i;
-    n = Conv_Tabela(c, base, tam, ent, FALAS);
-    if (!c->erro && n != FALAS) {
-        Conv_Erro(c, "bocas da luta com %lu entradas (esperado %d)", (unsigned long)n, FALAS);
+    conv_u32 ent[FALAS + 1], n, i, j, k, fim, a;
+    if (tam < (FALAS + 2) * 4 || !Conv_Cabe(c, base, tam, "bocas da luta")) {
+        Conv_Erro(c, "bocas da luta: tabela truncada");
+        return;
     }
+    n = Conv_Ler32(c, base);
+    if (n != FALAS) {
+        Conv_Erro(c, "bocas da luta com %lu entradas (esperado %d)", (unsigned long)n, FALAS);
+        return;
+    }
+    fim = Conv_Ler32(c, base + (n + 1) * 4);
+    if (fim > tam || fim < (n + 2) * 4) {
+        Conv_Erro(c, "bocas da luta: fim fora do arquivo");
+        return;
+    }
+    k = 0;
     for (i = 1; i <= n && !c->erro; i++) {
-        if (ent[i] == ent[i + 1]) {
-            continue;
+        a = Conv_Ler32(c, base + i * 4);
+        if (a < (n + 2) * 4 || a > fim || a % 4) {
+            Conv_Erro(c, "boca %lu: início fora dos dados ou desalinhado", (unsigned long)i);
+            return;
         }
-        if (ent[i] % 4 != 0 || ent[i + 1] - ent[i] < 0x10) {
-            Conv_Erro(c, "boca %lu em 0x%lX com 0x%lX bytes", (unsigned long)i, (unsigned long)ent[i],
-                      (unsigned long)(ent[i + 1] - ent[i]));
+        for (j = 0; j < k && ent[j] < a; j++) {}
+        if (j == k || ent[j] != a) {
+            conv_u32 l;
+            for (l = k; l > j; l--) ent[l] = ent[l - 1];
+            ent[j] = a;
+            k++;
+        }
+    }
+    /* O fim pode aparecer nas entradas não usadas. Não há faixa nesse endereço. */
+    ent[k] = fim;
+    Conv_U32s(c, base, ent[0] / 4);
+    for (i = 0; i < k && !c->erro; i++) {
+        if (ent[i] == fim) continue;
+        a = base + ent[i];
+        if (ent[i + 1] - ent[i] < 0x10 || Conv_Ler16(c, a + 8) == 0) {
+            Conv_Erro(c, "boca em 0x%lX: faixa curta ou sem chaves", (unsigned long)ent[i]);
+            return;
+        }
+        Conv_Labio(c, a, base + ent[i + 1]);
+        Conv_Onde(c, "faixa física %lu", (unsigned long)i);
+    }
+    Conv_Zeros(c, base + fim, base + tam, "cauda das bocas da luta");
+}
+
+/* BtlScript_GetFile8Entry só lê o deslocamento n+1. O B14 tem tabelas
+   curtas (41, 94 e 200) além das 300, com o mesmo leitor. Cada entrada
+   presente conserva count e count pares u16, como a voz do personagem. */
+void Conv_LabioLutaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    conv_u32 ent[FALAS + 2], n, i;
+    n = Conv_Tabela(c, base, tam, ent, FALAS);
+    for (i = 1; i <= n && !c->erro; i++) {
+        if (ent[i] == ent[i + 1]) continue;
+        if (ent[i] % 4 != 0) {
+            Conv_Erro(c, "boca B14: início não alinhado");
             break;
         }
-        Conv_Labio(c, base + ent[i], base + ent[i + 1]);
+        Conv_LabioBT4(c, base + ent[i], base + ent[i + 1]);
         Conv_Onde(c, "boca %lu", (unsigned long)i);
     }
 }

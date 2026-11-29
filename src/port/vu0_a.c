@@ -372,11 +372,28 @@ enum { T0 = 0, T1, T2, T3, T4, T5, T6, T7 };
 #define VF(n) (gRefVu0.vf[n])
 #define AT(p, off) ((void *)((char *)(void *)(p) + (off)))
 
+#ifdef PORT_X360
+/* (BT3_VU0_BLOCOS=1) The status flags are read in exactly four places of this file (seam_c and the three
+ * IVec4_InGsRange routines, plus the cfc2 of the seam check's interpreter); each clears them with ctc2 first and
+ * only vsub runs before the read. vu0_b.c keeps no flags. So with the key on the flags are computed only inside
+ * those windows (FLAGS_LIVE); elsewhere gRefVu0.status keeps a stale value nobody reads. Key 0 and the check
+ * mode (2) compute them always, as before. */
+static int sFlagsLive;
+#define FLAGS_LIVE(on) (sFlagsLive = (on))
+#else
+#define FLAGS_LIVE(on) ((void)0)
+#endif
+
 /* Zero / sign flags of a float result on the masked components; bits 6 / 7 are the sticky copies. */
 static void setFlags(const uint32_t r[4], int m) {
     uint32_t cur = 0;
     int i;
 
+#ifdef PORT_X360
+    if (gVnBlocos == 1 && !sFlagsLive) {
+        return;
+    }
+#endif
     for (i = 0; i < 4; i++) {
         if (HAS(m, i)) {
             if ((r[i] & 0x7FFFFFFF) == 0) {
@@ -412,6 +429,80 @@ static void putAcc(const uint32_t r[4], int m) {
         }
     }
 }
+
+#ifdef PORT_X360
+/* (BT3_VU0_BLOCOS) A matrix routine's 4n vmula / vmadda / vmadda / vmadd instructions (mask xyzw) in one call of
+ * Vn_Bloco (port/x360/src/f2/vu0_nativo.c, which says why the bits are the same). Key 1: the block writes the
+ * destination register, the copy in memory and ACC itself, and the routine writes the other registers the
+ * instructions would have left; a refused block (an input outside the native range) falls through to the
+ * instructions, with nothing changed. Key 2 (BT3_VU0_BLOCOS_CONFERE=1): the block goes to a scratch copy, the
+ * instructions run as with key 0, and the two are compared; the instructions' result is the one kept. */
+extern void Diario_Escrever(const char *fmt, ...);
+typedef struct BlockCheck {
+    uint32_t s[16];
+    uint32_t acc[4];
+    int n;
+    int ok;
+} BlockCheck;
+static unsigned sBlockCalls, sBlockRefused, sBlockChecked, sBlockDiffer;
+
+static void block_count(int ok) {
+    sBlockCalls++;
+    if (!ok) {
+        sBlockRefused++;
+    }
+    if ((sBlockCalls & 0xFFFFF) == 0) {
+        Diario_Escrever("vu0 blocos: %u chamadas, %u recusadas (instruções), %u conferidas, %u divergências",
+                        sBlockCalls, sBlockRefused, sBlockChecked, sBlockDiffer);
+    }
+}
+
+/* 1: done (key 1, accepted). 0: run the instructions (key 1 refused, or key 2, which keeps the block in c). */
+static int block_try(BlockCheck *c, const void *r0, const void *r1, const void *r2, const void *r3, const void *v,
+                     int n, uint32_t *s1, void *s2) {
+    int ok;
+
+    c->ok = 0;
+    if (gVnBlocos == 1) {
+        ok = Vn_Bloco(r0, r1, r2, r3, v, n, s1, s2, gRefVu0.acc.u);
+        block_count(ok);
+        return ok;
+    }
+    c->n = n;
+    c->ok = Vn_Bloco(r0, r1, r2, r3, v, n, c->s, NULL, c->acc);
+    block_count(c->ok);
+    return 0;
+}
+
+/* Key 2, after the instructions: the destination register(s) s1, the copy in memory s2 (or NULL) and ACC. */
+static void block_check(const BlockCheck *c, const uint32_t *s1, const void *s2, const char *name) {
+    int bad;
+
+    if (gVnBlocos != 2 || !c->ok) {
+        return;
+    }
+    sBlockChecked++;
+    bad = memcmp(c->s, s1, 16 * c->n) != 0 || (s2 != NULL && memcmp(c->s, s2, 16 * c->n) != 0) ||
+          memcmp(c->acc, gRefVu0.acc.u, 16) != 0;
+    if (bad) {
+        sBlockDiffer++;
+        if (sBlockDiffer <= 8) {
+            Diario_Escrever("vu0 blocos: DIVERGÊNCIA em %s (conferência %u): bloco %08x %08x acc %08x, instruções %08x %08x acc %08x",
+                            name, sBlockChecked, c->s[0], c->s[4 * c->n - 1], c->acc[3], s1[0], s1[4 * c->n - 1],
+                            gRefVu0.acc.u[3]);
+        }
+    }
+    if (sBlockChecked == 1 || (sBlockChecked & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 blocos: %u conferidas, %u divergências, %u recusadas de %u", sBlockChecked, sBlockDiffer,
+                        sBlockRefused, sBlockCalls);
+    }
+}
+#define BLOCK_DECL BlockCheck blk = {{0}, {0}, 0, 0}
+#define BLOCK_CHECK(s1, s2, name) block_check(&blk, (s1), (s2), (name))
+#else
+#define BLOCK_DECL
+#define BLOCK_CHECK(s1, s2, name) ((void)0)
+#endif
 
 static void op_lqc2(int ft, const void *p) {
     RefVec4 t;
@@ -905,10 +996,12 @@ static void seam_c(void *a0, void *a1, const void *a2, const void *a3) {
     op_vdiv(0, W, 9, W);                       /* 110158  Q = 1 / w */
     op_vmulq(M_XYZ, 9, 9);                     /* 110160 */
     op_vftoi(M_XYZW, 10, 9, 4);                /* 110164  vftoi4 */
+    FLAGS_LIVE(1);
     gRefVu0.status = 0;                        /* 110170  ctc2 $zero, vi16 */
     op_vsub(M_XYW, 0, 9, 0);                   /* 110174  flags only: x, y, w - 1 */
     op_vsub(M_XY, 0, 19, 9);                   /* 110178  flags only: 4096 - x, 4096 - y */
     out = (gRefVu0.status & 0xC0) != 0;        /* 11018C..A4  sticky zero or sign: outside */
+    FLAGS_LIVE(0);
     if (out) {
         op_vmfir(M_W, 10, 1);                  /* 1101B0  vmfir.w vf10, vi1 */
     }
@@ -1004,6 +1097,7 @@ static int seam_interp(void *a0, void *a1, const void *a2, const void *a3) {
             put((int)rd, v, M_XYZW);
         } else if (op == 0x12 && rs == 0x06) {                                                /* ctc2 */
             if (rd == 16) {
+                FLAGS_LIVE(1); /* as seam_c: the flags are live from the ctc2 to the cfc2 */
                 gRefVu0.status = (uint32_t)g[rt];
             } else if (rd < 16) {
                 gRefVu0.vi[rd] = (uint16_t)g[rt];
@@ -1015,6 +1109,7 @@ static int seam_interp(void *a0, void *a1, const void *a2, const void *a3) {
                 return 0;
             }
             g[rt] = gRefVu0.status;
+            FLAGS_LIVE(0);
         } else if (op == 0x12 && (w & 0x02000000)) {
             int m = (int)((w >> 21) & 15), ft = (int)rt, fs = (int)rd, fd = (int)sa, bc = (int)(w & 3), fn = (int)(w & 63);
             if (fn < 0x3C) {
@@ -1409,10 +1504,12 @@ int32_t Ref_IVec4_InGsRange(RefVec4 *p) {
     op_qmtc2(T0, 5);                       /* 11FE98  qmtc2.ni t0, vf5 */
     op_vitof4(M_XY, 7, 7);                 /* 11FE9C  vitof4.xy vf7, vf7 */
     op_vitof0(M_ZW, 7, 7);                 /* 11FEA0  vitof0.zw vf7, vf7 */
+    FLAGS_LIVE(1);
     gRefVu0.status = 0;                    /* 11FEA4  ctc2.ni zero, vi16 */
     op_vsub(M_XYW, 0, 7, 4);               /* 11FEA8  vsub.xyw vf0, vf7, vf4 */
     op_vsub(M_XY, 0, 5, 7);                /* 11FEAC  vsub.xy vf0, vf5, vf7 */
     v0 = gRefVu0.status;                   /* 11FEC4  cfc2.ni v0, vi16 */
+    FLAGS_LIVE(0);
     v0 &= 0xC0;                            /* 11FEC8  andi v0, v0, 0xC0 */
     return v0 < 1;                         /* 11FED0  sltiu v0, v0, 0x1 */
 }
@@ -1433,6 +1530,7 @@ int32_t Ref_IVec4_InGsRange3(RefVec4 *a, RefVec4 *b, RefVec4 *c) {
     op_vitof0(M_ZW, 8, 8);                 /* 11FF08  vitof0.zw vf8, vf8 */
     op_vitof4(M_XY, 9, 9);                 /* 11FF0C  vitof4.xy vf9, vf9 */
     op_vitof0(M_ZW, 9, 9);                 /* 11FF10  vitof0.zw vf9, vf9 */
+    FLAGS_LIVE(1);
     gRefVu0.status = 0;                    /* 11FF14  ctc2.ni zero, vi16 */
     op_vsub(M_XYW, 0, 7, 4);               /* 11FF18  vsub.xyw vf0, vf7, vf4 */
     op_vsub(M_XY, 0, 5, 7);                /* 11FF1C  vsub.xy vf0, vf5, vf7 */
@@ -1441,6 +1539,7 @@ int32_t Ref_IVec4_InGsRange3(RefVec4 *a, RefVec4 *b, RefVec4 *c) {
     op_vsub(M_XYW, 0, 9, 4);               /* 11FF28  vsub.xyw vf0, vf9, vf4 */
     op_vsub(M_XY, 0, 5, 9);                /* 11FF2C  vsub.xy vf0, vf5, vf9 */
     v0 = gRefVu0.status;                   /* 11FF44  cfc2.ni v0, vi16 */
+    FLAGS_LIVE(0);
     v0 &= 0xC0;                            /* 11FF48  andi v0, v0, 0xC0 */
     return v0 < 1;                         /* 11FF50  sltiu v0, v0, 0x1 */
 }
@@ -1466,6 +1565,7 @@ int32_t Ref_IVec4_InGsRange4(RefVec4 *a, RefVec4 *b, RefVec4 *c, RefVec4 *d) {
     op_vitof0(M_ZW, 9, 9);                 /* 11FF94  vitof0.zw vf9, vf9 */
     op_vitof4(M_XY, 10, 10);               /* 11FF98  vitof4.xy vf10, vf10 */
     op_vitof0(M_ZW, 10, 10);               /* 11FF9C  vitof0.zw vf10, vf10 */
+    FLAGS_LIVE(1);
     gRefVu0.status = 0;                    /* 11FFA0  ctc2.ni zero, vi16 */
     op_vsub(M_XYW, 0, 7, 4);               /* 11FFA4  vsub.xyw vf0, vf7, vf4 */
     op_vsub(M_XY, 0, 5, 7);                /* 11FFA8  vsub.xy vf0, vf5, vf7 */
@@ -1476,6 +1576,7 @@ int32_t Ref_IVec4_InGsRange4(RefVec4 *a, RefVec4 *b, RefVec4 *c, RefVec4 *d) {
     op_vsub(M_XYW, 0, 10, 4);              /* 11FFBC  vsub.xyw vf0, vf10, vf4 */
     op_vsub(M_XY, 0, 5, 10);               /* 11FFC0  vsub.xy vf0, vf5, vf10 */
     v0 = gRefVu0.status;                   /* 11FFD8  cfc2.ni v0, vi16 */
+    FLAGS_LIVE(0);
     v0 &= 0xC0;                            /* 11FFDC  andi v0, v0, 0xC0 */
     return v0 < 1;                         /* 11FFE4  sltiu v0, v0, 0x1 */
 }
@@ -1640,6 +1741,17 @@ void Ref_Mtx_TranslateLocal(RefMtx44 *dst, RefMtx44 *src, RefVec4 *v) {
 /* 0x1201B8: dst.row[i] = ((a.row0 * b[i].x + a.row1 * b[i].y) + a.row2 * b[i].z) + a.row3 * b[i].w for i = 0..3,
  * four components each. Everything is loaded before anything is stored (dst may alias a or b). */
 void Ref_Mtx_Mul(RefMtx44 *dst, RefMtx44 *a, RefMtx44 *b) {
+    BLOCK_DECL;
+#ifdef PORT_X360
+    if (gVnBlocos) {
+        if (gVnBlocos == 1) {
+            memcpy(&VF(4), a, 64);             /* vf4..vf7 = a, as the first four lqc2 (before dst may change a) */
+        }
+        if (block_try(&blk, &a->r[0], &a->r[1], &a->r[2], &a->r[3], b, 4, VF(8).u, dst)) {
+            return;                            /* vf8..vf11 = dst = the product, ACC = row 3's third sum */
+        }
+    }
+#endif
     op_lqc2(4, a);                         /* 1201B8  lqc2 vf4, 0x0(a1) */
     op_lqc2(5, AT(a, 0x10));               /* 1201BC  lqc2 vf5, 0x10(a1) */
     op_lqc2(6, AT(a, 0x20));               /* 1201C0  lqc2 vf6, 0x20(a1) */
@@ -1668,6 +1780,7 @@ void Ref_Mtx_Mul(RefMtx44 *dst, RefMtx44 *a, RefMtx44 *b) {
     op_sqc2(9, AT(dst, 0x10));             /* 12021C  sqc2 vf9, 0x10(a0) */
     op_sqc2(10, AT(dst, 0x20));            /* 120220  sqc2 vf10, 0x20(a0) */
     op_sqc2(11, AT(dst, 0x30));            /* 120228  sqc2 vf11, 0x30(a0) */
+    BLOCK_CHECK(VF(8).u, dst, "Mtx_Mul");
 }
 
 /* 0x120230: four 128-bit moves, all loaded first. */
@@ -1740,6 +1853,7 @@ void Ref_Mtx_InverseRT(RefMtx44 *dst, RefMtx44 *src) {
  * (so x' = x c - y s, y' = x s + y c, z' = z * 1, w' = w * 1, each with its zero terms added in that order).
  * All rows are loaded before any is stored. */
 void Ref_Mtx_RotateZ(RefMtx44 *dst, RefMtx44 *src, float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 12030C  jal Vu0_SinCos */
     op_lqc2(4, src);                       /* 120318  lqc2 vf4, 0x0(a1) */
     op_lqc2(5, AT(src, 0x10));             /* 12031C  lqc2 vf5, 0x10(a1) */
@@ -1751,6 +1865,11 @@ void Ref_Mtx_RotateZ(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_vsub(M_ZW, 9, 0, 0);                /* 120334  vsub.zw vf9, vf0, vf0 */
     op_vsubbc(M_X, 9, 0, 12, X);           /* 120338  vsubx.x vf9, vf0, vf12x */
     op_vaddbc(M_Y, 9, 0, 12, Y);           /* 12033C  vaddy.y vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(8), &VF(9), &VF(1), &VF(0), src, 4, VF(4).u, dst)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 8, 4, X);           /* 120340  vmulax.xyzw ACC, vf8, vf4x */
     op_vmaddabc(M_XYZW, 9, 4, Y);          /* 120344  vmadday.xyzw ACC, vf9, vf4y */
     op_vmaddabc(M_XYZW, 1, 4, Z);          /* 120348  vmaddaz.xyzw ACC, vf1, vf4z */
@@ -1771,11 +1890,13 @@ void Ref_Mtx_RotateZ(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_sqc2(5, AT(dst, 0x10));             /* 120384  sqc2 vf5, 0x10(a0) */
     op_sqc2(6, AT(dst, 0x20));             /* 120388  sqc2 vf6, 0x20(a0) */
     op_sqc2(7, AT(dst, 0x30));             /* 120390  sqc2 vf7, 0x30(a0) */
+    BLOCK_CHECK(VF(4).u, dst, "Mtx_RotateZ");
 }
 
 /* 0x120398: A = (0, 0 + c, 0 + s, 0); B = (0, 0 - s, 0 + c, 0); dst.row = ((vf3 * r.x + A * r.y) + B * r.z) + vf0 * r.w
  * (y' = y c - z s, z' = y s + z c). */
 void Ref_Mtx_RotateX(RefMtx44 *dst, RefMtx44 *src, float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 12039C  jal Vu0_SinCos */
     op_lqc2(4, src);                       /* 1203A8  lqc2 vf4, 0x0(a1) */
     op_lqc2(5, AT(src, 0x10));             /* 1203AC  lqc2 vf5, 0x10(a1) */
@@ -1787,6 +1908,11 @@ void Ref_Mtx_RotateX(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_vsub(M_XW, 9, 0, 0);                /* 1203C4  vsub.xw vf9, vf0, vf0 */
     op_vsubbc(M_Y, 9, 0, 12, X);           /* 1203C8  vsubx.y vf9, vf0, vf12x */
     op_vaddbc(M_Z, 9, 0, 12, Y);           /* 1203CC  vaddy.z vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(3), &VF(8), &VF(9), &VF(0), src, 4, VF(4).u, dst)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 3, 4, X);           /* 1203D0  vmulax.xyzw ACC, vf3, vf4x */
     op_vmaddabc(M_XYZW, 8, 4, Y);          /* 1203D4  vmadday.xyzw ACC, vf8, vf4y */
     op_vmaddabc(M_XYZW, 9, 4, Z);          /* 1203D8  vmaddaz.xyzw ACC, vf9, vf4z */
@@ -1807,11 +1933,13 @@ void Ref_Mtx_RotateX(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_sqc2(5, AT(dst, 0x10));             /* 120414  sqc2 vf5, 0x10(a0) */
     op_sqc2(6, AT(dst, 0x20));             /* 120418  sqc2 vf6, 0x20(a0) */
     op_sqc2(7, AT(dst, 0x30));             /* 120420  sqc2 vf7, 0x30(a0) */
+    BLOCK_CHECK(VF(4).u, dst, "Mtx_RotateX");
 }
 
 /* 0x120428: A = (0 + c, 0, 0 - s, 0); B = (0 + s, 0, 0 + c, 0); dst.row = ((A * r.x + vf2 * r.y) + B * r.z) + vf0 * r.w
  * (x' = x c + z s, z' = z c - x s). */
 void Ref_Mtx_RotateY(RefMtx44 *dst, RefMtx44 *src, float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 12042C  jal Vu0_SinCos */
     op_lqc2(4, src);                       /* 120438  lqc2 vf4, 0x0(a1) */
     op_lqc2(5, AT(src, 0x10));             /* 12043C  lqc2 vf5, 0x10(a1) */
@@ -1823,6 +1951,11 @@ void Ref_Mtx_RotateY(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_vsub(M_YW, 9, 0, 0);                /* 120454  vsub.yw vf9, vf0, vf0 */
     op_vaddbc(M_X, 9, 0, 12, X);           /* 120458  vaddx.x vf9, vf0, vf12x */
     op_vaddbc(M_Z, 9, 0, 12, Y);           /* 12045C  vaddy.z vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(8), &VF(2), &VF(9), &VF(0), src, 4, VF(4).u, dst)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 8, 4, X);           /* 120460  vmulax.xyzw ACC, vf8, vf4x */
     op_vmaddabc(M_XYZW, 2, 4, Y);          /* 120464  vmadday.xyzw ACC, vf2, vf4y */
     op_vmaddabc(M_XYZW, 9, 4, Z);          /* 120468  vmaddaz.xyzw ACC, vf9, vf4z */
@@ -1843,6 +1976,7 @@ void Ref_Mtx_RotateY(RefMtx44 *dst, RefMtx44 *src, float angle) {
     op_sqc2(5, AT(dst, 0x10));             /* 1204A4  sqc2 vf5, 0x10(a0) */
     op_sqc2(6, AT(dst, 0x20));             /* 1204A8  sqc2 vf6, 0x20(a0) */
     op_sqc2(7, AT(dst, 0x30));             /* 1204B0  sqc2 vf7, 0x30(a0) */
+    BLOCK_CHECK(VF(4).u, dst, "Mtx_RotateY");
 }
 
 /* 0x1204B8 (compiled C): Z by angles.z, then X by angles.x, then Y by angles.y. angles.z is read before dst is
@@ -1928,7 +2062,12 @@ void Ref_Mtx_SetRows(RefMtx44 *m, RefVec4 *r0, RefVec4 *r1, RefVec4 *r2, RefVec4
 
 /* 0x120728 (compiled C; sceVu0NormalLightMatrix): row i of a temporary = normalize(l_i * -1) (w = 0), row 3 =
  * (0, 0, 0, 1); m = its transpose. */
+#ifdef PORT_X360
+#pragma auto_inline(off)
+static VN_SEM_INLINE void light_instructions(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+#else
 void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+#endif
     RefMtx44 mt;
     RefVec4 t;
     uint32_t minusOne = 0xBF800000u;
@@ -1942,6 +2081,199 @@ void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2)
     b_Vec4_SetZeroW1(&mt.r[3]);
     Ref_Mtx_Transpose(m, &mt);
 }
+#ifdef PORT_X360
+#pragma auto_inline(on)
+
+/* (BT3_VU0_LUZ, port/x360/include/vu0_nativo.h) The model drawing calls this once per part with the same three
+ * vectors (the view's light direction and the zero vector twice), and the instructions are a pure function of
+ * what they read:
+ *   - l0, l1, l2 and vf0, vf3 (the key below; vf3.x is the vmaddz.x factor, vf0 the vaddq / vdiv / vsub / sqc2
+ *     operand). ACC.yzw only decides whether Vn_Bc4 refuses, and on the 360 the refused path (Sf_AddBits /
+ *     Sf_MulBits) is the same fadds / fmuls on each component, so ACC.x does not depend on it.
+ *   - $t0 bits 64..127, which mfc1 keeps and qmtc2 copies to vf5: only vf5.w is left with them (vf5.xyz are
+ *     overwritten by the vmul.xyz / vmaddz.x / vaddq.x of the third Normalize).
+ *   - the status flags, when setFlags runs (key BT3_VU0_BLOCOS != 1, or inside a flags window): each instruction
+ *     does s = (s & 0xFC0) | c | c << 6, so the end is (s & 0xFC0) | (the OR of every c) << 6 | the last c.
+ * What the instructions leave: m, vf4 (l2 * -1), vf5 (len, y*y, z*z, $t0.w), vf6 (the third row, w = +0), ACC.x,
+ * Q, the flags and $t0..$t7 (all eight rewritten by the transpose from the temporary alone). Nothing else of
+ * gRefVu0 changes (vf0 cannot be written; no vi, no VU memory).
+ * Key 1: a small table of those results by key; a miss runs the instructions once on a saved copy of the touched
+ * registers, with the flags forced on from zero, and records them. Every call (hit or miss) then writes the record.
+ * Key 2 (BT3_VU0_LUZ_CONFERE=1): the record is applied to a copy, the instructions run on the real state, and m and
+ * the whole register model (vf, ACC, Q, vi, status, $t) are compared; the instructions' result is kept. */
+extern void Diario_Escrever(const char *fmt, ...);
+#define LIGHT_KEY 20 /* words: l0, l1, l2, vf0, vf3 */
+#define LIGHT_SLOTS 4
+typedef struct LightRecord {
+    uint32_t key[LIGHT_KEY];
+    RefMtx44 m;
+    RefVec4 vf4, vf6, gpr[8];
+    uint32_t vf5[3], accX, q, flags;
+    int used;
+} LightRecord;
+static LightRecord sLight[LIGHT_SLOTS];
+static unsigned sLightLast, sLightNext, sLightCalls, sLightHits, sLightChecked, sLightDiffer;
+
+static int light_same(const uint32_t *a, const uint32_t *b) {
+    int i;
+
+    for (i = 0; i < LIGHT_KEY; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* the instructions on the real l0..l2, into the record, with the registers they touch restored afterwards */
+static void light_record(LightRecord *r, const uint32_t *key, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+    RefVec4 s4 = VF(4), s5 = VF(5), s6 = VF(6), acc = gRefVu0.acc, gpr[8];
+    uint32_t q = gRefVu0.q, status = gRefVu0.status;
+    int live = sFlagsLive;
+
+    memcpy(gpr, gRefVu0.gpr, sizeof(gpr));
+    gRefVu0.status = 0;
+    sFlagsLive = 1;
+    light_instructions(&r->m, l0, l1, l2);
+    memcpy(r->key, key, sizeof(r->key));
+    r->vf4 = VF(4);
+    r->vf5[0] = VF(5).u[X];
+    r->vf5[1] = VF(5).u[Y];
+    r->vf5[2] = VF(5).u[Z];
+    r->vf6 = VF(6);
+    r->accX = gRefVu0.acc.u[X];
+    r->q = gRefVu0.q;
+    r->flags = gRefVu0.status;
+    memcpy(r->gpr, gRefVu0.gpr, sizeof(r->gpr));
+    r->used = 1;
+    sFlagsLive = live;
+    gRefVu0.status = status;
+    gRefVu0.q = q;
+    gRefVu0.acc = acc;
+    memcpy(gRefVu0.gpr, gpr, sizeof(gpr));
+    VF(4) = s4;
+    VF(5) = s5;
+    VF(6) = s6;
+}
+
+/* what the instructions would leave, from the record (the inputs were all read into the key before this) */
+static void light_apply(const LightRecord *r, RefMtx44 *m) {
+    uint32_t t0w = gRefVu0.gpr[T0].u[W]; /* before the transpose's $t0 */
+
+    memcpy(m, &r->m, sizeof(*m));
+    VF(4) = r->vf4;
+    VF(5).u[X] = r->vf5[0];
+    VF(5).u[Y] = r->vf5[1];
+    VF(5).u[Z] = r->vf5[2];
+    VF(5).u[W] = t0w;
+    VF(6) = r->vf6;
+    gRefVu0.acc.u[X] = r->accX;
+    gRefVu0.q = r->q;
+    if (gVnBlocos != 1 || sFlagsLive) {
+        gRefVu0.status = (gRefVu0.status & 0xFC0) | r->flags;
+    }
+    memcpy(gRefVu0.gpr, r->gpr, sizeof(r->gpr));
+}
+
+/* the register model without the VU memory, for the check */
+typedef struct LightRegs {
+    RefVec4 vf[32], acc, gpr[8];
+    uint32_t q, status;
+    uint16_t vi[16];
+} LightRegs;
+
+static void light_save(LightRegs *s) {
+    memcpy(s->vf, gRefVu0.vf, sizeof(s->vf));
+    s->acc = gRefVu0.acc;
+    memcpy(s->gpr, gRefVu0.gpr, sizeof(s->gpr));
+    s->q = gRefVu0.q;
+    s->status = gRefVu0.status;
+    memcpy(s->vi, gRefVu0.vi, sizeof(s->vi));
+}
+
+static void light_restore(const LightRegs *s) {
+    memcpy(gRefVu0.vf, s->vf, sizeof(s->vf));
+    gRefVu0.acc = s->acc;
+    memcpy(gRefVu0.gpr, s->gpr, sizeof(s->gpr));
+    gRefVu0.q = s->q;
+    gRefVu0.status = s->status;
+    memcpy(gRefVu0.vi, s->vi, sizeof(s->vi));
+}
+
+static void light_count(void) {
+    sLightCalls++;
+    if (sLightCalls == 1 || (sLightCalls & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 luz: %u chamadas, %u lembradas, %u calculadas, %u conferidas, %u divergências", sLightCalls,
+                        sLightHits, sLightCalls - sLightHits, sLightChecked, sLightDiffer);
+    }
+}
+
+void Ref_Mtx_MakeNormalLight(RefMtx44 *m, RefVec4 *l0, RefVec4 *l1, RefVec4 *l2) {
+    static LightRegs before, fast;
+    uint32_t key[LIGHT_KEY];
+    LightRecord *r;
+    RefMtx44 mf;
+    unsigned i;
+    int bad;
+
+    if (!gVnLuz) {
+        light_instructions(m, l0, l1, l2);
+        return;
+    }
+    memcpy(&key[0], l0, 16);
+    memcpy(&key[4], l1, 16);
+    memcpy(&key[8], l2, 16);
+    memcpy(&key[12], &VF(0), 16);
+    memcpy(&key[16], &VF(3), 16);
+    r = &sLight[sLightLast];
+    if (!r->used || !light_same(r->key, key)) {
+        r = NULL;
+        for (i = 0; i < LIGHT_SLOTS; i++) {
+            if (sLight[i].used && light_same(sLight[i].key, key)) {
+                r = &sLight[i];
+                sLightLast = i;
+                break;
+            }
+        }
+    }
+    if (r != NULL) {
+        sLightHits++;
+    } else {
+        sLightLast = sLightNext;
+        sLightNext = (sLightNext + 1) % LIGHT_SLOTS;
+        r = &sLight[sLightLast];
+        light_record(r, key, l0, l1, l2);
+    }
+    if (gVnLuz == 1) {
+        light_apply(r, m);
+        light_count();
+        return;
+    }
+    /* 2: the record on a copy, the instructions on the real state */
+    light_save(&before);
+    light_apply(r, &mf);
+    light_save(&fast);
+    light_restore(&before);
+    light_instructions(m, l0, l1, l2);
+    light_save(&before);
+    sLightChecked++;
+    if (gVnLuzEstraga && (sLightChecked & 1023) == 0) {
+        mf.r[0].u[0] ^= 1u; /* BT3_VU0_LUZ_ESTRAGA: one comparison in 1024 spoiled on purpose */
+    }
+    bad = memcmp(&mf, m, sizeof(mf)) != 0 || memcmp(fast.vf, before.vf, sizeof(fast.vf)) != 0 ||
+          memcmp(&fast.acc, &before.acc, sizeof(fast.acc)) != 0 || memcmp(fast.gpr, before.gpr, sizeof(fast.gpr)) != 0 ||
+          fast.q != before.q || fast.status != before.status || memcmp(fast.vi, before.vi, sizeof(fast.vi)) != 0;
+    if (bad) {
+        sLightDiffer++;
+        if (sLightDiffer <= 8) {
+            Diario_Escrever("vu0 luz: DIVERGÊNCIA (conferência %u): m %08x %08x q %08x status %03x, instruções %08x %08x q %08x status %03x",
+                            sLightChecked, mf.r[0].u[0], mf.r[2].u[2], fast.q, fast.status, m->r[0].u[0], m->r[2].u[2],
+                            before.q, before.status);
+        }
+    }
+    light_count();
+}
+#endif
 
 /* 0x1207E0 (compiled C, FPU; sceVu0ViewScreenMatrix). The ten float operations in the original's order:
  *   cz = ((-zmax * nearz) + (zmin * farz)) / (farz - nearz)
@@ -2205,6 +2537,7 @@ void Ref_Vu0Cur_TranslateLocal(RefVec4 *v) {
 /* 0x120C40: old = current; current.row[i] = ((old.row0 * m[i].x + old.row1 * m[i].y) + old.row2 * m[i].z) +
  * old.row3 * m[i].w: Mtx_Mul(current, current, m). */
 void Ref_Vu0Cur_MulMtx(RefMtx44 *m) {
+    BLOCK_DECL;
     op_lqc2(4, m);                         /* 120C40  lqc2 vf4, 0x0(a0) */
     op_lqc2(5, AT(m, 0x10));               /* 120C44  lqc2 vf5, 0x10(a0) */
     op_lqc2(6, AT(m, 0x20));               /* 120C48  lqc2 vf6, 0x20(a0) */
@@ -2213,6 +2546,11 @@ void Ref_Vu0Cur_MulMtx(RefMtx44 *m) {
     op_vmove(M_XYZW, 9, 17);               /* 120C54  vmove.xyzw vf9, vf17 */
     op_vmove(M_XYZW, 10, 18);              /* 120C58  vmove.xyzw vf10, vf18 */
     op_vmove(M_XYZW, 11, 19);              /* 120C5C  vmove.xyzw vf11, vf19 */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(8), &VF(9), &VF(10), &VF(11), m, 4, VF(16).u, NULL)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 8, 4, X);           /* 120C60  vmulax.xyzw ACC, vf8, vf4x */
     op_vmaddabc(M_XYZW, 9, 4, Y);          /* 120C64  vmadday.xyzw ACC, vf9, vf4y */
     op_vmaddabc(M_XYZW, 10, 4, Z);         /* 120C68  vmaddaz.xyzw ACC, vf10, vf4z */
@@ -2229,15 +2567,22 @@ void Ref_Vu0Cur_MulMtx(RefMtx44 *m) {
     op_vmaddabc(M_XYZW, 9, 7, Y);          /* 120C94  vmadday.xyzw ACC, vf9, vf7y */
     op_vmaddabc(M_XYZW, 10, 7, Z);         /* 120C98  vmaddaz.xyzw ACC, vf10, vf7z */
     op_vmaddbc(M_XYZW, 19, 11, 7, W);      /* 120CA0  vmaddw.xyzw vf19, vf11, vf7w */
+    BLOCK_CHECK(VF(16).u, NULL, "Vu0Cur_MulMtx");
 }
 
 /* 0x120CA8: current.row[i] = ((m.row0 * cur[i].x + m.row1 * cur[i].y) + m.row2 * cur[i].z) + m.row3 * cur[i].w:
  * Mtx_Mul(current, m, current). */
 void Ref_Vu0Cur_MulMtxRev(RefMtx44 *m) {
+    BLOCK_DECL;
     op_lqc2(4, m);                         /* 120CA8  lqc2 vf4, 0x0(a0) */
     op_lqc2(5, AT(m, 0x10));               /* 120CAC  lqc2 vf5, 0x10(a0) */
     op_lqc2(6, AT(m, 0x20));               /* 120CB0  lqc2 vf6, 0x20(a0) */
     op_lqc2(7, AT(m, 0x30));               /* 120CB4  lqc2 vf7, 0x30(a0) */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(4), &VF(5), &VF(6), &VF(7), &VF(16), 4, VF(16).u, NULL)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 4, 16, X);          /* 120CB8  vmulax.xyzw ACC, vf4, vf16x */
     op_vmaddabc(M_XYZW, 5, 16, Y);         /* 120CBC  vmadday.xyzw ACC, vf5, vf16y */
     op_vmaddabc(M_XYZW, 6, 16, Z);         /* 120CC0  vmaddaz.xyzw ACC, vf6, vf16z */
@@ -2254,6 +2599,7 @@ void Ref_Vu0Cur_MulMtxRev(RefMtx44 *m) {
     op_vmaddabc(M_XYZW, 5, 19, Y);         /* 120CEC  vmadday.xyzw ACC, vf5, vf19y */
     op_vmaddabc(M_XYZW, 6, 19, Z);         /* 120CF0  vmaddaz.xyzw ACC, vf6, vf19z */
     op_vmaddbc(M_XYZW, 19, 7, 19, W);      /* 120CF8  vmaddw.xyzw vf19, vf7, vf19w */
+    BLOCK_CHECK(VF(16).u, NULL, "Vu0Cur_MulMtxRev");
 }
 
 /* 0x120D00: transpose in place (bit moves). */
@@ -2306,6 +2652,7 @@ void Ref_Vu0Cur_InverseRT(void) {
 
 /* 0x120DB0: Mtx_RotateZ on the current matrix, row by row in place. */
 void Ref_Vu0Cur_RotateZ(float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 120DB4  jal Vu0_SinCos */
     op_vsub(M_ZW, 8, 0, 0);                /* 120DC0  vsub.zw vf8, vf0, vf0 */
     op_vaddbc(M_X, 8, 0, 12, Y);           /* 120DC4  vaddy.x vf8, vf0, vf12y */
@@ -2313,6 +2660,11 @@ void Ref_Vu0Cur_RotateZ(float angle) {
     op_vsub(M_ZW, 9, 0, 0);                /* 120DCC  vsub.zw vf9, vf0, vf0 */
     op_vsubbc(M_X, 9, 0, 12, X);           /* 120DD0  vsubx.x vf9, vf0, vf12x */
     op_vaddbc(M_Y, 9, 0, 12, Y);           /* 120DD4  vaddy.y vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(8), &VF(9), &VF(1), &VF(0), &VF(16), 4, VF(16).u, NULL)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 8, 16, X);          /* 120DD8  vmulax.xyzw ACC, vf8, vf16x */
     op_vmaddabc(M_XYZW, 9, 16, Y);         /* 120DDC  vmadday.xyzw ACC, vf9, vf16y */
     op_vmaddabc(M_XYZW, 1, 16, Z);         /* 120DE0  vmaddaz.xyzw ACC, vf1, vf16z */
@@ -2329,10 +2681,12 @@ void Ref_Vu0Cur_RotateZ(float angle) {
     op_vmaddabc(M_XYZW, 9, 19, Y);         /* 120E0C  vmadday.xyzw ACC, vf9, vf19y */
     op_vmaddabc(M_XYZW, 1, 19, Z);         /* 120E10  vmaddaz.xyzw ACC, vf1, vf19z */
     op_vmaddbc(M_XYZW, 19, 0, 19, W);      /* 120E18  vmaddw.xyzw vf19, vf0, vf19w */
+    BLOCK_CHECK(VF(16).u, NULL, "Vu0Cur_RotateZ");
 }
 
 /* 0x120E20: Mtx_RotateX on the current matrix. */
 void Ref_Vu0Cur_RotateX(float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 120E24  jal Vu0_SinCos */
     op_vsub(M_XW, 8, 0, 0);                /* 120E30  vsub.xw vf8, vf0, vf0 */
     op_vaddbc(M_Y, 8, 0, 12, Y);           /* 120E34  vaddy.y vf8, vf0, vf12y */
@@ -2340,6 +2694,11 @@ void Ref_Vu0Cur_RotateX(float angle) {
     op_vsub(M_XW, 9, 0, 0);                /* 120E3C  vsub.xw vf9, vf0, vf0 */
     op_vsubbc(M_Y, 9, 0, 12, X);           /* 120E40  vsubx.y vf9, vf0, vf12x */
     op_vaddbc(M_Z, 9, 0, 12, Y);           /* 120E44  vaddy.z vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(3), &VF(8), &VF(9), &VF(0), &VF(16), 4, VF(16).u, NULL)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 3, 16, X);          /* 120E48  vmulax.xyzw ACC, vf3, vf16x */
     op_vmaddabc(M_XYZW, 8, 16, Y);         /* 120E4C  vmadday.xyzw ACC, vf8, vf16y */
     op_vmaddabc(M_XYZW, 9, 16, Z);         /* 120E50  vmaddaz.xyzw ACC, vf9, vf16z */
@@ -2356,10 +2715,12 @@ void Ref_Vu0Cur_RotateX(float angle) {
     op_vmaddabc(M_XYZW, 8, 19, Y);         /* 120E7C  vmadday.xyzw ACC, vf8, vf19y */
     op_vmaddabc(M_XYZW, 9, 19, Z);         /* 120E80  vmaddaz.xyzw ACC, vf9, vf19z */
     op_vmaddbc(M_XYZW, 19, 0, 19, W);      /* 120E88  vmaddw.xyzw vf19, vf0, vf19w */
+    BLOCK_CHECK(VF(16).u, NULL, "Vu0Cur_RotateX");
 }
 
 /* 0x120E90: Mtx_RotateY on the current matrix. */
 void Ref_Vu0Cur_RotateY(float angle) {
+    BLOCK_DECL;
     Ref_Vu0_SinCos(angle);                 /* 120E94  jal Vu0_SinCos */
     op_vsub(M_YW, 8, 0, 0);                /* 120EA0  vsub.yw vf8, vf0, vf0 */
     op_vaddbc(M_X, 8, 0, 12, Y);           /* 120EA4  vaddy.x vf8, vf0, vf12y */
@@ -2367,6 +2728,11 @@ void Ref_Vu0Cur_RotateY(float angle) {
     op_vsub(M_YW, 9, 0, 0);                /* 120EAC  vsub.yw vf9, vf0, vf0 */
     op_vaddbc(M_X, 9, 0, 12, X);           /* 120EB0  vaddx.x vf9, vf0, vf12x */
     op_vaddbc(M_Z, 9, 0, 12, Y);           /* 120EB4  vaddy.z vf9, vf0, vf12y */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(8), &VF(2), &VF(9), &VF(0), &VF(16), 4, VF(16).u, NULL)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 8, 16, X);          /* 120EB8  vmulax.xyzw ACC, vf8, vf16x */
     op_vmaddabc(M_XYZW, 2, 16, Y);         /* 120EBC  vmadday.xyzw ACC, vf2, vf16y */
     op_vmaddabc(M_XYZW, 9, 16, Z);         /* 120EC0  vmaddaz.xyzw ACC, vf9, vf16z */
@@ -2383,6 +2749,7 @@ void Ref_Vu0Cur_RotateY(float angle) {
     op_vmaddabc(M_XYZW, 2, 19, Y);         /* 120EEC  vmadday.xyzw ACC, vf2, vf19y */
     op_vmaddabc(M_XYZW, 9, 19, Z);         /* 120EF0  vmaddaz.xyzw ACC, vf9, vf19z */
     op_vmaddbc(M_XYZW, 19, 0, 19, W);      /* 120EF8  vmaddw.xyzw vf19, vf0, vf19w */
+    BLOCK_CHECK(VF(16).u, NULL, "Vu0Cur_RotateY");
 }
 
 /* 0x120F00 (compiled C): Z by angles.z, X by angles.x, Y by angles.y. */
@@ -2426,12 +2793,19 @@ void Ref_Vu0Cur_RotateZXYTranslate(RefVec4 *angles, RefVec4 *pos) {
 
 /* 0x120FC8: out = ((row0 * v.x + row1 * v.y) + row2 * v.z) + row3 * v.w, four components. */
 void Ref_Vu0Cur_MulVec4(RefVec4 *out, RefVec4 *v) {
+    BLOCK_DECL;
     op_lqc2(4, v);                         /* 120FC8  lqc2 vf4, 0x0(a1) */
+#ifdef PORT_X360
+    if (gVnBlocos && block_try(&blk, &VF(16), &VF(17), &VF(18), &VF(19), v, 1, VF(4).u, out)) {
+        return;
+    }
+#endif
     op_vmulabc(M_XYZW, 16, 4, X);          /* 120FCC  vmulax.xyzw ACC, vf16, vf4x */
     op_vmaddabc(M_XYZW, 17, 4, Y);         /* 120FD0  vmadday.xyzw ACC, vf17, vf4y */
     op_vmaddabc(M_XYZW, 18, 4, Z);         /* 120FD4  vmaddaz.xyzw ACC, vf18, vf4z */
     op_vmaddbc(M_XYZW, 4, 19, 4, W);       /* 120FD8  vmaddw.xyzw vf4, vf19, vf4w */
     op_sqc2(4, out);                       /* 120FE0  sqc2 vf4, 0x0(a0) */
+    BLOCK_CHECK(VF(4).u, out, "Vu0Cur_MulVec4");
 }
 
 /* 0x120FE8: the same sum for x, y, z; out.w = v.w (the register still holds v). */

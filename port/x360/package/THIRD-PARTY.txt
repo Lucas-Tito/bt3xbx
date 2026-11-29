@@ -1,8 +1,9 @@
 Third-party parts of Budokai Tenkaichi 3 for Xbox 360
 =====================================================
 
-The port's own code is under the MIT licence in LICENSE.txt. The parts below were made by
-others and keep their own terms.
+The port's own code is under the GNU Affero General Public License version 3 (AGPL-3.0) in
+LICENSE.txt. Versions up to 1.1.0 were under the MIT licence; that notice is kept in
+licenses/LICENSE-MIT.txt. The parts below were made by others and keep their own terms.
 
 
 1. The game's code
@@ -18,12 +19,22 @@ when you play.
 2. Tenkaichi3Decomp
 -------------------
 
-The PC port this one is built on, by z3xox and contributors, under the MIT licence
-(https://github.com/z3xox/Tenkaichi3Decomp). Its copyright notice and licence are the ones in
-LICENSE.txt. This port is based on the version of 10 October 2026, which was under MIT.
+The PC port this one is built on, by z3xox and contributors
+(https://github.com/z3xox/Tenkaichi3Decomp). This port follows its version v0.1.37, which is
+under the AGPL-3.0 (LICENSE.txt). Its earlier versions, which this port used up to 1.1.0,
+were under the MIT licence (licenses/LICENSE-MIT.txt).
 
 
-3. Maths library of newlib (fdlibm)
+3. Tag Team mode
+----------------
+
+The Tag Team mode and the way one program runs both Budokai Tenkaichi 3 and Budokai
+Tenkaichi 4 come from the Tag Team mod for the PC port by The Mufti
+(https://github.com/tehmufti/Budokai-Tenkaichi-3-Tag-Team-Mod-PC_Recomp-, version
+v0.1.0-beta.4), under the AGPL-3.0 (LICENSE.txt), adapted here for the Xbox 360.
+
+
+4. Maths library of newlib (fdlibm)
 -----------------------------------
 
 default.xex contains float maths functions (sine, cosine, tangent, arc functions, power,
@@ -41,7 +52,7 @@ The float versions were converted by Ian Lance Taylor, Cygnus Support. The full 
 collection is in licenses/COPYING.NEWLIB.txt.
 
 
-4. Button pictures: Input Prompts by Kenney
+5. Button pictures: Input Prompts by Kenney
 -------------------------------------------
 
 The Xbox 360 button pictures that the ISO conversion puts into the game come from "Input
@@ -51,10 +62,20 @@ http://creativecommons.org/publicdomain/zero/1.0/
 
 The licence does not ask for credit; we credit Kenney gladly. The original licence file is in
 licenses/Kenney-Input-Prompts-License.txt. The pictures were reduced to 32x32 and 16 colours
-for the game; they travel inside the converter's sources (pc-tools) and inside default.xex.
+for the game; they travel inside the converter (pc-converter) and inside default.xex.
 
 
-5. Microsoft Xbox 360 libraries
+6. The ISO converter (pc-converter)
+-----------------------------------
+
+The pc-converter folder has its own THIRD-PARTY.txt for each system. In short: the Windows
+converter carries the official embeddable Python 3.14.10 (python.org, unchanged, licence in
+python/LICENSE.txt); conv_tool and conv_bt4 were built with Zig 0.17.1 (licences in
+licenses/zig-LICENSE.txt; the Linux conv_tool is linked statically with musl, MIT, in
+licenses/musl-COPYRIGHT.txt). None of it is part of default.xex.
+
+
+7. Microsoft Xbox 360 libraries
 -------------------------------
 
 default.xex is built with the Xbox 360 development kit and contains its runtime libraries

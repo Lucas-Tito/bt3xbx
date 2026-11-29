@@ -25,6 +25,8 @@ int func_002A2320(int fd, void *buf, int size);              /* sceMcWrite */
 int func_002A2498(int mode, int *cmd, int *result);          /* sceMcSync */
 
 void Port_StateTouch(void *p, unsigned long n) { (void)p; (void)n; }
+/* Este ensaio isolado cobre o cartão do BT3. O complemento BT4 exige o jogo real. */
+int PortGame_SaveCustom(void) { return 1; }
 
 static char sRaiz[400];
 static int sFalhas;

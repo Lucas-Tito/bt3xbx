@@ -23,10 +23,18 @@
  * linear. Na arte nítida e com um texel por pixel: nenhum pixel com peso de um texel de fora; nenhum texel da peça perdido;
  * um texel por pixel com cada texel em exatamente um pixel; ampliada, cada texel de dentro com o peso 1 / p.
  *
+ * A peça reduzida (pendência 27, 13/11/2026): o HUD de cada vista do Tag Team com a tela dividida é o do jogo levado a 0,5
+ * pelo gs_draw.c (tagHudViewport), dois texels por pixel do GS (2,67 com o HUD estreitado do 16:9). A mesma peça na folha,
+ * nas cinco escalas, com o afiado (o uv no centro do pixel de saída) e sem ele (no canto do pixel do GS, como o gs_pixel),
+ * pelo reduzida_eixo do gs_d3d.hlsl: nenhum pixel com peso de um texel de fora; e o que lia dentro da peça lê o mesmo de
+ * antes (sem o afiado, ou com a fração 0, ou com o jogo no ponto). Conta também quantos casos o caminho de antes (o
+ * afiado_eixo com o jogo linear, que é o bilinear sem a caixa, e o canto do pixel do GS sem a caixa) puxava a vizinha.
+ *
  *   gcc -std=c89 -pedantic -Wall -Wextra -Werror port/x360/tools/teste_afiado.c -lm -o /tmp/teste_afiado
  *   /tmp/teste_afiado            # 0: tudo bate
  *   /tmp/teste_afiado --estraga  # o controle: o bilinear comum no lugar do afiado; TEM de sair com 1
- *   /tmp/teste_afiado --sem-caixa  # o controle da peça: o afiado de antes (sem a caixa nem a fração); TEM de sair com 1
+ *   /tmp/teste_afiado --sem-caixa  # o controle da peça: o afiado e a peça reduzida de antes (sem a caixa nem a fração);
+ *                                  # TEM de sair com 1
  */
 #include <math.h>
 #include <stdio.h>
@@ -82,6 +90,26 @@ static void afiado_eixo(float t, float p, float pGs, int jogo, float lo, float h
     *a = lin ? il + 0.5f : cl(i + 0.5f, e0, e1);
     *b = lin ? il + 1.5f : afia ? cl(i + 0.5f + sg(g), e0, e1) : *a;
     *w = lin ? t - 0.5f - il : afia ? (float)fabs(g) : 0.0f;
+}
+
+/* o reduzida_eixo do gs_d3d.hlsl (pendência 27): a peça reduzida da vista, lida pelo filtro do jogo (jogo 1: o bilinear;
+   0: o ponto) com as leituras presas aos centros dos texels da peça (lo - fr a hi - fr); afiado: t no centro do pixel de
+   saída, levado à grade do GS pela fração; sem ele, t no canto do pixel do GS. prende 0 (ou --sem-caixa): o de antes,
+   sem a caixa nem a fração (sem o afiado, o gs_pixel na arte 2D) */
+static void reduzida_eixo(float t, int jogo, float lo, float hi, int afiado, int prende, float *a, float *b, float *w) {
+    float fr = lo - fl(lo + 1.0f / 64.0f);
+    float e0 = lo - fr + 0.5f, e1 = hi - fr - 0.5f > e0 ? hi - fr - 0.5f : e0;
+    float te, il;
+    if (!prende || sSemCaixa) {
+        fr = 0.0f;
+        e0 = -1e9f;
+        e1 = 1e9f;
+    }
+    te = afiado ? t - fr : t;
+    il = fl(te - 0.5f);
+    *a = cl((jogo ? il : fl(te)) + 0.5f, e0, e1);
+    *b = jogo ? cl(il + 1.5f, e0, e1) : *a;
+    *w = jogo ? te - 0.5f - il : 0.0f;
 }
 
 /* o afiado_copia_eixo do gs_d3d.hlsl: o ponto que o bilinear da cópia lê */
@@ -366,6 +394,120 @@ static void folha(void) {
            linFora);
 }
 
+/* um pixel lê fora da peça [P0, P0 + N): o primeiro texel com peso, ou o segundo misturado */
+static int le_fora(float a, float b, float w) {
+    int ta = (int)floor(a), tb = (int)floor(b), mist = w > MISTURA && ta != tb;
+    float wf = 0.0f;
+    if ((ta < P0 || ta >= P0 + N) && (1.0f - w > MISTURA || !mist)) {
+        wf = mist ? 1.0f - w : 1.0f;
+    }
+    if ((tb < P0 || tb >= P0 + N) && mist && w > wf) {
+        wf = w;
+    }
+    return wf > 0.0f ? (int)(wf * 1000.0f + 0.5f) + 1 : 0; /* 0: dentro; senão o peso de fora em milésimos, mais 1 */
+}
+
+/* duas leituras que dão a mesma cor: o mesmo texel com o mesmo peso (o peso perto de 0 ou de 1 é um texel só) */
+static void normaliza(float *a, float *b, float *w) {
+    if (*w <= MISTURA || *a == *b) {
+        *b = *a;
+        *w = 0.0f;
+    } else if (*w >= 1.0f - MISTURA) {
+        *a = *b;
+        *w = 0.0f;
+    }
+}
+static int mesma_leitura(float a, float b, float w, float a0, float b0, float w0) {
+    normaliza(&a, &b, &w);
+    normaliza(&a0, &b0, &w0);
+    return a == a0 && b == b0 && fabs(w - w0) < 1e-6;
+}
+
+/* A peça reduzida da vista (pendência 27): a peça da folha desenhada com gpt pixels do GS por texel (0,5: a vista do Tag
+   Team; 0,375: ela no HUD estreitado do 16:9), nas cinco escalas, 16 posições, as três frações do uv, espelhada ou não, o
+   jogo no ponto e no linear; com o afiado (só nas escalas maiores que 1, como o afiado_init) e sem ele. */
+static void reduzida(void) {
+    static const double kFr[3] = {0.0, 0.5, 0.25}, kGpt[2] = {0.5, 0.375};
+    int ie, ig, ifr, esp, jogo, af, k, i;
+    int casos[2] = {0, 0}, novoFora[2] = {0, 0}, antesFora[2] = {0, 0}, antesMax[2] = {0, 0}, mudou[2] = {0, 0};
+    char txt[260];
+    for (ie = 0; ie < 5; ie++) {
+        double s = kEsc[ie];
+        for (ig = 0; ig < 2; ig++) {
+            double gpt = kGpt[ig];
+            float p = (float)(1.0 / (gpt * s)), pGs = p * (float)s;
+            for (ifr = 0; ifr < 3; ifr++) {
+                float lo = (float)(P0 + kFr[ifr]), hi = (float)(P0 + N + kFr[ifr]);
+                for (esp = 0; esp < 2; esp++) {
+                    for (jogo = 0; jogo < 2; jogo++) {
+                        for (af = 0; af < 2; af++) {
+                            if (af && ie == 0) {
+                                continue; /* (o afiado não liga na escala 1) */
+                            }
+                            for (k = 0; k < 16; k++) {
+                                double x0 = 100.0 + k / 16.0, e0 = x0 * s, e1 = (x0 + N * gpt) * s;
+                                int foraN = 0, foraA = 0;
+                                for (i = (int)floor(e0) - 1; i <= (int)ceil(e1) + 1; i++) {
+                                    double c = i + 0.5, d;
+                                    float t, tc, a, b, w, a0, b0, w0, f, g;
+                                    int fn, fa;
+                                    if (c < e0 || c >= e1) {
+                                        continue;
+                                    }
+                                    d = (c / s - x0) / gpt;
+                                    t = (float)(esp ? hi - d : lo + d);
+                                    /* sem o afiado: o canto do pixel do GS, uv0 - dx (f - g) como o gs_pixel */
+                                    f = (float)c;
+                                    g = fl(f / (float)s) * (float)s;
+                                    tc = t - (esp ? -p : p) * (f - g);
+                                    reduzida_eixo(af ? t : tc, jogo, lo, hi, af, 1, &a, &b, &w);
+                                    if (af) { /* o de antes com o afiado: o ps_gs_af (afiado_eixo) */
+                                        afiado_eixo(t, p, pGs, jogo, lo, hi, esp ? -1.0f : 1.0f, &a0, &b0, &w0);
+                                    } else {  /* sem: o gs_pixel na arte 2D (passo 2 ou mais: sem o ponto do 1/64) */
+                                        reduzida_eixo(tc, jogo, lo, hi, 0, 0, &a0, &b0, &w0);
+                                    }
+                                    fn = le_fora(a, b, w);
+                                    fa = le_fora(a0, b0, w0);
+                                    sprintf(txt, "reduzida: escala %s, %.3f pixel do GS por texel, fração %.2f%s, jogo %s, %s, "
+                                                 "X0 %.4f: pixel %d lê %.2f e %.2f (peso %.3f), fora da peça [%d, %d)",
+                                            kEscNome[ie], gpt, kFr[ifr], esp ? ", espelhada" : "", jogo ? "linear" : "ponto",
+                                            af ? "afiado" : "sem afiado", x0, i, a, b, w, P0, P0 + N);
+                                    confere(fn == 0, txt);
+                                    foraN += fn != 0;
+                                    foraA += fa != 0;
+                                    if (fa - 1 > antesMax[af]) antesMax[af] = fa - 1;
+                                    if (fa == 0 && (!af || jogo == 0 || ifr == 0)) {
+                                        /* o que já lia dentro da peça lê o mesmo (com o afiado e o jogo linear, a fração
+                                           0,5 leva a leitura à grade do GS: muda de propósito) */
+                                        sprintf(txt, "reduzida: escala %s, %.3f, fração %.2f%s, jogo %s, %s, X0 %.4f: pixel %d "
+                                                     "lia %.2f %.2f %.3f, agora %.2f %.2f %.3f",
+                                                kEscNome[ie], gpt, kFr[ifr], esp ? ", espelhada" : "",
+                                                jogo ? "linear" : "ponto", af ? "afiado" : "sem afiado", x0, i, a0, b0, w0, a,
+                                                b, w);
+                                        confere(mesma_leitura(a, b, w, a0, b0, w0), txt);
+                                    } else if (fa != 0) {
+                                        mudou[af]++;
+                                    }
+                                }
+                                casos[af]++;
+                                novoFora[af] += foraN != 0;
+                                antesFora[af] += foraA != 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    printf("A peça reduzida da vista (pendência 27; 0,5 e 0,375 pixel do GS por texel, as cinco escalas, frações 0, 0,5 e "
+           "0,25, espelhada ou não, ponto e linear, 16 posições):\n");
+    for (af = 0; af < 2; af++) {
+        printf("  %-11s %4d casos: antes %4d com a cor da vizinha (até %.0f%% dela num pixel), agora %d; %d pixels "
+               "que liam fora mudaram\n", af ? "com afiado:" : "sem afiado:", casos[af], antesFora[af],
+               antesMax[af] / 10.0, novoFora[af], mudou[af]);
+    }
+}
+
 /* A cópia para a tela: src texels da imagem do GS para dst pixels; o bilinear do hardware no ponto do afiado_copia_eixo */
 static void copia(const char *nome, double src, int dst) {
     float p = (float)(src / dst);
@@ -427,6 +569,7 @@ int main(int argc, char **argv) {
     }
     arte();
     folha();
+    reduzida();
     printf("A cópia para a tela (a área de 512 x 448 do GS na escala, para 1280 x 720 no 16:9 ou 960 x 720 no 4:3):\n");
     copia("escala 1, 16:9, horizontal", 512.0, 1280);
     copia("escala 1, 16:9 e 4:3, vertical", 448.0, 720);

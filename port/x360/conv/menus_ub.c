@@ -79,7 +79,8 @@ void Conv_MenuUbMenu(ConvCtx *c, conv_ofs base, conv_ofs tam) {
    (SubpacoteTex de 165, SIMTOP_FACE_NUM: o laço reloca as 165 e SimTop_Draw lê o registro 0 de MPACK_AT(faces,
    chara + 1)), 8 os textos de "como jogar" (TextBox_AttachLine com a página 0..10, SIMTOP_HELP_PAGES: 11 linhas), 9
    as legendas com a boca (falas 0x11..0x15, SimTop_UpdateVoice: 0x16 falas) */
-void Conv_MenuSimInicio(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14: SimTop_Init (DBZP 0x387D3C, slti 0xFA) reloca 250 fichas */
+static void ubA_sim_inicio(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[6] = {0, 0, 30, 2, 8, 9};
     conv_u32 ent[11], i;
     if (!Conv_Secoes(c, base, tam, ent, 9, "topo do Sim Dragon")) {
@@ -89,13 +90,23 @@ void Conv_MenuSimInicio(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         switch (i) {
         case 1: Conv_Flash(c, ENT(1)); break;
         case 6: Conv_JanelaIcone(c, ENT(6)); break;
-        case 7: Conv_FichasPersonagem(c, ENT(7)); break;
+        case 7: if (bt4) Conv_SubpacoteTexN(c, ENT(7), 250);
+                else Conv_FichasPersonagem(c, ENT(7));
+                break;
         case 8: ubA_textos(c, ENT(8), 11); break;
         case 9: ubA_legendas(c, ENT(9), 0x16); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu do topo do Sim Dragon", (unsigned long)i);
     }
+}
+
+void Conv_MenuSimInicio(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubA_sim_inicio(c, base, tam, 0);
+}
+
+void Conv_MenuSimInicioBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubA_sim_inicio(c, base, tam, 1);
 }
 
 /* §4: o Disc Fusion (DiscFusion_Init, src/menu/menu_o_b.c:56, modo 24; seção 6 de 0x1C4), N = 12. 1 o filme da tela
@@ -108,7 +119,20 @@ void Conv_MenuSimInicio(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     static const conv_u8 minimo[10] = {0, 0, 0, 19, 2, 0, 0, 0, 8, 4};
     conv_u32 ent[14], i;
-    if (!Conv_Secoes(c, base, tam, ent, 12, "Disc Fusion")) {
+    conv_ofs fim = tam;
+    /* MPACK_AT só usa o início da entrada 12. Quando a tabela passa da palavra 13 (o primeiro início cai em 56 ou
+       depois, alinhado), a palavra 13 é o sentinela externo, que um mod pode deixar antes do fim real do BPE (textos
+       ampliados sem atualizar o sentinela): a última seção vai até o fim real. É a estrutura da tabela, não um
+       valor (0x40 é o da USA e o da primeira ISO modificada que mostrou o sentinela atrasado). Seu próprio índice de
+       textos continua limitado por esse fim. Com o primeiro início antes de 56 a palavra 13 é dado de seção. */
+    if (tam >= 56 && Conv_Ler32(c, base) == 12 && Conv_Ler32(c, base + 4) >= 56 && !(Conv_Ler32(c, base + 4) & 3)) {
+        fim = Conv_Ler32(c, base + 52);
+        if (fim > tam) {
+            Conv_Erro(c, "Disc Fusion: fim fora do pacote");
+            return;
+        }
+    }
+    if (!Conv_Secoes(c, base, fim, ent, 12, "Disc Fusion")) {
         return;
     }
     for (i = 1; i <= 12 && !c->erro; i++) {
@@ -119,7 +143,7 @@ void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 7: Conv_JanelaMsg(c, ENT(7)); break;
         case 10: ubA_textos(c, ENT(10), 0x54); break;
         case 11: ubA_legendas(c, ENT(11), 0x54); break;
-        case 12: ubA_textos(c, ENT(12), 0x15E); break;
+        case 12: ubA_textos(c, base + ent[12], base + tam, 0x15E); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu do Disc Fusion", (unsigned long)i);
@@ -137,6 +161,12 @@ void Conv_MenuDiscFusion(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 #define UBB_OPP_CURSO 50     /* SURV_OPP_NUM */
 #define UBB_SORTEIO 0x66     /* SURV_RANDOM_NUM: Rand_Range(0x66) sobre a lista */
 #define UBB_PRECOS 101       /* UbScore_CalcPoints: price[valor] com valor 0..100 */
+/* B14: MisSel_Init reloca 250 fichas (DBZP 0x37A7A4, slti 0xFA) e MisSel_Draw lê a ficha chara + 1 (0x37AE10..
+   0x37AE24), então chara vai de 0 a 249. Os estágios B14 têm 99 posições (os carregadores do SLUS somam o estágio a
+   0x656 e 0x5F3, 0x127354 e 0x127FA8; as imagens, a 0x6B9). Nada disso vale para a USA */
+#define UBB_PERSONAGENS_BT4 250
+#define UBB_ESTAGIOS_BT4 99
+#define UBB_ROTEIRO_BT4 9    /* kind que a tabela 0x3B8430 do B14 manda para 0x3BE7A0 (BattleSetup_SetScript) */
 
 /* o início de uma tabela lida por MPACK_AT tem de ser múltiplo de 4, e a tabela tem de ter `minimo` registros de
    `tam` bytes; devolve o número de registros inteiros que cabem na seção (o resto, enchimento, fica para Conv_Zeros) */
@@ -167,8 +197,8 @@ static void ubB_item(ConvCtx *c, conv_u32 id, conv_u32 reg, const char *oque) {
 }
 
 /* o estágio de uma regra: UBB_ALEATORIO (Rand_Range(0x23)) ou um estágio */
-static void ubB_estagio(ConvCtx *c, conv_u32 st, conv_u32 reg, const char *oque) {
-    if (!c->erro && st != UBB_ALEATORIO && st >= UBB_ESTAGIOS) {
+static void ubB_estagio(ConvCtx *c, conv_u32 st, conv_u32 reg, const char *oque, conv_u32 estagios) {
+    if (!c->erro && st != UBB_ALEATORIO && st >= estagios) {
         Conv_Erro(c, "%s %lu: estágio %lu", oque, (unsigned long)reg, (unsigned long)st);
     }
 }
@@ -176,24 +206,26 @@ static void ubB_estagio(ConvCtx *c, conv_u32 st, conv_u32 reg, const char *oque)
 /* um adversário (MisSelOpp e SurvOpp, include/menu/menu_o.h e menu_s.h; 0x2C bytes, onze s32): chara, costume,
    cpuLevel, item7, item[7]. aceito = o marcador que o leitor trata além dos personagens (UBB_NENHUM na Missão 100,
    que encerra o time e escolhe a ficha 165; UBB_ALEATORIO na Sobrevivência, sorteado da seção 14) */
-static void ubB_adversario(ConvCtx *c, conv_ofs r, conv_u32 reg, conv_u32 aceito, const char *oque) {
+static void ubB_adversario(ConvCtx *c, conv_ofs r, conv_u32 reg, conv_u32 aceito, const char *oque,
+                           conv_u32 personagens) {
     conv_u32 chara = Conv_U32(c, r), k;
     Conv_U32s(c, r + 4, 2); /* costume, cpuLevel: BattleSetup_SetMember / SetPoolMember */
     ubB_item(c, Conv_U32(c, r + 0xC), reg, oque);
     for (k = 0; k < 7; k++) {
         ubB_item(c, Conv_U32(c, r + 0x10 + k * 4), reg, oque);
     }
-    if (!c->erro && chara != aceito && chara >= UBB_PERSONAGENS) {
+    if (!c->erro && chara != aceito && chara >= personagens) {
         Conv_Erro(c, "%s %lu: personagem %lu", oque, (unsigned long)reg, (unsigned long)chara);
     }
 }
 
 /* §3.2: os adversários (seção 11 para a Missão 100, 13 para a Sobrevivência): todos os registros inteiros da seção
    (os índices das missões e dos cursos apontam para eles); depois, zeros. Devolve o número de registros */
-static conv_u32 ubB_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 aceito, const char *oque) {
+static conv_u32 ubB_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 aceito, const char *oque,
+                                conv_u32 personagens) {
     conv_u32 n = ubB_registros(c, a, b, 0x2C, 1, oque), i;
     for (i = 0; i < n && !c->erro; i++) {
-        ubB_adversario(c, a + (conv_ofs)i * 0x2C, i, aceito, oque);
+        ubB_adversario(c, a + (conv_ofs)i * 0x2C, i, aceito, oque, personagens);
     }
     Conv_Zeros(c, a, b, oque);
     return n;
@@ -203,22 +235,40 @@ static conv_u32 ubB_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 ace
    timeLimit, stage, bgm, unk14, kind, dpRule, opp[5]). MisSel_SetupBattle trata UBB_ALEATORIO em announcer, stage e
    bgm, dá o tamanho do time pelo kind (0, 1, 2, 3 = 1..4 lutadores; 6, 7, 10 = 5; os outros, 0) e anda opp[] até o
    adversário UBB_NENHUM; MisSel_Draw mostra a linha 0x148 + kind e 0x156 + dpRule e lê os cinco opp[] de toda
-   missão (a ficha de cada um). nopp = registros da seção 11 */
-static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
-    conv_u32 n = ubB_registros(c, a, b, 0x34, UBB_MISSOES, "missões"), i, k, kind, dp, opp;
+   missão (a ficha de cada um). nopp = registros da seção 11.
+   B14: o kind vira u16 em +0x18 (lhu em MisSel_SetupBattle, DBZP 0x37A0F4, 0x37A104 e 0x37A110, e em MisSel_Draw,
+   0x37AD38) e o u16 de +0x1A é o roteiro do kind 9: a entrada 9 da tabela de saltos 0x3B8430 vai a 0x3BE7A0, que
+   passa lhu 0x1A a BattleSetup_SetScript. Nos outros kinds nenhum leitor usa +0x1A, então se exige zero */
+static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp, conv_u32 ntextos, int bt4) {
+    conv_u32 n = ubB_registros(c, a, b, 0x34, UBB_MISSOES, "missões"), i, k, kind, dp, opp, roteiro = 0;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs r = a + (conv_ofs)i * 0x34;
         Conv_U32s(c, r, 3); /* announcer, unk4, timeLimit */
-        ubB_estagio(c, Conv_U32(c, r + 0xC), i, "missão");
+        ubB_estagio(c, Conv_U32(c, r + 0xC), i, "missão", bt4 ? UBB_ESTAGIOS_BT4 : UBB_ESTAGIOS);
         Conv_U32s(c, r + 0x10, 2); /* bgm, unk14 */
-        kind = Conv_U32(c, r + 0x18);
+        if (bt4) {
+            kind = Conv_U16(c, r + 0x18);
+            roteiro = Conv_U16(c, r + 0x1A);
+        } else {
+            kind = Conv_U32(c, r + 0x18);
+        }
         dp = Conv_U32(c, r + 0x1C);
-        if (!c->erro && (kind > 10 || (kind > 3 && kind != 6 && kind != 7 && kind != 10))) {
+        if (!c->erro && (kind > 10 || (kind > 3 && kind != 6 && kind != 7 && kind != 10 &&
+                                       !(bt4 && kind == UBB_ROTEIRO_BT4)))) {
             Conv_Erro(c, "missão %lu: kind %lu (o time do jogador sairia com 0 lutadores)", (unsigned long)i,
                       (unsigned long)kind);
         }
-        if (!c->erro && dp > 3) {
+        if (!c->erro && bt4 && kind != UBB_ROTEIRO_BT4 && roteiro != 0) {
+            Conv_Erro(c, "missão %lu: roteiro %lu num kind %lu, que não o lê", (unsigned long)i,
+                      (unsigned long)roteiro, (unsigned long)kind);
+        }
+        if (!c->erro && bt4 && dp > 3) {
             Conv_Erro(c, "missão %lu: regra de DP %lu (vai a 3)", (unsigned long)i, (unsigned long)dp);
+        }
+        /* BT3: MisSel_Draw usa a linha 0x156 + dp. UbTeamSel_Init só habilita o limite
+           nos casos 1..3; os demais conservam os campos zerados, sem limite. */
+        if (!c->erro && !bt4 && dp != 0 && (ntextos <= 0x156 || dp >= ntextos - 0x156)) {
+            Conv_Erro(c, "missão %lu: regra de DP %lu sem linha de texto", (unsigned long)i, (unsigned long)dp);
         }
         for (k = 0; k < 5 && !c->erro; k++) {
             opp = Conv_U32(c, r + 0x20 + k * 4);
@@ -233,12 +283,12 @@ static void ubB_missoes(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
 
 /* §3.3: os cursos da Sobrevivência (SurvCourse, include/menu/menu_s.h; seção 12): 3 registros de 0xE0, a cabeça da
    MisSelDef (seis s32) e opp[50] s32, índices na seção 13 (SurvSel_SetupBattle lê os 50 do curso escolhido) */
-static void ubB_cursos(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
+static void ubB_cursos(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp, conv_u32 estagios) {
     conv_u32 n = ubB_registros(c, a, b, 0xE0, UBB_CURSOS, "cursos"), i, k, opp;
     for (i = 0; i < n && !c->erro; i++) {
         conv_ofs r = a + (conv_ofs)i * 0xE0;
         Conv_U32s(c, r, 3); /* announcer, unk4, timeLimit */
-        ubB_estagio(c, Conv_U32(c, r + 0xC), i, "curso");
+        ubB_estagio(c, Conv_U32(c, r + 0xC), i, "curso", estagios);
         Conv_U32s(c, r + 0x10, 2); /* bgm, unk14 */
         for (k = 0; k < UBB_OPP_CURSO && !c->erro; k++) {
             opp = Conv_U32(c, r + 0x18 + k * 4);
@@ -254,7 +304,7 @@ static void ubB_cursos(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 nopp) {
 /* §3.4: os personagens do sorteio (seção 14, s32): SurvSel_SetupBattle lê randomChara[Rand_Range(0x66)], as entradas
    0..0x65. No disco a lista tem uma entrada a mais (sem leitor, um personagem também): as entradas até a última
    palavra não nula são ids s32; depois, zeros */
-static void ubB_sorteio(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void ubB_sorteio(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 personagens) {
     conv_u32 n = ubB_registros(c, a, b, 4, UBB_SORTEIO, "personagens do sorteio"), i, ult = 0, id;
     for (i = 0; i < n && !c->erro; i++) {
         if (Conv_Ler32(c, a + (conv_ofs)i * 4) != 0) {
@@ -266,7 +316,7 @@ static void ubB_sorteio(ConvCtx *c, conv_ofs a, conv_ofs b) {
     }
     for (i = 0; i < ult && !c->erro; i++) {
         id = Conv_U32(c, a + (conv_ofs)i * 4);
-        if (!c->erro && id >= UBB_PERSONAGENS) {
+        if (!c->erro && id >= personagens) {
             Conv_Erro(c, "personagens do sorteio: entrada %lu é %lu", (unsigned long)i, (unsigned long)id);
         }
     }
@@ -279,30 +329,39 @@ static void ubB_sorteio(ConvCtx *c, conv_ofs a, conv_ofs b) {
    mensagem; 7 a janela de ícone das duas; 8 os ícones dela na MisSel, 9 na SurvSel (registros 0 e 1); 10 as missões,
    11 os adversários delas; 12 os cursos, 13 os adversários deles, 14 os personagens do sorteio; 15 as 165 fichas
    (MisSel); 16 sem leitor, com a forma de tabela de textos; 17 as legendas com a boca, 18 os textos (das duas) */
-void Conv_MenuUbSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void ubB_selecao(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[10] = {0, 0, 0, 28, 8, 4, 0, 0, 2, 2};
-    conv_u32 ent[20], i, nmis = 0, nsurv = 0;
+    conv_u32 ent[20], i, nmis = 0, nsurv = 0, pers = bt4 ? UBB_PERSONAGENS_BT4 : UBB_PERSONAGENS, ntextos = 0;
     if (!Conv_Secoes(c, base, tam, ent, 18, "seleção do Ultimate Battle")) {
         return;
     }
+    if (!bt4) {
+        if (ent[19] - ent[18] < 4) {
+            Conv_Erro(c, "seleção do Ultimate Battle sem contagem de textos");
+            return;
+        }
+        ntextos = Conv_Ler32(c, base + ent[18]);
+    }
     /* os adversários antes das tabelas que apontam para eles (a ordem não muda nada no buffer) */
-    nmis = ubB_adversarios(c, ENT(11), UBB_NENHUM, "adversário da missão");
+    nmis = ubB_adversarios(c, ENT(11), UBB_NENHUM, "adversário da missão", pers);
     Conv_Onde(c, "seção 11 da seleção do Ultimate Battle", 0);
     if (c->erro) {
         return;
     }
-    nsurv = ubB_adversarios(c, ENT(13), UBB_ALEATORIO, "adversário da Sobrevivência");
+    nsurv = ubB_adversarios(c, ENT(13), UBB_ALEATORIO, "adversário da Sobrevivência", pers);
     Conv_Onde(c, "seção 13 da seleção do Ultimate Battle", 0);
     for (i = 1; i <= 18 && !c->erro; i++) {
         switch (i) {
         case 1: case 2: Conv_Flash(c, ENT(i)); break;
         case 6: Conv_JanelaMsg(c, ENT(6)); break; /* sem leitor: a forma de janela de mensagem */
         case 7: Conv_JanelaIcone(c, ENT(7)); break;
-        case 10: ubB_missoes(c, ENT(10), nmis); break;
+        case 10: ubB_missoes(c, ENT(10), nmis, ntextos, bt4); break;
         case 11: case 13: break; /* já convertidas */
-        case 12: ubB_cursos(c, ENT(12), nsurv); break;
-        case 14: ubB_sorteio(c, ENT(14)); break;
-        case 15: Conv_FichasPersonagem(c, ENT(15)); break;
+        case 12: ubB_cursos(c, ENT(12), nsurv, bt4 ? UBB_ESTAGIOS_BT4 : UBB_ESTAGIOS); break;
+        case 14: ubB_sorteio(c, ENT(14), pers); break;
+        case 15: if (bt4) Conv_SubpacoteTexN(c, ENT(15), 250);
+                 else Conv_FichasPersonagem(c, ENT(15));
+                 break;
         case 16: /* sem leitor: a forma de tabela de textos (88, uma por fala da 17) */
         case 18: Conv_Textos(c, ENT(i)); break;
         case 17: Conv_LipPack(c, ENT(17)); break;
@@ -310,6 +369,14 @@ void Conv_MenuUbSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu da seleção do Ultimate Battle", (unsigned long)i);
     }
+}
+
+void Conv_MenuUbSelecao(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubB_selecao(c, base, tam, 0);
+}
+
+void Conv_MenuUbSelecaoBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubB_selecao(c, base, tam, 1);
 }
 
 /* §4.2: a tabela de preços (UbScorePrice, include/menu/menu_p.h; seção 13): registros de 0x18, seis s32 (line[4],
@@ -389,28 +456,50 @@ static void ubC_legendas(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 maior_fala
    0x37), 26 as legendas com a boca (as mesmas falas), 27 as 165 fichas, 28 e 29 os nomes e as formas (linha =
    personagem ou marcador até 0xA3, o maior id em que o cursor da grade para), 30 as células da grade. Todas têm leitor
    em pelo menos uma das telas */
-void Conv_MenuUbSel(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14, N = 35: SoloSel_Init (DBZP 0x36C0F4) e UbTeamSel_Init (0x36F5FC) relocam 250 fichas (slti 0xFA); as duas
+   saem por um salto novo (0x36C454 para 0x3450A8, 0x36FA3C para 0x3450F8) que guarda res + res[35] (lw 0x8C) e chama
+   0x36C9A8 (TextBox_Init com a primeira tabela); o Draw troca a tabela pelo traje em 0x269778 (SLUS), a mesma peça
+   da seção 57 da seleção B14. Os nomes e as formas (28, 29) têm uma linha por personagem do perfil */
+static void ubC_sel(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[35] = {
         0, 1, 3, 1, 2, 3, 2, 5, 1, 1, 2, 0, 2, 2, 2, 2, 2, 0, 1, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 5, 9};
-    conv_u32 ent[36], i;
-    if (!Conv_Secoes(c, base, tam, ent, 34, "seleção do Ultimate Battle")) {
+    conv_u32 ent[37], i, n = bt4 ? 35 : 34;
+    if (!Conv_Secoes(c, base, tam, ent, n, "seleção do Ultimate Battle")) {
         return;
     }
-    for (i = 1; i <= 34 && !c->erro; i++) {
+    for (i = 1; i <= n && !c->erro; i++) {
         switch (i) {
-        case 11: case 17: case 21: case 31: Conv_Flash(c, ENT(i)); break;
+        case 11: case 17: case 21: case 31: /* B14: o 17 acaba depois da raiz, sem a tag 0 */
+            if (bt4) Conv_FlashBT4(c, ENT(i));
+            else Conv_Flash(c, ENT(i));
+            break;
         case 22: Conv_ItemPanel(c, ENT(22)); break;
         case 23: Conv_JanelaMsg(c, ENT(23)); break;
         case 24: Conv_ItemHelp(c, ENT(24)); break;
         case 25: ubC_textos(c, ENT(25), 0x38); break;   /* MsgWin_Draw(.., voiceLine): a maior fala é 0x37 */
         case 26: ubC_legendas(c, ENT(26), 0x37); break;
-        case 27: Conv_FichasPersonagem(c, ENT(27)); break; /* MPACK_AT(chips, id + 1), id até 0xA4 */
-        case 28: case 29: ubC_textos(c, ENT(i), 0xA4); break; /* TextBox_AttachLine(.., image / chara, ..) */
-        case 30: Conv_Celulas(c, ENT(30)); break;
+        case 27: if (bt4) Conv_SubpacoteTexN(c, ENT(27), 250);
+                 else Conv_FichasPersonagem(c, ENT(27)); /* MPACK_AT(chips, id + 1), id até 0xA4 */
+                 break;
+        case 28: case 29: /* TextBox_AttachLine(.., image / chara, ..) */
+            ubC_textos(c, ENT(i), bt4 ? 250 : 0xA4);
+            break;
+        case 30: if (bt4) Conv_CelulasBT4(c, ENT(30));
+                 else Conv_Celulas(c, ENT(30));
+                 break;
+        case 35: Conv_NomesTrajesBT4(c, ENT(35)); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu da seleção do Ultimate Battle", (unsigned long)i);
     }
+}
+
+void Conv_MenuUbSel(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubC_sel(c, base, tam, 0);
+}
+
+void Conv_MenuUbSelBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubC_sel(c, base, tam, 1);
 }
 
 /* ================================================================== o tabuleiro do Sim Dragon (00474); parte D de menus-ub.md (os § são dela) */
@@ -419,6 +508,9 @@ void Conv_MenuUbSel(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 #define UBD_RODADAS 7    /* turn / 10 com turn <= 69 (SIM_LAST_TURN, include/menu/menu_r.h): rodadas 0..6 */
 #define UBD_PERSONAGEM_MAX 0xA3 /* o retrato é 0x2F9 + personagem, até 0x39C (os 164 arquivos 760..923) */
 #define UBD_ITENS 350    /* Q_ITEM_NUM (0x15E): ids de item 0..349 */
+/* B14: SimDay_UpdateFaceLoad soma 0x71C ao personagem (DBZP 0x384F28, 0x384F44): retratos até 0x815,
+   personagem 0..249 */
+#define UBD_PERSONAGEM_MAX_BT4 249
 
 /* s32 em o, já trocado */
 static long ubD_s32(ConvCtx *c, conv_ofs o) {
@@ -439,9 +531,17 @@ static int ubD_cabe(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, conv_u32 tam
 }
 
 /* um personagem do adversário: o sorteio (só em SimEnemy.chara) ou um id com retrato */
-static void ubD_personagem(ConvCtx *c, long v, int sorteio, const char *oque, conv_u32 k) {
-    if (!c->erro && !(sorteio && v == UBD_SORTEIO) && (v < 0 || v > UBD_PERSONAGEM_MAX)) {
-        Conv_Erro(c, "%s %lu: personagem %ld sem retrato (0x2F9 + personagem vai até 0x39C)", oque, (unsigned long)k, v);
+static void ubD_personagem(ConvCtx *c, long v, int sorteio, const char *oque, conv_u32 k, int bt4) {
+    long maximo = bt4 ? UBD_PERSONAGEM_MAX_BT4 : UBD_PERSONAGEM_MAX;
+    if (c->erro || (sorteio && v == UBD_SORTEIO) || (v >= 0 && v <= maximo)) {
+        return;
+    }
+    if (bt4) {
+        Conv_Erro(c, "%s %lu: personagem %ld sem retrato (0x71C + personagem vai até 0x815)", oque,
+                  (unsigned long)k, v);
+    } else {
+        Conv_Erro(c, "%s %lu: personagem %ld sem retrato (0x2F9 + personagem vai até 0x39C)", oque,
+                  (unsigned long)k, v);
     }
 }
 
@@ -477,7 +577,7 @@ static conv_u32 ubD_rodadas(ConvCtx *c, conv_ofs a, conv_ofs b) {
 
 /* seção 26, os adversários (SimEnemy): n registros de 0x2C (n = 1 + o maior SimRound.enemy), onze s32 (chara, color,
    cpuLevel, lastItem, item[7]), lidos por SimDay_SetupBattle; depois, zeros */
-static void ubD_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n) {
+static void ubD_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, int bt4) {
     conv_u32 k, j;
     conv_ofs r;
     if (!ubD_cabe(c, a, b, n, 0x2C, "adversários")) {
@@ -485,7 +585,7 @@ static void ubD_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n) {
     }
     for (k = 0; k < n && !c->erro; k++) {
         r = a + k * 0x2C;
-        ubD_personagem(c, ubD_s32(c, r), 1, "adversário", k);
+        ubD_personagem(c, ubD_s32(c, r), 1, "adversário", k, bt4);
         Conv_U32s(c, r + 4, 2);
         ubD_item(c, ubD_s32(c, r + 0xC), k);
         for (j = 0; j < 7 && !c->erro; j++) {
@@ -497,7 +597,7 @@ static void ubD_adversarios(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n) {
 
 /* seção 27, os sorteios de adversário (SimPool): 3 registros de dezesseis s32 (o pool 0, o 1 na rodada 3, o 2 na 5),
    lidos até o primeiro 999 ou até o 16º; Rand_Range(n) precisa de n >= 1. Depois do 999, s32 pela forma */
-static void ubD_sorteios(ConvCtx *c, conv_ofs a, conv_ofs b) {
+static void ubD_sorteios(ConvCtx *c, conv_ofs a, conv_ofs b, int bt4) {
     conv_u32 k, j;
     long v;
     int fim;
@@ -514,7 +614,7 @@ static void ubD_sorteios(ConvCtx *c, conv_ofs a, conv_ofs b) {
                     Conv_Erro(c, "sorteio %lu vazio (Rand_Range(0))", (unsigned long)k);
                 }
             } else if (!fim) {
-                ubD_personagem(c, v, 0, "sorteio", k);
+                ubD_personagem(c, v, 0, "sorteio", k, bt4);
             }
         }
     }
@@ -589,7 +689,9 @@ static void ubD_textos(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 minimo) {
    23 (0..4). 9 a janela de mensagem, 24 os textos dela e do diálogo (linhas até 0xD7), 32 os nomes dos itens
    (TextBox_AttachLine com o id do item, até 0x70 pelos itens dos eventos), 33 o diálogo de sair. Tabelas: 25 rodadas,
    26 adversários, 27 sorteios, 28 eventos, 29 treinos, 30 níveis */
-void Conv_MenuSimDia(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14: SimDay_Init lê a seção 8 com o índice 0 (DBZP 0x381DE0 virou move $2, $zero no lugar de lw 0x45C, o
+   member.chara): basta um registro. Nenhum outro leitor da seção 8 */
+static void ubD_sim_dia(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[34] = {0, 0, 0, 60, 8, 14, 12, 12, 161, 0, 0, 0, 0, 0, 0, 0, 28, 6, 0, 8, 1, 1, 2, 5,
                                        0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
     conv_u32 ent[35], i, adversarios = 0;
@@ -602,17 +704,25 @@ void Conv_MenuSimDia(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         case 9: Conv_JanelaMsg(c, ENT(9)); break;
         case 24: ubD_textos(c, ENT(24), 0xD8); break;
         case 25: adversarios = ubD_rodadas(c, ENT(25)); break;
-        case 26: ubD_adversarios(c, ENT(26), adversarios); break;
-        case 27: ubD_sorteios(c, ENT(27)); break;
+        case 26: ubD_adversarios(c, ENT(26), adversarios, bt4); break;
+        case 27: ubD_sorteios(c, ENT(27), bt4); break;
         case 28: ubD_eventos(c, ENT(28)); break;
         case 29: ubD_treinos(c, ENT(29)); break;
         case 30: ubD_niveis(c, ENT(30)); break;
         case 32: ubD_textos(c, ENT(32), 0x71); break;
         case 33: Conv_Dialogo(c, ENT(33)); break;
-        default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
+        default: Conv_TexFileMin(c, ENT(i), (bt4 && i == 8) ? 1 : minimo[i]); break;
         }
         Conv_Onde(c, "seção %lu do tabuleiro do Sim Dragon", (unsigned long)i);
     }
+}
+
+void Conv_MenuSimDia(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubD_sim_dia(c, base, tam, 0);
+}
+
+void Conv_MenuSimDiaBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubD_sim_dia(c, base, tam, 1);
 }
 
 /* ================================================================== os ramos do Disc Fusion: o ranking (00475) e os cursos (00476); parte E de menus-ub.md (os § são dela) */
@@ -626,6 +736,9 @@ void Conv_MenuSimDia(ConvCtx *c, conv_ofs base, conv_ofs tam) {
 #define UBE_INTRUSOS 37         /* Rand_Range(0x25) em UbRank_PickFoe */
 #define UBE_ESTAGIOS 28         /* Rand_Range(0x1C) em UbRank_SetupBattle */
 #define UBE_MUSICAS 11          /* Rand_Range(0xB) em UbRank_SetupBattle */
+/* B14: UbRank_Init (DBZP 0x37456C) e UbzSel_Init (0x372CAC) relocam 250 fichas (slti 0xFA); a ficha chara + 1 vai
+   até 250, então chara de 0 a 249, e os nomes do ranking têm uma linha por personagem */
+#define UBE_PERSONAGEM_MAX_BT4 249u
 
 /* o início de uma tabela lida por MPACK_AT tem de ser múltiplo de 4 (a macro arredonda para baixo) */
 static int ubE_alinhada(ConvCtx *c, conv_ofs a, const char *oque) {
@@ -719,8 +832,10 @@ static conv_u32 ubE_regras(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, const
 
 /* §3.2: NFoe (include/menu/menu_n.h:111), n registros de 0x2C com onze s32 (chara, color, cpuLevel, lastItem, item[7]);
    depois, zeros. chara de 0 a 0xA0 (o leitor a usa como a ficha chara + 1 do subpacote de 165, como a linha chara dos
-   nomes e no BattleSetup_SetMember), ou 999 (N_NONE) onde `nenhum` deixa (os cursos) */
-static void ubE_lutadores(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, int nenhum, const char *oque) {
+   nomes e no BattleSetup_SetMember), ou 999 (N_NONE) onde `nenhum` deixa (os cursos). sobra: o que passa dos n
+   registros fica em bytes em vez de exigir zero (o ranking B14, ver ubE_ranking) */
+static void ubE_lutadores(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, int nenhum, const char *oque,
+                          conv_u32 maximo, int sobra) {
     conv_u32 i, chara;
     conv_ofs r;
     if (!ubE_alinhada(c, a, oque)) {
@@ -735,11 +850,15 @@ static void ubE_lutadores(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 n, int ne
         r = a + (conv_ofs)i * UBE_LUTADOR;
         chara = Conv_U32(c, r);
         Conv_U32s(c, r + 4, 10);
-        if (!c->erro && chara > UBE_PERSONAGEM_MAX && !(nenhum && chara == UBE_NENHUM)) {
+        if (!c->erro && chara > maximo && !(nenhum && chara == UBE_NENHUM)) {
             Conv_Erro(c, "%s: lutador %lu com o personagem %lu", oque, (unsigned long)i, (unsigned long)chara);
         }
     }
-    Conv_Zeros(c, a, b, oque);
+    if (sobra) {
+        Conv_RestoBytes(c, a, b);
+    } else {
+        Conv_Zeros(c, a, b, oque);
+    }
 }
 
 /* §4.1: NCourse (include/menu/menu_n.h:120), 5 registros de 0x38 com quatorze s32 (announcer, unk4, timeLimit, stage,
@@ -780,16 +899,22 @@ static conv_u32 ubE_cursos(ConvCtx *c, conv_ofs a, conv_ofs b, conv_u32 *primeir
    registros), 5 TexFile (0, 1, 3), 6 as 165 fichas de personagem, 7 a janela de ícone, 8 as regras dos 99 lugares, 9
    as dos 37 intrusos, 10 e 11 os lutadores de cada uma, 12 os 28 estágios sorteados, 13 as 11 músicas sorteadas, 14 os
    nomes (linha = personagem), 17 TexFile (0..10), 18 as legendas do guia (falas 0x35..0x51) */
-void Conv_MenuUbRanking(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+/* B14: a seção 10 tem 159 registros, e os de 99 em diante não são zero (vários com chara igual ao índice). Nenhum
+   leitor passa do alcance das regras: as 80 referências a gUbRank (0x3B7354) no B14 são as mesmas do BT3, todas em
+   funções UbRank_* cujo código só mudou no laço das fichas e na base dos retratos, e foe só se lê por
+   rule[].foe (UbRank_SetFoe e os três usos de UbRank_Input/Draw). A sobra fica em bytes, sem largura inventada */
+static void ubE_ranking(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[18] = {0, 0, 2, 30, 8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11};
-    conv_u32 ent[18 + 2], i, n;
+    conv_u32 ent[18 + 2], i, n, maximo = bt4 ? UBE_PERSONAGEM_MAX_BT4 : UBE_PERSONAGEM_MAX;
     if (!Conv_Secoes(c, base, tam, ent, 18, "ranking do Disc Fusion")) {
         return;
     }
     for (i = 1; i <= 18 && !c->erro; i++) {
         switch (i) {
         case 1: case 15: case 16: Conv_Flash(c, ENT(i)); break;
-        case 6: Conv_FichasPersonagem(c, ENT(6)); break;
+        case 6: if (bt4) Conv_SubpacoteTexN(c, ENT(6), 250);
+                else Conv_FichasPersonagem(c, ENT(6));
+                break;
         case 7: Conv_JanelaIcone(c, ENT(7)); break;
         case 8: case 9:
             /* as regras e, com o alcance delas, os lutadores (seção i + 2) */
@@ -797,14 +922,15 @@ void Conv_MenuUbRanking(ConvCtx *c, conv_ofs base, conv_ofs tam) {
                            "regras dos intrusos");
             Conv_Onde(c, "seção %lu do ranking do Disc Fusion", (unsigned long)i);
             if (!c->erro) {
-                ubE_lutadores(c, ENT(i + 2), n, 0, i == 8 ? "lutadores dos lugares" : "lutadores dos intrusos");
+                ubE_lutadores(c, ENT(i + 2), n, 0, i == 8 ? "lutadores dos lugares" : "lutadores dos intrusos", maximo,
+                              bt4 && i == 8);
                 Conv_Onde(c, "seção %lu do ranking do Disc Fusion", (unsigned long)(i + 2));
             }
             continue;
         case 10: case 11: continue; /* com a 8 e a 9 */
         case 12: ubE_lista(c, ENT(12), UBE_ESTAGIOS, "estágios"); break;
         case 13: ubE_lista(c, ENT(13), UBE_MUSICAS, "músicas"); break;
-        case 14: ubE_textos(c, ENT(14), UBE_PERSONAGEM_MAX + 1); break;
+        case 14: ubE_textos(c, ENT(14), maximo + 1); break;
         case 18: ubE_legendas(c, ENT(18), 2 * 0x51 + 2); break;
         default: Conv_TexFileMin(c, ENT(i), minimo[i]); break;
         }
@@ -812,11 +938,19 @@ void Conv_MenuUbRanking(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     }
 }
 
+void Conv_MenuUbRanking(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubE_ranking(c, base, tam, 0);
+}
+
+void Conv_MenuUbRankingBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubE_ranking(c, base, tam, 1);
+}
+
 /* §4: os cursos do Disc Fusion (UbzSel_Init, src/menu/menu_n_b.c:91; 0x1DD, o conteúdo inteiro), N = 11. 1 o filme;
    2 os ícones da janela de ícone (0, 1), 3 TexFile (0..24), 4 o fundo (8), 5 TexFile (0, 1, 3), 6 as 165 fichas (a 165
    é a do "sem lutador"), 7 a janela de ícone, 8 os 5 cursos, 9 os lutadores, 10 os nomes dos cursos (linhas
    0x143..0x147), 11 sem leitor (o UbzSel toca as falas sem legenda): legendas pela forma, iguais às do ranking */
-void Conv_MenuUbCursos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+static void ubE_cursos_tela(ConvCtx *c, conv_ofs base, conv_ofs tam, int bt4) {
     static const conv_u8 minimo[6] = {0, 0, 2, 25, 8, 4};
     conv_u32 ent[11 + 2], primeiro[UBE_CURSOS], i, k, n;
     if (!Conv_Secoes(c, base, tam, ent, 11, "cursos do Disc Fusion")) {
@@ -825,7 +959,9 @@ void Conv_MenuUbCursos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
     for (i = 1; i <= 11 && !c->erro; i++) {
         switch (i) {
         case 1: Conv_Flash(c, ENT(1)); break;
-        case 6: Conv_FichasPersonagem(c, ENT(6)); break;
+        case 6: if (bt4) Conv_SubpacoteTexN(c, ENT(6), 250);
+                else Conv_FichasPersonagem(c, ENT(6));
+                break;
         case 7: Conv_JanelaIcone(c, ENT(7)); break;
         case 8:
             n = ubE_cursos(c, ENT(8), primeiro);
@@ -839,7 +975,8 @@ void Conv_MenuUbCursos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
             }
             Conv_Onde(c, "seção 8 dos cursos do Disc Fusion", 0);
             if (!c->erro) {
-                ubE_lutadores(c, ENT(9), n, 1, "lutadores dos cursos");
+                ubE_lutadores(c, ENT(9), n, 1, "lutadores dos cursos",
+                              bt4 ? UBE_PERSONAGEM_MAX_BT4 : UBE_PERSONAGEM_MAX, 0);
                 Conv_Onde(c, "seção 9 dos cursos do Disc Fusion", 0);
             }
             continue;
@@ -854,4 +991,12 @@ void Conv_MenuUbCursos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
         }
         Conv_Onde(c, "seção %lu dos cursos do Disc Fusion", (unsigned long)i);
     }
+}
+
+void Conv_MenuUbCursos(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubE_cursos_tela(c, base, tam, 0);
+}
+
+void Conv_MenuUbCursosBT4(ConvCtx *c, conv_ofs base, conv_ofs tam) {
+    ubE_cursos_tela(c, base, tam, 1);
 }

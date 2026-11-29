@@ -44,6 +44,42 @@
 #ifdef PORT_X360
 #include "vu0_nativo.h"
 #endif
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+/* (BT3_VU0_DIRETO2) The check mode's count, in the log (vu0_nativo.h): fast is the direct result (NULL: the direct
+   path refused), ref the result of the code kept from before. */
+extern void Diario_Escrever(const char *fmt, ...);
+static unsigned sDirect2Checked, sDirect2Differ, sDirect2Refused;
+static void direct2_check(const void *fast, const void *ref, int bytes, const char *name) {
+    uint32_t spoiled[5];
+
+    if (fast == NULL) {
+        sDirect2Refused++;
+        return;
+    }
+    sDirect2Checked++;
+    if (gVnDireto2Estraga && (sDirect2Checked & 1023) == 0 && bytes <= 20) {
+        /* BT3_VU0_DIRETO2_ESTRAGA: one comparison in 1024 against a spoiled copy, to see the count work */
+        memcpy(spoiled, fast, (size_t)bytes);
+        spoiled[0] ^= 1u;
+        fast = spoiled;
+    }
+    if (memcmp(fast, ref, (size_t)bytes) != 0) {
+        sDirect2Differ++;
+        if (sDirect2Differ <= 8) {
+            Diario_Escrever("vu0 direto2: DIVERGÊNCIA em %s (conferência %u): %08x contra %08x", name, sDirect2Checked,
+                            *(const uint32_t *)fast, *(const uint32_t *)ref);
+        }
+    }
+    if (sDirect2Checked == 1 || (sDirect2Checked & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 direto2: %u conferidas, %u divergências, %u recusadas", sDirect2Checked, sDirect2Differ,
+                        sDirect2Refused);
+    }
+}
+/* the same for the callers outside this file (EftAura_GetNodeFade's square roots) */
+void Port_Vu0Direct2Check(const void *fast, const void *ref, int bytes, const char *name) {
+    direct2_check(fast, ref, bytes, name);
+}
+#endif
 
 /* ------------------------------------------------------------------------------------------------------------------
  * VU0 state and imports: shared with the first half (default) or local (REF_VU0_B_STANDALONE). See vu0_b.h.
@@ -459,6 +495,40 @@ void Ref_Vu0Cur_ProjectInt(RefVec4i *out, const RefVec4f *v) {
  *   vftoi4.xy vf6, vf5 / vftoi0.zw vf6, vf5 / sqc2 vf6, 0(a0)
  * The point is stored whether it is on screen or not.
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+/* (BT3_VU0_DIRETO2) The body from before, kept whole in its own function (vn_vec4_add_lento below says why). */
+#pragma auto_inline(off)
+static VN_SEM_INLINE int vn2_project_point_slow(RefVec4i *out, const RefVec4f *v) {
+    RefVec4f p = mtx_apply(&VF(16), *v);
+
+    persp(&p);
+    *out = to_gs(p);
+    return on_screen(p);
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Projeta does the same operations in the processor's registers, without the bit pattern of
+   every intermediate going through memory. Refused (an input with exponent 255, or p.w = 0): as before. 2: both,
+   the result from before kept. */
+int Ref_Vu0Cur_ProjectPoint(RefVec4i *out, const RefVec4f *v) {
+    int fast[5], ref[5]; /* the four integers, then the on-screen result */
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Projeta((const uint32_t *)&VF(16), (const uint32_t *)v, (const uint32_t *)&VF0W,
+                        gVnDireto2 == 1 ? (int *)out : fast, &fast[4]);
+        if (ok && gVnDireto2 == 1) {
+            return fast[4];
+        }
+    }
+    ref[4] = vn2_project_point_slow(out, v);
+    if (gVnDireto2 == 2) {
+        memcpy(ref, out, 16);
+        direct2_check(ok ? fast : NULL, ref, 20, "Vu0Cur_ProjectPoint");
+    }
+    return ref[4];
+}
+#else
 int Ref_Vu0Cur_ProjectPoint(RefVec4i *out, const RefVec4f *v) {
     RefVec4f p = mtx_apply(&VF(16), *v);
 
@@ -466,6 +536,7 @@ int Ref_Vu0Cur_ProjectPoint(RefVec4i *out, const RefVec4f *v) {
     *out = to_gs(p);
     return on_screen(p);
 }
+#endif
 
 /*
  * 0x121140 Vu0Cur_ProjectPoints (hand-written loop around 0x1210D8's body)
@@ -1102,6 +1173,40 @@ void Ref_Vec3_Set(RefVec4f *v, float x, float y, float z) {
  * and w is set to 0 (1.0 - 1.0). A zero vector gives len = 0, Q = +max, and 0 * max = 0: the result is (0, 0, 0, 0),
  * where IEEE arithmetic would give NaN.
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+#pragma auto_inline(off)
+static VN_SEM_INLINE void vn2_vec3_normalize_slow(RefVec4f *out, const RefVec4f *v) {
+    RefVec4f in = *v;
+    float len = f_add(VF(0).x, f_sqrt(dot3(in, in)));
+    float q = f_div(VF0W, len);
+    RefVec4f o;
+
+    o.w = f_sub(VF0W, VF0W);
+    o.x = f_mul(in.x, q);
+    o.y = f_mul(in.y, q);
+    o.z = f_mul(in.z, q);
+    *out = o;
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Normaliza: the same operations in registers; the root is the truncated one of RefVu0_SqrtBits
+   and the division the one of RefVu0_DivBits (zero gives +max). */
+void Ref_Vec3_Normalize(RefVec4f *out, const RefVec4f *v) {
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Normaliza((const uint32_t *)v, (const uint32_t *)&VF(0), gVnDireto2 == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return;
+        }
+    }
+    vn2_vec3_normalize_slow(out, v);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, out, 16, "Vec3_Normalize");
+    }
+}
+#else
 void Ref_Vec3_Normalize(RefVec4f *out, const RefVec4f *v) {
     RefVec4f in = *v;
     float len = f_add(VF(0).x, f_sqrt(dot3(in, in)));
@@ -1114,6 +1219,7 @@ void Ref_Vec3_Normalize(RefVec4f *out, const RefVec4f *v) {
     o.z = f_mul(in.z, q);
     *out = o;
 }
+#endif
 
 /* 0x121E90 Vec4_Swap: lq t0, 0(a0) / lq t1, 0(a1) / sq t0, 0(a1) / sq t1, 0(a0). No callers. */
 void Ref_Vec4_Swap(RefVec4f *a, RefVec4f *b) {
@@ -1175,6 +1281,37 @@ void Ref_Vec3_Add(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
 }
 
 /* 0x121ED8 Vec4_Sub: vsub.xyzw vf4, vf4, vf5. Four components (two points with w = 1 give w = 0). */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+#pragma auto_inline(off)
+static VN_SEM_INLINE void vn2_vec4_sub_slow(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
+    RefVec4f va = *a;
+    RefVec4f vb = *b;
+
+    va.x = f_sub(va.x, vb.x);
+    va.y = f_sub(va.y, vb.y);
+    va.z = f_sub(va.z, vb.z);
+    va.w = f_sub(va.w, vb.w);
+    *out = va;
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Sub4 */
+void Ref_Vec4_Sub(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Sub4((const uint32_t *)a, (const uint32_t *)b, gVnDireto2 == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return;
+        }
+    }
+    vn2_vec4_sub_slow(out, a, b);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, out, 16, "Vec4_Sub");
+    }
+}
+#else
 void Ref_Vec4_Sub(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
     RefVec4f va = *a;
     RefVec4f vb = *b;
@@ -1185,6 +1322,7 @@ void Ref_Vec4_Sub(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
     va.w = f_sub(va.w, vb.w);
     *out = va;
 }
+#endif
 
 /* 0x121EF0 Vec3_Sub: vsub.xyz vf4, vf4, vf5. out.w = a.w. */
 void Ref_Vec3_Sub(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
@@ -1236,13 +1374,31 @@ static VN_SEM_INLINE void vn_vec4_scale_lento(RefVec4f *out, const RefVec4f *v, 
     *out = va;
 }
 
-#pragma auto_inline(on)
-void Ref_Vec4_Scale(RefVec4f *out, const RefVec4f *v, float s) {
+static VN_SEM_INLINE void vn2_vec4_scale_before(RefVec4f *out, const RefVec4f *v, float s) {
     RefVec4f vn;
     if (Vn_Bc4((const uint32_t *)v, f_bits(s), 0, (uint32_t *)&vn, 1)) {
         *out = vn;
     } else {
         vn_vec4_scale_lento(out, v, s);
+    }
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Escala, without the copy of s to four words and the range test of Vn_Bc4; before that, the
+   Vn_Bc4 / vn_vec4_scale_lento pair as it was. */
+void Ref_Vec4_Scale(RefVec4f *out, const RefVec4f *v, float s) {
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Escala((const uint32_t *)v, (const uint32_t *)&s, 4, gVnDireto2 == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return;
+        }
+    }
+    vn2_vec4_scale_before(out, v, s);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, out, 16, "Vec4_Scale");
     }
 }
 #else
@@ -1258,6 +1414,35 @@ void Ref_Vec4_Scale(RefVec4f *out, const RefVec4f *v, float s) {
 #endif
 
 /* 0x121F50 Vec3_Scale: vmulx.xyz vf4, vf4, vf5x. out.w = v.w. */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+#pragma auto_inline(off)
+static VN_SEM_INLINE void vn2_vec3_scale_slow(RefVec4f *out, const RefVec4f *v, float s) {
+    RefVec4f va = *v;
+
+    va.x = f_mul(va.x, s);
+    va.y = f_mul(va.y, s);
+    va.z = f_mul(va.z, s);
+    *out = va;
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Escala with n = 3: w copied from v */
+void Ref_Vec3_Scale(RefVec4f *out, const RefVec4f *v, float s) {
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Escala((const uint32_t *)v, (const uint32_t *)&s, 3, gVnDireto2 == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return;
+        }
+    }
+    vn2_vec3_scale_slow(out, v, s);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, out, 16, "Vec3_Scale");
+    }
+}
+#else
 void Ref_Vec3_Scale(RefVec4f *out, const RefVec4f *v, float s) {
     RefVec4f va = *v;
 
@@ -1266,6 +1451,7 @@ void Ref_Vec3_Scale(RefVec4f *out, const RefVec4f *v, float s) {
     va.z = f_mul(va.z, s);
     *out = va;
 }
+#endif
 
 /*
  * 0x121F68 Vec4_Div
@@ -1320,12 +1506,64 @@ void Ref_Vec3_Copy(RefVec4f *dst, const RefVec4f *src) {
  *   vmulax.xyzw ACC, vf4, vf8x / vmadday ACC, vf5, vf8y / vmaddaz ACC, vf6, vf8z / vmaddw.xyzw vf8, vf7, vf8w
  * out = ((row0 * v.x + row1 * v.y) + row2 * v.z) + row3 * v.w, four components. out may be v or a row of m.
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+/* (BT3_VU0_DIRETO) The check mode's count of differences, in the log (vu0_nativo.h). */
+extern void Diario_Escrever(const char *fmt, ...);
+static unsigned sDirectChecked, sDirectDiffer;
+void Port_Vu0DirectCheck(const void *fast, const void *ref, int bytes, const char *name) {
+    sDirectChecked++;
+    if (memcmp(fast, ref, (size_t)bytes) != 0) {
+        sDirectDiffer++;
+        if (sDirectDiffer <= 8) {
+            Diario_Escrever("vu0 direto: DIVERGÊNCIA em %s (conferência %u): %08x contra %08x", name, sDirectChecked,
+                            *(const uint32_t *)fast, *(const uint32_t *)ref);
+        }
+    }
+    if (sDirectChecked == 1 || (sDirectChecked & 0x3FFFF) == 0) {
+        Diario_Escrever("vu0 direto: %u conferidas, %u divergências", sDirectChecked, sDirectDiffer);
+    }
+}
+
+/* (BT3_VU0_DIRETO) out[i] = Vec3_LengthSq(p - nodes[i]), i < n, in one call (Vn_Dist2: the same operations as
+   Ref_Vec4_Sub and Ref_Vec3_LengthSq with this file's 360 arithmetic, vf3.x included). 0: refused, nothing written. */
+int Port_Vu0Dist2(const RefVec4f *p, const RefVec4f *nodes, int n, float *out) {
+    if (mode(0) || mode(2)) {
+        return 0;
+    }
+    return Vn_Dist2((const uint32_t *)p, (const uint32_t *)nodes, n, (const uint32_t *)&VF3X, (uint32_t *)out);
+}
+#endif
+
 void Ref_Mtx_MulVec4(RefVec4f *out, const RefMtx44f *m, const RefVec4f *v) {
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    RefVec4f in;
+#else
     RefVec4f in = *v;
+#endif
     RefVec4f rows[4];
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    /* (BT3_VU0_DIRETO) mtx_apply's own native core straight on m and v, without the copies of v, of the four rows
+       and of the result (Port_FastMtxApply reads everything before it writes). Refused: as before. */
+    extern int Port_FastMtxApply(const uint32_t *r, const uint32_t *v, uint32_t *out);
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto && !mode(0) && !mode(2)) {
+        ok = Port_FastMtxApply((const uint32_t *)m, (const uint32_t *)v, gVnDireto == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto == 1) {
+            return;
+        }
+    }
+    in = *v; /* the copy the declaration made before: v is still untouched here */
+#endif
 
     mtx_load(rows, m);
     *out = mtx_apply(rows, in);
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+    if (ok) {
+        Port_Vu0DirectCheck(&fast, out, 16, "Mtx_MulVec4");
+    }
+#endif
 }
 
 /*
@@ -1368,9 +1606,35 @@ void Ref_Vec4_RotateEuler(RefVec4f *out, const RefVec4f *angles, const RefVec4f 
  *   qmfc2 t0, vf5 / mtc1 t0, f0
  * (a.x b.x + a.y b.y) + vf3.x * (a.z b.z)
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+#pragma auto_inline(off)
+static VN_SEM_INLINE float vn2_vec3_dot_slow(const RefVec4f *a, const RefVec4f *b) {
+    return dot3(*a, *b);
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Dot3 */
+float Ref_Vec3_Dot(const RefVec4f *a, const RefVec4f *b) {
+    float fast, ref;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Dot3((const uint32_t *)a, (const uint32_t *)b, (const uint32_t *)&VF3X, (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return fast;
+        }
+    }
+    ref = vn2_vec3_dot_slow(a, b);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, &ref, 4, "Vec3_Dot");
+    }
+    return ref;
+}
+#else
 float Ref_Vec3_Dot(const RefVec4f *a, const RefVec4f *b) {
     return dot3(*a, *b);
 }
+#endif
 
 /*
  * 0x1220B0 Vec3_Cross
@@ -1379,6 +1643,38 @@ float Ref_Vec3_Dot(const RefVec4f *a, const RefVec4f *b) {
  *   vopmsub.xyz vf5, vf5, vf4       vf5 = ACC - (b.y a.z, b.z a.x, b.x a.y)
  *   vsub.w vf5, vf5, vf5            w = b.w - b.w = 0
  */
+#if defined(PORT_X360) && defined(REF_VU0_EXTERN_ARITH)
+#pragma auto_inline(off)
+static VN_SEM_INLINE void vn2_vec3_cross_slow(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
+    RefVec4f va = *a;
+    RefVec4f vb = *b;
+    RefVec4f o;
+
+    o.x = f_sub(f_mul(va.y, vb.z), f_mul(vb.y, va.z));
+    o.y = f_sub(f_mul(va.z, vb.x), f_mul(vb.z, va.x));
+    o.z = f_sub(f_mul(va.x, vb.y), f_mul(vb.x, va.y));
+    o.w = f_sub(vb.w, vb.w);
+    *out = o;
+}
+#pragma auto_inline(on)
+
+/* (BT3_VU0_DIRETO2) Vn_Cruz */
+void Ref_Vec3_Cross(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
+    RefVec4f fast;
+    int ok = 0;
+
+    if (gVnDireto2) {
+        ok = Vn_Cruz((const uint32_t *)a, (const uint32_t *)b, gVnDireto2 == 1 ? (uint32_t *)out : (uint32_t *)&fast);
+        if (ok && gVnDireto2 == 1) {
+            return;
+        }
+    }
+    vn2_vec3_cross_slow(out, a, b);
+    if (gVnDireto2 == 2) {
+        direct2_check(ok ? &fast : NULL, out, 16, "Vec3_Cross");
+    }
+}
+#else
 void Ref_Vec3_Cross(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
     RefVec4f va = *a;
     RefVec4f vb = *b;
@@ -1390,6 +1686,7 @@ void Ref_Vec3_Cross(RefVec4f *out, const RefVec4f *a, const RefVec4f *b) {
     o.w = f_sub(vb.w, vb.w);
     *out = o;
 }
+#endif
 
 /* 0x1220D0 Vec4_ToFixed12: vftoi12.xyzw. trunc(c * 4096), saturating. No callers. */
 void Ref_Vec4_ToFixed12(RefVec4i *out, const RefVec4f *v) {

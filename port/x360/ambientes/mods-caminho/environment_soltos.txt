@@ -1,0 +1,8 @@
+BT3_ISO=game:\bt3-x360.iso
+BT3_DATA=game:\gamedata-mods-soltos
+BT3_SAVES=game:\saves-mods-soltos
+BT3_SETTINGS=
+BT3_ROTEIRO=game:\opcoes.txt
+BT3_NOMOVIE=1
+BT3_LOG=1
+BT3_DESBLOQUEIO=1

@@ -35,6 +35,9 @@ void IsoContas_Concluir(IcContas *c, const char *formato, conv_u32 tam);
 conv_u32 IsoContas_Total(const IcContas *c, conv_u32 iso);
 conv_u32 IsoContas_Passagem(const IcContas *c, conv_u32 pos_kib);
 conv_u32 IsoContas_Verificacao(const IcContas *c, conv_u32 iso, conv_u32 pos_kib);
+/* A porcentagem única da tela: feito/total, de 0 a 100, que nunca volta (maximo guarda o maior já mostrado e zera
+   com a conversão nova). Sem total, mantém o maior; feito acima do total vale 100. */
+unsigned IsoContas_Porcento(conv_u32 *maximo, conv_u32 feito, conv_u32 total);
 #ifdef __cplusplus
 }
 #endif

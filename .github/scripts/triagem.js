@@ -37,10 +37,11 @@ crash.txt received; the issue is open again and will be looked at.`;
 // Rótulo de motivo -> resposta, e se fecha ou tranca.
 const RESPOSTAS = {
   'duplicate': { fecha: 'not_planned', texto: 'This was already reported. Please follow the issue linked here and add your details there.' },
-  'not-supported': { fecha: 'not_planned', texto: `This port supports only the unmodified USA release (SLUS-21678) on an Xbox 360 with RGH or JTAG. Other versions of the game, modified ISOs, mods and emulators are not supported. See the [README](${README}).` },
+  'not-supported': { fecha: 'not_planned', texto: `This port supports only the unmodified USA release of Budokai Tenkaichi 3 (SLUS-21678) and Budokai Tenkaichi 4 Beta 14 Rev2 in English, on an Xbox 360 with RGH or JTAG. Other versions of the game, modified ISOs, mods and emulators are not supported. See the [README](${README}).` },
   'off-topic': { fecha: 'not_planned', texto: 'This is not about the Xbox 360 port. Problems of the PC version belong to [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp/issues).' },
   'known-issue': { fecha: 'not_planned', texto: `This is already listed in the known issues of the [README](${README}).` },
-  'feature-request': { fecha: 'not_planned', texto: `Thanks for the idea. Issues here are only for bugs and crashes of the Xbox 360 port. This first version keeps the game as it is, so feature requests are not tracked for now. See the [rules](${REGRAS}).` },
+  'modded-setup': { fecha: 'not_planned', texto: `This report comes from a setup with mod files. Problems in modded setups are not supported here. If you can reproduce it with an unmodified ISO converted by the official converter, open a new issue with that crash.txt. See the [rules](${REGRAS}).` },
+  'feature-request': { fecha: 'not_planned', texto: `Thanks for the idea. Issues here are only for bugs and crashes of the Xbox 360 port. Feature requests are not tracked for now. See the [rules](${REGRAS}).` },
   'wontfix': { fecha: 'not_planned', texto: 'This will not be changed.' },
   'piracy': { fecha: 'not_planned', tranca: true, texto: 'This project never provides the game, ISOs or game files, and does not allow links to them here.' },
   'needs-crash-txt': { texto: 'Please attach crash.txt from the game folder (drag it into a comment) or paste its whole content.' },
