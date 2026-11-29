@@ -2,6 +2,10 @@ BT3 Xbox 360 {{VERSION}}
 Version {{VERSION}}
 ================================================
 
+THIS VERSION IS AN ALPHA (A PRE-RELEASE). The stable version is 1.2.0. This alpha adds
+experimental support for modified ISOs (section 8). If you only want the unmodified games,
+use 1.2.0.
+
 1. WHAT YOU NEED
 ----------------
 
@@ -19,6 +23,8 @@ For Budokai Tenkaichi 4 (BT4), which is optional:
 * Your own ISO of Budokai Tenkaichi 4, Beta 14 Rev2, English, unmodified. Size: 5,914,853,376
   bytes.
 * A Windows or Linux PC to convert it (section 3, option B), with about 12 GB free.
+
+For a modified ISO of either game, which is optional and experimental, see section 8.
 
 2. INSTALLING
 -------------
@@ -41,7 +47,7 @@ After the conversion the game folder looks like this:
     bt3.iso          your original (you can delete it from the console, see below)
     saves\           created by the game the first time it saves
 
-If you already have an earlier version (1.0.0, 1.0.1, 1.0.2 or 1.1.0)
+If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0 or 1.2.0)
 
 1. Copy default.xex, default.dat and default.swap from this package's bt3-x360 folder to your
    game folder on the console, replacing the old ones. The three go together: always replace
@@ -82,8 +88,8 @@ Option A: on the console
 2. The game asks:
 
      Convert ISO
-     Convert your original USA ISO for Xbox 360? It needs 3 GB of free space. Your original
-     will be kept.
+     Convert this BT3 USA based ISO for Xbox 360? Free space must exceed the ISO size, and
+     your original will be kept.
 
    Cancel is selected first. Press left to select Convert and press A. (B cancels.)
 3. A progress screen lists each step: checking your original ISO, copying the game data,
@@ -101,11 +107,17 @@ Option A: on the console
 
 If something goes wrong:
 
-* "Not enough space": free at least 3 GB on the drive where the game is, and start again.
-* "Conversion failed": the ISO is not the unmodified USA release, or the drive had a problem.
-  Check your ISO against the size and checksums in section 1, copy it again and retry.
-* "Rename your original ISO to bt3.iso and try again...": your original is named
-  bt3-x360.iso. Rename it to bt3.iso.
+* "Not enough space": free more space than the size of the ISO on the drive where the game
+  is, and start again.
+* "Conversion failed": the ISO has unsupported or damaged data, or the drive had a problem.
+  Check your ISO (for the unmodified USA release, against the size and checksums in section
+  1), copy it again and retry. If the message starts with "Unsupported file:", that file is
+  what the converter cannot handle.
+* "Converted files already exist or temporary files could not be created...": the names the
+  converter reserves are already taken in the game folder (for example a bt3-x360.iso that is
+  not the one the game made). Keep your original ISO, move the others away and retry.
+* "This source ISO exceeds the console file size limit...": the ISO is over 4 GB. Convert it
+  on a PC (option B).
 * If the console turns off or you leave during the conversion, nothing is lost: the next start
   removes the unfinished file (bt3-x360.tmp) and asks again from the beginning.
 
@@ -113,13 +125,14 @@ After a successful conversion you can delete the original ISO from the console t
 space back. Keep a copy on your PC: a future version may need a new conversion, and that one
 also starts from the original.
 
-Option B: on a PC, Windows or Linux (BT3 and BT4)
+Option B: on a PC, Windows or Linux (BT3, BT4 and modified ISOs of both)
 
 Use the pc-converter folder of this package: pc-converter\windows on Windows,
 pc-converter/linux on Linux. Neither installs anything. The Windows one carries its own
 Python; the Linux one needs only Python 3.8 or newer, which most Linux systems already have.
 
-1. On Windows, drag your ISO (BT3 USA or BT4 Beta 14 Rev2 English) onto converter.bat. You can
+1. On Windows, drag your ISO (BT3 USA, BT4 Beta 14 Rev2 English, or a modified ISO of one of
+   them) onto converter.bat. You can
    also double click converter.bat and paste the path of the ISO when it asks.
    On Linux, open a terminal in pc-converter/linux and run:
 
@@ -132,11 +145,15 @@ Python; the Linux one needs only Python 3.8 or newer, which most Linux systems a
    ISO (a second argument after the ISO chooses another folder):
      BT3: x360-bt3/bt3-x360.iso
      BT4: x360-bt4/bt4-x360.000, bt4-x360.001 and bt4-x360.idx
+   A modified ISO can come out in more files. The converter then says, for example:
+     Copy the 3 files in {folder} ({list of files}) into the game folder on the console (next
+     to default.xex). Nothing else is needed.
 4. Copy those files to the game folder on the console, next to default.xex. You do not need to
    copy the original.
 
-If the ISO is not the right one (another version, modified or incomplete) it refuses and says
-why, without leaving a half-written file.
+If the ISO is not one the converter can use (another version of the game, incomplete, or
+modified in a way it cannot handle) it refuses and says why, without leaving a half-written
+file.
 
 Why BT4 cannot be converted on the console: the converter on the console only knows the USA
 BT3 ISO. BT4 is a mod with over 116,000 files in formats of its own, converted by rules that
@@ -225,8 +242,8 @@ Press OK. Then, before starting the game again:
      https://github.com/Lucas-Tito/bt3xbx/issues/new/choose
 
    Attach crash.txt and fill in every field: the version ({{VERSION}}), which game (BT3 or
-   BT4), what you were doing, the mode, the characters and the stage, and whether you converted
-   the ISO on the console or on the PC. Without crash.txt a crash cannot be looked into, and the issue is closed.
+   BT4), what you were doing, the mode, the characters and the stage, whether you converted
+   the ISO on the console or on the PC, and whether the ISO was modified (section 8). Without crash.txt a crash cannot be looked into, and the issue is closed.
 3. One crash per issue. Search the open issues first: if yours is already there, add your
    crash.txt to it instead of opening a new one.
 
@@ -260,6 +277,8 @@ the "Bug report" form. Please read the known issues below first.
 * Some BT4 stages are heavy and can run below 30 frames per second.
 * Textures can sometimes disappear or turn transparent for a moment.
 * BT4: the Ginyu body swap is not included. BT4 cannot be converted on the console (section 3).
+* Modified ISOs (section 8) are experimental: expect problems in modes, characters, stages and
+  menus nobody has tried, and a few character files that still stop the game.
 
 
 7. TAG TEAM
@@ -275,3 +294,40 @@ BT4. Connect the controllers before starting the game.
 
 The options pages let you change the rules (revival, ring outs, transformations, cameras and
 more). Online play is not part of this port.
+
+
+8. MODIFIED ISOS (EXPERIMENTAL)
+-------------------------------
+
+This section is new in the alpha. Nothing in it applies if you use the unmodified games.
+
+What is accepted: an ISO that is a modified version of the BT3 USA release (it must keep the
+SLUS-21678 executable and the structure of the game's data), or of BT4 Beta 14 Rev2. Other
+versions of the games (PAL, Japanese, other BT4 bases) are refused. An ISO whose data the PC
+port itself cannot run does not run here either.
+
+How: install and convert it as in sections 2 and 3. A modified BT3 ISO of less than 4 GB can
+be converted on the console (option A) or on a PC (option B); a larger one, and every BT4, only
+on a PC. A modified ISO can come out in more files than the unmodified one: copy all of them
+(section 3, option B says how many).
+
+What the game does: the files the converter recognises are converted, like in the unmodified
+game. The others are stored as they are and converted when the game loads them. The game shows
+this notice, and you have to accept it to go on:
+
+    Unsupported ISO detected. This ISO contains modified files that are not part of a verified
+    profile. They will be loaded through the experimental compatibility path.
+
+Slightly damaged or inconsistent files are loaded the way the PC port loads them, as far as
+that can be done safely. A few files cannot be, and the game stops when it loads one.
+
+Files made by this version for a modified ISO need this version. Version 1.2.0 does not open
+them. Unmodified BT3 and BT4 files made by 1.2.0 keep working here.
+
+Loose mod files in a folder named mods, inside the game folder, are not verified, and the ones
+the converter does not know are not converted. The game warns you in red before it goes on.
+
+Reporting: a problem that happens only with a modified ISO or with mod files is not a bug of
+this port. Such an issue is closed with the label modded-setup and a short answer. If you can
+reproduce the problem with an unmodified ISO converted by the official converter, open a new
+issue with that crash.txt (section 5).
