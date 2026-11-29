@@ -126,6 +126,12 @@ def casos(raiz, com_fontes=False):
         ("default.swap ausente", tirar("bt3-x360/default.swap"), True, "falta no pacote", ()),
         ("README com nome de desenvolvimento", trocar("README.txt", lambda b: b + b"Put environment.txt here.\n"),
          True, "nome de desenvolvimento", ()),
+        ("README com o trecho do environment.txt adulterado",
+         trocar("README.txt", lambda b: b.replace(b"    BT3_ISO=game:\\bt3-x360.iso\n", b"    BT3_LOG=1\n", 1)),
+         True, "nome de desenvolvimento", ()),
+        ("README com o trecho do environment.txt repetido",
+         trocar("README.txt", lambda b: b + b"\n" + b[b.index(b"To play BT3 while"):b.index(b"chooses BT4 explicitly.") + 23] + b"\n"),
+         True, "nome de desenvolvimento", ()),
         ("README com travessão", trocar("README.txt", lambda b: b + "A \u2014 B\n".encode()), True, "travessão", ()),
         ("link simbólico", plantar("bt3-x360/link.txt", b"/etc/passwd"), True, "link simbólico",
          ("bt3-x360/link.txt",)),
@@ -238,6 +244,8 @@ MUTANTES = [
     ("sem compilar os scripts", '            compile(b, rel, "exec")', "            pass"),
     ("sem a lista branca do pc", "            if pc[1] in PC_LISTA[pc[0]]:\n                return PC_LISTA[pc[0]][pc[1]]", "            if pc[1] in PC_LISTA[pc[0]] and False:\n                return PC_LISTA[pc[0]][pc[1]]"),
     ("sem a falta no pc", "                if f\"{RAIZ_PC}{s}/{sub}\" not in arquivos and", "                if False and"),
+    ("exceção do README sem a forma exata", 'm = TEXTO_DEV.search(t.replace(README_ESCOLHA, "", 1) if rel == "README.txt" else t)',
+     'm = TEXTO_DEV.search(re.sub(r"environment\\.txt|BT3_[A-Z]+=?", "", t) if rel == "README.txt" else t)'),
     ("sem comparar com a árvore", "            self.contra_fontes(arquivos)", "            pass"),
 ]
 
