@@ -48,14 +48,48 @@ def git(raiz, *args):
 
 
 def importa_so_biblioteca_padrao(script):
-    """O convert_iso.py vai sozinho para o PC do usuário: nada além da biblioteca padrão do Python."""
-    fora = set()
-    for no in ast.walk(ast.parse(script.read_text(), str(script))):
-        nomes = [a.name for a in no.names] if isinstance(no, ast.Import) else \
-                [no.module] if isinstance(no, ast.ImportFrom) and no.level == 0 and no.module else []
-        fora |= {n.split(".")[0] for n in nomes} - set(sys.stdlib_module_names)
-    if fora:
-        raise SystemExit(f"{script}: importa fora da biblioteca padrão: {sorted(fora)}; incluir no pacote antes")
+    """O que o script importa fora da biblioteca padrão (sem os imports opcionais, dentro de
+    um try cujo except pega ImportError ou ModuleNotFoundError, que têm substituto se faltarem)."""
+    arvore = ast.parse(script.read_text(), str(script))
+    opcionais = set()
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.Try) and any(
+                isinstance(h.type, ast.Name) and h.type.id in ("ImportError", "ModuleNotFoundError")
+                for h in no.handlers):
+            for corpo in no.body:
+                opcionais |= {id(n) for n in ast.walk(corpo)}
+    nomes = set()
+    for no in ast.walk(arvore):
+        if id(no) in opcionais:
+            continue
+        nomes |= {a.name.split(".")[0] for a in no.names} if isinstance(no, ast.Import) else \
+                 {no.module.split(".")[0]} if isinstance(no, ast.ImportFrom) and no.level == 0 and no.module else set()
+    return nomes - set(sys.stdlib_module_names)
+
+
+# Imports que só a árvore de desenvolvimento alcança: o hibrido_piloto só chama o preparar_iso_console quando falta o
+# binário port/build/conversor, que o pacote do conversor de PC sempre leva (pacote_confere exige na lista do pc).
+SO_NA_ARVORE = {"preparar_iso_console"}
+
+
+def convert_iso_so_biblioteca_padrao(fontes):
+    """O convert_iso.py roda no PC do usuário só com o Python (o embutido no Windows, o da distro no Linux): nada além
+    da biblioteca padrão. Até a 1.1.0 ele ia sozinho; desde a 1.2.0 vai com os scripts irmãos do pacote
+    (pacote_confere.PC_SCRIPTS), e na alpha importa o hibrido_piloto. Segue os irmãos que ele importa, e os deles."""
+    irmaos = {Path(rel).stem: fontes / rel for rel in pacote_confere.PC_SCRIPTS if rel.endswith(".py")}
+    vistos, fila = set(), ["convert_iso"]
+    while fila:
+        nome = fila.pop()
+        if nome in vistos:
+            continue
+        vistos.add(nome)
+        script = irmaos[nome]
+        fora = importa_so_biblioteca_padrao(script) - SO_NA_ARVORE
+        estranhos = sorted(fora - set(irmaos))
+        if estranhos:
+            raise SystemExit(f"{script}: importa fora da biblioteca padrão e dos scripts do pacote: {estranhos}; "
+                             "incluir no pacote antes")
+        fila += sorted(fora & set(irmaos))
 
 
 def montar(build, fontes, versao, cache_python, cache_zig):
@@ -63,7 +97,7 @@ def montar(build, fontes, versao, cache_python, cache_zig):
     readme = (pk / "README.txt").read_text()
     if "{{VERSION}}" not in readme:
         raise SystemExit("README.txt sem o marcador {{VERSION}}")
-    importa_so_biblioteca_padrao(fontes / "port/x360/tools/convert_iso.py")
+    convert_iso_so_biblioteca_padrao(fontes)
     itens = {
         "README.txt": readme.replace("{{VERSION}}", versao).encode(),
         "LICENSE.txt": (RAIZ / "LICENSE").read_bytes(),
