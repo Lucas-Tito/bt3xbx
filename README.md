@@ -1,33 +1,39 @@
-# BT3 Xbox 360 1.1.0
+# BT3 Xbox 360 1.2.0
 
 An Xbox 360 port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678). It runs as a
 homebrew `.xex` on a modded console (RGH or JTAG) and is the game's own code compiled for the Xbox 360's PowerPC
-processor, with a renderer, sound and input layer written for the console. It is not an emulator.
+processor, with a renderer, sound and input layer written for the console. It is not an emulator. The same
+program also runs the Budokai Tenkaichi 4 mod (Beta 14 Rev2, English) and has a Tag Team mode for up to 4 players on
+the same screen.
 
 It is a fork of [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), the PC port built on the
 BT3-Decompiled decompilation. Everything the Xbox 360 needs lives in `port/x360/`, `docs/x360/` and in
 `#ifdef PORT_X360` blocks; the rest is the PC port's, described below.
 
-**Status:** version 1.1.0 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
+**Status:** version 1.2.0 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
 page and follow `README.txt` inside the zip.
 
-Version 1.1.0 adds mipmaps to reduce shimmering on scenery, reduces distance blur,
-and uses native VU0 arithmetic in safe ranges. A battle can take a moment longer to load while
-mipmaps are generated. Split screen can still slow down.
+Version 1.2.0 adds Budokai Tenkaichi 4 and the Tag Team mode, and a converter for Windows and Linux PCs.
+Tag Team with four views runs at around 28 frames per second. The release notes list everything that changed.
 
 This repository contains **no game data**, and neither does the release. You need your own disc
-image of the USA release. The game converts it once, on the console or on a PC, into a copy laid out for the
-Xbox 360; your original is only read.
+image of the USA release (and, for Budokai Tenkaichi 4, of the Beta 14 Rev2 English mod). Each one is converted once
+into a copy laid out for the Xbox 360: Budokai Tenkaichi 3 on the console or on a PC, Budokai Tenkaichi 4 on a PC.
+Your original is only read.
 
 **Building** needs the Xbox 360 XDK, which is not part of this repository and is not provided. The build runs on
 Linux with the XDK's compiler under Wine. The setup, the tools and the process are in
 [docs/x360/guia-de-port.md](docs/x360/guia-de-port.md); the plan is in [docs/x360/plano.md](docs/x360/plano.md)
 and the decisions in [docs/x360/decisoes.md](docs/x360/decisoes.md). These documents are in Portuguese.
 
-**Credits:** z3xox and the contributors of Tenkaichi3Decomp (the PC port this one is built on), the
-BT3-Decompiled project (the decompilation), and [Kenney](https://kenney.nl) (the Xbox 360 button icons, CC0;
-see `port/x360/arte/kenney/`). The licence and the legal notes at the end of this file apply to the Xbox 360 port
-as well.
+**Credits:** z3xox and the contributors of Tenkaichi3Decomp (the PC port this one is built on), The Mufti
+(the [Tag Team mod](https://github.com/tehmufti/Budokai-Tenkaichi-3-Tag-Team-Mod-PC_Recomp-) for the PC port, which
+brings the Tag Team mode and Budokai Tenkaichi 4 in the same program), the BT3-Decompiled project (the
+decompilation), and [Kenney](https://kenney.nl) (the Xbox 360 button icons, CC0; see `port/x360/arte/kenney/`).
+
+**Licence:** from 1.2.0 the Xbox 360 port is under the [AGPL-3.0](LICENSE), like the PC port it follows; versions up
+to 1.1.0 were under the [MIT licence](LICENSE-MIT). The licence and the legal notes at the end of this file apply to
+the Xbox 360 port as well.
 
 ---
 
@@ -186,8 +192,13 @@ This project was made with the help of AI.
 ## Licence
 
 The port's own code (everything under `port/` except `port/third_party/`, the setup, the build tools, and the
-PC changes inside `#ifdef PORT`) is under the [MIT licence](LICENSE). The libraries in `port/third_party/`
-keep their own licences (Dear ImGui: MIT; newlib's maths library: its BSD-style terms, in that folder).
+PC changes inside `#ifdef PORT`) is under the [GNU Affero General Public License, version 3](LICENSE)
+(AGPL-3.0-only) in every commit after `06e4671` (2026-10-14). Up to and including that commit it was under the
+[MIT licence](LICENSE-MIT), and that code, as it was then, stays available under MIT; contributions made under
+MIT keep their MIT notice inside the AGPL whole. Whoever passes the program on, changed or not, or runs a
+changed version for others over a network (a lobby or relay server, a web page), has to offer its source under
+the same licence. The libraries in `port/third_party/` keep their own licences (Dear ImGui: MIT; newlib's maths
+library: its BSD-style terms, in that folder).
 The game's code in `src/` and `include/` comes from the decompilation and is not ours to license: it belongs
 to the game's rights holders.
 

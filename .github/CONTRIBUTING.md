@@ -16,7 +16,11 @@ with the label `known-issue`.
   moment.
 * The planet explosion animation runs slowly for about 3 seconds, and split-screen battles can
   slow down.
-* The online mode (Dragon Net Battle) is not available.
+* Tag Team with four views runs at around 28 frames per second, and with 3 or 4 views each view is
+  refreshed every other frame.
+* Some Budokai Tenkaichi 4 stages are heavy and can run below 30 frames per second, textures can
+  disappear for a moment, and the Ginyu body swap is not included.
+* The online mode (Dragon Net Battle) and voice chat over a network are not available.
 * On consoles running Bad Avatar, the system's message boxes (missing or unreadable ISO, the
   crash box) can close by themselves. The ISO conversion question is not affected since 1.0.1.
 
@@ -41,8 +45,9 @@ These issues are closed (or deleted) without an answer:
 
 * **Asking for the game, an ISO, or links to them, or posting such links.** This project never
   provides game files. Deleted at once.
-* **Other versions of the game.** Only the USA release, SLUS-21678, unmodified, is supported. PAL,
-  Japanese, the Wii version, fan projects built on the game (such as Budokai Tenkaichi 4), patched
+* **Other versions of the game.** Only two images are supported: the USA release of Budokai
+  Tenkaichi 3 (SLUS-21678) and Budokai Tenkaichi 4 Beta 14 Rev2 in English, both unmodified and
+  converted with this project's tools. PAL, Japanese, the Wii version, other fan projects, patched
   or modified ISOs, and texture or character mods are not supported.
 * **Consoles without RGH or JTAG, and emulators.** The port is made for a modified Xbox 360
   running unsigned code.
@@ -54,8 +59,8 @@ These issues are closed (or deleted) without an answer:
   the known issues of README.txt.
 * **Problems of the PC version.** They belong to
   [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp/issues).
-* **Requests for new features.** Issues are only for bugs and crashes of this port. This first
-  version keeps the game as it is; requests are not tracked for now.
+* **Requests for new features.** Issues are only for bugs and crashes of this port. Requests
+  for new features are not tracked for now.
 
 ## What happens to those who break the rules
 
