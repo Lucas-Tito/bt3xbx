@@ -7176,3 +7176,7 @@ código com ramo próprio do Xbox precisa de uma prova no console logo na primei
   trocado por uma tabela (o manifesto exige a sequência de índices da família, quase toda de arquivos vazios), e
   `prova_tela.py` confere o giro pelo relógio; as duas vistas falhando no código de antes. Sem a ISO, o caminho da USA
   fica provado só pelo `teste_iso_console.py` (WSL), que já exigia 101 valores, de 0 a 100, sem retrocesso.
+
+### Divisão por zero no código do jogo no 360
+
+A aritmética de float do código do jogo no 360 usa o FPU, não o modelo PS2 da x86 e da PPC headless. Uma divisão por zero vinda dos dados pode produzir infinito ou NaN onde o PS2 devolve o maior número finito com sinal. A animação 0x14B do Goku 220 tem duração zero: `frame / length` contaminou a pose e travou o laço angular da câmera. Na decisão 52, `BtlAnim_GetProgress` usa o modelo PS2 para duração zero e `Mathf_WrapAngle` protege contra entrada não finita. Ao investigar outras divisões, confira os operandos e os destinos antes de generalizar a correção.
