@@ -5939,3 +5939,7 @@ As dependências seguem: as da gravação só agem com o `BT3_VU1_DIRETO`, e o `
   vazia (`liberadas=frozenset()`), senão a base deixava de ser vista recusando. A prova de host usa um conversor falso
   e três mutantes (lista aceitando tudo, modo normal sem a lista, passar sem a receita converter), em
   `teste_liberadas_bt4.py`; a imagem inteira normal só se prova com a ISO.
+
+### Divisão por zero no código do jogo no 360
+
+A aritmética de float do código do jogo no 360 usa o FPU, não o modelo PS2 da x86 e da PPC headless. Uma divisão por zero vinda dos dados pode produzir infinito ou NaN onde o PS2 devolve o maior número finito com sinal. A animação 0x14B do Goku 220 tem duração zero: `frame / length` contaminou a pose e travou o laço angular da câmera. Na decisão 52, `BtlAnim_GetProgress` usa o modelo PS2 para duração zero e `Mathf_WrapAngle` protege contra entrada não finita. Ao investigar outras divisões, confira os operandos e os destinos antes de generalizar a correção.

@@ -1102,3 +1102,7 @@ junto com o log e os diagnósticos desligados na versão pública:
 3. Falha no início do renderer conserva o dispositivo da main para o aviso e sai pelo caminho comum. Sem
    dispositivo, não há Present para a caixa ou Guide: volta diretamente ao dashboard. Também sai diretamente se
    a UI recusar o aviso ou se produtores pendentes impedirem a recuperação segura do dispositivo.
+
+## 52. Ultimate do Goku Ultra Instinct e divisão por zero (01/12/2026)
+
+A animação 0x14B do Goku 220 tem duração zero nos dados. Na transição, 0/0 retorna `0x7F7FFFFF` no PS2 e no modelo da x86 e PPC, mas produz NaN no FPU do 360; a inclinação contamina a pose e a câmera trava no laço angular. O mantenedor escolheu preservar a divisão do PS2 em `BtlAnim_GetProgress` quando a duração for zero, em vez de zerar a inclinação só no golpe, pela fidelidade ao PS2 e ao port de PC. Uma guarda independente retorna zero para ângulo não finito no 360 e registra a primeira ocorrência no diário. A validação da build 360 e do efeito visual continua pendente.

@@ -1,5 +1,9 @@
 #include "common.h"
 #include "battle/btl_char_status.h"
+#ifdef PORT_X360
+#include <string.h>
+#include "port/vu0_a.h"
+#endif
 
 /*
  * Fighter animation control, 0x1C3CA8..0x1C4BF8. See battle/btl_char_status.h for the structures.
@@ -342,7 +346,20 @@ f32 BtlAnim_GetFrame(BtlStatChr *chr) {
 f32 BtlAnim_GetProgress(BtlStatChr *chr) {
     BtlAnimObj *a = &BtlChar_GetObj(chr)->anim;
 
+#ifdef PORT_X360
+    if (a->length == 0.0f) {
+        u32 quadro, duracao, resultado;
+        f32 progresso;
+        memcpy(&quadro, &a->frame, sizeof(quadro));
+        memcpy(&duracao, &a->length, sizeof(duracao));
+        resultado = RefVu0_DivBits(quadro, duracao);
+        memcpy(&progresso, &resultado, sizeof(progresso));
+        return progresso;
+    }
     return a->frame / a->length;
+#else
+    return a->frame / a->length;
+#endif
 }
 
 /* Length of the current animation in frames. */
