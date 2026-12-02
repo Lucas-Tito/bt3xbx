@@ -41,7 +41,7 @@ After the conversion the game folder looks like this:
     bt3.iso          your original (you can delete it from the console, see below)
     saves\           created by the game the first time it saves
 
-If you already have an earlier version (1.0.0, 1.0.1, 1.0.2 or 1.1.0)
+If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0 or 1.2.0)
 
 1. Copy default.xex, default.dat and default.swap from this package's bt3-x360 folder to your
    game folder on the console, replacing the old ones. The three go together: always replace
