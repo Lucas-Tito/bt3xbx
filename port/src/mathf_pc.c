@@ -8,6 +8,9 @@
  */
 #include <stdint.h>
 #include <string.h>
+#ifdef PORT_X360
+#include "../x360/src/diario.h"
+#endif
 #include "port/vu0_a.h"
 
 extern float gMathfSinCoef[4]; /* x^9, x^7, x^5, x^3 */
@@ -33,6 +36,16 @@ static float from(uint32_t u) {
 float Mathf_WrapAngle(float angle, float half) {
     uint32_t a = bits(angle), h = bits(half);
     uint32_t range = RefVu0_AddBits(h, h);
+#ifdef PORT_X360
+    if ((a & 0x7F800000u) == 0x7F800000u) {
+        static int registrado;
+        if (gX360Log && !registrado) {
+            registrado = 1;
+            Diario_Escrever("mathf: ângulo não finito %08X; usado zero", (unsigned)a);
+        }
+        return 0.0f;
+    }
+#endif
 
     while (RefVu0_LtBits(a, range)) {
         a = RefVu0_AddBits(a, range);

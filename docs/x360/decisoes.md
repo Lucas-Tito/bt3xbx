@@ -1275,3 +1275,7 @@ equivalência é a comparação rodada a rodada (veredito, rastro, leituras, sav
 7. Ficam fora dos problemas conhecidos o rastro da lâmina (C3, decisão 49 item 2) e os 8 MiB do instalador híbrido.
    O README abre com "THIS VERSION IS AN ALPHA" em caixa alta. A frase sobre a abertura mais lenta de uma ISO
    modificada sai, por não ter sido medida.
+
+## 52. Ultimate do Goku Ultra Instinct e divisão por zero (01/12/2026)
+
+A animação 0x14B do Goku 220 tem duração zero nos dados. Na transição, 0/0 retorna `0x7F7FFFFF` no PS2 e no modelo da x86 e PPC, mas produz NaN no FPU do 360; a inclinação contamina a pose e a câmera trava no laço angular. O mantenedor escolheu preservar a divisão do PS2 em `BtlAnim_GetProgress` quando a duração for zero, em vez de zerar a inclinação só no golpe, pela fidelidade ao PS2 e ao port de PC. Uma guarda independente retorna zero para ângulo não finito no 360 e registra a primeira ocorrência no diário. Validação (02/12): no Xenia, os dois trajes do save do mantenedor chegam ao fim do roteiro sem travar, com e sem o diagnóstico, e a regressão curta (duelo da USA e do BT4) passa; no console, o mantenedor soltou o ultimate contra o Gohan com a build da correção e o golpe saiu inteiro, sem nenhuma linha da guarda no diário.

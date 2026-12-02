@@ -2,9 +2,9 @@ BT3 Xbox 360 {{VERSION}}
 Version {{VERSION}}
 ================================================
 
-THIS VERSION IS AN ALPHA (A PRE-RELEASE). The stable version is 1.2.0. This alpha adds
-experimental support for modified ISOs (section 8). If you only want the unmodified games,
-use 1.2.0.
+THIS VERSION IS AN ALPHA (A PRE-RELEASE). The stable version is 1.2.1. This alpha adds
+experimental support for modified ISOs (section 8). It is not recommended if you only want to
+play the original ISO of BT3 or the original ISO of BT4: for those, use 1.2.1.
 
 1. WHAT YOU NEED
 ----------------
@@ -47,7 +47,7 @@ After the conversion the game folder looks like this:
     bt3.iso          your original (you can delete it from the console, see below)
     saves\           created by the game the first time it saves
 
-If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0 or 1.2.0)
+If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0, 1.2.0, 1.2.1 or 1.3.0-alpha)
 
 1. Copy default.xex, default.dat and default.swap from this package's bt3-x360 folder to your
    game folder on the console, replacing the old ones. The three go together: always replace
@@ -321,8 +321,8 @@ this notice, and you have to accept it to go on:
 Slightly damaged or inconsistent files are loaded the way the PC port loads them, as far as
 that can be done safely. A few files cannot be, and the game stops when it loads one.
 
-Files made by this version for a modified ISO need this version. Version 1.2.0 does not open
-them. Unmodified BT3 and BT4 files made by 1.2.0 keep working here.
+Files made by this version for a modified ISO need this version. Versions 1.2.0 and 1.2.1 do
+not open them. Unmodified BT3 and BT4 files made by 1.2.0 or 1.2.1 keep working here.
 
 Loose mod files in a folder named mods, inside the game folder, are not verified, and the ones
 the converter does not know are not converted. The game warns you in red before it goes on.
