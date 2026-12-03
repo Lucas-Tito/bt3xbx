@@ -1,5 +1,8 @@
 #include "battle/tag_clash.h"
 #include "common.h"
+#ifdef PORT_X360
+#include "port/vu0_a.h" /* RefVu0_Div e RefVu0_Mul: a divisão por zero do PS2 (decisão 53) */
+#endif
 #include "battle/eft_det_a.h"
 
 /*
@@ -424,7 +427,13 @@ s32 EftVolleyAim_Spread(s32 objId, EftDetVec *dir, s32 kind, s32 lockedOn, s32 s
         pitch = sprV * Mathf_SinFast(a) + BtlScene_RandRangeF(-jitV, jitV);
         break;
     case 5:
+#ifdef PORT_X360
+        /* (decisão 53) um tiro só: PI / 0 é inf no 360, e o inf * 0 abaixo é NaN na direção do tiro. No PS2 é o maior
+           finito, e o ângulo fica 0 ou PI. */
+        a = count == 1 ? RefVu0_Div(EFT_DET_PI, 0.0f) : EFT_DET_PI / (f32)(count - 1);
+#else
         a = EFT_DET_PI / (f32)(count - 1);
+#endif
         half = index / 2;
         if (index % 2 == side) {
             a = a * (f32)half;
@@ -435,7 +444,13 @@ s32 EftVolleyAim_Spread(s32 objId, EftDetVec *dir, s32 kind, s32 lockedOn, s32 s
         pitch = sprV * Mathf_SinFast(a) + BtlScene_RandRangeF(-jitV, jitV);
         break;
     case 6:
+#ifdef PORT_X360
+        /* (decisão 53) um tiro só: PI / 0 é inf no 360, e o inf * 0 abaixo é NaN na direção do tiro. No PS2 é o maior
+           finito, e o ângulo fica 0 ou PI. */
+        a = count == 1 ? RefVu0_Div(EFT_DET_PI, 0.0f) : EFT_DET_PI / (f32)(count - 1);
+#else
         a = EFT_DET_PI / (f32)(count - 1);
+#endif
         if (index % 2 == side) {
             a = a * (f32)(index / 2);
         } else {
