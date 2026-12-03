@@ -28,6 +28,9 @@
  * StgShadow_* only drawing. No random draw anywhere in this file.
  */
 #include "common.h"
+#ifdef PORT_X360
+#include "port/vu0_a.h" /* RefVu0_Div e RefVu0_Mul: a divisão por zero do PS2 (decisão 53) */
+#endif
 #include "battle/eft_det_b.h"
 
 extern void *memset(void *dst, s32 c, u32 n);
@@ -305,7 +308,13 @@ void StgCol_PushSphere(StgColSphere *sphere, StgColBox *box, StgColVec *point) {
 
     Vec3_Sub(&d, &sphere->pos, point);
     len = sqrtf(Vec3_Dot(&d, &d));
+#ifdef PORT_X360
+    /* (decisão 53) centro sobre o ponto de contato: len 0, e o empurrão 0 * inf é NaN na posição do lutador. No PS2 a
+       divisão dá o maior finito e o empurrão, d nulo vezes ele, é 0. */
+    Vec3_Scale(&push, &d, len == 0.0f ? RefVu0_Div(sphere->radius - len, len) : (sphere->radius - len) / len);
+#else
     Vec3_Scale(&push, &d, (sphere->radius - len) / len);
+#endif
     Vec4_Add(&sphere->pos, &sphere->pos, &push);
     ext.z = ext.y = ext.x = sphere->radius + 1.1f;
     ColBox_SetCenterHalf(box, &sphere->pos, &ext);

@@ -1243,3 +1243,25 @@ equivalência é a comparação rodada a rodada (veredito, rastro, leituras, sav
 ## 52. Ultimate do Goku Ultra Instinct e divisão por zero (01/12/2026)
 
 A animação 0x14B do Goku 220 tem duração zero nos dados. Na transição, 0/0 retorna `0x7F7FFFFF` no PS2 e no modelo da x86 e PPC, mas produz NaN no FPU do 360; a inclinação contamina a pose e a câmera trava no laço angular. O mantenedor escolheu preservar a divisão do PS2 em `BtlAnim_GetProgress` quando a duração for zero, em vez de zerar a inclinação só no golpe, pela fidelidade ao PS2 e ao port de PC. Uma guarda independente retorna zero para ângulo não finito no 360 e registra a primeira ocorrência no diário. Validação (02/12): no Xenia, os dois trajes do save do mantenedor chegam ao fim do roteiro sem travar, com e sem o diagnóstico, e a regressão curta (duelo da USA e do BT4) passa; no console, o mantenedor soltou o ultimate contra o Gohan com a build da correção e o golpe saiu inteiro, sem nenhuma linha da guarda no diário.
+
+## 53. As outras divisões por zero que o 360 faz diferente do PS2 (03/12/2026)
+
+Depois da 52, a família toda foi medida e lida. Uma build x86 de teste (`headless.py --divisao`) anotou, nos 104
+roteiros, cada divisão de float com divisor zero ou estouro. Os roteiros alcançaram 1057 das 1504 chamadas e deram 38
+casos em 28 linhas; essas linhas e as 447 chamadas não alcançadas foram lidas. Quatro mudam o jogo no 360:
+- o raio com pulso de cor de duração 0 (`EftRays_Step`), que perde a cor (visto em 4 roteiros);
+- o lutador com o centro do corpo exatamente no ponto de contato com o cenário (`StgCol_PushSphere`), que fica com a
+  posição NaN;
+- a rajada de um tiro só nos espalhamentos 5 e 6 (`EftVolleyAim_Spread`);
+- o tiro em anel de 3 (`EftRingShot_Fire`).
+
+O mantenedor escolheu corrigir só esses quatro, com o padrão da 52. Só no 360 e só com o divisor zero, a divisão
+passa pelo modelo do PS2 (`RefVu0_Div`), e também a conta seguinte quando ela estouraria no FPU do 360 (`RefVu0_Mul`,
+`RefVu0_Add`). Os outros casos medidos acabam no mesmo resultado nos dois consoles. Corrigi-los custaria tempo nas
+divisões mais chamadas do jogo e mais conflito com o upstream, sem ganho.
+
+Ficaram em aberto:
+- o `EftQuad_InitQuad` do BT4;
+- o `EftZap_StepKeys`, se algum efeito tiver duração de chave 0;
+- os divisores que vêm de dados não lidos;
+- a raiz de número negativo, outra família.

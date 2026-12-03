@@ -1,5 +1,8 @@
 #include "battle/btl_effect_owner.h"
 #include "common.h"
+#ifdef PORT_X360
+#include "port/vu0_a.h" /* RefVu0_Div e RefVu0_Mul: a divisão por zero do PS2 (decisão 53) */
+#endif
 #include "battle/eft_l.h"
 
 /*
@@ -225,7 +228,17 @@ void EftRingShot_Fire(s32 objId, EftTask *task, s32 node, s32 arg3, s32 volley) 
                             t = (f32)(w->fired - half + 1) / (f32)inner * 6.2831853f;
                         } else {
                             h = -0.7f;
+#ifdef PORT_X360
+                            /* (decisão 53) total 3: outer 0 no terceiro tiro, e o 1 / 0 é inf no 360 (ângulo e alvo do tiro
+                               NaN). No PS2 a divisão e o produto saturam no maior finito. */
+                            if (outer == 0) {
+                                t = RefVu0_Mul(RefVu0_Div((f32)(w->fired - (half + inner) + 1), 0.0f), 6.2831853f);
+                            } else {
+                                t = (f32)(w->fired - (half + inner) + 1) / (f32)outer * 6.2831853f;
+                            }
+#else
                             t = (f32)(w->fired - (half + inner) + 1) / (f32)outer * 6.2831853f;
+#endif
                         }
                     }
                     home = &shot->home;
@@ -298,7 +311,17 @@ void EftRingShot_Fire(s32 objId, EftTask *task, s32 node, s32 arg3, s32 volley) 
                             }
                         } else {
                             h = -1.0f;
+#ifdef PORT_X360
+                            /* (decisão 53) total 3: outer 0 no terceiro tiro, e o 1 / 0 é inf no 360 (ângulo e alvo do tiro
+                               NaN). No PS2 a divisão e o produto saturam no maior finito. */
+                            if (outer == 0) {
+                                t = RefVu0_Mul(RefVu0_Div((f32)(w->fired - (half + inner) + 1), 0.0f), 6.2831853f);
+                            } else {
+                                t = (f32)(w->fired - (half + inner) + 1) / (f32)outer * 6.2831853f;
+                            }
+#else
                             t = (f32)(w->fired - (half + inner) + 1) / (f32)outer * 6.2831853f;
+#endif
                         }
                     }
                     Mtx_RotateY(&m, &m, EftMath_WrapAngle(t));
