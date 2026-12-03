@@ -4179,6 +4179,18 @@ Duas coisas custaram rodada:
 - **O roteiro do Codex para o controle positivo não chegava à luta.** O `save-traje*.txt` da sonda da issue #7 cai
   no `save_continua.txt` (rc 2), lá e aqui; conferir o rc da rodada de origem antes de usar um cenário como controle.
 
+Mais duas, na revisão dos abertos:
+- **Varrer os dados por assinatura de campos não serve; pela estrutura, sim, depois de calibrar num caso real.** A
+  assinatura do `EftZapDef` deu 73 mil candidatos de lixo. O leitor pela estrutura do `EftEmit_LoadSet` deu zero, mas
+  porque limitava os tipos de grupo a 15, e os dados vão até 22. O que acertou foi parar no `EftEmit_LoadSet` pelo gdb
+  num roteiro e copiar um cabeçalho real. Com isso se viu que a máscara tem um bit por tipo, que os pacotes ficam
+  aninhados dentro dos arquivos e que várias entradas da tabela apontam para o mesmo conjunto (vale a última).
+  Procurar esses bytes nos arquivos deu o controle positivo.
+- **Para ver o efeito de um valor na tela, duas rodadas iguais e a diferença de pixels.** A comparação entre quadros
+  da mesma rodada não serve, porque a câmera anda. A segunda rodada troca o valor pelo gdb (`break *RETORNO`,
+  `set $eax`; na soft-float o float volta no `eax`) e grava as mesmas imagens (`BT3_IMAGENS`). Como o sorteio é o
+  mesmo, os quadros são idênticos até o caso, e a diferença mostra só o que ele desenha.
+
 ### Boot completo ainda precisa de imagem e cada porta precisa de ação (F9, etapa 2)
 
 boot2-bcc0005e terminou com as 30 linhas de telas idênticas e fim real

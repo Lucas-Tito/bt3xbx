@@ -1307,3 +1307,24 @@ Validação (03/12), no Xenia:
   (`7fc00000`) e a cor nativa também; a corrigida dá o maior finito (`7f7fffff`) e a cor 1,0, como no PS2.
 - Com a build da correção, o `f7_elenco_05` e o `f5_duelo` chegam ao fim, sem exceção no diário.
 - Os outros três casos nenhum roteiro alcança: a prova deles é a leitura.
+
+Os abertos, revistos no mesmo dia:
+- **`EftQuad_InitQuad`: igual.** O passo de tamanho que sai da divisão só se lê enquanto `t < speedSplit`, e o
+  `speedSplit` é o mesmo campo do `sizeMid` (0x220): com `sizeMid` 0 ele nunca é lido. O outro passo nunca teve
+  divisor zero na medida.
+- **`EftZap_StepKeys`: não acontece.** Nenhum efeito dos dados do BT3 nem do BT4 usa o EftZap. A varredura seguiu a
+  estrutura do `EftEmit_LoadSet` (cabeçalho, grupos, tabela do pacote) e achou os grupos dos tipos 0 a 6, 8 a 10,
+  14 a 18 e 22, nenhum do tipo 12. Ela acha um conjunto real capturado pelo gdb e um EftZap com `keyTime` 0 plantado
+  numa cópia. Todo conjunto vem dos dados: nenhum chamador passa o cabeçalho pronto.
+- **A raiz de número negativo: igual na tela.** É o respingo de quem entra na água (`EftWater_AddSplashFor`), 9 vezes no
+  `f7_elenco_09`. No PS2 a raiz da newlib dá o maior finito, e o respingo sai com escala saturada. A x86 com o
+  rasterizador mostra só o borrifo que não depende da escala; a mesma rodada com a raiz trocada por 3,0 pelo gdb mostra
+  a coluna de água. No 360 a escala é NaN, e o vértice passa pelo recorte e pela projeção da VU0 emulada, que tratam o
+  expoente 255 como o PS2, e pelo `EftWater_IsClipped`. A vida das partículas não depende da escala, então nada fica
+  preso no estoque.
+- **A libm, relida sabendo que o 360 compila a mesma newlib:** o `powf` do jogo só leva expoente 3 ou `index / 4`, o
+  `tanf` não chega ao polo, os dois `acosf` sem recorte já cortam o argumento em 1. Sobram nove `asinf` de componente de
+  vetor normalizado sem recorte (entre eles a inclinação do lutador, `btl_char_ctl_c.c`). Só mudam se o componente
+  passar de 1, e a entrada é a mesma nos dois consoles. Em 104 roteiros, com 5,3 milhões de chamadas, isso não aconteceu.
+
+Continuam em aberto só os divisores que vêm de dados não lidos (`Rigid_EulerAccel`, `BtlSkill_GetGuardPush` e outros).
