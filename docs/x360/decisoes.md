@@ -1301,3 +1301,9 @@ Ficaram em aberto:
 - o `EftZap_StepKeys`, se algum efeito tiver duração de chave 0;
 - os divisores que vêm de dados não lidos;
 - a raiz de número negativo, outra família.
+
+Validação (03/12), no Xenia:
+- Uma build de diagnóstico (fora do commit) mostrou o raio do `f7_elenco_05` caindo no caso: a divisão nativa dá NaN
+  (`7fc00000`) e a cor nativa também; a corrigida dá o maior finito (`7f7fffff`) e a cor 1,0, como no PS2.
+- Com a build da correção, o `f7_elenco_05` e o `f5_duelo` chegam ao fim, sem exceção no diário.
+- Os outros três casos nenhum roteiro alcança: a prova deles é a leitura.
