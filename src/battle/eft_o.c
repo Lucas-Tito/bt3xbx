@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT_X360
+#include "port/vu0_a.h" /* RefVu0_Div e RefVu0_Mul: a divisão por zero do PS2 (decisão 53) */
+#endif
 #include "battle/eft_o.h"
 
 /*
@@ -662,10 +665,26 @@ void EftRays_Step(EftRays *w) {
             d[0] = rd->colB.x - rd->colA[0];
             d[1] = rd->colB.y - rd->colA[1];
             d[2] = rd->colB.z - rd->colA[2];
+#ifdef PORT_X360
+            /* (decisão 53) pulso de duração 0: 0/0, que no 360 é NaN e deixa o raio sem cor. O PS2 dá o maior finito e a
+               conta seguinte satura; as duas no modelo dele, e a cor sai a mesma (colA, ou saturada). */
+            if (ray->pulseTime == 0.0f) {
+                t = RefVu0_Div(ray->pulseT, ray->pulseTime);
+                ray->col[0] = RefVu0_Add(rd->colA[0], RefVu0_Mul(d[0], t));
+                ray->col[1] = RefVu0_Add(rd->colA[1], RefVu0_Mul(d[1], t));
+                ray->col[2] = RefVu0_Add(rd->colA[2], RefVu0_Mul(d[2], t));
+            } else {
+                t = ray->pulseT / ray->pulseTime;
+                ray->col[0] = rd->colA[0] + d[0] * t;
+                ray->col[1] = rd->colA[1] + d[1] * t;
+                ray->col[2] = rd->colA[2] + d[2] * t;
+            }
+#else
             t = ray->pulseT / ray->pulseTime;
             ray->col[0] = rd->colA[0] + d[0] * t;
             ray->col[1] = rd->colA[1] + d[1] * t;
             ray->col[2] = rd->colA[2] + d[2] * t;
+#endif
         }
         ray->rot += rd->spin;
         ray->rot = EftMath_WrapAngle(ray->rot);
