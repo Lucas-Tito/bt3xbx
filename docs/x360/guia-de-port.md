@@ -4157,6 +4157,28 @@ A cópia restaurada passa. Dois processos mínimos sob o GDB demonstram
 também a propagação real das saídas 0 e 2, sem executar o jogo.
 Essa prova do controlador não substitui repetir o boot com a chave correta.
 
+### Medir as divisões que o 360 faz diferente do PS2 (decisão 53)
+
+`headless.py --alvo x86 --divisao` gera `port/build/x86z/bt3_x86z`. A build liga o código do jogo com
+`-Wl,--wrap=__divsf3`. Como o jogo é `-msoft-float`, cada divisão de float vira uma chamada, e
+`port/x360/headless/divisao.c` anota cada uma pelo endereço de retorno.
+
+- `BT3_DIVISAO=arquivo` grava os pontos alcançados e os casos que o FPU do 360 dá diferente (divisor zero, 0/0 e
+  estouro). `addr2line` da própria build dá arquivo e linha.
+- `BT3_DIVISAO_TESTE=1` faz 0/0 e 1/0 de propósito; é o controle negativo.
+- O universo são as chamadas a `__wrap___divsf3` no `objdump` (1504), e todas passam pelo registro.
+- Num worktree novo do WSL, a build pede `BT3_LIBSTDCXX32`.
+
+Os 104 roteiros rodam em minutos, com o GS desligado e seis por vez pela vez.
+
+Duas coisas custaram rodada:
+- **O gdb com condição numa função muito chamada não termina.** Uma condição em `__wrap___divsf3` estourou 20 minutos
+  sem chegar ao caso, e a variável da linha estava otimizada. O certo é parar na instrução da chamada daquele ponto
+  (`break *ENDEREÇO if *(unsigned*)($esp+4) == 0`, com o endereço tirado do `objdump`): o mesmo roteiro terminou com o
+  chamador.
+- **O roteiro do Codex para o controle positivo não chegava à luta.** O `save-traje*.txt` da sonda da issue #7 cai
+  no `save_continua.txt` (rc 2), lá e aqui; conferir o rc da rodada de origem antes de usar um cenário como controle.
+
 ### Boot completo ainda precisa de imagem e cada porta precisa de ação (F9, etapa 2)
 
 boot2-bcc0005e terminou com as 30 linhas de telas idênticas e fim real
