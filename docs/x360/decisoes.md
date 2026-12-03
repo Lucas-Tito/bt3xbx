@@ -1307,6 +1307,8 @@ Validação (03/12), no Xenia:
   (`7fc00000`) e a cor nativa também; a corrigida dá o maior finito (`7f7fffff`) e a cor 1,0, como no PS2.
 - Com a build da correção, o `f7_elenco_05` e o `f5_duelo` chegam ao fim, sem exceção no diário.
 - Os outros três casos nenhum roteiro alcança: a prova deles é a leitura.
+- No console (03/12), a build do `dev` (1.3.1-alpha com as quatro correções) foi jogada à mão pelo mantenedor, em luta
+  em time com derrotas e especiais, sem travar e com os efeitos normais.
 
 Os abertos, revistos no mesmo dia:
 - **`EftQuad_InitQuad`: igual.** O passo de tamanho que sai da divisão só se lê enquanto `t < speedSplit`, e o
