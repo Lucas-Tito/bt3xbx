@@ -3734,6 +3734,15 @@ PORT_BIG_ENDIAN. O segundo preâmbulo aceito inclui a liberação do banco e a
 validação fatal. Buffer e tamanho devem ser os de Bpe_Decode. Retirar o
 conversor, mudar seu tamanho ou interpor outro código precisa reprovar.
 
+### A sessão do Tag Team no 360 mora em outro arquivo (decisão 56, 05/12/2026)
+
+O 360 não compila `src/menu/tag_session.c`: o `c89.py` e o `headless.py` usam no lugar dele
+`port/x360/src/tag/sessao_local.c`, a cópia sem lobby nem rede. Mudar a sessão no arquivo do upstream compila sem
+erro e não muda nada no console. Em 05/12 a luta sem limite de tempo foi parar no arquivo errado, e a Team Setup
+seguiu abrindo com o tempo das regras do save (240 s): uma ida ao console a mais. Antes de mexer num fonte do Tag Team
+para o 360, procurar se ele tem cópia em `port/x360/src/tag/` (hoje só a sessão tem; `local.c` é a ponte das opções,
+do HUD e dos controles, sem fonte equivalente em `src/`).
+
 ### Pacotes novos e contrapartes BE depois do merge Tag Team
 
 O pacotes64.py encontrou 86 acessos sem classe na integração. Oito eram
