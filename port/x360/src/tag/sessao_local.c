@@ -49,7 +49,9 @@ static s32 owner_at(s32 side,s32 member) {
 void TagSession_Setup(s32 nextMode,s32 players) {
     s32 p;
     TagSession_Leave(); mode=nextMode; humans=players<0?0:players>4?4:players;
-    duelTime=mode==TAG_MODE_TRAINING?4:gSaveData->rule[0];
+    /* (05/12/2026, decisão 56) A luta do Tag Team começa sem limite de tempo, e a duração escolhida fica salva com as
+       outras opções do Tag Team (decisão 54), em vez de seguir a regra do jogo base (gSaveData->rule[0]). */
+    {extern int Port_Setting(const char *,int);duelTime=mode==TAG_MODE_TRAINING?4:Port_Setting("tag_duel_time",4);}
     comLevel=gSaveData->rule[1];
     if(duelTime<0 || duelTime>4) duelTime=3;
     if(comLevel<0 || comLevel>4) comLevel=2;
@@ -69,6 +71,7 @@ void TagSession_ChangeRule(s32 rule,s32 direction) {
     if(mode==TAG_MODE_TOURNAMENT && !rule)return;
     if(mode==TAG_MODE_GAUNTLET && !rule) {TagChallenge_Refill(direction);return;}
     *value=Ps_Wrap(*value+direction,0,4);
+    if(!rule && mode!=TAG_MODE_TRAINING) {extern void Port_SettingSave(const char *,int);Port_SettingSave("tag_duel_time",duelTime);}
     Port_TagMenuTrace(47,rule,direction,duelTime,comLevel,humans);
 }
 const char *TagSession_RuleLabel(s32 rule) {
@@ -131,6 +134,8 @@ void TagSession_SetPlayerTeam(s32 player,s32 team) {
     Port_TagMenuTrace(45,playerTeam[0],playerTeam[1],playerTeam[2],playerTeam[3],humans);
 }
 s32 TagSession_Commit(void) {
+    /* (decisão 56) a duração escolhida na Team Setup vai ao arquivo ao confirmar; sem mudança, não escreve */
+    {extern void Port_SettingsWrite(void);Port_SettingsWrite();}
     selected=1; TagTeam_Enable(1);
     gTsProgress->players=humans?TEAMSEL_PLAYERS_VS_CPU:TEAMSEL_PLAYERS_CPU_CPU;
     gTsProgress->battleType=1;
