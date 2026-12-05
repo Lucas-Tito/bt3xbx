@@ -1311,3 +1311,23 @@ que os do PC, sem mexer no catálogo do upstream (`include/battle/tag_options.h`
   arquivo nem pasta.
 - Roteiro (`BT3_ROTEIRO`) sem `BT3_SETTINGS` no ambiente roda sem arquivo, como antes: a prova não lê as opções do
   jogador nem muda as dele.
+
+## 55. A pausa dos especiais segue a câmera no Tag Team do 360 (05/12/2026)
+
+Com o Special Move Pause em "pausar os outros" (o padrão do mod), um especial comum para a luta de todos enquanto
+carrega, mas só quem o usa vê a cena: os outros ficam com a tela parada sem saber por quê. Em "só o alvo", um golpe
+final com câmera compartilhada tira a tela de todos e deixa os lutadores deles andando sem que ninguém veja. O
+upstream não tem opção para isso (conferido em 05/12 no último commit dele, `2f09590`, de 16/11); o `ef016d6` (09/11)
+corrigiu só o caso da transformação.
+
+O mantenedor escolheu:
+- trazer do `ef016d6` a função da pausa (`cinematic_pause`, `src/battle/tag_team.c`): transformação compartilhada
+  sempre para todos, quem está se transformando nunca congela, e "ninguém" não pausa nem lance compartilhado. O resto
+  desse commit (Solar Flare, controles de choque) fica para o merge do upstream;
+- um quarto valor no Special Move Pause, só no 360 e padrão lá, "Follow the camera": lance que todos veem (câmera
+  compartilhada) para todos; lance que não é compartilhado congela só o alvo, e a tela do alvo mostra a cena enquanto
+  o golpe pede a tela inteira (flag `0xD3`), como a tela dividida do jogo original faz com os dois jogadores. As três
+  escolhas de antes continuam no menu.
+
+As câmeras continuam nos padrões do mod: golpe final e transformação compartilhados; rush, especial comum, choques e
+agarrão só para quem participa. Agarrão, rush e choques já mostravam a cena aos dois envolvidos.

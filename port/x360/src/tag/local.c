@@ -119,7 +119,7 @@ void Port_TagOptionFormat(s32 id,s32 value,u32 address,s32 size) {
     case TAG_OPT_OUT_SCOPE:label=v?"Smaller team or 2+ attackers":"Smaller team";break;
     case TAG_OPT_OUT_PROTECTION:snprintf(out,size,"%d.%d seconds (Custom)",v/10,v%10);return;
     case TAG_OPT_OUT_BREAKER:if(v)snprintf(out,size,"%d hits (Custom)",v);else snprintf(out,size,"Off (Custom)");return;
-    case TAG_OPT_CINEMATIC_PAUSE:label=v==2?"Pause other fighters":v==1?"Pause only the target":"Keep other fighters moving";break;
+    case TAG_OPT_CINEMATIC_PAUSE:label=v==TAG_PAUSE_BY_CAMERA?"Follow the camera":v==2?"Pause other fighters":v==1?"Pause only the target":"Keep other fighters moving";break;
     case TAG_OPT_THREE_WIDE:label=v?"Full width bottom view":"Centered bottom view";break;
     case TAG_OPT_UNLOCKED_HUD:label=v==0?"Always shown":v==1?"Only with one enemy":"Hidden";break;
     case TAG_OPT_REVIVE_SECONDS:case TAG_OPT_FUSION_SECONDS:case TAG_OPT_FUSION_SWAP_SECONDS:
