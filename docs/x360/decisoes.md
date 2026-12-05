@@ -1337,7 +1337,9 @@ agarrão só para quem participa. Agarrão, rush e choques já mostravam a cena 
 Depois de testar a 54 e a 55 no console, o mantenedor pediu:
 - **Lutas sem limite de tempo por padrão.** O tempo da Team Setup vinha da regra do jogo base (`gSaveData->rule[0]`,
   180 s). No 360 ele começa em "No limit" e a duração escolhida fica salva com as outras opções do Tag Team
-  (`tag_duel_time`, decisão 54), gravada ao confirmar a página. O treino continua sem limite, sem gravar.
+  (`tag_duel_time`, decisão 54), gravada ao confirmar a página. O treino continua sem limite, sem gravar. A mudança
+  mora em `port/x360/src/tag/sessao_local.c`: o 360 compila essa cópia sem rede no lugar de `src/menu/tag_session.c`
+  (a primeira build mexeu no arquivo do upstream e o console seguiu com os 240 s do save do mantenedor).
 - **Seleção legível.** A placa selecionada da Team Setup e do "CPU DIFFICULTY" era dourada clara, e os textos sobre
   ela, dourados ou brancos, mal se liam. No 360 a placa selecionada passa a violeta escura sob a borda dourada
   (`PS_LIT_TOP` e `PS_LIT_BOTTOM`, `include/menu/port_screen.h`); as placas não selecionadas não mudam.
