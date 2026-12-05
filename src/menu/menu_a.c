@@ -176,8 +176,11 @@ static s32 PortMainMenu_WriteDisc(u8 *tex, s32 row, s32 lit) {
 }
 static void TagMenu_SetPage(s32 page) {
 #if defined(PORT_X360) || defined(PORT_TEST_X360)
+    extern void Port_SettingsWrite(void);
     s32 row,count=TagMenu_Count(page);
-    if(page!=tagPage) settingsPage=0;
+    /* (05/12/2026) As opções do Tag Team mudadas na página que fecha vão ao arquivo de uma vez: gravar a cada passo
+       custava uma escrita no FATX por toque, na thread do jogo. Sem mudança, não escreve. */
+    if(page!=tagPage) {settingsPage=0;Port_SettingsWrite();}
     if(!tagPage && page) {stockTop=gMainMenu->top;stockCursor=gMainMenu->cursor;}
     tagPage=page;
     if(page==3)TagSetup_Reset();
