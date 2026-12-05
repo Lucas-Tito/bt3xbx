@@ -2,9 +2,9 @@ BT3 Xbox 360 {{VERSION}}
 Version {{VERSION}}
 ================================================
 
-THIS VERSION IS AN ALPHA (A PRE-RELEASE). The stable version is 1.2.2. This alpha adds
+THIS VERSION IS AN ALPHA (A PRE-RELEASE). The stable version is 1.2.3. This alpha adds
 experimental support for modified ISOs (section 8). It is not recommended if you only want to
-play the original ISO of BT3 or the original ISO of BT4: for those, use 1.2.2.
+play the original ISO of BT3 or the original ISO of BT4: for those, use 1.2.3.
 
 1. WHAT YOU NEED
 ----------------
@@ -47,7 +47,7 @@ After the conversion the game folder looks like this:
     bt3.iso          your original (you can delete it from the console, see below)
     saves\           created by the game the first time it saves
 
-If you already have an earlier version (from 1.0.0 to 1.2.2, 1.3.0-alpha or 1.3.1-alpha)
+If you already have an earlier version (from 1.0.0 to 1.2.3, 1.3.0-alpha, 1.3.1-alpha or 1.3.2-alpha)
 
 1. Copy default.xex, default.dat and default.swap from this package's bt3-x360 folder to your
    game folder on the console, replacing the old ones. The three go together: always replace
@@ -293,7 +293,9 @@ BT4. Connect the controllers before starting the game.
    English and use the Xbox button names.
 
 The options pages let you change the rules (revival, ring outs, transformations, cameras and
-more). Online play is not part of this port.
+more). Your choices are saved in the saves folder when you leave an options page and stay the
+same the next time you open the game. Duels start with no time limit; you can change it on the
+team setup page. Online play is not part of this port.
 
 
 8. MODIFIED ISOS (EXPERIMENTAL)
@@ -321,8 +323,8 @@ this notice, and you have to accept it to go on:
 Slightly damaged or inconsistent files are loaded the way the PC port loads them, as far as
 that can be done safely. A few files cannot be, and the game stops when it loads one.
 
-Files made by this version for a modified ISO need this version. Versions 1.2.0 to 1.2.2 do
-not open them. Unmodified BT3 and BT4 files made by 1.2.0 to 1.2.2 keep working here.
+Files made by this version for a modified ISO need this version. Versions 1.2.0 to 1.2.3 do
+not open them. Unmodified BT3 and BT4 files made by 1.2.0 to 1.2.3 keep working here.
 
 Loose mod files in a folder named mods, inside the game folder, are not verified, and the ones
 the converter does not know are not converted. The game warns you in red before it goes on.
