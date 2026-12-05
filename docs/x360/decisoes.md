@@ -1294,3 +1294,20 @@ Os abertos, revistos no mesmo dia:
   passar de 1, e a entrada é a mesma nos dois consoles. Em 104 roteiros, com 5,3 milhões de chamadas, isso não aconteceu.
 
 Continuam em aberto só os divisores que vêm de dados não lidos (`Rigid_EulerAccel`, `BtlSkill_GetGuardPush` e outros).
+
+## 54. As opções do Tag Team ficam salvas no 360 (05/12/2026)
+
+Até aqui o 360 rodava com `BT3_SETTINGS` vazio (escolha 2 da decisão 33): o que o jogador mudava nas opções do Tag
+Team valia só até fechar o jogo. O mantenedor pediu que elas fiquem salvas e que os padrões do 360 possam ser outros
+que os do PC, sem mexer no catálogo do upstream (`include/battle/tag_options.h`).
+
+- O arquivo é o de opções do port (`port/src/plat_settings.c`), em `game:\saves\bt3_settings.txt`: ao lado dos saves,
+  fora do cartão, e copiado junto quando o jogador leva a pasta dos saves para outra versão. No 360 só o menu do Tag
+  Team grava nele. Só entram as opções que o jogador mudou, então um padrão novo numa versão seguinte chega a quem
+  nunca mexeu naquela opção.
+- A gravação sai quando o menu troca de página (`TagMenu_SetPage`), não a cada toque: uma escrita no FATX por passo,
+  na thread do jogo, engasgaria o menu. Desligar o console com a página de opções aberta perde o que mudou nela.
+- A pasta `game:\saves` nasce na primeira gravação das opções, se o jogo ainda não tiver salvo nada; o boot não cria
+  arquivo nem pasta.
+- Roteiro (`BT3_ROTEIRO`) sem `BT3_SETTINGS` no ambiente roda sem arquivo, como antes: a prova não lê as opções do
+  jogador nem muda as dele.

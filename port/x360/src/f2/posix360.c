@@ -20,6 +20,7 @@
 /* ------------------------------------------------------------------ ambiente */
 
 #define MAX_VARS 128
+#define CONFIG_PADRAO "game:\\saves\\bt3_settings.txt"
 static char sNome[MAX_VARS][48], sValor[MAX_VARS][160];
 static int sVars;
 
@@ -94,7 +95,9 @@ void Ambiente_Carregar(const char *caminho) {
        o fim da voz andam sem dispositivo de som. Padrão desde a F2; a F6, etapa 1 (docs/x360/plano/F6/00-escopo.md,
        seção 1.1 e a correção no fim) o supôs ausente, e a rodada da VU1 da F5 (F5/06.md) mostrou as bocas mexendo */
     definir("BT3_SOUND_TICKS", "1");
-    definir("BT3_SETTINGS", "");
+    /* (05/12/2026, decisão 54) as opções do Tag Team ficam salvas entre aberturas: o arquivo de opções do port
+       (port/src/plat_settings.c), ao lado dos saves e fora do cartão; no 360 só o menu do Tag Team grava nele */
+    definir("BT3_SETTINGS", CONFIG_PADRAO);
     definir("BT3_DATA", "game:\\gamedata");
     definir("BT3_SAVES", "game:\\saves");
     /* BT3_HASH (a linha por quadro do estado360.c) não tem padrão: o hash.txt do console não é critério (decisão 17, F5/08.md)
@@ -188,8 +191,19 @@ static void mods_no_boot(void) {
 FILE *Port_X360Saida(void);
 
 /* o que se faz uma vez com o ambiente lido, nos dois fins de Ambiente_Carregar */
+/* Roteiro sem arquivo de opções escolhido não lê nem grava o do jogador: a prova não depende do que ele mudou e não
+   muda o dele. */
+static void configuracoes(void) {
+    const char *s = getenv("BT3_SETTINGS");
+    if (s != NULL && strcmp(s, CONFIG_PADRAO) == 0 && getenv("BT3_ROTEIRO") != NULL) {
+        definir("BT3_SETTINGS", "");
+        Diario_Escrever("ambiente: roteiro sem BT3_SETTINGS, opções sem arquivo");
+    }
+}
+
 static void depois_do_ambiente(void) {
     diario_ambiente();
+    configuracoes();
     mods_no_boot();
     Mods360_NoBoot(sSemMods);
     /* (F6) o game:\output.txt criado aqui, na main antes das threads: o primeiro fprintf(stderr) do jogo o criava na
@@ -216,6 +230,20 @@ static int escrita_permitida(const char *caminho, const char *modo) {
         if (strcmp(c, raiz) == 0) return 1;
     }
     return 0;
+}
+
+/* (05/12/2026) A pasta do arquivo de opções (game:\saves) só nasce no primeiro save do jogo: a primeira gravação das
+   opções do Tag Team a cria, em vez de o boot criar pasta sem ninguém ter mudado nada. 1: criou, vale tentar de novo. */
+static int pasta_das_opcoes(const char *c) {
+    char pasta[512], *barra;
+    const char *s = getenv("BT3_SETTINGS");
+    if (s == NULL || s[0] == '\0') return 0;
+    caminho360(s, pasta, sizeof(pasta));
+    if (strcmp(c, pasta) != 0) return 0;
+    barra = strrchr(pasta, '\\');
+    if (barra == NULL || barra == pasta || barra[-1] == ':') return 0;
+    *barra = '\0';
+    return CreateDirectory(pasta, NULL) != 0;
 }
 
 /* Leitura sob a raiz de dados (BT3_DATA): da ISO, se houver uma. O resto é arquivo de verdade; sob a raiz, os dados
@@ -246,6 +274,9 @@ FILE *Port_X360Fopen(const char *caminho, const char *modo) {
     }
     caminho360(caminho, c, sizeof(c));
     f = fopen(c, modo);
+    if (f == NULL && strchr(modo, 'w') != NULL && pasta_das_opcoes(c)) {
+        f = fopen(c, modo);
+    }
     if (f != NULL && dados) {
         const char *nome = strncmp(rel, "mods/", 5) == 0 ? rel + 5 : rel;
         if (Conv_FormatoDe(nome) != NULL) {

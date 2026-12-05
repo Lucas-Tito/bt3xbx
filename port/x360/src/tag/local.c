@@ -76,7 +76,8 @@ s32 Port_TagOption(s32 id) {load();return (u32)id<TAG_OPT_COUNT?options[id]:0;}
 void Port_TagOptionSet(s32 id,s32 value) {
     load();if((u32)id>=TAG_OPT_COUNT)return;
     options[id]=value<tagOptionInfo[id].min?tagOptionInfo[id].min:value>tagOptionInfo[id].max?tagOptionInfo[id].max:value;
-    Port_SettingSave(tagOptionInfo[id].key,options[id]);Port_SettingsWrite();
+    /* (05/12/2026) Só guarda; o menu grava o arquivo ao sair da página (TagMenu_SetPage, src/menu/menu_a.c). */
+    Port_SettingSave(tagOptionInfo[id].key,options[id]);
 }
 /* (13/11/2026) O texto do mod é o do PC, em inglês; aqui só o que não vale no console: o nome da lista de modos (o
    mantenedor prefere "TAG TEAM" a "MODDED MODES", que é o nome do mod) e as menções ao PC e ao teclado. */
