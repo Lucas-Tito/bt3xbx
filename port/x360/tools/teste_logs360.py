@@ -145,8 +145,9 @@ def codigos():
     posix = (SRC/'f2/posix360.c').read_text()
     a = posix.index('#define MAX_VARS'); b=posix.index('/* ------------------------------------------------------------------ arquivos */')
     env = PRE+'#include "diagnostico360.h"\n'+posix[a:b]
-    env += 'static int sSemMods=1;\nFILE *Port_X360Saida();\n'+funcao(posix,'depois_do_ambiente')
+    env += 'static int sSemMods=1;\nFILE *Port_X360Saida();\n'+funcao(posix,'configuracoes')+funcao(posix,'depois_do_ambiente')
     env += funcao(posix,'caminho360')+funcao(posix,'escrita_permitida')
+    env += 'static int CreateDirectory(const char *,void *) { return 0; }\n'+funcao(posix,'pasta_das_opcoes')
 
     env += 'static void *Iso_Abrir(const char *) { return (void *)-1; }\n'
     env += 'static const char *Conv_FormatoDe(const char *) { return NULL; }\n'
