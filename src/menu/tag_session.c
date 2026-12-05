@@ -47,7 +47,14 @@ static s32 owner_at(s32 side,s32 member) {
 void TagSession_Setup(s32 nextMode,s32 players) {
     s32 p;
     TagSession_Leave(); mode=nextMode; humans=players<0?0:players>4?4:players;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* (05/12/2026, decision 56) On the 360 Tag Team duels start without a
+       time limit, and the duration the player picks is kept with the other
+       Tag Team options instead of following the base game's rule. */
+    {extern int Port_Setting(const char *,int);duelTime=mode==TAG_MODE_TRAINING?4:Port_Setting("tag_duel_time",4);}
+#else
     duelTime=mode==TAG_MODE_TRAINING?4:gSaveData->rule[0];
+#endif
     comLevel=gSaveData->rule[1];
     if(duelTime<0 || duelTime>4) duelTime=3;
     if(comLevel<0 || comLevel>4) comLevel=2;
@@ -67,6 +74,9 @@ void TagSession_ChangeRule(s32 rule,s32 direction) {
     if(mode==TAG_MODE_TOURNAMENT && !rule)return;
     if(mode==TAG_MODE_GAUNTLET && !rule) {TagChallenge_Refill(direction);return;}
     *value=Ps_Wrap(*value+direction,0,4);
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    if(!rule && mode!=TAG_MODE_TRAINING) {extern void Port_SettingSave(const char *,int);Port_SettingSave("tag_duel_time",duelTime);}
+#endif
     Port_TagMenuTrace(47,rule,direction,duelTime,comLevel,humans);
 }
 const char *TagSession_RuleLabel(s32 rule) {
@@ -129,6 +139,9 @@ void TagSession_SetPlayerTeam(s32 player,s32 team) {
     Port_TagMenuTrace(45,playerTeam[0],playerTeam[1],playerTeam[2],playerTeam[3],humans);
 }
 s32 TagSession_Commit(void) {
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    {extern void Port_SettingsWrite(void);Port_SettingsWrite();} /* the duration picked on this page (decision 56) */
+#endif
     selected=1; TagTeam_Enable(1);
     gTsProgress->players=humans?TEAMSEL_PLAYERS_VS_CPU:TEAMSEL_PLAYERS_CPU_CPU;
     gTsProgress->battleType=1;
