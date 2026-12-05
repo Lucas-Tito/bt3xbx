@@ -1206,3 +1206,7 @@ Depois de testar a 54 e a 55 no console, o mantenedor pediu:
 - **Seleção legível.** A placa selecionada da Team Setup e do "CPU DIFFICULTY" era dourada clara, e os textos sobre
   ela, dourados ou brancos, mal se liam. No 360 a placa selecionada passa a violeta escura sob a borda dourada
   (`PS_LIT_TOP` e `PS_LIT_BOTTOM`, `include/menu/port_screen.h`); as placas não selecionadas não mudam.
+
+Validação das decisões 54, 55 e 56 (05/12), no console, à mão pelo mantenedor, com a build de `9b9e7a66`: opções do
+Tag Team salvas entre aberturas, a pausa que segue a câmera, a luta abrindo em "No limit" e mantendo a duração
+escolhida, e a placa selecionada legível. Aprovadas.
