@@ -1,4 +1,4 @@
-# BT3 Xbox 360 1.2.2
+# BT3 Xbox 360 1.2.3
 
 An Xbox 360 port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678). It runs as a
 homebrew `.xex` on a modded console (RGH or JTAG) and is the game's own code compiled for the Xbox 360's PowerPC
@@ -10,7 +10,7 @@ It is a fork of [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), t
 BT3-Decompiled decompilation. Everything the Xbox 360 needs lives in `port/x360/`, `docs/x360/` and in
 `#ifdef PORT_X360` blocks; the rest is the PC port's, described below.
 
-**Status:** version 1.2.2 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
+**Status:** version 1.2.3 is out. Download it from the [Releases](https://github.com/Lucas-Tito/bt3xbx/releases)
 page and follow `README.txt` inside the zip.
 
 Version 1.2.0 adds Budokai Tenkaichi 4 and the Tag Team mode, and a converter for Windows and Linux PCs.

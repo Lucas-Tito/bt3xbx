@@ -27,7 +27,7 @@ body:
     attributes:
       label: Version
       description: The version of the package (in the name of the zip and at the top of README.txt).
-      placeholder: "1.2.2"
+      placeholder: "1.2.3"
     validations:
       required: true
   - type: dropdown
