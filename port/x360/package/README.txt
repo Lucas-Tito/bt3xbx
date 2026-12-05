@@ -41,7 +41,7 @@ After the conversion the game folder looks like this:
     bt3.iso          your original (you can delete it from the console, see below)
     saves\           created by the game the first time it saves
 
-If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0, 1.2.0 or 1.2.1)
+If you already have an earlier version (1.0.0, 1.0.1, 1.0.2, 1.1.0, 1.2.0, 1.2.1 or 1.2.2)
 
 1. Copy default.xex, default.dat and default.swap from this package's bt3-x360 folder to your
    game folder on the console, replacing the old ones. The three go together: always replace
@@ -274,4 +274,6 @@ BT4. Connect the controllers before starting the game.
    English and use the Xbox button names.
 
 The options pages let you change the rules (revival, ring outs, transformations, cameras and
-more). Online play is not part of this port.
+more). Your choices are saved in the saves folder when you leave an options page and stay the
+same the next time you open the game. Duels start with no time limit; you can change it on the
+team setup page. Online play is not part of this port.
