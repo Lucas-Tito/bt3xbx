@@ -33,6 +33,15 @@ void PortLanguage_Run(void); /* first boot: native language choice before partit
 #define PS_MSG_CAP 11.5f
 #define PS_MSG_BASE 18.25f
 u32 Ps_Rgba(s32 r, s32 g, s32 b, s32 a);
+/* The fill of a selected plate in the Tag Team pages: its top and bottom. (05/12/2026, decision 56) On the 360 it is
+   a deep violet under the gold edge, so the gold and white lettering on it stays readable; the light gold fill hid it. */
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+#define PS_LIT_TOP Ps_Rgba(104, 52, 150, 128)
+#define PS_LIT_BOTTOM Ps_Rgba(48, 18, 86, 128)
+#else
+#define PS_LIT_TOP Ps_Rgba(255, 246, 176, 128)
+#define PS_LIT_BOTTOM Ps_Rgba(247, 183, 70, 128)
+#endif
 void Ps_ScreenQuad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, u32 c0, u32 c1, u32 c2, u32 c3);
 void Ps_Copy(char *dst, const char *src, s32 max);
 void Ps_Cat(char *dst, const char *src, s32 max);

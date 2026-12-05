@@ -37,9 +37,16 @@ static void TeamSel_DrawCpuPrompt(void) {
         s32 lit=j==cpuPromptLevel;
         Ps_Quad(x+6,y+j*35,x+w,y+j*35,x,y+j*35+30,x+w-6,y+j*35+30,
             Ps_Rgba(66,27,93,128),Ps_Rgba(66,27,93,128),Ps_Rgba(66,27,93,128),Ps_Rgba(66,27,93,128));
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+        /* (decision 56) the selected level on the readable plate of the Tag Team pages */
+        Ps_Quad(x+8,y+j*35+2,x+w-3,y+j*35+2,x+3,y+j*35+28,x+w-8,y+j*35+28,
+            lit?PS_LIT_TOP:Ps_Rgba(210,229,248,128),lit?PS_LIT_TOP:Ps_Rgba(210,229,248,128),
+            lit?PS_LIT_BOTTOM:Ps_Rgba(103,146,191,128),lit?PS_LIT_BOTTOM:Ps_Rgba(103,146,191,128));
+#else
         Ps_Quad(x+8,y+j*35+2,x+w-3,y+j*35+2,x+3,y+j*35+28,x+w-8,y+j*35+28,
             lit?Ps_Rgba(255,245,170,128):Ps_Rgba(210,229,248,128),lit?Ps_Rgba(255,245,170,128):Ps_Rgba(210,229,248,128),
             lit?Ps_Rgba(236,167,50,128):Ps_Rgba(103,146,191,128),lit?Ps_Rgba(236,167,50,128):Ps_Rgba(103,146,191,128));
+#endif
         Ps_Text(256,y+j*35+5,CpuLevel_SettingName(j),0.85f,190,lit?1:0);
     }
     Ps_PromptsClear();Ps_Prompt(0,"Confirm");Ps_Prompt(2,"Back");Ps_PromptsDraw();

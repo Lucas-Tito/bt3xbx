@@ -66,7 +66,7 @@ static void plate(f32 x,f32 y,f32 w,f32 h,s32 selected,s32 red) {
     u32 bottom=Ps_Rgba(red?166:83,red?101:166,red?186:213,118);
     if(selected) {
         edge=Ps_Rgba(255,214,57,128);
-        top=Ps_Rgba(255,246,176,128); bottom=Ps_Rgba(247,183,70,128);
+        top=PS_LIT_TOP; bottom=PS_LIT_BOTTOM;
     }
     Ps_Quad(x+7,y,x+w,y,x,y+h,x+w-7,y+h,edge,edge,edge,edge);
     Ps_Quad(x+8,y+2,x+w-3,y+2,x+3,y+h-2,x+w-8,y+h-2,top,top,bottom,bottom);

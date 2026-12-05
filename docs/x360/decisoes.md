@@ -1194,3 +1194,13 @@ O mantenedor escolheu:
 
 As câmeras continuam nos padrões do mod: golpe final e transformação compartilhados; rush, especial comum, choques e
 agarrão só para quem participa. Agarrão, rush e choques já mostravam a cena aos dois envolvidos.
+
+## 56. Tag Team do 360: luta sem limite de tempo e a seleção legível (05/12/2026)
+
+Depois de testar a 54 e a 55 no console, o mantenedor pediu:
+- **Lutas sem limite de tempo por padrão.** O tempo da Team Setup vinha da regra do jogo base (`gSaveData->rule[0]`,
+  180 s). No 360 ele começa em "No limit" e a duração escolhida fica salva com as outras opções do Tag Team
+  (`tag_duel_time`, decisão 54), gravada ao confirmar a página. O treino continua sem limite, sem gravar.
+- **Seleção legível.** A placa selecionada da Team Setup e do "CPU DIFFICULTY" era dourada clara, e os textos sobre
+  ela, dourados ou brancos, mal se liam. No 360 a placa selecionada passa a violeta escura sob a borda dourada
+  (`PS_LIT_TOP` e `PS_LIT_BOTTOM`, `include/menu/port_screen.h`); as placas não selecionadas não mudam.
