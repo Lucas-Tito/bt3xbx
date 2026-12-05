@@ -92,7 +92,7 @@ static void cinematic_pause(void) {
     s32 i,mode=Port_TagOption(TAG_OPT_CINEMATIC_PAUSE),owner;
     u32 participants=0,targetsToPause=0,starters=0,startupPause=0;
     cinematicPaused=0;
-    if(!mode || !BtlSeq_IsFighting()) return;
+    if(!BtlSeq_IsFighting()) return;
     /* Native startup freezes are independent of camera sharing. The target
        stays still during the wind-up, then becomes hittable as it ends.
        Keep simultaneous starters running so reciprocal moves cannot deadlock. */
@@ -101,9 +101,20 @@ static void cinematic_pause(void) {
         if(BtlChar_TestFlag(chr,0x125)||BtlChar_TestFlag(chr,0x126)) {
             s32 target=TagTeam_Target(i);
             starters|=1u<<i;
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+            /* (05/12/2026, decisão 55) Mode 3 follows the camera: a move whose
+               camera everyone sees stops everyone, as mode 2; a move only its
+               user and target see freezes the target, as mode 1. */
+            if(mode==2 || (mode==TAG_PAUSE_BY_CAMERA && TagTeam_ShareClashCamera(i)))startupPause|=(1u<<count)-1;
+            else if(mode && (u32)target<(u32)count)startupPause|=1u<<target;
+#else
             if(mode==2)startupPause|=(1u<<count)-1;
-            else if((u32)target<(u32)count)startupPause|=1u<<target;
+            else if(mode==1 && (u32)target<(u32)count)startupPause|=1u<<target;
+#endif
         }
+        /* A model change may be between its startup flag and its first
+           animation update. Never freeze the actor that must finish loading. */
+        if(BtlCharApi_IsChanging(chr->objId))starters|=1u<<i;
     }
     /* A caught fighter must animate with its grab, rush, or clash owner. */
     participants=starters;
@@ -131,7 +142,12 @@ static void cinematic_pause(void) {
         s32 other=TagTeam_Target(i);
         if((u32)other<(u32)count && (participants&(1u<<other)))participants|=1u<<i;
     }
-    cinematicPaused|=(mode==2?((1u<<count)-1):targetsToPause)&~participants;
+    /* Sharing a transformation takes away everyone else's view. Keep them
+       safe even when ordinary special startups are set to keep moving. */
+    if(BtlCharApi_IsChanging(BattleSide_GetObjId(owner)))
+        cinematicPaused|=((1u<<count)-1)&~participants;
+    else if(mode)
+        cinematicPaused|=(mode>=2?((1u<<count)-1):targetsToPause)&~participants;
 }
 /* Reject both collision discovery and already-queued contacts. The latter
    matters when a lower-index fighter establishes a grab earlier this frame. */
@@ -335,6 +351,17 @@ s32 TagTeam_CameraActor(s32 actor) {
         if(!BtlCharApi_HasCamPriority(BattleSide_GetObjId(actor)) &&
            BtlCharApi_HasCamPriority(BattleSide_GetObjId(other))) return other;
     }
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+    /* (05/12/2026, decision 55) Following the camera, a move that is not
+       shared still reaches its target's view while it asks for the whole
+       screen, as the base game's split screen shows it to both players. */
+    else if(Port_TagOption(TAG_OPT_CINEMATIC_PAUSE)==TAG_PAUSE_BY_CAMERA) {
+        s32 i;
+        for(i=0;i<count;i++)
+            if(i!=actor && TagTeam_IsEnemy(i,actor) && TagTeam_Target(i)==actor &&
+               BtlCharApi_HasCamPriority(BattleSide_GetObjId(i))) return i;
+    }
+#endif
     return actor;
 }
 

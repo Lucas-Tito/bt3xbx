@@ -4,6 +4,17 @@
    Keep existing IDs stable when adding options. */
 #define TAG_OPTION_GROUPS(X) \
  X("Revival") X("Combat") X("Cinematics") X("Targeting and Views") X("HUD") X("Controllers") X("Training") X("Fusion") X("Outnumbered") X("Giants") X("Stages") X("HUD Text") X("Controls")
+#if defined(PORT_X360) || defined(PORT_TEST_X360)
+/* (05/12/2026, decision 55) The 360 adds a fourth Special Move Pause value,
+   the default there: shared moves stop everyone, the others freeze only their
+   target, whose view shows the move. */
+#define TAG_PAUSE_BY_CAMERA 3
+#define TAG_PAUSE_MAX 3
+#define TAG_PAUSE_HELP "Pause everyone else, only the target, nobody, or follow the camera: moves all players see stop everyone, others freeze their target."
+#else
+#define TAG_PAUSE_MAX 2
+#define TAG_PAUSE_HELP "Pause everyone else, only the target, or nobody during a move's startup. Camera sharing is separate."
+#endif
 #define TAG_OPTION_LIST(X) \
  X(REVIVE,"tag_revive","Revive Teammates",0,0,1,1,1,"Stay near a fallen teammate. Movement and blocking are allowed.") \
  X(REVIVE_SECONDS,"tag_revive_seconds","Revival Time",0,1,15,1,3,"Seconds spent inside the revival ring.") \
@@ -37,7 +48,7 @@
  X(ALL_SELECT,"tag_all_select","Shared Character Selection",5,0,1,1,0,"Let every controller use character selection. P1 can always go back.") \
  X(SLOT_LABELS,"tag_slot_labels","Player Slot Labels",5,0,1,1,1,"Show which player owns each character selection slot.") \
  X(EXTRA_INTROS,"tag_extra_intros","Fighter Intros",1,0,1,1,1,"Play an entrance for every fighter instead of only the team leaders.") \
- X(CINEMATIC_PAUSE,"tag_cinematic_pause","Special Move Pause",2,0,2,1,2,"Pause everyone else, only the target, or nobody during a move's startup. Camera sharing is separate.") \
+ X(CINEMATIC_PAUSE,"tag_cinematic_pause","Special Move Pause",2,0,TAG_PAUSE_MAX,1,TAG_PAUSE_MAX,TAG_PAUSE_HELP) \
  X(THREE_WIDE,"tag_three_wide","Three Player Layout",3,0,1,1,1,"Full width bottom view, or a centered bottom view the same size as the top two.") \
  X(TIMED_FUSIONS,"tag_timed_fusions","Timed Dance Fusions",7,0,1,1,1,"Fusion Dance partners separate when their timer expires. Potara is permanent.") \
  X(FUSION_SECONDS,"tag_fusion_seconds","Fusion Time Limit",7,10,300,10,80,"Fusion Dance time limit in seconds.") \
